@@ -91,9 +91,8 @@ namespace Iridium {
         // submitLightingPass (M7.10.0: moved from the backend): both drain
         // points over the frame's cluster grid (the probe clustering shares
         // the light grid's configuration, so one evaluation sizes both).
-        void recordFrame(uint32_t frameIndex, const glm::mat4& view,
-            const glm::mat4& projection, float nearPlane, float farPlane,
-            VkExtent2D sceneExtent, uint32_t activeLightCount);
+        // M7.10.7: the grid is the one uploadFrame evaluated this frame.
+        void recordFrame(uint32_t frameIndex, uint32_t activeLightCount);
 
         // The reflection-probe clustering pipeline; its descriptors bind the
         // probe buffers (backend-owned until R3c.6).
@@ -184,6 +183,9 @@ namespace Iridium {
         uint32_t stagedProbeClusterCount_ = 0;
         uint32_t stagedClusterCount_ = 0;
         uint32_t stagedActiveLightCount_ = 0;
+        // M7.10.7: this frame's cluster count (updateParameters), read by
+        // recordFrame.
+        uint32_t frameClusterCount_ = 0;
     };
 
 } // namespace Iridium

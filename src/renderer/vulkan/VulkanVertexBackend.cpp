@@ -1463,9 +1463,8 @@ namespace Iridium {
         submitOpaqueQueue(frame.opaque, frame.selectionQueue, frame.wireframe);
         // The camera position, matrices and planes are the view record's
         // (bit-identical to the former submitLightingPass arguments).
-        submitLightingPass(glm::vec3(frame.view.cameraPosition), frame.view.view,
-            frame.view.projection, frame.view.jitteredProjection, frame.view.depthRange.x,
-            frame.view.depthRange.y, *frame.lights, *frame.reflectionProbes);
+        submitLightingPass(frame.view, frame.viewDerived, *frame.lights,
+            *frame.reflectionProbes);
         stageComplete(RenderFrameStage::Lighting);
         // M9.5: auto-exposure adapts over the view's time, with the manual EV
         // as compensation; its passes drain with the output transform.
@@ -1694,29 +1693,30 @@ namespace Iridium {
             forward_.pyramidResidency().enabled(), debugView_);
     }
 
-    void VulkanVertexBackend::submitLightingPass(const glm::vec3& cameraPos,
-        const glm::mat4& view, const glm::mat4& proj, const glm::mat4& rasterProj,
-        float nearPlane, float farPlane,
-        const LightingFramePacket& lights,
+    void VulkanVertexBackend::submitLightingPass(const ViewTransportRecord& view,
+        const ViewDerived& derived, const LightingFramePacket& lights,
         const ReflectionProbeGpuFramePacket& reflectionProbes) {
         CpuScope recordScope(cpuProfiler_, "cpu.render.record.lighting");
-        layered_.setViewProjection(proj * view);
+        // M7.10.7: the view's derived clip-from-world and recorded inverses
+        // (unjittered for clusters and probes).
+        layered_.setViewProjection(derived.viewProjection);
+        const float nearPlane = view.depthRange.x;
+        const float farPlane = view.depthRange.y;
         const uint32_t frameIndex = scheduler.currentFrameIndex();
-        clusterLighting_.uploadFrame(frameIndex, view, proj, nearPlane, farPlane,
-            lights, sceneExtent_, lighting_.environmentSettings());
-        probes_.uploadFrame(frameIndex, view, proj, nearPlane, farPlane,
-            reflectionProbes, sceneExtent_);
+        clusterLighting_.uploadFrame(frameIndex, view.view, view.projection,
+            nearPlane, farPlane, lights, sceneExtent_, lighting_.environmentSettings());
+        probes_.uploadFrame(frameIndex, view.view, view.inverseView, view.projection,
+            nearPlane, farPlane, reflectionProbes, sceneExtent_);
         // R3c.1 drain points: "lighting.probe-cluster" and the cluster build
         // run here, where they were recorded imperatively.
-        clusterLighting_.recordFrame(frameIndex, view, proj, nearPlane, farPlane,
-            sceneExtent_, lights.stats.activeLightCount);
+        clusterLighting_.recordFrame(frameIndex, lights.stats.activeLightCount);
         // R3c.8 drain point: "lighting".
         lighting_.record({
-            .cameraPosition = cameraPos,
-            .view = view,
+            .cameraPosition = glm::vec3(view.cameraPosition),
+            .inverseView = view.inverseView,
             // M9 G5b: reconstruction from (jittered) depth uses the raster
-            // projection; equal to `proj` when jitter is off.
-            .projection = rasterProj,
+            // projection's inverse; the unjittered one when jitter is off.
+            .inverseProjection = view.jitteredInverseProjection,
             .debugView = debugView_,
         });
     }

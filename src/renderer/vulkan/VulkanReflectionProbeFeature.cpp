@@ -481,11 +481,12 @@ namespace Iridium {
     }
 
     void VulkanReflectionProbeFeature::uploadFrame(uint32_t frameIndex,
-        const glm::mat4& view, const glm::mat4& projection, float nearPlane,
+        const glm::mat4& view, const glm::mat4& inverseView,
+        const glm::mat4& projection, float nearPlane,
         float farPlane, const ReflectionProbeGpuFramePacket& probes,
         VkExtent2D sceneExtent) {
         uploadRecords(frameIndex, probes);
-        updateParameters(frameIndex, view, projection, nearPlane, farPlane,
+        updateParameters(frameIndex, view, inverseView, projection, nearPlane, farPlane,
             probes.stats.activeProbeCount, sceneExtent);
     }
 
@@ -543,7 +544,8 @@ namespace Iridium {
     }
 
     void VulkanReflectionProbeFeature::updateParameters(uint32_t frameIndex,
-        const glm::mat4& view, const glm::mat4& projection,
+        const glm::mat4& view, const glm::mat4& inverseView,
+        const glm::mat4& projection,
         float nearPlane, float farPlane, uint32_t activeProbeCount,
         VkExtent2D sceneExtent) {
         if (frameIndex >= parameterBuffers_.size() ||
@@ -557,7 +559,7 @@ namespace Iridium {
         PackedGpuReflectionProbeClusterParameters parameters{};
         parameters.view = view;
         parameters.projection = projection;
-        parameters.inverseView = glm::inverse(view);
+        parameters.inverseView = inverseView;
         parameters.grid = { sceneExtent.width, sceneExtent.height,
             dimensions.tilesX, dimensions.tilesY };
         parameters.depth = { nearPlane, farPlane,

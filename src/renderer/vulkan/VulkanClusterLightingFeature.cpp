@@ -339,14 +339,9 @@ namespace Iridium {
     }
 
     void VulkanClusterLightingFeature::recordFrame(uint32_t frameIndex,
-        const glm::mat4& view, const glm::mat4& projection, float nearPlane,
-        float farPlane, VkExtent2D sceneExtent, uint32_t activeLightCount) {
-        const ClusterGridDimensions dimensions = clusterGridDimensions(config_,
-            { sceneExtent.width, sceneExtent.height, nearPlane, farPlane,
-                view, projection });
-        recordProbeCluster(static_cast<uint32_t>(dimensions.clusterCount()));
-        recordClusters(frameIndex, static_cast<uint32_t>(dimensions.clusterCount()),
-            activeLightCount);
+        uint32_t activeLightCount) {
+        recordProbeCluster(frameClusterCount_);
+        recordClusters(frameIndex, frameClusterCount_, activeLightCount);
     }
 
     bool VulkanClusterLightingFeature::probeClusterActive(void* owner,
@@ -515,6 +510,7 @@ namespace Iridium {
         if (clusterCount > (std::numeric_limits<uint32_t>::max)()) {
             throw std::overflow_error("Cluster grid exceeds the GPU index domain");
         }
+        frameClusterCount_ = static_cast<uint32_t>(clusterCount);
         PackedGpuClusterParameters parameters{};
         parameters.view = view;
         parameters.projection = projection;

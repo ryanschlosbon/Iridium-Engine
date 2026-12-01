@@ -1056,6 +1056,42 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - The frozen-set baseline advances to `m7c-1061b`, and the owner-case baseline to
       `m7c-1061b-owner`.
 
+- **2026-12-01 — M7.10.7: per-view derived math (refactor tier).**
+  - **What:** `RenderFrame::viewDerived` (`ViewDerived`: the unjittered `viewProjection`
+    and its `GpuSceneFrustum`) is computed once per view in `RenderExtractor::finalizeView`
+    (`makeViewDerived`). Consumers read it, or the view record's existing inverses, instead
+    of recomputing:
+    - extraction: the transparent-culling frustum and the main-view CPU classification
+      (`classifyMainView` now takes the frustum; this was computed twice), and the
+      directional shadow camera (`view.inverseView`);
+    - backend: `submitLightingPass` takes the view record and `ViewDerived`. The layered
+      view-projection uses `viewDerived`. Deferred lighting pushes `view.inverseView` and
+      `view.jitteredInverseProjection`, so it no longer inverts per frame. Probe parameters
+      take `view.inverseView`.
+    - the cluster feature evaluates its grid once per frame (`updateParameters`);
+      `recordFrame` reuses it.
+  - **Deliberately unchanged:** two remaining recomputations stay, because neither is a
+    production path:
+    - the occlusion oracle's clip-from-world in `VulkanOpaqueIndirectCuller` (qualification
+      only);
+    - the CPU reference `ClusteredReflectionProbeAssigner` (tests).
+  - **Not added:** cluster-grid dimensions are not part of `ViewDerived`. They depend on
+    each feature's own grid config (lighting and probes differ) and on the extent, not on
+    view math.
+  - **Performance:** the CPU saving is a few microseconds; the value is a single source.
+    The refactor-tier matched timing pair is deferred to the next quiet window.
+  - **Evidence:**
+    - Release passes 120/120 tests;
+    - frozen set `m7c-1070v` (sync validation) against `m7c-1061b`: 0 failures, F4-woit
+      within its envelope;
+    - owner cases against `m7c-1061b-owner`: 0 failures;
+    - TAA-on M9 composition set (11 fixtures × 8 frames, `scene-resolved`, jitter active):
+      88/88 byte-identical against `m7c-1070v-taa-base`, a capture of the same commit
+      without the change.
+  - **Evidence retention:** superseded and identical capture sets and accepted timing runs
+    were pruned to summaries (23.5 GB). Baselines kept: `m7c-1061b`, `m7c-1061b-owner`
+    and `m7c-1070v-taa-base`.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

@@ -326,7 +326,7 @@ namespace Iridium {
         // Chunk count for `work` units at about `unitsPerChunk` units each.
         [[nodiscard]] uint32_t chunkCountFor(uint64_t work,
             uint64_t unitsPerChunk) const noexcept;
-        void classifyMainView(const glm::mat4& clipFromWorld);
+        void classifyMainView(const GpuSceneFrustum& frustum);
         // Sizes the frame's queues and copies the chunks into them, in
         // parallel; adds the chunks' counters to `extracted`.
         void mergeExtractionChunks(uint32_t extractionChunkCount,
@@ -345,7 +345,7 @@ namespace Iridium {
         void scheduleShadowsAndCaptures(
             const ShadowCasterSubmission& shadowCasters,
             const ReflectionProbeCasterSubmission& probeCasters,
-            const glm::mat4& viewMatrix, const glm::vec3& renderCameraPosition,
+            const glm::vec3& renderCameraPosition,
             float renderVerticalFovDegrees, float aspect,
             float renderCameraNearPlane, float renderCameraFarPlane,
             bool assetPreviewActive, const std::string& environmentCookKey,

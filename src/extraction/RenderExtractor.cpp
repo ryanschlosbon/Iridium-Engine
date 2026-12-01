@@ -336,7 +336,7 @@ namespace Iridium {
     void RenderExtractor::scheduleShadowsAndCaptures(
         const ShadowCasterSubmission& shadowCasters,
         const ReflectionProbeCasterSubmission& probeCasters,
-        const glm::mat4& viewMatrix, const glm::vec3& renderCameraPosition,
+        const glm::vec3& renderCameraPosition,
         float renderVerticalFovDegrees, float aspect,
         float renderCameraNearPlane, float renderCameraFarPlane,
         bool assetPreviewActive, const std::string& environmentCookKey,
@@ -353,7 +353,8 @@ namespace Iridium {
             shadowSettings_.maximumDirectionalLights,
             directionalShadowSelections_);
         if (!shadowSelections.empty()) {
-            const glm::mat4 inverseView = glm::inverse(viewMatrix);
+            // M7.10.7: the view record's inverse (of this view matrix).
+            const glm::mat4& inverseView = renderFrame.view.inverseView;
             DirectionalShadowCamera shadowCamera{};
             shadowCamera.position = renderCameraPosition;
             shadowCamera.forward = glm::normalize(-glm::vec3(inverseView[2]));
@@ -982,6 +983,7 @@ namespace Iridium {
         // queues and packets and submitted once, after extraction.
         renderFrame_ = RenderFrame{
             .view = viewTransport,
+            .viewDerived = makeViewDerived(viewTransport),
             .history = lastViewMotion_.history,
             .viewDeltaSeconds = lastViewMotion_.deltaSeconds,
             .debugView = debugView,
@@ -1011,7 +1013,6 @@ namespace Iridium {
         const float renderCameraFarPlane = renderCameraFarPlane_;
         const float renderVerticalFovDegrees = renderVerticalFovDegrees_;
         const glm::mat4& viewMatrix = viewMatrix_;
-        const glm::mat4& projMatrix = projMatrix_;
         const LightingFramePacket& lightingFrame = lightingFrame_;
         ReflectionProbeGpuFramePacket& publishedProbes = publishedProbes_;
         RenderFrame& renderFrame = renderFrame_;
@@ -1026,13 +1027,12 @@ namespace Iridium {
         uint64_t gpuSceneForwardVisibleCount = 0;
         uint64_t gpuSceneForwardVisibleTriangles = 0;
         // M7.10.1: one main-view frustum per extract (scene and preview), from
-        // the unjittered projection; it culls transparent work.
-        const glm::mat4 clipFromWorld = projMatrix * viewMatrix;
-        const GpuSceneFrustum transparentFrustum =
-            makeGpuSceneFrustum(clipFromWorld);
+        // the unjittered projection; it culls transparent work. M7.10.7: the
+        // view's derived frustum (finalizeView).
+        const GpuSceneFrustum& transparentFrustum = renderFrame.viewDerived.frustum;
         if (!assetPreviewActive && gpuSceneFrame_) {
             CpuScope classifyScope(cpuProfiler_, "cpu.render.classify");
-            classifyMainView(clipFromWorld);
+            classifyMainView(transparentFrustum);
             gpuSceneVisibilityStats = gpuSceneVisibility_.stats;
         }
         ExtractionCounters extracted{};
@@ -1901,7 +1901,7 @@ namespace Iridium {
         // --- 5. THE SUBMISSION PHASE (The Black Box) ---
 
         scheduleShadowsAndCaptures(shadowCasters, probeCasters,
-            viewMatrix, renderCameraPosition, renderVerticalFovDegrees, aspect,
+            renderCameraPosition, renderVerticalFovDegrees, aspect,
             renderCameraNearPlane, renderCameraFarPlane, assetPreviewActive,
             *inputs.environmentCookKey, inputs.applicationFrameIndex,
             renderFrame);
@@ -2137,9 +2137,8 @@ namespace Iridium {
             (work + unitsPerChunk - 1u) / unitsPerChunk));
     }
 
-    void RenderExtractor::classifyMainView(const glm::mat4& clipFromWorld) {
+    void RenderExtractor::classifyMainView(const GpuSceneFrustum& frustum) {
         const GpuScenePackedTables& scene = *gpuSceneFrame_;
-        const GpuSceneFrustum frustum = makeGpuSceneFrustum(clipFromWorld);
         constexpr uint32_t consumerMask =
             GpuSceneConsumerMainOpaque | GpuSceneConsumerForwardOpaque;
         const uint32_t chunkCount = chunkCountFor(scene.primitives.size(),

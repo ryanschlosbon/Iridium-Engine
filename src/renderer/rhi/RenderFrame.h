@@ -18,6 +18,7 @@
 
 #include "DrawPacket.h"
 #include "GpuScene.h"
+#include "GpuSceneVisibility.h"
 #include "LightingTypes.h"
 #include "Mesh.h"
 #include "ReflectionProbeCapture.h"
@@ -192,12 +193,33 @@ namespace Iridium {
         ~IRenderFrameStageObserver() = default;
     };
 
+    // M7.10.7: per-view math derived once, in RenderExtractor::finalizeView,
+    // from the view record. Both are unjittered (jitter stays raster-only);
+    // the record already carries the inverses (inverseView, inverseProjection
+    // and the jittered pair), so consumers read those instead of inverting.
+    struct ViewDerived {
+        // projection * view: clip from world.
+        glm::mat4 viewProjection{ 1.0f };
+        // The frustum of viewProjection (culling and CPU classification).
+        GpuSceneFrustum frustum{};
+    };
+
+    [[nodiscard]] inline ViewDerived makeViewDerived(
+        const ViewTransportRecord& view) noexcept {
+        ViewDerived derived;
+        derived.viewProjection = view.projection * view.view;
+        derived.frustum = makeGpuSceneFrustum(derived.viewProjection);
+        return derived;
+    }
+
     struct RenderFrame {
         // The view: camera uniforms, history identity, and the camera
         // position, matrices and near/far planes the lighting, clusters and
         // probes use (the transport record's view, projection,
         // cameraPosition and depthRange).
         ViewTransportRecord view{};
+        // M7.10.7: math derived once per view from `view` (see ViewDerived).
+        ViewDerived viewDerived{};
         ViewHistoryContext history{};
         // M9.5: seconds since this retained view's previous turn (0 on its
         // first turn); auto-exposure adapts over it.
