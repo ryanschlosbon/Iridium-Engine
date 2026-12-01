@@ -251,11 +251,15 @@ $runs = @()
 try {
     foreach ($route in $selected) {
         $modelArgs = @(Get-M7RModelArtifactArgs $RepoDataRoot $route)
-        $manifest = Join-Path $RepoDataRoot $route.Manifest
         $index = 0
         foreach ($side in $Order) {
             $index++
             $s = $sides[$side]
+            # Each side reads the manifest in its own checkout when it has one: the
+            # engine maps a manifest's third-party content to the local asset library
+            # only under its own assets/ (as in tools/m7r/Run-TimingPair.ps1).
+            $manifest = Join-Path $s.root $route.Manifest
+            if (-not (Test-Path $manifest)) { $manifest = Join-Path $RepoDataRoot $route.Manifest }
             $stem = "$($route.Key)__$index-$side"
             $profile = Join-Path $outDir "$stem.jsonl"
             $log = Join-Path $outDir "$stem.log"

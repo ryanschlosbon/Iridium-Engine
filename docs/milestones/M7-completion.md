@@ -995,6 +995,65 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - **Pending:** owner eye check; timing (folded into the M7.10.6 five-process admission,
     adding PC4-caliper-high).
 
+- **2026-12-01 — Quiet-window timing: M7.10.D checkpoint cost and M7.10.6 + 6b admission.**
+  - **Setup:** the owner kept the machine idle for an hour. Five-process
+    `Run-FeatureAdmission -RequireQuiet` at native 4K, Release.
+    - Product route (TAA, auto exposure, bloom): 500 warm-up and 4,000 measured frames.
+    - Standard routes: 500 + 10,000.
+  - **Measurement watch item: present-bound mode.** Some processes spend about 2 ms per
+    frame in `cpu.renderer.present` (mailbox, hidden borderless window), and others do not.
+    - The mode comes in time clusters lasting minutes, not per process. It did not
+      reproduce in nine follow-up runs.
+    - GPU medians run about 0.03–0.15 ms higher in the present-bound mode, so the
+      comparisons below use only same-mode processes.
+    - The suspected cause is a system-wide display or composition state (for example display
+      sleep during the idle window), not the engine.
+    - Several implicit Vulkan layers load into the engine: OBS hook, Overwolf overlay and
+      capture, plus NVIDIA's present and optimus layers. Disabling implicit layers
+      (`VK_LOADER_LAYERS_DISABLE=~implicit~`) changed nothing in the fast mode.
+    - Owner action for future quiet windows: keep the display awake.
+  - **Harness fix:** `tools/m9/Run-FeatureAdmission.ps1` now reads each side's manifest from
+    its own checkout, as `Run-TimingPair.ps1` does. Before, a worktree baseline could not
+    resolve owner-case third-party content: the engine maps only paths under its own
+    `assets/` to the local library.
+  - **M7.10.D checkpoint overhead:** same build, `--gpu-crash-checkpoints off` versus `on`
+    (`out/m9/timing/m7c-10D-ckpt-*`). GPU medians, same mode:
+
+    | Route | Off → on (ms) |
+    |---|---|
+    | T-PC3-point-r10 | 2.786 → 2.805 (+0.019, +0.7%) |
+    | T-PC2-glass-fill | 3.023 → 3.037 (+0.014, +0.5%) |
+    | T-F1-all | +0.011 (+1.3%) in both modes |
+
+    - Non-wait CPU is unchanged and steady allocations are 0.
+    - The checkpoints stay on by default for now (owner decision pending).
+    - Device-loss re-test: 10 profiled PC2-glass-fill processes and every other process ran
+      clean, with no `IRIDIUM_DEVICE_LOST` report. The October losses were with the
+      pre-M7.10.4b spilling glass shader.
+  - **M7.10.6 + 6b admission:**
+    - A is HEAD with `11121fe`, `59b4612`, `ef50aea` and `97a4d34` reverted (worktree
+      `out/m7r/worktrees/m7c-shadow-base`); B is `97a4d34`.
+    - Results are in `out/m9/timing/m7c-1061b-adm-product2` and `m7c-1061b-adm-standard`.
+    - GPU medians, same mode:
+
+    | Route | A → B (ms) |
+    |---|---|
+    | T-PC3-point-r10 (High) | 2.857 → **2.735** (−0.122, −4.3%) |
+    | T-PC4-caliper-high | 3.038 → **2.865** (−0.173, −5.7%; present-bound pair −0.19) |
+    | T-PC4-graze-ultra (PCSS) | 5.330 → 5.374 (+0.044, +0.8%) |
+    | T-PC3-spot-r10 (High) | 2.437 → 2.502 (+0.065, +2.7%) |
+    | T-F5-hetero | 0.790 → 0.778 (−0.012; present-bound pair −0.03) |
+
+    - Non-wait CPU is unchanged or lower, and steady allocations are 0 on every run.
+    - Verdict: **admitted.**
+      - High point shadows got cheaper: the 3×3 bilinear tent replaces the 16-tap
+        nearest disk.
+      - Ultra PCSS costs +0.04 ms for the gathered taps.
+      - Spot shadows cost +0.065 ms for the M7.10.6 per-texel receiver plane, the price of
+        the acne fix.
+    - The frozen-set baseline advances to `m7c-1061b`, and the owner-case baseline to
+      `m7c-1061b-owner`.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
