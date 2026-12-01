@@ -1026,7 +1026,9 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     | T-F1-all | +0.011 (+1.3%) in both modes |
 
     - Non-wait CPU is unchanged and steady allocations are 0.
-    - The checkpoints stay on by default for now (owner decision pending).
+    - **Owner decision (2026-12-01):** checkpoints stay on by default, in the editor and the
+      measurement routes, while the device loss is unexplained. Revisit before release.
+      The shadow-admission baseline worktree was removed (owner-approved).
     - Device-loss re-test: 10 profiled PC2-glass-fill processes and every other process ran
       clean, with no `IRIDIUM_DEVICE_LOST` report. The October losses were with the
       pre-M7.10.4b spilling glass shader.
