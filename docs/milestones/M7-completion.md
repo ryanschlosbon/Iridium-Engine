@@ -939,6 +939,22 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     | PC2-glass-fill | 5.16 | 4.35 | **3.34** | 2.01 → 1.01 |
     | PC3-nolight | 3.55 | 1.92 | **1.92** | — |
 
+  - **Timing pair (2026-12-02 quiet window; M7.10.4 + 4b accepted):**
+    - A is HEAD `80182ee` with the two lobe diffs (`b89a087`, `2a10881`) reverse-applied to
+      `complex_material_body.glsl`. M7.10.6 changed that file in between, so restoring the
+      old file does not compile. A's PC2-glass-fill and PC3-point-r10 captures are
+      byte-identical to B's.
+    - B is `80182ee`. Five-process `Run-FeatureAdmission -RequireQuiet`.
+    - Results are in `out/m9/timing/m7c-104-pair-{product,standard}`.
+
+    | Route | GPU A → B (ms) | Pairs |
+    |---|---|---:|
+    | T-PC2-glass-fill (product, 500 + 4,000) | 4.561 → **2.978** (−1.58, −34.7%) | 5/5 |
+    | T-PC3-point-r10 (product, 500 + 4,000) | 3.547 → **2.745** (−0.80, −22.6%) | 5/5 |
+    | T-F1-all (500 + 10,000) | 1.195 → **0.858** (−0.34, −28.2%) | 5/5 |
+
+    Non-wait CPU is unchanged or lower, with zero steady allocations.
+
 - **2026-11-17 — M7.10.D: GPU device-loss diagnostics (refactor tier for images; overhead
   pending).**
   - **Why:** the device-loss watch item. It was seen on PC2-glass-fill with profiling, and
