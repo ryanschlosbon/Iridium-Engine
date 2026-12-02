@@ -317,19 +317,55 @@ namespace Iridium {
         // M7R R5c.4c: with GPU-scene work, direct packets are drawn in the
         // same pass between the bins and no longer fail the plan; the
         // workload thresholds count the GPU-scene commands.
-        if (gpuOrder_.empty())
+        // M7.10.8b: the main view's commands are compacted on the GPU from
+        // the candidates, so only the wireframe (which uploads the plan's
+        // commands) builds the record plan. The main view takes the plan's
+        // verdict alone: the queue checks, then InvalidPacket for any invalid
+        // entry.
+        bool valid = false;
+        if (gpuOrder_.empty()) {
             buildGpuSceneIndirectPlan(submission.directPackets, policy,
                 indirectPlan_, primitiveRecords, geometryRecords);
-        else
+            valid = indirectPlan_.usesIndirect();
+        }
+        else if (wireframe) {
             buildGpuSceneIndirectPlan(gpuOrder_, 0u, policy, indirectPlan_,
                 primitiveRecords, geometryRecords);
+            valid = indirectPlan_.usesIndirect();
+        }
+        else {
+            indirectPlan_.abiVersion = GpuSceneIndirectAbiVersion;
+            indirectPlan_.commands.clear();
+            indirectPlan_.packetIndices.clear();
+            indirectPlan_.fallbackReason = gpuSceneIndirectQueueFallback(
+                gpuOrder_.size(), 0u, policy);
+            if (indirectPlan_.fallbackReason == GpuSceneIndirectFallbackReason::None)
+                for (const uint32_t primitiveIndex : gpuOrder_)
+                    if (!gpuSceneIndirectEntryValid(primitiveIndex, primitiveRecords,
+                            geometryRecords)) {
+                        indirectPlan_.fallbackReason =
+                            GpuSceneIndirectFallbackReason::InvalidPacket;
+                        break;
+                    }
+            valid = indirectPlan_.fallbackReason == GpuSceneIndirectFallbackReason::None;
+        }
         bins_.clear();
         candidates_.clear();
-        bool valid = indirectPlan_.usesIndirect();
         const bool lodHistory = lodEnabled() && !wireframe;
         if (lodHistory)
             seenHistory_.assign(primitiveRecords.size(), 0);
         const VulkanIndirectAssetResolver& assets = inputs.assets;
+        // M7.10.8b: the resolvers are pure within a plan, and sorted runs
+        // repeat their handles, so each lookup is reused until the handle
+        // changes. A bin's geometry is the payload it started with.
+        GeometryHandle resolvedGeometryHandle{};
+        VulkanIndirectGeometry geometry{};
+        bool geometryResolved = false;
+        MaterialHandle resolvedMaterialHandle{};
+        bool materialResolved = false;
+        PipelineHandle resolvedPipelineHandle{};
+        bool pipelineResolved = false;
+        VulkanIndirectGeometry binGeometry{};
         for (uint32_t index = 0; valid && index < gpuOrder_.size(); ++index) {
             const uint32_t primitiveIndex = gpuOrder_[index];
             if (lodHistory && seenHistory_[primitiveIndex]++ != 0) {
@@ -342,11 +378,29 @@ namespace Iridium {
             const GeometryHandle geometryHandle{ packedGeometry.storage.x };
             const MaterialHandle materialHandle{ primitive.binding.z };
             const PipelineHandle pipelineHandle{ primitive.binding.w };
-            VulkanIndirectGeometry geometry{};
-            VulkanIndirectMaterial material{};
-            if (!assets.geometry(assets.owner, geometryHandle, geometry) ||
-                !assets.material(assets.owner, materialHandle, material) ||
-                !assets.gbufferIndirectPipeline(assets.owner, pipelineHandle)) {
+            if (index == 0u || geometryHandle.id != resolvedGeometryHandle.id) {
+                geometry = {};
+                geometryResolved = assets.geometry(assets.owner, geometryHandle, geometry);
+                resolvedGeometryHandle = geometryHandle;
+            }
+            if (!geometryResolved) {
+                valid = false;
+                break;
+            }
+            if (index == 0u || materialHandle.id != resolvedMaterialHandle.id) {
+                VulkanIndirectMaterial material{};
+                materialResolved = assets.material(assets.owner, materialHandle, material);
+                resolvedMaterialHandle = materialHandle;
+            }
+            if (!materialResolved) {
+                valid = false;
+                break;
+            }
+            if (index == 0u || pipelineHandle.id != resolvedPipelineHandle.id) {
+                pipelineResolved = assets.gbufferIndirectPipeline(assets.owner, pipelineHandle);
+                resolvedPipelineHandle = pipelineHandle;
+            }
+            if (!pipelineResolved) {
                 valid = false;
                 break;
             }
@@ -365,17 +419,14 @@ namespace Iridium {
             bool startsBin = bins_.empty() || gpuOrderBreak_[index] != 0u;
             if (!startsBin) {
                 const Bin& previous = bins_.back();
-                VulkanIndirectGeometry previousGeometry{};
-                const bool previousResolved = assets.geometry(assets.owner,
-                    previous.geometry, previousGeometry);
                 startsBin = previous.pipeline != pipelineHandle ||
                     previous.material != materialHandle ||
-                    !previousResolved ||
-                    previousGeometry.vertexBuffer != geometry.vertexBuffer ||
-                    previousGeometry.indexBuffer != geometry.indexBuffer ||
-                    previousGeometry.indexFormat != geometry.indexFormat;
+                    binGeometry.vertexBuffer != geometry.vertexBuffer ||
+                    binGeometry.indexBuffer != geometry.indexBuffer ||
+                    binGeometry.indexFormat != geometry.indexFormat;
             }
             if (startsBin) {
+                binGeometry = geometry;
                 bins_.push_back({
                     .packetBegin = index,
                     .orderBegin = gpuOrderPosition_[index],
@@ -418,6 +469,27 @@ namespace Iridium {
         const VulkanIndirectAssetResolver& assets = inputs.assets;
 
         candidates_.resize(gpuOrder_.size());
+        // M7.10.8b: residentLodPrefix is the LOD0 geometry record's resident
+        // chain prefix walked up to min(configured maximum, the instance's
+        // content maximum), which equals the min of the cap and the prefix
+        // walked to the configured maximum. The chain is walked once per
+        // geometry record and plan.
+        if (lodEnabled())
+            lodPrefixByGeometry_.assign(geometryRecords.size(), InvalidGpuSceneIndex);
+        const auto residentPrefix = [&](const GpuScenePrimitiveRecord& primitive) {
+            uint32_t& full = lodPrefixByGeometry_[primitive.binding.y];
+            if (full == InvalidGpuSceneIndex) {
+                VulkanIndirectGeometry base{};
+                (void)assets.geometry(assets.owner, GeometryHandle{
+                    geometryRecords[primitive.binding.y].storage.x }, base);
+                full = residentLodChainPrefix(geometryRecords, primitive.binding.y,
+                    config_.lodMaximumLevel, base, assets);
+            }
+            const uint32_t instanceIndex = primitive.binding.x;
+            const uint32_t contentMaximumLod = instanceIndex < instanceRecords.size()
+                ? gpuSceneInstanceMaximumLod(instanceRecords[instanceIndex].state.z) : 0u;
+            return (std::min)(full, contentMaximumLod);
+        };
         for (uint32_t binIndex = 0; binIndex < bins_.size(); ++binIndex) {
             const Bin& bin = bins_[binIndex];
             for (uint32_t command = 0; command < bin.commandCount; ++command) {
@@ -434,13 +506,8 @@ namespace Iridium {
                     candidate.historySlot = history.slot;
                     candidate.historyTokenLow = history.tokenLow;
                     candidate.historyTokenHigh = history.tokenHigh;
-                    VulkanIndirectGeometry base{};
-                    (void)assets.geometry(assets.owner, GeometryHandle{
-                        geometryRecords[primitiveRecords[candidate.primitiveIndex].
-                            binding.y].storage.x }, base);
-                    candidate.maximumLod = residentLodPrefix(geometryRecords,
-                        instanceRecords, primitiveRecords[candidate.primitiveIndex],
-                        config_.lodMaximumLevel, base, assets);
+                    candidate.maximumLod = residentPrefix(
+                        primitiveRecords[candidate.primitiveIndex]);
                 }
             }
         }

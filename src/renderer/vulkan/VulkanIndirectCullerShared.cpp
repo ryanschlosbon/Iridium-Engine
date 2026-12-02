@@ -247,11 +247,17 @@ namespace Iridium {
         const uint32_t instanceIndex = primitive.binding.x;
         const uint32_t contentMaximumLod = instanceIndex < instances.size()
             ? gpuSceneInstanceMaximumLod(instances[instanceIndex].state.z) : 0u;
-        const uint32_t effectiveMaximumLod =
-            (std::min)(maximumLevel, contentMaximumLod);
+        return residentLodChainPrefix(geometries, primitive.binding.y,
+            (std::min)(maximumLevel, contentMaximumLod), base, resolver);
+    }
+
+    uint32_t residentLodChainPrefix(std::span<const GpuSceneGeometryRecord> geometries,
+        uint32_t geometryIndex, uint32_t maximumLevel,
+        const VulkanIndirectGeometry& base,
+        const VulkanIndirectAssetResolver& resolver) {
         uint32_t maximumLod = 0u;
-        uint32_t current = primitive.binding.y;
-        for (uint32_t lod = 1u; lod <= effectiveMaximumLod; ++lod) {
+        uint32_t current = geometryIndex;
+        for (uint32_t lod = 1u; lod <= maximumLevel; ++lod) {
             const uint32_t next = geometries[current].state.z;
             if (next >= geometries.size()) break;
             const GpuSceneGeometryRecord& child = geometries[next];

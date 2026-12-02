@@ -228,6 +228,9 @@ namespace Iridium {
         std::vector<uint8_t> gpuOrderBreak_;
         std::vector<GpuSceneIndirectCandidate> candidates_;
         std::vector<uint8_t> seenHistory_;
+        // M7.10.8b: per geometry record, its resident LOD chain prefix this
+        // plan (InvalidGpuSceneIndex until walked).
+        std::vector<uint32_t> lodPrefixByGeometry_;
         std::vector<DepthPyramidDeviceQuery> occlusionQueries_;
         // This frame's plan, consumed by recordCompaction.
         GpuSceneCapacityRequirements published_{};

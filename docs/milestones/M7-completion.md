@@ -1142,6 +1142,49 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     2026-12-02 the quiet check refused: Chrome was using about 20% of the GPU.
   - **Next:** the plan itself is the G-buffer CPU cost. See M7.10.8b.
 
+- **2026-12-02 — M7.10.8b: opaque plan cost halved (refactor tier).**
+  - **Attribution:** diagnostic-only scopes inside `plan`/`buildBins` (not committed),
+    F3-stress at about 29k primitives: indirect record plan 0.39 ms, bins 0.42, candidates
+    0.07 (1.49 with GPU LOD on F7-lod), CPU-visible expectations 0.19, order 0.05, upload
+    0.02. Each pass is a latency-bound gather over scattered primitive records.
+  - **Changes:**
+    - `plan` no longer materializes the record plan's commands. The main view's commands
+      are compacted on the GPU from the candidates, and only the wireframe uploads plan
+      commands. The plan's checks are now two shared functions,
+      `gpuSceneIndirectQueueFallback` and `gpuSceneIndirectEntryValid`;
+      `buildGpuSceneIndirectPlan` uses them, and the opaque culler runs them as a
+      validation pre-pass with the same verdict.
+    - `buildBins` reuses each asset-resolver result until the handle changes, and
+      compares a new primitive with the payload its bin started with instead of
+      re-resolving the bin's geometry for every primitive. The resolvers are pure within
+      a plan.
+    - With GPU LOD, the resident LOD chain is walked once per geometry record and plan
+      (`residentLodChainPrefix`), then capped per instance. `residentLodPrefix` is that
+      prefix with the cap lowered to the instance's content maximum, so
+      `min(chain prefix, cap)` is exact.
+    - Rejected: folding the entry checks into the bin loop. Its exact fallback ordering
+      needs a tail scan, and the merged loop measured 1.04 ms against 0.18 + 0.21 for
+      the two passes.
+  - **Diagnostic CPU (single 300-frame profiled runs, M7.10.7 build → this; not a
+    timing claim):** `cpu.render.record.gbuffer` F3-stress 1.66 → 0.85 ms (plan 0.77),
+    F7-hiz 0.43 → 0.24, F7-lod 3.45 → 1.68, owner-scale fixtures unchanged
+    (0.02–0.06).
+  - **Evidence:**
+    - Release passes 120/120 tests. `GpuSceneIndirectTests` checks that the split checks
+      reproduce every plan verdict, including an invalid record.
+      `VulkanIndirectCullerTests` gains an opaque LOD-prefix case with lowered instance
+      caps, and resolver-failure / invalid-entry ordering cases that encode the previous
+      outcome;
+    - indirect stream digest (`m7c-1080d`, extended routes) identical to
+      `m7c-1080b-base` (the M7.10.7 build) on all nine fixtures;
+    - frozen set `m7c-1080d` (sync validation) against `m7c-1061b`: 0 failures; owner
+      cases 0 failures; TAA composition set 88/88 identical;
+    - every profiler counter identical on every frame (F1, F3, F5, F7-hiz, F7-lod).
+  - **Pending:** timing (folded into the M7.10.7 + 8 + 8b pair).
+  - Remaining plan cost: GPU-LOD history lookups (about 0.8 ms on F7-lod, an
+    experimental route), and the gathers themselves. Reusing bins and candidates across
+    frames by membership revision is the next step if a workload needs it.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
