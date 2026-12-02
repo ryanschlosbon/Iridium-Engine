@@ -1138,8 +1138,8 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       F1-all, F3-stress, F5-hetero, F7-hiz and F7-lod. Every counter is identical on
       every frame (only `task.frame.start_latency_us` differs). This includes
       `draw.recorded.opaque`, `triangle.submitted` and `opaque.indirect.command_count`.
-  - **Pending:** the matched timing pair (M7.10.7 + M7.10.8 against `0dfcd52`). On
-    2026-12-02 the quiet check refused: Chrome was using about 20% of the GPU.
+  - **Timing:** the first quiet check on 2026-12-02 refused, because Chrome was using about
+    20% of the GPU. Measured later with M7.10.8b (see below).
   - **Next:** the plan itself is the G-buffer CPU cost. See M7.10.8b.
 
 - **2026-12-02 — M7.10.8b: opaque plan cost halved (refactor tier).**
@@ -1180,7 +1180,22 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - frozen set `m7c-1080d` (sync validation) against `m7c-1061b`: 0 failures; owner
       cases 0 failures; TAA composition set 88/88 identical;
     - every profiler counter identical on every frame (F1, F3, F5, F7-hiz, F7-lod).
-  - **Pending:** timing (folded into the M7.10.7 + 8 + 8b pair).
+  - **Timing (M7.10.7 + 8 + 8b, refactor tier; quiet window 2026-12-02):** five-process
+    `Run-FeatureAdmission -RequireQuiet` (GPU idle, 0 busy processes), native 4K, 500 + 10,000
+    frames. A is `0dfcd52` (before M7.10.7, worktree `out/m7r/worktrees/m7c-1070-base`); B
+    is this build (`out/m9/timing/m7c-1080-pair`). Medians of run medians:
+
+    | Route | Non-wait CPU A → B (ms) | GPU A → B (ms) | Pairs favouring B (CPU) |
+    |---|---|---|---:|
+    | T-F7-stack | 2.224 → **1.832** (−0.392, −17.6%) | 1.797 → 1.795 | 5/5 |
+    | T-F5-hetero | 0.681 → 0.660 (−3.2%) | 0.795 → 0.798 | 5/5 |
+    | T-F1-all | 0.448 → 0.440 (−1.8%) | 0.858 → 0.859 | 4/5 |
+    | T-F6-probecap | 0.468 → 0.464 (−0.9%) | 1.162 → 1.163 | 5/5 |
+
+    - On T-F7-stack, `cpu.render.record.gbuffer` drops from 0.406 to 0.179 ms (−56%).
+    - GPU is unchanged (within ±0.33%). Steady allocations are 0 and committed memory is
+      identical. No present-bound mode was seen.
+    - Verdict: **M7.10.7, M7.10.8 and M7.10.8b accepted.**
   - Remaining plan cost: GPU-LOD history lookups (about 0.8 ms on F7-lod, an
     experimental route), and the gathers themselves. Reusing bins and candidates across
     frames by membership revision is the next step if a workload needs it.
