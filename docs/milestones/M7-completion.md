@@ -530,7 +530,7 @@ oversized-model cases (FRAME_BUDGET "Import, cooking, and publication").
   - read-only audits;
   - fixture and manifest authoring;
   - metric tooling (`Summarize-*` extensions);
-  - CPU kernel benchmarks (M7.10.9), as isolated targets;
+  - CPU kernel benchmarks (M7.10.11), as isolated targets;
   - the cooker child-product work (M7.9.1–2), after the lead fixes the schema;
   - the visibility resolve shader, once its ABI is frozen.
 - C: has about 153 GB free (2026-10-07). A lane worktree costs about 25 GB, so run at
@@ -1215,6 +1215,98 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - Remaining plan cost: GPU-LOD history lookups (about 0.8 ms on F7-lod, an
     experimental route), and the gathers themselves. Reusing bins and candidates across
     frames by membership revision is the next step if a workload needs it.
+- **2026-12-02 — M7.10.9: cluster assignment reprofiled; contended reservation removed
+  (refactor tier).**
+  - **Reprofile:** profiled 240-frame runs at native 4K; per-stage timestamps from
+    diagnostic-only ranges on each cluster pass (not committed).
+    - The cluster build on owner-scale scenes costs about 0.1 ms in total, spread evenly
+      across count, fill and finalize:
+      - PC3-point-r10: 0.093 ms;
+      - PC3-r40: 0.098 ms;
+      - T-F5-hetero (4 local lights): 0.104 ms;
+      - PC3-nolight: 0.029 ms (clear and scan only).
+    - With many lights, the count stage dominates:
+      - 512 lights (`--cluster-stress-lights`): 0.136 ms, count 0.089 ms.
+      - 2048 lights: 0.67 ms median and up to 2.9 ms on some frames; count 0.56 ms.
+        Fill visits the same clusters in 0.046 ms.
+    - The count range also holds the per-light bounds dispatch. There, every light
+      reserved its references with a compare-and-swap loop on one global counter. A
+      compare-and-swap cannot be aggregated across a warp the way `atomicAdd` is, so the
+      retries serialized with light count.
+    - Frame-level GPU spikes on these short routes (2–7 ms) inflate every pass in
+      proportion. That pattern is clock and power behaviour at low load, not a cluster
+      cost.
+  - **Changes (shaders only):**
+    - `cluster_light_bounds.comp` reserves once per subgroup:
+      - one compare-and-swap reserves the subgroup's total (`subgroupAdd`);
+      - each lane takes its exclusive prefix of that block;
+      - the counter still saturates at capacity + 1, and the crossing reservation still
+        raises the overflow.
+      - While the total fits, every reservation succeeds, as before. On overflow, count
+        and fill see the flag before they run, so which lanes succeeded then cannot
+        matter.
+      - It needs SPIR-V 1.3, like the cluster sort shaders (`--target-env=vulkan1.1` in
+        `cmake/IridiumShaders.cmake`).
+    - The count stage increments with one `atomicAdd` (`iridiumIncrementCount`). It was a
+      saturating compare-and-swap loop. `cluster_scan` already reads `min(count, limit)`,
+      and the per-cluster overflow is raised on the same condition.
+    - The reservation helper left the shared include. Every consumer shader that
+      includes it compiles to identical SPIR-V.
+  - **Diagnostic GPU (same executable, only the two SPIR-V modules swapped; profiled
+    240-frame runs):**
+
+    | Route | `gpu.lighting.cluster` before → after (ms) | Count stage before → after (ms) |
+    |---|---|---|
+    | 2048 lights | 0.666 → **0.142** (−79%) | 0.557 → 0.033 |
+    | 512 lights | 0.136 → **0.063** (−54%) | 0.090 → 0.016 |
+    | T-F5-hetero | 0.104 → 0.097 | 0.028 → 0.021 |
+    | PC3-point-r10 | 0.093 → 0.087 | 0.021 → 0.015 |
+
+    - After the change, 2048 lights cost count 0.033 + fill 0.046 + finalize 0.043 +
+      scan 0.009 ms.
+    - The 512-light product is now about a quarter of the M5 final measurement
+      (0.241 ms).
+  - **Evidence:**
+    - **Frozen set** `m7c-1090` (sync validation): 0 failures, all fixtures identical
+      to `m7c-1080d` except F4-woit. Its hash varies run to run on the baseline too; its
+      baseline images were pruned, so it was compared with a fresh `80182ee` capture
+      within the frozen `woit-order` envelope. Scene: max abs 0.031, rmse 0.00036.
+      Final: max abs 1, 0.046% of pixels changed. Pass.
+    - Owner cases 66/66 and the TAA composition set 88/88 identical.
+    - Sweeps V12-light-table (4096 lights, overflow) and V13-cluster-stress (512 lights)
+      pass with validation. Their captures and every cluster and light counter are
+      identical on every frame against `80182ee`.
+    - `ShaderAbiContractTests` (bounds-record and light-record ABI on the SPIR-V 1.3
+      module), `ClusteredLightingTests`, `VulkanPipelineContractTests` and
+      `ProductionGraphContractTests` pass.
+  - **Timing (refactor tier; quiet window 2026-12-02):** five-process
+    `Run-FeatureAdmission -RequireQuiet` (`out/m9/timing/m7c-1090-pair`), native 4K, 500 +
+    10,000 frames. A is `80182ee` (worktree `out/m7r/worktrees/m7c-1070-base`, restored to
+    its commit), and its SPIR-V differs from B only in the two cluster modules. Medians of
+    run medians:
+
+    | Route | `gpu.lighting.cluster` A → B (ms) | GPU frame A → B (ms) |
+    |---|---|---|
+    | T-F5-hetero | 0.1045 → **0.0969** (−7.2%) | mixed mode (see below) |
+    | T-F6-probecap | 0.0899 → **0.0843** (−6.3%) | mixed mode |
+    | T-PC3-point-r10 | 0.0829 → **0.0782** (−5.6%) | 2.3494 → 2.3446 (−0.20%, 4/5) |
+    | T-F1-all | 0.0236 → 0.0236 | 0.9307 → 0.9304 (2/5, neutral) |
+
+    - The cluster ranges do not overlap between A and B on any lit route.
+    - PC3 runs in a single mode, and its frame delta (−0.0048 ms) equals its cluster
+      delta.
+    - T-F5 and T-F6 mixed two time-clustered modes on both sides: a present-bound mode
+      (CPU frame about 2.7 ms) and a GPU-clock state worth about 0.08 ms on T-F5. Their
+      whole-frame deltas (−6.3% and −4.8% GPU) are mode imbalance and are not claimed.
+    - Non-wait CPU is neutral (within ±1.5%), steady allocations are 0, and every
+      retained counter is identical.
+    - Verdict: **M7.10.9 accepted.**
+  - **Not changed:**
+    - CPU light extraction and the fallback-candidate build scale with the light count
+      every frame, even with no light changes: 0.20 + 0.09 ms at 2048 lights, 0.04 +
+      0.04 ms at 512, about 0.003 ms on owner scenes. Revisit if a shipped scene carries
+      hundreds of lights.
+    - Finalize (per-cluster sort) is 0.024–0.043 ms and stays as is.
 
 ## Completion report
 

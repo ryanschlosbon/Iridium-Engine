@@ -4,8 +4,8 @@
 // M7.10.2: workgroup (light, chunk) counts every gl_NumWorkGroups.y-th
 // 64-cluster run of the light's AABB (grid-stride), so a large light spreads
 // over many workgroups. cluster_light_bounds evaluated the light and its
-// reservation; the per-cluster increments and their overflow checks are
-// unchanged.
+// reservation. M7.10.9: each increment is one atomicAdd (see
+// iridiumIncrementCount); the overflow checks are unchanged.
 layout(local_size_x = 64) in;
 
 void main() {
@@ -26,7 +26,7 @@ void main() {
         uint remainder = linear - z * plane;
         uint y = remainder / span.x;
         uint x = remainder - y * span.x;
-        iridiumSaturatingIncrementCount(iridiumClusterIndex(
+        iridiumIncrementCount(iridiumClusterIndex(
             minimum + uvec3(x, y, z)));
     }
 }
