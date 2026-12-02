@@ -1307,6 +1307,36 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       0.04 ms at 512, about 0.003 ms on owner scenes. Revisit if a shipped scene carries
       hundreds of lights.
     - Finalize (per-cluster sort) is 0.024–0.043 ms and stays as is.
+- **2026-12-02 — M7.10.10: R5c.4e re-recorded with current numbers (decision; no code).**
+  - **Cost now:** `cpu.render.classify` (parallel instance ranges) costs 0.13–0.16 ms
+    on the dense fixtures of about 29k primitives: F3-stress 0.164, F7-hiz 0.131,
+    F7-lod 0.162. Owner-scale scenes cost 0.004–0.005 ms (PC3, T-F5). The R5c.4e
+    estimate was about 0.23 ms on T-F7.
+  - **What still consumes the CPU visibility bytes:**
+    - forward-opaque packet emission, which is production: forward-opaque primitives
+      have no GPU culling, and the extractor emits only CPU-visible ones;
+    - the selection highlight queue (production);
+    - the probe direct-reference route (qualification);
+    - the opaque culler's expected bin counts. Those feed
+      `gpu_scene.visibility.oracle_commands` and `device_mismatched_bins`, the
+      always-on GPU/CPU self-check, plus `draw.recorded.opaque`,
+      `trianglesSubmitted` and `opaque.indirect.command_count` (M7.10.8).
+  - **GPU counter coverage:** `gpu_scene.visibility.device_commands` (read back at
+    slot retirement and attached to its profile frame) now gives the visible command
+    count from the device. Nothing on the device gives visible triangles, instance
+    statistics or forward-opaque visibility.
+  - **Decision (lead):** keep the classification whole.
+    - Restricting it to forward-opaque and selected primitives would save at most about
+      0.13 ms, only on the synthetic dense fixtures.
+    - It would remove the mismatch self-check and the CPU triangle counters from every
+      non-oracle run.
+    - Revisit when either the visibility-buffer path (M7.11) or GPU culling of
+      forward-opaque makes the CPU bytes a pure oracle input.
+  - **Cheaper-classification candidate (for M7.10.11 kernels):** skip the
+    per-primitive transform of an instance whose world bounds lie wholly inside the
+    frustum. This is exact only if every primitive's transformed bounds lie within the
+    instance's bounds, and if the fail-visible accounting still runs. It needs the
+    contract test before any timing.
 
 ## Completion report
 
