@@ -399,6 +399,18 @@ kernel benchmarks run as isolated subagent lanes.
 - Draw order is unchanged, so output is byte-identical.
 - Gate it on the H-stress and T-F7 CPU wins against the serial path, with a
   tiny-workload serial fallback.
+- **Rescoped 2026-12-02 (see the decision log):** recording is about 0.1 ms; the
+  culler's CPU plan is the cost. The telemetry pass was removed. Parallel recording is
+  deferred until a workload shows recording as the bottleneck.
+
+#### M7.10.8b — Opaque plan cost (refactor tier)
+
+- Profile `VulkanOpaqueIndirectCuller::plan`/`buildBins` (per-primitive asset
+  resolution through function pointers, candidate build, resident-LOD prefix) on
+  F3-stress and F7-lod.
+- Reduce what the evidence shows. Candidates: reuse bins and candidates while the
+  submission's membership revision and residency are unchanged; resolve assets once
+  per bin. Byte-identical captures, candidate host bytes (digest) and counters.
 
 #### M7.10.9 — Cluster assignment reprofile (tier per change)
 
@@ -1091,6 +1103,44 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - **Evidence retention:** superseded and identical capture sets and accepted timing runs
     were pruned to summaries (23.5 GB). Baselines kept: `m7c-1061b`, `m7c-1061b-owner`
     and `m7c-1070v-taa-base`.
+
+- **2026-12-02 — M7.10.8 rescoped: G-buffer telemetry pass removed; parallel recording
+  deferred (refactor tier; owner-approved rescope).**
+  - **Finding:** G-buffer recording is not dominated by command recording.
+    - On owner scenes `cpu.render.record.gbuffer` is 0.014–0.044 ms.
+    - The indirect path records one `vkCmdDrawIndexedIndirectCount` per bin (80 bins on
+      F3-stress). After the draws, a telemetry loop visited every GPU-scene command
+      (CPU-visibility check, two scattered record reads, an out-of-line call), even in
+      the editor with no profiler frame open.
+    - A new nested scope, `cpu.render.record.gbuffer.plan`, splits out the culler's CPU
+      plan. In single 120-frame profiled runs it is **1.29 of 1.37 ms** on F3-stress,
+      2.74 of 2.84 ms on F7-lod (GPU LOD) and 0.19 of 0.25 ms on F7-hiz. Command
+      recording itself is about 0.1 ms.
+    - Secondary-command-buffer recording therefore has almost nothing to parallelise.
+      It is deferred until a workload shows recording, not planning, as the cost (for
+      example M7.11 resolve passes or many views). The device-loss CPU trail stays
+      single-threaded until then.
+  - **What changed:**
+    - `VulkanOpaqueIndirectCuller::plan` already walks every bin command for the CPU
+      visibility expectations. It now also totals them, plus their base-geometry
+      triangles when `OpaqueIndirectInputs::collectCounters` is set
+      (`visibleTotals()`).
+    - `recordGBuffer` adds the totals once (`VulkanFrameTelemetry::recordDraws`) instead
+      of a per-command pass. The wireframe-indirect per-command loop runs only while
+      telemetry collects.
+    - New scope `cpu.render.record.gbuffer.plan` (nested; parent unchanged).
+  - **Evidence:**
+    - Release passes 120/120 tests;
+    - frozen set `m7c-1080` (sync validation) against `m7c-1061b`: 0 failures, zero
+      messages; owner cases `m7c-1080-owner` against `m7c-1061b-owner`: 0 failures;
+      TAA composition set 88/88 byte-identical against `m7c-1070v-taa-base`;
+    - counter identity: profiled 120-frame runs of the M7.10.7 build and this build on
+      F1-all, F3-stress, F5-hetero, F7-hiz and F7-lod. Every counter is identical on
+      every frame (only `task.frame.start_latency_us` differs). This includes
+      `draw.recorded.opaque`, `triangle.submitted` and `opaque.indirect.command_count`.
+  - **Pending:** the matched timing pair (M7.10.7 + M7.10.8 against `0dfcd52`). On
+    2026-12-02 the quiet check refused: Chrome was using about 20% of the GPU.
+  - **Next:** the plan itself is the G-buffer CPU cost. See M7.10.8b.
 
 ## Completion report
 

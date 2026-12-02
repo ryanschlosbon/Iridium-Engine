@@ -407,6 +407,7 @@ namespace Iridium {
 
     bool VulkanOpaqueIndirectCuller::plan(const OpaqueIndirectInputs& inputs,
         uint32_t frame) {
+        visibleTotals_ = {};
         if (!buildBins(inputs, false)) return false;
         const OpaqueSubmission& submission = *inputs.submission;
         const GpuSceneCapacityRequirements& published = inputs.scene.published;
@@ -502,6 +503,10 @@ namespace Iridium {
                 if (occlusionOracle != nullptr)
                     occlusionOracle->expectOpaqueVisibleCandidate(frame, packetIndex);
                 ++validation.expectedBinCounts[binIndex];
+                ++visibleTotals_.commands;
+                if (inputs.collectCounters)
+                    visibleTotals_.triangles += geometryRecords[
+                        primitiveRecords[gpuOrder_[packetIndex]].binding.y].draw.y / 3u;
                 if (occlusionOracle != nullptr) {
                     const auto& candidate = candidates_[packetIndex];
                     const auto& primitive = primitiveRecords[candidate.primitiveIndex];
