@@ -911,8 +911,9 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - **Diagnostic timing:** point shadows got cheaper (PC4-graze-ultra frame 7.98 → 7.62 ms;
     PC3-point-r10 3.77 → 3.61 ms). Spot shadows cost slightly more (PC3-spot-r10 frame
     +0.08 ms; graze-spot-ultra +0.23 ms).
-  - **Pending:** owner eye check; five-process admission (PC3-point-r10, PC3-spot-r10,
-    PC4-graze-ultra, T-F5-hetero); a new frozen baseline for F5 after admission. The new
+  - **Pending:** owner eye check (done 2026-12-02, see M7.10.6b); five-process admission
+    (PC3-point-r10, PC3-spot-r10, PC4-graze-ultra, T-F5-hetero; done 2026-12-01); a new
+    frozen baseline for F5 after admission. The new
     point/spot bias constants are not yet Project Settings, unlike the directional ones.
 
 - **2026-10-13 — M7.10.4b: named per-type lobe state replaces the unrolled arrays
@@ -1022,6 +1023,8 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       High and Ultra.
   - **Pending:** owner eye check; timing (folded into the M7.10.6 five-process admission,
     adding PC4-caliper-high).
+  - **Owner eye check (2026-12-02):** the two-car scene at High "looks good". With the
+    2026-12-01 admission below, M7.10.6 and 6b are **accepted**.
 
 - **2026-12-01 — Quiet-window timing: M7.10.D checkpoint cost and M7.10.6 + 6b admission.**
   - **Setup:** the owner kept the machine idle for an hour. Five-process
@@ -1337,6 +1340,47 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     frustum. This is exact only if every primitive's transformed bounds lie within the
     instance's bounds, and if the fail-visible accounting still runs. It needs the
     contract test before any timing.
+- **2026-12-02 — M7.10.11: DirectXMath and LTCG/PGO classified (decision; no code).**
+  - **Owner direction:** adopt DirectXMath only if the gain justifies a tedious
+    migration; adopt LTCG/PGO only if they improve compile times without affecting
+    runtime performance.
+  - **Where the CPU time is** (5-process medians from `m7c-1090-pair` and
+    `m7c-1080-pair`, Release, native 4K):
+    - Owner car scene (T-PC3-point-r10): non-wait CPU 0.59 ms; the CPU then waits
+      1.67 ms on the frame fence. The frame is GPU-bound. Math-heavy scopes are small:
+      `cpu.render.classify` about 0.005 ms, and `cpu.render.extract` 0.105 ms in all.
+    - Dense stress (T-F7-stack, about 29k primitives): non-wait CPU 1.83 ms. The largest
+      scopes are command recording (forward 0.475, G-buffer 0.179), the transparent
+      sort (0.293) and intervals (0.214), and extraction (0.198). Sorting, recording and
+      memory traffic are not 4-wide vector math. The scopes that are mostly vector math
+      (classify 0.107, previous transforms 0.116) total about 0.22 ms.
+  - **DirectXMath: rejected.**
+    - What it is: Microsoft's header-only SIMD math library (MIT; SSE/AVX/NEON).
+      Its `XMVECTOR`/`XMMATRIX` registers are opaque, so storage types
+      (`XMFLOAT3`, `XMFLOAT4X4`) must be loaded and stored at every boundary. GLM is used
+      across editor, extraction, renderer and tests. Adopting it means either
+      conversions at each boundary (which eat much of the gain) or a rewrite of the
+      math layer.
+    - Ceiling: a 4-wide array-of-structures kernel typically gives 1.3–2× over
+      compiler-scalarised GLM on box transforms and plane tests. That is about
+      0.05–0.11 ms on the synthetic stress fixtures and under 0.01 ms on owner
+      scenes, which are GPU-bound anyway.
+    - The larger win, if a real scene ever needs it, is a structure-of-arrays batch
+      kernel (8 boxes per AVX2 instruction). DirectXMath does not provide one, and it
+      is a single internal function either way.
+  - **GLM SIMD (`GLM_FORCE_INTRINSICS`): not pursued.** It makes `vec4`/`mat4` aligned
+    types. That risks the packed GPU-visible layouts the ABI contract tests guard, and
+    the 4-wide ceiling above does not justify it.
+  - **LTCG/PGO: not adopted (owner condition not met).** Both make Release builds
+    slower, not faster: whole-program code generation moves to link time, and PGO adds
+    an instrumented build plus training runs. Their benefit is runtime CPU speed,
+    typically 5–15% of non-wait CPU. That is about 0.03–0.09 ms on owner scenes, where
+    the CPU already waits on the GPU. Revisit if a shipped scene becomes CPU-bound, as a
+    separate shipping preset that leaves the development presets alone.
+  - **Still open in M7.10.11:** the AVX2 tier (`/arch:AVX2`; CPU math may change
+    rounding, so it needs capture comparison), the SoA classification kernel with the
+    containment shortcut (only if a real scene shows classify cost), the conditional
+    depth prepass, and async compute.
 
 ## Completion report
 
