@@ -79,6 +79,10 @@ namespace Iridium {
         editor_->setExposureStatus(mode, settings, std::move(diagnostic));
     }
 
+    void EditorHost::setEditorPreferences(const EditorPreferences& preferences) {
+        editor_->setPreferences(preferences);
+    }
+
     void EditorHost::setBloomStatus(const BloomSettings& active, std::string diagnostic) {
         editor_->setBloomStatus(active, std::move(diagnostic));
     }
@@ -381,6 +385,9 @@ namespace Iridium {
             ProjectReflectionProbeSettings probeSettings{};
             if (editor.consumeReflectionProbeSettings(probeSettings))
                 requests.probes = probeSettings;
+            EditorPreferences preferences{};
+            if (editor.consumePreferences(preferences))
+                requests.preferences = preferences;
             requests.requestedSceneExtent =
                 editor.requestedRenderExtent();
             requests.view = viewState(aspect, inputs.renderExtent,

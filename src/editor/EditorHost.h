@@ -128,6 +128,7 @@ namespace Iridium {
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,
             std::string diagnostic);
+        void setEditorPreferences(const EditorPreferences& preferences);
         void setDebugView(RenderDebugView view);
         // --open-asset-viewer: opens the ready model or material asset; throws
         // when it is not one.

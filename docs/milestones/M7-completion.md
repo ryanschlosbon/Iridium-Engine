@@ -1458,6 +1458,35 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     2. **M7.9.1b, child products:** per-primitive geometry/LOD keys and referenced
        texture children, as planned.
 
+- **2026-12-03 — Editor frame-rate limit (owner request; not a roadmap slice).**
+  - **Why:** the owner heard static in their IEMs while the engine ran. The static
+    changed pitch and loudness with camera movement, stopped when the window was
+    minimized, and did not happen in other games. The cause is GPU load noise from an
+    uncapped interactive frame rate: the default startup scene runs at about 2,050 FPS
+    (0.49 ms per frame, mailbox present).
+  - **Change:**
+    - New Edit > Preferences window with "Limit frame rate" (off by default) and
+      "Maximum FPS" (30–1000, default 144).
+    - Preferences are per machine, stored in the gitignored
+      `editor.preferences.json`. They are not Project Settings.
+    - `FrameRatePacer` sets a fixed cadence and restarts it after a stall of more than
+      one period. `Platform::PreciseWait` waits on a high-resolution waitable timer,
+      then yields for the last 1 ms.
+    - Only interactive runs load the preferences or limit the frame rate. Benchmark
+      and capture runs have no preferences path, so measurement routes are unchanged.
+  - **Verification:**
+    - New `EditorPreferencesTests`: round trip, default off, clamping, malformed file,
+      pacer cadence, stall restart and rate change.
+    - Debug: 121/121 tests pass.
+    - Engine runs with `--frame-limit`: unlimited 0.49 ms per frame; 144 FPS limit
+      7.07 ms average (141 FPS including startup frames); 60 FPS limit 16.85 ms.
+  - **Found on the way (not caused by this change):** in Release builds with MSVC
+    14.52.37025, `TransformSystemTests` crashes with an access violation and
+    `VirtualShadowMapTests` fails "camera-driven clips preserve world pages". Debug
+    passes. Both binaries predate this change, and neither links app, editor or
+    platform code. This needs its own investigation before any timing pair is built
+    with the new compiler.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

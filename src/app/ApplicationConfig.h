@@ -7,6 +7,7 @@
 #include <string_view>
 #include <optional>
 #include "core/types/AssetGuid.h"
+#include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
 #include "renderer/rhi/RenderBackendConfig.h"
@@ -51,6 +52,11 @@ namespace Iridium {
         // M9.8c: where the Project Settings window is persisted; empty for
         // benchmark and capture runs (nothing is loaded or saved).
         std::filesystem::path projectSettingsPath;
+        // Per-machine editor preferences (frame-rate limit) and where they
+        // persist; the path is empty for benchmark and capture runs, which
+        // never load preferences and never limit the frame rate.
+        EditorPreferences editorPreferences{};
+        std::filesystem::path editorPreferencesPath;
         // M9.2: anti-aliasing (--anti-aliasing none|taa). Product default TAA
         // since M9.7 admission; measurement tools pin none (M7R route).
         AntiAliasingMode antiAliasing = AntiAliasingMode::Taa;

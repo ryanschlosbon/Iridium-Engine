@@ -114,6 +114,11 @@ if(TARGET iridium_qualification)
             SOURCES core/ProjectSettingsFileTests.cpp
             LIBS iridium_qualification)
 
+    # Editor preferences file and the interactive frame-rate pacer.
+    iridium_add_test(EditorPreferencesTests
+            SOURCES core/EditorPreferencesTests.cpp
+            LIBS iridium_qualification)
+
     # R2.4 CLI contract: per-flag table written from the 6b000ad parser.
     iridium_add_test(ApplicationCliParityTests
             SOURCES core/ApplicationCliParityTests.cpp

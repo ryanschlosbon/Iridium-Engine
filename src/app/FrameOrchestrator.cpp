@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "app/AssetIntegration.h"
+#include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "core/EngineLog.h"
 #include "editor/EditorHost.h"
@@ -67,6 +68,7 @@ namespace Iridium {
         editorHost_.setBloomStatus(config_.bloom, {});
         editorHost_.setExposureStatus(config_.exposureMode,
             config_.autoExposureSettings.value_or(AutoExposureSettings{}), {});
+        editorHost_.setEditorPreferences(config_.editorPreferences);
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -104,6 +106,14 @@ namespace Iridium {
         };
 
         while (!glfwWindowShouldClose(window)) {
+            // Editor preference: hold the frame start to the limit (interactive
+            // runs only; measurement runs have no preferences path).
+            if (!config_.editorPreferencesPath.empty()) {
+                if (const auto start = frameRatePacer_.nextFrameStart(
+                        config_.editorPreferences.activeFrameRateLimit(),
+                        std::chrono::steady_clock::now()))
+                    frameRateWait_.until(*start);
+            }
             const bool isMeasuredFrame = applicationFrameCount >= config_.warmupFrameCount;
             if (isMeasuredFrame && !measurementStarted) {
                 measurementStart = std::chrono::steady_clock::now();
@@ -301,6 +311,11 @@ namespace Iridium {
             renderBackend->configureReflectionProbeCaptures(
                 probeSettings);
         }
+        if (requests.preferences && !config_.editorPreferencesPath.empty() &&
+            *requests.preferences != config_.editorPreferences) {
+            config_.editorPreferences = *requests.preferences;
+            preferencesChangedAt_ = std::chrono::steady_clock::now();
+        }
         // M9.8c: persist after the edits settle (switches apply at the frame end).
         if (!config_.projectSettingsPath.empty() &&
             (requests.output || requests.shadows || requests.probes))
@@ -308,6 +323,15 @@ namespace Iridium {
     }
 
     void FrameOrchestrator::flushProjectSettings(bool force) {
+        if (preferencesChangedAt_ && (force ||
+                std::chrono::steady_clock::now() - *preferencesChangedAt_ >=
+                    std::chrono::milliseconds(500))) {
+            preferencesChangedAt_.reset();
+            std::string diagnostic;
+            if (!saveEditorPreferences(config_.editorPreferencesPath,
+                    config_.editorPreferences, diagnostic))
+                std::cerr << "Editor preferences not saved: " << diagnostic << '\n';
+        }
         // At shutdown an interactive project without the file gets one, so the
         // project's settings are always on disk (and can be committed).
         const bool create = force && !config_.projectSettingsPath.empty() &&

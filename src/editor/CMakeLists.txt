@@ -29,6 +29,7 @@ add_library(iridium_editor STATIC
         panels/windows/AssetViewerPanel.cpp
         panels/windows/ConsolePanel.cpp
         panels/windows/MaterialDiagnosticsPanel.cpp
+        panels/windows/PreferencesPanel.cpp
         panels/windows/ProfilerPanel.cpp
         panels/windows/ProjectSettingsPanel.cpp
 )

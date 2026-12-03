@@ -99,6 +99,9 @@ public:
     [[nodiscard]] Iridium::RenderDebugView getDebugView() const;
     void drawColorValidationOverlay() const;
     [[nodiscard]] bool consumeOutputSettings(EditorOutputSettings& settings);
+    // Edit > Preferences: the edited preferences, once per edit.
+    [[nodiscard]] bool consumePreferences(Iridium::EditorPreferences& preferences);
+    void setPreferences(const Iridium::EditorPreferences& preferences);
     [[nodiscard]] int layeredInterfaceOverride() const noexcept { return uiState.layeredInterfaceOverride; }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
