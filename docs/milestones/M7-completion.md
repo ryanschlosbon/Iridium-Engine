@@ -1441,6 +1441,22 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       of the 2 s parent cost;
     - the parse cost needs its own item: a binary intermediate, or reuse of the parsed
       geometry when only settings change. It is measured first, then designed.
+  - **Parse cost measured** (temporary timing prints, reverted; one Alfa cook):
+    - `GltfModelImporter::parse` writes every vertex as a JSON object
+      (`serializeWorkingVertex`) and dumps the whole intermediate as text: 95.6 MB.
+    - Building the intermediate, including fastgltf and the per-primitive fingerprint
+      dumps: 3.10 s. Dumping it to text: 0.60 s.
+    - Re-parsing that text at the start of `cook` (`Json::parse`): 3.57 s.
+    - About 4–5 s of every cook, warm or cold, is the JSON round trip of vertex and
+      index data.
+  - **M7.9.1 order (lead):**
+    1. **M7.9.1a, binary parsed intermediate (refactor tier).** Vertices and indices
+       travel as binary blocks beside a small JSON document. Cook keys, the parent
+       artifact bytes and the subasset structural fingerprints stay identical. The
+       fingerprint keeps hashing today's text form until a deliberate fingerprint
+       version changes it.
+    2. **M7.9.1b, child products:** per-primitive geometry/LOD keys and referenced
+       texture children, as planned.
 
 ## Completion report
 
