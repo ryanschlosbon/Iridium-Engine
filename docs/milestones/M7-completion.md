@@ -1381,6 +1381,66 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     rounding, so it needs capture comparison), the SoA classification kernel with the
     containment shortcut (only if a real scene shows classify cost), the conditional
     depth prepass, and async compute.
+- **2026-12-03 — M7.9.0: recook re-measured (no behaviour change).**
+  - **Setup:**
+    - The Alfa (76 PNG textures, 174 primitives) was copied to a scratch root outside
+      the repository and deleted afterwards. The metadata is the `alfa-lod` fixture's
+      (importer 8, settings schema 2, LODs on).
+    - Each case is one `IridiumCookAsset` process (Release, MSVC 14.52) against one
+      dedicated DDC that started empty. Cases ran in order 0–6, each on the DDC state
+      the previous cases left.
+    - The machine was in use, so wall times are indicative. Hit and build counts and
+      bytes are exact.
+    - Evidence: `out/m7r/evidence/m7c-790/recook.json` plus per-case progress logs.
+  - **Results:**
+
+    | Case | Wall (s) | Parent | Textures built / hit | Parent bytes |
+    |---|---:|---|---|---:|
+    | 0 cold | 39.2 | built | 76 / 0 (25.7 s) | 78,138,351 |
+    | 1 unchanged | 1.2 | hit (receipt) | — | same |
+    | 2 geometry setting (`lod_transactional_topology` off) | 14.2 | built | **0 / 76** | 68,106,223 |
+    | 3 material only (roughness override on `materials/0`) | 12.6 | built | 0 / 76 | 78,138,351 |
+    | 4 one primitive (one UV of one vertex) | 12.3 | built | 0 / 76 | 78,138,351 |
+    | 5 one texture (one PNG's bytes) | 13.0 | built | 1 / 75 | 78,138,351 |
+    | 6 unchanged after restoring 4 and 5 | 4.3 | hit (source parse) | — | same |
+
+  - **The assumed defect does not reproduce.** A geometry-only setting no longer
+    misses any texture: embedded texture-view keys hash only the image bytes, the
+    texture settings, the codec identity and the target (`embeddedTextureCookKey`).
+    The 2026-09-01 result (76 misses, 457 s) came from a dedicated benchmark DDC that
+    did not hold those views; that DDC was later pruned, so the exact cause cannot be
+    recovered. Cold texture work is now 25.7 s, on the parallel task system.
+  - **Where a warm edit's ~12–14 s goes** (stage spans from progress lines; cases 2–5):
+    - source parse to the JSON intermediate (`prepare`): 3.1–3.7 s;
+    - re-parsing that JSON intermediate at the start of `GltfModelImporter::cook`
+      (the `importer` stage): 2.7–3.4 s;
+    - all-primitive geometry 0.45–0.6 s and LOD generation 3.1–3.6 s, even for
+      material-only and one-texture edits;
+    - reading 76 cached texture views: 0.3 s;
+    - model sections 0.4–0.5 s, parent serialization 0.9 s, and the parent DDC store
+      (78 MB, textures embedded) about 1.1 s.
+  - **Real defects measured:**
+    - material-only and one-texture edits recook every primitive's geometry and LODs
+      (about 4 s). This breaks the plan invariant that material-only edits never recook
+      geometry;
+    - one primitive edit regenerates the LODs of all 174 primitives;
+    - every edit rewrites the 78 MB parent, which embeds about 50 MB of texture
+      payloads that did not change;
+    - about 6 s of every edit is parsing: source to a JSON intermediate, then that JSON
+      again. Child keys alone do not remove it;
+    - there is one receipt per settings identity, so after an edit to the source is
+      reverted, the next cook reparses the source (4.3 s) before it hits the cached
+      parent.
+  - **Superseded edits:** `AssetReimportScheduler` already cancels the active
+    preparation and publishes only the newest serial. Cancellation latency needs the
+    M7.9.2 telemetry and is measured there.
+  - **Consequences for M7.9.1 (lead):**
+    - per-primitive geometry/LOD child keys remove about 4 s from material-only and
+      one-texture edits, and about 3 s from a one-primitive edit;
+    - a parent that references texture children instead of embedding them removes most
+      of the 2 s parent cost;
+    - the parse cost needs its own item: a binary intermediate, or reuse of the parsed
+      geometry when only settings change. It is measured first, then designed.
 
 ## Completion report
 
