@@ -4,6 +4,7 @@
 #include "assets/cooker/CookedArtifact.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/GltfModelImporter.h"
+#include "assets/model/GltfParsedIntermediate.h"
 #include "assets/model/ModelProduct.h"
 #include "assets/model/ModelRuntimeProduct.h"
 #include "assets/model/MaterialPreviewCompileQueue.h"
@@ -31,6 +32,73 @@
 namespace {
 
     using namespace Iridium;
+
+    // M7.9.1a: tests that edit the parsed intermediate work on an expanded
+    // form with per-primitive "vertices" (schema 2 vertex objects) and
+    // "indices", packed back into the binary schema 3 container afterwards.
+    nlohmann::ordered_json intermediateVector(const float* values, int count) {
+        nlohmann::ordered_json array = nlohmann::ordered_json::array();
+        for (int index = 0; index < count; ++index) array.push_back(values[index]);
+        return array;
+    }
+
+    nlohmann::ordered_json expandIntermediate(std::span<const std::byte> bytes) {
+        const GltfParsedDocumentView view = decodeGltfParsedDocument(bytes);
+        nlohmann::ordered_json document = nlohmann::ordered_json::parse(view.json);
+        for (auto& primitive : document.at("primitives")) {
+            const auto& values = primitive.at("geometry");
+            const GltfGeometryRange range{
+                values[0].get<uint64_t>(), values[1].get<uint64_t>(),
+                values[2].get<uint64_t>(), values[3].get<uint64_t>() };
+            std::vector<GltfWorkingVertex> vertices;
+            std::vector<uint32_t> indices;
+            readGltfVertices(view.geometry, range, vertices);
+            readGltfIndices(view.geometry, range, indices);
+            nlohmann::ordered_json vertexJson = nlohmann::ordered_json::array();
+            for (const GltfWorkingVertex& vertex : vertices) {
+                vertexJson.push_back({
+                    { "color", intermediateVector(&vertex.color.x, 4) },
+                    { "normal", intermediateVector(&vertex.normal.x, 3) },
+                    { "position", intermediateVector(&vertex.pos.x, 3) },
+                    { "tangent", intermediateVector(&vertex.tangent.x, 4) },
+                    { "texcoord0", intermediateVector(&vertex.uv0.x, 2) },
+                    { "texcoord1", intermediateVector(&vertex.uv1.x, 2) },
+                });
+            }
+            primitive.erase("geometry");
+            primitive["vertices"] = std::move(vertexJson);
+            primitive["indices"] = indices;
+        }
+        return document;
+    }
+
+    std::vector<std::byte> packIntermediate(nlohmann::ordered_json document) {
+        GltfGeometryBlockWriter geometry;
+        const auto read = [](const nlohmann::ordered_json& value, float* out, int count) {
+            for (int index = 0; index < count; ++index) out[index] = value.at(index).get<float>();
+        };
+        for (auto& primitive : document.at("primitives")) {
+            std::vector<GltfWorkingVertex> vertices;
+            for (const auto& vertex : primitive.at("vertices")) {
+                GltfWorkingVertex& out = vertices.emplace_back();
+                read(vertex.at("color"), &out.color.x, 4);
+                read(vertex.at("normal"), &out.normal.x, 3);
+                read(vertex.at("position"), &out.pos.x, 3);
+                read(vertex.at("tangent"), &out.tangent.x, 4);
+                read(vertex.at("texcoord0"), &out.uv0.x, 2);
+                read(vertex.at("texcoord1"), &out.uv1.x, 2);
+            }
+            const std::vector<uint32_t> indices =
+                primitive.at("indices").get<std::vector<uint32_t>>();
+            const GltfGeometryRange range = geometry.append(vertices, indices);
+            primitive.erase("vertices");
+            primitive.erase("indices");
+            primitive["geometry"] = nlohmann::ordered_json::array({
+                range.vertexOffset, range.vertexCount, range.indexOffset, range.indexCount });
+        }
+        return encodeGltfParsedDocument(document.at("schema").get<uint32_t>(),
+            document.dump(), geometry.bytes());
+    }
 
     // M7R R5b.2: the DDC and the preview compiler run on the engine task
     // system (created in main; one exists at a time).
@@ -1109,26 +1177,12 @@ namespace {
         auto prepared = preparedFixture();
         CHECK(prepared && prepared->valid());
         nlohmann::ordered_json parsed =
-            nlohmann::ordered_json::parse(
-                reinterpret_cast<const char*>(
-                    prepared->source.documentBytes.data()),
-                reinterpret_cast<const char*>(
-                    prepared->source.documentBytes.data() +
-                    prepared->source.documentBytes.size()));
-        auto& primitive =
-            parsed.at("primitives").at(0);
+            expandIntermediate(prepared->source.documentBytes);
         auto& vertex =
-            primitive.at("vertices").at(0);
-        vertex["tangent"] =
-            vertex.at("normal");
+            parsed.at("primitives").at(0).at("vertices").at(0);
+        vertex["tangent"] = vertex.at("normal");
         vertex["tangent"].push_back(1.0f);
-        const std::string encoded = parsed.dump();
-        prepared->source.documentBytes.assign(
-            reinterpret_cast<const std::byte*>(
-                encoded.data()),
-            reinterpret_cast<const std::byte*>(
-                encoded.data() +
-                encoded.size()));
+        prepared->source.documentBytes = packIntermediate(parsed);
 
         const CookProduct product =
             prepared->importer->cook(
@@ -1388,10 +1442,7 @@ namespace {
         CHECK(!hasCookErrors(parsed.diagnostics));
 
         nlohmann::ordered_json intermediate =
-            nlohmann::ordered_json::parse(
-                reinterpret_cast<const char*>(parsed.documentBytes.data()),
-                reinterpret_cast<const char*>(parsed.documentBytes.data() +
-                    parsed.documentBytes.size()));
+            expandIntermediate(parsed.documentBytes);
         const std::array<std::array<float, 3>, 4> positions{
             std::array<float, 3>{ 0.0f, 0.0f, 0.0f },
             std::array<float, 3>{ 1.0f, 0.0f, 0.0f },
@@ -1420,12 +1471,8 @@ namespace {
             primitive["indices"] = closed;
         }
         const auto cookIntermediate = [&](nlohmann::ordered_json document) {
-            const std::string encoded = document.dump();
             ParsedSourceAsset source = parsed;
-            source.documentBytes.assign(
-                reinterpret_cast<const std::byte*>(encoded.data()),
-                reinterpret_cast<const std::byte*>(encoded.data() +
-                    encoded.size()));
+            source.documentBytes = packIntermediate(std::move(document));
             return importer.cook(source, settings, prepared->target,
                 prepared->context);
         };
@@ -1501,10 +1548,8 @@ namespace {
     bool testDisconnectedTransparentPrimitiveCookSplit() {
         auto prepared = preparedFixture();
         CHECK(prepared && prepared->valid());
-        nlohmann::ordered_json parsed = nlohmann::ordered_json::parse(
-            reinterpret_cast<const char*>(prepared->source.documentBytes.data()),
-            reinterpret_cast<const char*>(prepared->source.documentBytes.data() +
-                prepared->source.documentBytes.size()));
+        nlohmann::ordered_json parsed =
+            expandIntermediate(prepared->source.documentBytes);
         const auto transparentMaterial = std::ranges::find_if(
             parsed.at("materials"), [](const nlohmann::ordered_json& material) {
                 return material.at("coverage").get<uint32_t>() ==
@@ -1548,10 +1593,7 @@ namespace {
             });
         CHECK(metadata != prepared->context.subassets.end());
 
-        const std::string encoded = parsed.dump();
-        prepared->source.documentBytes.assign(
-            reinterpret_cast<const std::byte*>(encoded.data()),
-            reinterpret_cast<const std::byte*>(encoded.data() + encoded.size()));
+        prepared->source.documentBytes = packIntermediate(parsed);
         const CookProduct first = prepared->importer->cook(prepared->source,
             prepared->settings, prepared->target, prepared->context);
         const CookProduct second = prepared->importer->cook(prepared->source,

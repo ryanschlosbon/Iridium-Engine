@@ -1526,6 +1526,60 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       final 0.04% and scene 0.90% of pixels changed.
     - Validation is clean. The owner-case and TAA capture sets were not rerun.
 
+- **2026-12-03 — M7.9.1a: binary parsed intermediate (refactor tier).**
+  - **Change:**
+    - `GltfModelImporter` parse to cook now passes vertex and index arrays as raw
+      binary blocks next to a small JSON document. The new parsed schema is 3, in
+      `src/assets/model/GltfParsedIntermediate.{h,cpp}`: an `IGPI` container with a
+      JSON section and an 8-byte-aligned geometry block. Each primitive records
+      `geometry: [vertexOffset, vertexCount, indexOffset, indexCount]`.
+    - Schema 2 wrote one JSON object per vertex.
+    - The primitive structural fingerprint still hashes the schema 2 record text. It
+      is now written directly, using nlohmann's own float formatter, instead of
+      building and dumping a JSON tree.
+    - Cook keys, importer versions and product bytes are unchanged.
+    - `GltfModelImporter.cpp` goes from 3,550 to 3,471 lines. It was already over
+      the 2,500-line limit before this change; it is a split candidate in M7.9.1b.
+  - **Tests:**
+    - New `GltfParsedIntermediateTests`: the fingerprint text matches the schema 2
+      `ordered_json` dump over 200 random records, including −0, denormals,
+      extremes, ±inf/NaN (written as `null`) and escaped hash strings. Also the
+      container round trip and rejection of truncated, out-of-range and non-finite
+      input.
+    - `GltfModelImporterTests` edit the intermediate through test-side
+      expand/pack helpers.
+    - Release and Debug: 123/123.
+  - **Equivalence (refactor tier):**
+    - Parse of all 43 local glTF models (D: library and repo fixtures): every one of
+      the 1,671 discovered subassets (fingerprints), dependencies and diagnostics is
+      identical between A (pre-change) and B.
+    - Cold cook of the 9 frozen-set models: cook key and artifact hash are identical
+      A vs B.
+    - The Alfa edit-matrix cases have identical keys and hashes between A and B, both
+      built with MSVC 14.44. The M7.9.0 run's hashes differ: its cook tool was built
+      by the miscompiling 14.52 (same cook keys, different bytes).
+    - No editor `model-ddc` artifact was written by a 14.52-built tool; the only file
+      written in that window is the asset catalog database.
+  - **Effect (indicative; machine in use; no timing protocol):**
+    - The intermediate for the 43 models drops from 688 MB to 200 MB in total; Alfa
+      from 95.7 MB to 24.2 MB.
+    - Summed parse wall time: 24.4 s → 10.8 s.
+    - Alfa recook, M7.9.0 → now:
+
+      | Case | Before | After |
+      |---|---:|---:|
+      | Cold | 39.2 s | 34.9 s |
+      | Geometry setting | 14.2 s | 8.2 s |
+      | Material only | 12.6 s | 8.9 s |
+      | One primitive | 12.3 s | 9.0 s |
+      | One texture | 13.0 s | 8.9 s |
+      | Unchanged after restore | 4.3 s | 2.6 s |
+
+    - The cook-side intermediate parse (importer stage) fell from about 3 s to under
+      0.1 s, and `prepare` from about 3.4 s to about 1.3 s.
+    - Remaining warm-edit cost: whole-model geometry and LODs (about 4 s) and the
+      78 MB parent rewrite (about 2 s). Both are M7.9.1b.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

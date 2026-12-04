@@ -1,4 +1,5 @@
 #include "assets/model/GltfModelImporter.h"
+#include "assets/model/GltfParsedIntermediate.h"
 
 #include "assets/AssetSourceValidation.h"
 #include "assets/cooker/CookKey.h"
@@ -47,18 +48,13 @@ namespace Iridium {
 
         using Json = nlohmann::ordered_json;
 
-        constexpr uint32_t kParsedDocumentSchema = 2;
+        // M7.9.1a: schema 3 carries vertex and index arrays as binary blocks
+        // (GltfParsedIntermediate.h); schema 2 wrote one JSON object per vertex.
+        constexpr uint32_t kParsedDocumentSchema = 3;
         constexpr uint32_t kGlbMagic = 0x46546c67;
         constexpr uint32_t kGlbJsonChunk = 0x4e4f534a;
 
-        struct WorkingVertex {
-            glm::vec3 pos{ 0.0f };
-            glm::vec4 color{ 1.0f };
-            glm::vec3 normal{ 0.0f, 1.0f, 0.0f };
-            glm::vec2 uv0{ 0.0f };
-            glm::vec4 tangent{ 1.0f, 0.0f, 0.0f, 1.0f };
-            glm::vec2 uv1{ 0.0f };
-        };
+        using WorkingVertex = GltfWorkingVertex;
 
         bool usableDirection(
             const glm::vec3& value) {
@@ -709,51 +705,6 @@ namespace Iridium {
             }
         }
 
-        Json vec2Json(const glm::vec2& value) {
-            return Json::array({ value.x, value.y });
-        }
-
-        Json vec3Json(const glm::vec3& value) {
-            return Json::array({ value.x, value.y, value.z });
-        }
-
-        Json vec4Json(const glm::vec4& value) {
-            return Json::array({ value.x, value.y, value.z, value.w });
-        }
-
-        template <typename Vector>
-        Vector jsonVector(const Json& value);
-
-        template <>
-        glm::vec2 jsonVector<glm::vec2>(const Json& value) {
-            if (!value.is_array() || value.size() != 2) {
-                throw std::runtime_error("Expected a float2 array.");
-            }
-            return { value[0].get<float>(), value[1].get<float>() };
-        }
-
-        template <>
-        glm::vec3 jsonVector<glm::vec3>(const Json& value) {
-            if (!value.is_array() || value.size() != 3) {
-                throw std::runtime_error("Expected a float3 array.");
-            }
-            return {
-                value[0].get<float>(), value[1].get<float>(),
-                value[2].get<float>(),
-            };
-        }
-
-        template <>
-        glm::vec4 jsonVector<glm::vec4>(const Json& value) {
-            if (!value.is_array() || value.size() != 4) {
-                throw std::runtime_error("Expected a float4 array.");
-            }
-            return {
-                value[0].get<float>(), value[1].get<float>(),
-                value[2].get<float>(), value[3].get<float>(),
-            };
-        }
-
         bool finite(const WorkingVertex& vertex) {
             const auto finiteValue = [](float value) {
                 return std::isfinite(value);
@@ -900,32 +851,6 @@ namespace Iridium {
                 throw std::runtime_error("Parsed material coverage is invalid.");
             }
             return static_cast<ModelCoverage>(value);
-        }
-
-        Json serializeWorkingVertex(const WorkingVertex& vertex) {
-            return {
-                { "color", vec4Json(vertex.color) },
-                { "normal", vec3Json(vertex.normal) },
-                { "position", vec3Json(vertex.pos) },
-                { "tangent", vec4Json(vertex.tangent) },
-                { "texcoord0", vec2Json(vertex.uv0) },
-                { "texcoord1", vec2Json(vertex.uv1) },
-            };
-        }
-
-        WorkingVertex readWorkingVertex(const Json& value) {
-            WorkingVertex result;
-            result.pos = jsonVector<glm::vec3>(value.at("position"));
-            result.color = jsonVector<glm::vec4>(value.at("color"));
-            result.normal = jsonVector<glm::vec3>(value.at("normal"));
-            result.uv0 = jsonVector<glm::vec2>(value.at("texcoord0"));
-            result.tangent = jsonVector<glm::vec4>(value.at("tangent"));
-            result.uv1 = jsonVector<glm::vec2>(value.at("texcoord1"));
-            if (!finite(result)) {
-                throw std::runtime_error(
-                    "Parsed vertex contains a non-finite value.");
-            }
-            return result;
         }
 
         ModelCoverage sourceCoverage(SourceAlphaMode value) {
@@ -2185,6 +2110,7 @@ namespace Iridium {
                 { "primitives", Json::array() },
                 { "schema", kParsedDocumentSchema },
             };
+            GltfGeometryBlockWriter geometryBlock;
             // Retain only the material ingestion inputs, not geometry or buffers.
             Json materialSource = { {"asset", {{"version", "2.0"}}} };
             for (const char* key : {"materials", "textures", "images", "samplers",
@@ -2434,42 +2360,34 @@ namespace Iridium {
                                 indices.push_back(value);
                             });
 
-                        Json vertexJson = Json::array();
-                        for (const WorkingVertex& vertex : vertices) {
-                            if ((vertexJson.size() &
-                                    0xfffu) == 0) {
-                                cancelled();
-                            }
-                            vertexJson.push_back(serializeWorkingVertex(vertex));
-                        }
+                        const int64_t materialIndexValue = primitive.materialIndex
+                            ? static_cast<int64_t>(*primitive.materialIndex) : -1;
+                        // The structural fingerprint hashes the schema 2 record
+                        // text (vertices included), written directly.
+                        const std::string fingerprintText =
+                            gltfPrimitiveFingerprintText(attributeMask, indices,
+                                static_cast<uint32_t>(primitive.type),
+                                transformJson.dump(), vertices,
+                                Json(materialIndexValue < 0
+                                    ? std::string("default")
+                                    : compiled.materials.at(
+                                        static_cast<size_t>(materialIndexValue))
+                                        .material->contentHash).dump());
+                        cancelled();
+                        const GltfGeometryRange geometry =
+                            geometryBlock.append(vertices, indices);
                         Json primitiveRecord{
                             { "attribute_mask", attributeMask },
-                            { "indices", indices },
-                            { "material_index", primitive.materialIndex
-                                ? Json(*primitive.materialIndex) : Json(-1) },
+                            { "geometry", Json::array({ geometry.vertexOffset,
+                                geometry.vertexCount, geometry.indexOffset,
+                                geometry.indexCount }) },
+                            { "material_index", materialIndexValue },
                             { "source_mesh", meshIndex },
                             { "source_node", nodeIndex },
                             { "source_primitive", primitiveIndex },
                             { "topology", static_cast<uint32_t>(primitive.type) },
                             { "transform", transformJson },
-                            { "vertices", std::move(vertexJson) },
                         };
-                        Json fingerprintRecord = primitiveRecord;
-                        fingerprintRecord.erase("source_mesh");
-                        fingerprintRecord.erase("source_node");
-                        fingerprintRecord.erase("source_primitive");
-                        const int64_t fingerprintMaterialIndex =
-                            primitiveRecord.at("material_index").get<int64_t>();
-                        fingerprintRecord["material_content_hash"] =
-                            fingerprintMaterialIndex < 0
-                            ? "default"
-                            : compiled.materials.at(
-                                static_cast<size_t>(
-                                    fingerprintMaterialIndex))
-                                .material->contentHash;
-                        fingerprintRecord.erase("material_index");
-                        const std::string fingerprintText =
-                            fingerprintRecord.dump();
                         result.discoveredSubassets.push_back({
                             .assetType = "iridium.model-primitive",
                             .sourceKey =
@@ -2500,9 +2418,8 @@ namespace Iridium {
             }
             const std::string text = parsed.dump();
             cancelled();
-            result.documentBytes.assign(
-                reinterpret_cast<const std::byte*>(text.data()),
-                reinterpret_cast<const std::byte*>(text.data() + text.size()));
+            result.documentBytes = encodeGltfParsedDocument(
+                kParsedDocumentSchema, text, geometryBlock.bytes());
             std::sort(result.dependencies.begin(), result.dependencies.end());
             std::sort(result.discoveredSubassets.begin(),
                 result.discoveredSubassets.end(),
@@ -2551,11 +2468,11 @@ namespace Iridium {
 
         try {
             cancelled();
-            Json parsed = Json::parse(
-                reinterpret_cast<const char*>(source.documentBytes.data()),
-                reinterpret_cast<const char*>(source.documentBytes.data() +
-                    source.documentBytes.size()));
-            if (parsed.at("schema").get<uint32_t>() !=
+            const GltfParsedDocumentView document =
+                decodeGltfParsedDocument(source.documentBytes);
+            Json parsed = Json::parse(document.json);
+            if (document.schema != kParsedDocumentSchema ||
+                parsed.at("schema").get<uint32_t>() !=
                 kParsedDocumentSchema) {
                 throw std::runtime_error(
                     "Parsed glTF intermediate schema is unsupported.");
@@ -3005,16 +2922,20 @@ namespace Iridium {
                 const glm::mat3 normalTransform =
                     glm::transpose(glm::inverse(linear));
 
-                std::vector<WorkingVertex> vertices;
-                for (const Json& vertex : raw.at("vertices")) {
-                    if ((vertices.size() &
-                            0xfffu) == 0) {
-                        cancelled();
-                    }
-                    vertices.push_back(readWorkingVertex(vertex));
+                const Json& geometryValues = raw.at("geometry");
+                if (!geometryValues.is_array() || geometryValues.size() != 4) {
+                    throw std::runtime_error(
+                        "Parsed primitive geometry range is invalid.");
                 }
-                std::vector<uint32_t> sourceIndices =
-                    raw.at("indices").get<std::vector<uint32_t>>();
+                const GltfGeometryRange geometryRange{
+                    geometryValues[0].get<uint64_t>(), geometryValues[1].get<uint64_t>(),
+                    geometryValues[2].get<uint64_t>(), geometryValues[3].get<uint64_t>(),
+                };
+                std::vector<WorkingVertex> vertices;
+                readGltfVertices(document.geometry, geometryRange, vertices);
+                std::vector<uint32_t> sourceIndices;
+                readGltfIndices(document.geometry, geometryRange, sourceIndices);
+                cancelled();
                 const auto sourceTopology = static_cast<fastgltf::PrimitiveType>(
                     raw.at("topology").get<uint32_t>());
                 std::vector<uint32_t> localIndices =
