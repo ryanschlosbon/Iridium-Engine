@@ -1487,6 +1487,45 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     platform code. This needs its own investigation before any timing pair is built
     with the new compiler.
 
+- **2026-12-03 — MSVC 14.52 miscompiles Iridium; toolset pinned to 14.44.**
+  - **Symptom:** in Release builds with MSVC 19.52.37029 (toolset 14.52.37025, from
+    the VS 18 update), `TransformSystemTests` crashes with an access violation and
+    `VirtualShadowMapTests` fails one check. Debug passes.
+  - **Cause (compiler bug):** a Release build with PDBs and a crash handler (scratch
+    only) put the fault in `FunctionTaskSet<Reference>::execute` for the
+    `TransformSystem::update` root loop.
+    - `TaskRange{begin, end}` arrives packed in one 64-bit register.
+    - The generated code uses that whole register as the array index on the first
+      iteration (`mov eax, [rcx+rbx*4]`), so `end` sits in the upper 32 bits and the
+      read lands at `base + (end << 32 | begin) * 4`. The faulting address matches.
+    - A 50-line reproduction outside the engine crashes with 14.52 and passes with
+      14.44. It is now `CompilerCodegenCanaryTests`.
+    - `VirtualShadowMapTests` passes with 14.44. It was not traced separately, so
+      treat it as the same bug class, not a proven one.
+  - **Exposure:** any `parallelFor` loop, and possibly other code, in Release
+    engines built with 14.52 since the VS update. Debug builds were not affected.
+  - **Decision (lead):** pin MSVC toolset 14.44 (19.44.35230), which is installed
+    side by side:
+    - `CMakePresets.json` `windows-base` sets toolset
+      `host=x64,version=14.44` with the external strategy, which Visual Studio applies.
+    - `tools/m7r/Enter-DevShell.ps1` reads the same pin and calls
+      `vcvars64 -vcvars_ver`.
+    - `cmake/IridiumCompilerSettings.cmake` stops configuration on MSVC 19.52.x
+      unless `IRIDIUM_ALLOW_KNOWN_BAD_MSVC=ON`, which is meant only for testing a
+      newer 14.52 build against the canary.
+    - The compiler of record for earlier evidence was 19.51.36256 (14.51), which is
+      no longer installed. Every A/B side is rebuilt with 14.44 anyway.
+    - When a fixed toolset ships, move the pin after the canary and the full Release
+      test suite pass with it.
+  - **Verification (14.44):** Release 122/122 and Debug 122/122. With 14.52 and the
+    override, the canary crashes inside the project build. Frozen set
+    `m7c-msvc1444` against `m7c-1090` (same rendering code, built with 14.51):
+    - 22 of 24 captures are byte-identical.
+    - `F4-woit` (`woit-order` tolerance class, whose bits vary from run to run) has
+      no retained `m7c-1090` images. Against `m7c-1061b` it is within the envelope:
+      final 0.04% and scene 0.90% of pixels changed.
+    - Validation is clean. The owner-case and TAA capture sets were not rerun.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

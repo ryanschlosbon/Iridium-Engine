@@ -2,6 +2,26 @@
 # added after this file is included.
 
 if(MSVC)
+    # MSVC 19.52 (toolset 14.52.37025, VS 18 update of 2026-12) miscompiles
+    # optimized code: a uint32_t loop index taken from a register-packed
+    # {uint32_t, uint32_t} argument is used without zero-extension on the first
+    # iteration (TaskRange loops; TransformSystemTests and VirtualShadowMapTests
+    # fail in Release, CompilerCodegenCanaryTests reproduces it). The presets and
+    # tools/m7r/Enter-DevShell.ps1 pin toolset 14.44. Override only to evaluate
+    # a newer 19.52 build against the canary test.
+    option(IRIDIUM_ALLOW_KNOWN_BAD_MSVC
+        "Configure with an MSVC version known to miscompile Iridium" OFF)
+    if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 19.52 AND
+            CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19.53 AND
+            NOT IRIDIUM_ALLOW_KNOWN_BAD_MSVC)
+        message(FATAL_ERROR
+            "MSVC ${CMAKE_CXX_COMPILER_VERSION} (toolset 14.52) miscompiles Iridium in "
+            "Release. Configure with toolset 14.44 (the CMake presets select it; "
+            "tools/m7r/Build.ps1 does too), deleting this build directory's "
+            "CMakeCache.txt and CMakeFiles first. To test a newer 14.52 build, set "
+            "IRIDIUM_ALLOW_KNOWN_BAD_MSVC=ON and run CompilerCodegenCanaryTests.")
+    endif()
+
     add_compile_options(
         $<$<COMPILE_LANGUAGE:CXX>:/EHsc>
     )

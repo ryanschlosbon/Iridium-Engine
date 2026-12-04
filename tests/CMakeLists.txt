@@ -161,6 +161,11 @@ if(TARGET iridium_qualification)
             NO_PCH)
 endif()
 
+# Compiler code-generation canary: crashes with MSVC 14.52 in Release (see
+# cmake/IridiumCompilerSettings.cmake). No engine libraries.
+iridium_add_test(CompilerCodegenCanaryTests
+        SOURCES core/CompilerCodegenCanaryTests.cpp)
+
 iridium_add_test(TransformSystemTests
         SOURCES ecs/TransformSystemTests.cpp
         LIBS iridium_scene iridium_tasks iridium_vendor_imgui)
