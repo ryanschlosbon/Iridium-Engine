@@ -31,6 +31,7 @@ add_library(iridium_assets STATIC
         material/CompiledMaterialProduct.cpp
         model/AssetModelPreparationService.cpp
         model/GltfModelImporter.cpp
+        model/GltfModelLodCache.cpp
         model/GltfParsedIntermediate.cpp
         model/ModelLodGenerator.cpp
         model/ModelProduct.cpp

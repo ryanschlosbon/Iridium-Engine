@@ -1,5 +1,6 @@
 #include "assets/model/GltfModelImporter.h"
 #include "assets/model/GltfParsedIntermediate.h"
+#include "assets/model/GltfModelLodCache.h"
 
 #include "assets/AssetSourceValidation.h"
 #include "assets/cooker/CookKey.h"
@@ -2440,7 +2441,6 @@ namespace Iridium {
         const CookTarget& target,
         const AssetCookContext& context,
         std::stop_token stopToken) const {
-        (void)target;
         CookProduct failed{
             .artifactType = "iridium.model",
             .artifactSchemaVersion = kCookedModelSchemaVersion,
@@ -3375,8 +3375,14 @@ namespace Iridium {
                 lodSettings.preventTopologyChangingMerges =
                     settings.values.value("lod_transactional_topology", false);
                 ModelLodGenerationStatistics lodStatistics;
+                // M7.9.1b: per-primitive LOD results are memoized in the DDC;
+                // the product bytes are identical with or without the cache.
+                std::optional<DerivedDataModelLodCache> lodCache;
+                if (context.derivedDataCache)
+                    lodCache.emplace(*context.derivedDataCache, target);
                 const size_t generatedChains = appendGeneratedModelLods(
-                    data, lodSettings, stopToken, &lodStatistics);
+                    data, lodSettings, stopToken, &lodStatistics,
+                    lodCache ? &*lodCache : nullptr);
                 addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Info,
                     "GLTF_LOD_CHAINS_GENERATED", "/lod_chains",
                     "Generated " + std::to_string(generatedChains) +
@@ -3439,7 +3445,11 @@ namespace Iridium {
                     std::to_string(lodStatistics.generatedLevelCount) +
                     " levels accepted.");
                 reportCookProgress(context, "geometry-lods", 1, 1,
-                    "Opaque LOD candidate generation complete");
+                    lodCache
+                        ? "Opaque LOD candidates complete (" +
+                            std::to_string(lodCache->hits()) + " reused, " +
+                            std::to_string(lodCache->misses()) + " generated)"
+                        : std::string("Opaque LOD candidate generation complete"));
             }
             reportCookProgress(context, "model-product", 0, 1,
                 "Serializing model sections");

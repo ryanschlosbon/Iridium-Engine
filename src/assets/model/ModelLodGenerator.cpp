@@ -1010,7 +1010,7 @@ namespace Iridium {
 
     size_t appendGeneratedModelLods(CookedModelProductData& product,
         const ModelLodGenerationSettings& settings, std::stop_token stopToken,
-        ModelLodGenerationStatistics* statistics) {
+        ModelLodGenerationStatistics* statistics, ModelLodLevelCache* cache) {
         ModelLodGenerationStatistics aggregate;
         checkCancellation(stopToken);
         const size_t baseCount = product.manifest.primitives.size();
@@ -1048,11 +1048,27 @@ namespace Iridium {
                 localIndices.push_back(static_cast<uint32_t>(index - base.firstVertex));
             }
             ModelLodGenerationStatistics primitiveStatistics;
-            const auto levels = generateModelLods(
-                std::span(product.vertices).subspan(
+            const std::span<const CookedModelVertex> baseVertices =
+                std::span<const CookedModelVertex>(product.vertices).subspan(
                     static_cast<size_t>(base.firstVertex),
-                    static_cast<size_t>(base.vertexCount)),
-                localIndices, settings, stopToken, &primitiveStatistics);
+                    static_cast<size_t>(base.vertexCount));
+            std::vector<GeneratedModelLod> levels;
+            std::string cacheKey;
+            std::optional<ModelLodLevelSet> cached;
+            if (cache) {
+                cacheKey = cache->key(base, baseVertices, localIndices, settings);
+                cached = cache->find(cacheKey, base);
+            }
+            if (cached) {
+                levels = std::move(cached->levels);
+                primitiveStatistics = cached->statistics;
+            }
+            else {
+                levels = generateModelLods(baseVertices, localIndices, settings,
+                    stopToken, &primitiveStatistics);
+                if (cache)
+                    cache->store(cacheKey, base, ModelLodLevelSet{ levels, primitiveStatistics });
+            }
             // Canonical totals were already counted for every base primitive.
             primitiveStatistics.canonicalPrimitiveCount = 0u;
             primitiveStatistics.canonicalTriangleCount = 0u;

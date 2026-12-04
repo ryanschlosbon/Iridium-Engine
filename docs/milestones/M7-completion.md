@@ -1580,6 +1580,90 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - Remaining warm-edit cost: whole-model geometry and LODs (about 4 s) and the
       78 MB parent rewrite (about 2 s). Both are M7.9.1b.
 
+- **2026-12-04 — M7.9.1b: per-primitive LOD results cached in the DDC (refactor tier).**
+  - **Scope decision (lead):** M7.9.1 is split.
+    - 1b caches only the LOD generation (the about 4 s stage). The parent product
+      keeps its format and bytes.
+    - The parent-manifest/child-artifact format (schema 8, texture views referenced
+      instead of embedded) moves to **M7.9.1c**, as a format change with its own
+      tier.
+    - The consumer map for 1c:
+      - runtime, hot reload, benchmarks, `tools/m7r`/`m9` scripts and test oracles
+        load a parent by file path;
+      - every one of them decodes it through `readCookedModelProduct`;
+      - nothing resolves another artifact by CookKey;
+      - the DDC has no eviction, and a cached parent counts as a hit even if a
+        child is missing.
+
+      So 1c needs a child resolver in that one decoder and a story for a missing
+      child, and `CloneCookedRevisionFixture` must copy children too.
+  - **Change:**
+    - `appendGeneratedModelLods` takes an optional `ModelLodLevelCache`.
+    - The importer passes `DerivedDataModelLodCache`
+      (`src/assets/model/GltfModelLodCache.{h,cpp}`) when the cook has a DDC.
+    - **Entries:** each primitive's entry is an `iridium.model-lod-levels` artifact
+      with one MLC1 section. It holds the generation statistics, then per level the
+      geometric error, vertices and local indices.
+    - **CookKey inputs:**
+      - primitive GUID;
+      - importer id `iridium.model-lod-generator`;
+      - `ModelLodGeneratorAbiVersion`;
+      - every `ModelLodGenerationSettings` field (a `static_assert` on the struct
+        size catches new fields);
+      - the sha256 of the LOD0 vertex bytes and the local index bytes;
+      - cook target;
+      - `model-lod-levels-v1`.
+    - **Validation on read:** GUID, type, schema, key and section, with exact
+      payload size and index range. A failed read regenerates; a failed store is
+      ignored. Generation cancels by throwing, so a partial result is never stored.
+    - **Diagnostics:** the statistics are stored with the levels, so the existing
+      `GLTF_LOD_CHAINS_GENERATED` info text is identical on a hit. The
+      `geometry-lods` progress detail now reports reused and generated counts. No new
+      diagnostics.
+  - **Tests:**
+    - New `GltfModelLodCacheTests`:
+      - no cache, a cold cache and a warm cache give identical products, statistics
+        and sections;
+      - a one-vertex edit gives exactly one miss;
+      - settings, target, GUID and index order all change the key;
+      - an entry is refused for a different primitive;
+      - truncated or corrupt entries regenerate;
+      - payload round trip and rejection.
+    - Release and Debug: 124/124.
+  - **Equivalence (refactor tier, tool A = 30e8946, both MSVC 14.44):**
+    - Cold cook of the 9 frozen-set models: cook keys and artifact hashes are
+      identical A vs B.
+    - The same 4 entries as at M7.9.1a differ from the stale recorded
+      `artifacts.json`.
+    - In the Alfa edit matrix, every case's cook key and artifact hash matches
+      M7.9.1a. This includes the cases built from cached LOD results (material
+      only, one primitive, one texture).
+  - **Effect (indicative; machine in use; no timing protocol):** Alfa, 113 opaque
+    primitives. The `geometry-lods` stage:
+
+    | Case | LOD results | M7.9.1a | Now | Cook wall time |
+    |---|---|---:|---:|---:|
+    | Geometry setting | 0 reused / 113 generated | 3.6 s | 3.5 s | 8.2 → 7.3 s |
+    | Material only | 113 / 0 | 3.9 s | 0.75 s | 8.9 → 4.4 s |
+    | One primitive | 112 / 1 | 3.9 s | 0.86 s | 9.0 → 4.6 s |
+    | One texture | 113 / 0 | 3.8 s | 0.74 s | 8.9 → 4.4 s |
+
+    - Cold cook went from 34.9 s to 26.4 s. LOD time is unchanged; the gap is load
+      noise.
+    - Cache size: 25.6 MB of LOD entries per settings identity for Alfa, next to its
+      78 MB parent.
+    - Remaining warm-edit cost (about 4.4 s):
+      - `prepare`/parse about 1.3 s;
+      - geometry 0.37 s;
+      - reading the cached LOD results 0.75 s;
+      - artifact serialization and the 78 MB parent store about 0.8 s, plus process
+        start and receipt work.
+
+      M7.9.1c targets the parent size. The parse-on-every-edit cost (reusing parsed
+      geometry when only settings change) is a separate later candidate.
+  - **Deferred:** `GltfModelImporter.cpp` is 3,481 lines, over the 2,500-line
+    limit. It is split in M7.9.1c, which moves the texture-view code anyway.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
