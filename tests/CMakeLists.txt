@@ -586,6 +586,10 @@ foreach(_asset_test IN ITEMS
             SOURCES assets/${_asset_test}.cpp
             LIBS iridium_assets)
 endforeach()
+if(WIN32)
+    # Test-only decode of BC7 products (M7.9.2c quality check).
+    target_link_libraries(TextureProductTests PRIVATE DirectXTex)
+endif()
 
 # Re-invokes itself as child processes to check cross-process cook determinism.
 iridium_add_test(AssetCookerTests

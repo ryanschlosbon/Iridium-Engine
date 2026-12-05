@@ -651,7 +651,7 @@ namespace {
             .assetGuid = guid(1'900'000'000'000ull, 11),
             .assetType = "iridium.texture",
             .importerId = "iridium.texture.directxtex",
-            .importerVersion = kDirectXTexCodecVersion,
+            .importerVersion = kTextureCodecVersion,
             .settingsSchemaVersion = 1,
             .settings = {
                 { "semantic", "color" },
@@ -670,7 +670,8 @@ namespace {
                 .qualityPolicy = "reference",
             }, "m3.3-texture-v1");
         CHECK(prepared.valid());
-        CHECK(prepared.resolvedDependencies.size() == 1);
+        // DirectXTex and bc7e (M7.9.2c).
+        CHECK(prepared.resolvedDependencies.size() == 2);
         CHECK(prepared.resolvedDependencies.front().type ==
             AssetDependencyType::Tool);
         CHECK(!prepared.resolvedDependencies.front().contentHash.empty());

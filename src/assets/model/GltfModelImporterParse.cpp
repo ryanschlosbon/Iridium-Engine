@@ -637,23 +637,22 @@ namespace Iridium {
                     "glTF model contains no scene to cook.");
             }
 
-            if (!asset.images.empty() &&
-                std::ranges::none_of(
-                    result.dependencies,
-                    [](const AssetDependency&
-                        dependency) {
-                        return dependency.type ==
-                                AssetDependencyType::Tool &&
-                            dependency.location ==
-                                kDirectXTexCodecId;
-                    })) {
+            // Texture views encode with DirectXTex and bc7e (M7.9.2c).
+            for (const auto& [toolId, toolHash] : {
+                    std::pair{ kDirectXTexCodecId, kDirectXTexCodecContentHash },
+                    std::pair{ kBc7eCodecId, kBc7eCodecContentHash } }) {
+                if (asset.images.empty() ||
+                    std::ranges::any_of(result.dependencies,
+                        [toolId](const AssetDependency& dependency) {
+                            return dependency.type == AssetDependencyType::Tool &&
+                                dependency.location == toolId;
+                        })) {
+                    continue;
+                }
                 result.dependencies.push_back({
-                    .type =
-                        AssetDependencyType::Tool,
-                    .location =
-                        kDirectXTexCodecId,
-                    .contentHash =
-                        kDirectXTexCodecContentHash,
+                    .type = AssetDependencyType::Tool,
+                    .location = toolId,
+                    .contentHash = toolHash,
                 });
             }
             for (size_t imageIndex = 0;

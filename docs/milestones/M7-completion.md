@@ -2136,11 +2136,95 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - Production BC7 work: about 11,500 → 140 CPU-s.
       - BC5 normals (2.5M blocks, DirectXTex), decode, mips and LODs
         remain. They are not yet measured separately.
-    - **Recommendation (owner decision pending):**
+    - **Recommendation:**
       - adopt bc7e: iteration = veryfast, production = veryslow;
       - avx2-i32x8, no fast-math, ISA in the codec identity;
       - ispc fetched as a pinned, hash-checked build tool;
       - measure BC5 next.
+    - **Owner decision (2026-12-05):** adopt bc7e with veryfast and veryslow
+      tiers (M7.9.2c).
+  - **Library adoption record (AGENTS.md), bc7e and ISPC:**
+    - **What:**
+      - bc7e.ispc (Binomial LLC, Rich Geldreich), a BC7 encoder written in
+        Intel's SPMD language ISPC. Each SIMD lane encodes its own 4×4 block
+        and searches modes, partitions, endpoints and p-bits at
+        profile-selected effort.
+      - The ISPC compiler (Intel, BSD-3) is a build tool only. It turns
+        `bc7e.ispc` into an object file and a C header, and nothing of it
+        ships.
+    - **Licenses:**
+      - bc7e.ispc is Apache-2.0. Any binary distribution must carry its
+        license text (and a NOTICE file if upstream adds one). There is no
+        third-party notices file yet; one is needed before packaging (M14).
+      - ISPC is BSD-3, used at build time only.
+    - **Why:** BC7 was about 95% of cold model-cook CPU. bc7e encodes 32×
+      faster than the editor's previous encoder at higher quality, and 83×
+      faster than the previous production encoder at higher quality (spike
+      above).
+    - **Pinning:**
+      - `cmake/IridiumDependencies.cmake` fetches the bc7enc_rdo archive at
+        b9438627 and ispc v1.32.0 by SHA-256.
+      - `src/assets/CMakeLists.txt` compiles for avx2-i32x8 with
+        `-O2 --opt=disable-assertions` and no fast-math.
+  - **M7.9.2c result (2026-12-05), bc7e BC7 encoder (feature tier for
+    content; no runtime cost change):**
+    - **Encoder:** `TextureBc7Encoder.{h,cpp}` (`iridium_bc7e`) is the only
+      code that touches bc7e.
+      - `encodeBc7BlockRows` turns floats into 8-bit (clamp to [0, 1], round
+        to nearest) and repeats edge pixels for partial blocks.
+      - It calls bc7e once per block row, so strips equal whole-mip bytes.
+      - CPUs without AVX2 or FMA fail the cook with a diagnostic instead of
+        crashing.
+    - **Routing:** `runTextureEncodeJob` sends BC7 views to bc7e (iteration
+      → veryfast, production → veryslow). BC4, BC5, BC6H and uncompressed
+      views stay on DirectXTex.
+    - **Identity:**
+      - `kTextureCodecVersion` 20261205 (renamed from
+        `kDirectXTexCodecVersion`).
+      - `kBc7eCodecId` and `kBc7eCodecContentHash` (SHA-256 of the pinned
+        source, ISPC version, target, flags and input conventions) are a
+        pinned tool in the texture and both glTF descriptors, and a `Tool`
+        dependency of texture and glTF parses that have images.
+      - BC7 manifests carry `codecId` = bc7e.
+    - **Tests:**
+      - New `TextureProductTests` "BC7 tiers decode close to the source": a
+        250×130 image with gradients and in-block two-color edges, decoded
+        by DirectXTex (test-only link) against the uncompressed preview
+        product. Iteration 42.5 dB, production 47.0 dB.
+      - The strip test now also covers production BC7.
+      - Dependency counts and one texture-thumbnail hash were updated
+        (expected: BC7 bytes changed).
+      - Debug and Release 126/126.
+    - **Frozen set:** re-cooked (`out/m7r/ddc/artifacts.json`). The four
+      textured car models have new keys. The image-free M5/M6 fixtures and
+      Belfast keep theirs.
+      - Cold-DDC Verify with the Release and with the Debug cook tool: all
+        9 identical, so Debug and Release encode the same bytes.
+    - **Captures** `m7c-792c` against the `m7c-791c3-a` image baseline:
+      - Untextured scenes (F4 cine8/ord2, F5) are identical, and woit is
+        within its envelope.
+      - Textured scenes change in under 1% of pixels, about 1.2/255 mean in
+        changed channels, max 28/255 (F6-probecap, where textures also
+        feed the captured probe).
+      - Same formats and sizes, so no VRAM or GPU-time change. No timing
+        pair is needed.
+      - Owner eye check pending (close-ups of the 930 stickers and
+        plastics, and the Alfa plastics, where the old mode-6-only path was
+        6–12 dB worse).
+    - **Cold cook times** (Release, busy machine):
+
+      | Model | Before (M7.9.2b) | After |
+      |---|---|---|
+      | Porsche 930 | 42.2 s (744 CPU-s) | 7.5–8.0 s (51 CPU-s) |
+      | Porsche 911 | 6.9 s | 3.9 s |
+      | Alfa | 5.0 s | 2.2 s |
+
+      - The 930's peak working set is 4.6 GB.
+      - Textures are now 5.5 of its 8 s, dominated by PNG decode and float
+        mip generation on a few cores. That is the next lever, not BC7.
+    - **One-time cost:** every existing editor DDC re-cooks every texture
+      on its next request (new keys), quickly now. Old entries stay
+      orphaned, because the DDC has no eviction.
 
 ## Completion report
 

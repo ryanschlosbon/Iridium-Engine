@@ -343,6 +343,7 @@ namespace Iridium {
                 { gltf_import::kFastgltfToolId,
                     gltf_import::kFastgltfToolContentHash },
                 { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+                { kBc7eCodecId, kBc7eCodecContentHash },
             },
         };
         static const ImporterDescriptor legacyDescriptor{
@@ -355,6 +356,7 @@ namespace Iridium {
                 { gltf_import::kFastgltfToolId,
                     gltf_import::kFastgltfToolContentHash },
                 { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+                { kBc7eCodecId, kBc7eCodecContentHash },
             },
         };
         return revision_ == GltfModelImporterRevision::LegacyLod0V7

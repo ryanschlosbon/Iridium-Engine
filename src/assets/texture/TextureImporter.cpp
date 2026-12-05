@@ -275,12 +275,6 @@ namespace Iridium {
             case TextureFormat::BC4_UNorm: return DXGI_FORMAT_BC4_UNORM;
             case TextureFormat::BC5_UNorm: return DXGI_FORMAT_BC5_UNORM;
             case TextureFormat::BC6H_UFloat: return DXGI_FORMAT_BC6H_UF16;
-            case TextureFormat::BC7_UNorm:
-            case TextureFormat::BC7_sRGB:
-                // BC7 UNORM and sRGB use identical block bits. Compressing the
-                // already encoded float values as UNORM avoids an implicit second
-                // transfer conversion; the runtime image view supplies sRGB decode.
-                return DXGI_FORMAT_BC7_UNORM;
             default:
                 return DXGI_FORMAT_UNKNOWN;
             }
@@ -324,15 +318,15 @@ namespace Iridium {
                     DirectX::TEX_THRESHOLD_DEFAULT,
                     encoded);
             }
-            DirectX::TEX_COMPRESS_FLAGS flags = DirectX::TEX_COMPRESS_DEFAULT;
-            if ((format == TextureFormat::BC7_UNorm ||
-                    format == TextureFormat::BC7_sRGB) &&
-                quality == TextureCompressionQuality::Iteration) {
-                flags = static_cast<DirectX::TEX_COMPRESS_FLAGS>(
-                    flags | DirectX::TEX_COMPRESS_BC7_QUICK);
+            (void)quality;
+            // BC7 goes through bc7e (runTextureEncodeJob), never DirectXTex.
+            if (format == TextureFormat::BC7_UNorm ||
+                format == TextureFormat::BC7_sRGB) {
+                return E_INVALIDARG;
             }
-            return DirectX::Compress(source, compressionFormat(format), flags,
-                DirectX::TEX_THRESHOLD_DEFAULT, encoded);
+            return DirectX::Compress(source, compressionFormat(format),
+                DirectX::TEX_COMPRESS_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT,
+                encoded);
         }
 #endif
 
@@ -341,7 +335,7 @@ namespace Iridium {
     const ImporterDescriptor& TextureImporter::descriptor() const noexcept {
         static const ImporterDescriptor value{
             .id = "iridium.texture.directxtex",
-            .implementationVersion = kDirectXTexCodecVersion,
+            .implementationVersion = kTextureCodecVersion,
             .currentSettingsSchemaVersion = 1,
             .assetTypes = { "iridium.texture" },
             .extensions = {
@@ -350,6 +344,7 @@ namespace Iridium {
             },
             .pinnedTools = {
                 { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+                { kBc7eCodecId, kBc7eCodecContentHash },
             },
         };
         return value;
@@ -511,6 +506,11 @@ namespace Iridium {
                 .location = kDirectXTexCodecId,
                 .contentHash =
                     kDirectXTexCodecContentHash,
+            });
+            result.dependencies.push_back({
+                .type = AssetDependencyType::Tool,
+                .location = kBc7eCodecId,
+                .contentHash = kBc7eCodecContentHash,
             });
         } catch (const std::exception& exception) {
             addError(result.diagnostics, "TEXTURE_SOURCE_CONVERT",
@@ -696,8 +696,10 @@ namespace Iridium {
                 .semantic = canonical.settings->semantic,
                 .quality = canonical.settings->quality,
                 .alphaMode = canonical.settings->alphaMode,
-                .codecId = kDirectXTexCodecId,
-                .codecVersion = kDirectXTexCodecVersion,
+                .codecId = format == TextureFormat::BC7_UNorm ||
+                        format == TextureFormat::BC7_sRGB
+                    ? kBc7eCodecId : kDirectXTexCodecId,
+                .codecVersion = kTextureCodecVersion,
             };
             uint64_t payloadSize = 0;
             for (const FloatRgbaImage& mip : mips) {
@@ -737,8 +739,8 @@ namespace Iridium {
 
     std::vector<TextureEncodeJob> textureEncodeJobs(
         const PreparedTextureEncode& prepared, bool splitMips) {
-        // About this many 4x4 blocks per strip job (~0.5 s of BC7 at the
-        // production quality on the reference CPU).
+        // About this many 4x4 blocks per strip job (about 20 ms of BC7 at
+        // iteration quality and 0.2 s at production on the reference CPU).
         constexpr uint64_t kEncodeStripBlocks = 16384;
         std::vector<TextureEncodeJob> jobs;
         const TextureFormat format = prepared.manifest.storageFormat;
@@ -752,11 +754,11 @@ namespace Iridium {
                 jobs.push_back({ .mip = mip });
                 continue;
             }
-            // The codec encodes every 4x4 block from its own pixels (no
-            // dithering or other cross-block state at TEX_COMPRESS_DEFAULT /
-            // BC7_QUICK), strips start on block rows, and the layout is
-            // block-row major, so the strips concatenate to the bytes of a
-            // whole-mip encode.
+            // The codecs encode every 4x4 block from its own pixels (no
+            // dithering or other cross-block state at TEX_COMPRESS_DEFAULT;
+            // bc7e is called once per block row either way), strips start on
+            // block rows, and the layout is block-row major, so the strips
+            // concatenate to the bytes of a whole-mip encode.
             const uint64_t rowsPerStrip =
                 (std::max<uint64_t>)(1u, kEncodeStripBlocks / blocksWide);
             for (uint64_t first = 0; first < blockRows; first += rowsPerStrip) {
@@ -798,6 +800,24 @@ namespace Iridium {
             offset += job.firstBlockRow * rowBytes;
             size = job.blockRows * rowBytes;
             (void)blocksWide;
+        }
+        if (offset + size > prepared.payload.size()) {
+            throw std::runtime_error("Texture encode job exceeds its payload.");
+        }
+        if (format == TextureFormat::BC7_UNorm ||
+            format == TextureFormat::BC7_sRGB) {
+            // BC7 UNORM and sRGB use identical block bits. The float values are
+            // already the encoded view values; the runtime image view supplies
+            // the sRGB decode.
+            const uint32_t blockRows = (mip.height + 3u) / 4u;
+            encodeBc7BlockRows(mip.rgba.data(), mip.width, mip.height,
+                job.blockRows != 0 ? job.firstBlockRow : 0u,
+                job.blockRows != 0 ? job.blockRows : blockRows,
+                prepared.quality == TextureCompressionQuality::Production
+                    ? Bc7EncodeEffort::Production : Bc7EncodeEffort::Iteration,
+                std::span<std::byte>(prepared.payload.data() + offset,
+                    static_cast<size_t>(size)));
+            return;
         }
         DirectX::ScratchImage encoded;
         const HRESULT result = encodeImage(mip.width, rows,

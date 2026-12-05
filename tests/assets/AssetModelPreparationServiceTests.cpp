@@ -196,7 +196,7 @@ namespace {
         CHECK(sha256(materialThumbnail.rgba8) ==
             "a52bbff3b2816ae1f6d5c22a1e9fa4d9733312ad8397907f18544b57f809b56f");
         CHECK(sha256(textureThumbnail.rgba8) ==
-            "80e4abf28564eef01917a5427f5ecd1b71905e2fc2726f4b109a9675c208f7c7");
+            "00b78d40ec46db5692efdf3bd664e94ee506b582a750ed0d7fb7b5f587925e3c");
 
         const std::string firstCookKey =
             results[0].artifact->cookKey;

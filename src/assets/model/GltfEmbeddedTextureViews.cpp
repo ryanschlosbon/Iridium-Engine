@@ -52,11 +52,18 @@ namespace Iridium::gltf_import {
         }
 
         std::vector<AssetDependency> embeddedTextureDependencies() {
-            return {{
-                .type = AssetDependencyType::Tool,
-                .location = kDirectXTexCodecId,
-                .contentHash = kDirectXTexCodecContentHash,
-            }};
+            return {
+                {
+                    .type = AssetDependencyType::Tool,
+                    .location = kDirectXTexCodecId,
+                    .contentHash = kDirectXTexCodecContentHash,
+                },
+                {
+                    .type = AssetDependencyType::Tool,
+                    .location = kBc7eCodecId,
+                    .contentHash = kBc7eCodecContentHash,
+                },
+            };
         }
 
         std::optional<CookedModelTextureView> readEmbeddedTextureView(

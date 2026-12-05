@@ -1,6 +1,7 @@
 #pragma once
 
 #include "assets/cooker/ImporterRegistry.h"
+#include "assets/texture/TextureBc7Encoder.h"
 #include "assets/texture/TextureMipGenerator.h"
 #include "assets/texture/TextureProduct.h"
 
@@ -13,7 +14,11 @@
 
 namespace Iridium {
 
-    inline constexpr uint32_t kDirectXTexCodecVersion = 20260508;
+    // The texture importer's implementation version. Texture products use two
+    // codecs: DirectXTex (source decode, BC4/BC5/BC6H and uncompressed
+    // conversion) and bc7e (BC7, M7.9.2c, TextureBc7Encoder.h). Both are pinned
+    // tool identities in every texture and model CookKey.
+    inline constexpr uint32_t kTextureCodecVersion = 20261205;
     inline constexpr const char* kDirectXTexCodecId =
         "microsoft.directxtex.cpu.4feb3e11a020f35b796fc769a74216a555d4f5ef";
     // Identity of the codec build, part of every texture and model CookKey.

@@ -67,7 +67,29 @@ target_link_libraries(iridium_assets PUBLIC
         nlohmann_json::nlohmann_json
         Threads::Threads)
 if(WIN32)
-    target_link_libraries(iridium_assets PRIVATE winsqlite3 Bcrypt DirectXTex ole32)
+    # M7.9.2c BC7 encoder (texture/TextureBc7Encoder.h). bc7e.ispc compiles for
+    # exactly one ISA target and without --opt=fast-math: SSE4 and AVX2 builds
+    # encode different bytes, and fast-math emits rcpps/rsqrtps, whose results
+    # differ between CPU vendors. The flags are part of the codec identity
+    # (kBc7eCodecContentHash); change both together. The ISPC output does not
+    # depend on the CMake configuration, so Debug and Release encode the same.
+    set(_iridium_bc7e_dir "${CMAKE_BINARY_DIR}/generated/bc7e")
+    add_custom_command(
+            OUTPUT "${_iridium_bc7e_dir}/bc7e.obj" "${_iridium_bc7e_dir}/bc7e_ispc.h"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_iridium_bc7e_dir}"
+            COMMAND "${IRIDIUM_ISPC_EXECUTABLE}" -O2 "${IRIDIUM_BC7E_ISPC_SOURCE}"
+                    -o "${_iridium_bc7e_dir}/bc7e.obj" -h "${_iridium_bc7e_dir}/bc7e_ispc.h"
+                    --target=avx2-i32x8 --opt=disable-assertions --woff
+            DEPENDS "${IRIDIUM_BC7E_ISPC_SOURCE}"
+            COMMENT "Compiling bc7e.ispc (avx2-i32x8, no fast-math)"
+            VERBATIM)
+    add_library(iridium_bc7e STATIC
+            texture/TextureBc7Encoder.cpp
+            "${_iridium_bc7e_dir}/bc7e.obj")
+    target_include_directories(iridium_bc7e PRIVATE "${_iridium_bc7e_dir}")
+    target_link_libraries(iridium_bc7e PUBLIC iridium_core)
+    target_link_libraries(iridium_assets PRIVATE winsqlite3 Bcrypt DirectXTex ole32
+            iridium_bc7e)
 else()
     find_package(SQLite3 REQUIRED)
     target_link_libraries(iridium_assets PRIVATE SQLite::SQLite3)
