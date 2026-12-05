@@ -19,6 +19,7 @@ add_library(iridium_assets STATIC
         cooker/CookReceipt.cpp
         cooker/CookTypes.cpp
         cooker/CookedArtifact.cpp
+        cooker/CookedArtifactResolver.cpp
         cooker/DependencyGraph.cpp
         cooker/ImporterRegistry.cpp
         cooker/LocalDerivedDataCache.cpp
@@ -36,6 +37,7 @@ add_library(iridium_assets STATIC
         model/GltfParsedIntermediate.cpp
         model/ModelLodGenerator.cpp
         model/ModelProduct.cpp
+        model/ModelTextureChildren.cpp
         model/ModelRuntimeProduct.cpp
         runtime/AssetReimportScheduler.cpp
         runtime/AssetRuntimePublisher.cpp

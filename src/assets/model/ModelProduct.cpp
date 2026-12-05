@@ -574,6 +574,7 @@ namespace Iridium {
             !readInteger(bytes, 60, transparencyExecutionMode) ||
             !readInteger(bytes, 64, stringTableOffset) ||
             (schema != kCookedModelSchemaVersion &&
+                schema != kReferencedCookedModelSchemaVersion &&
                 schema != kPreviousCookedModelSchemaVersion &&
                 schema != kLegacyCookedModelSchemaVersion) ||
             headerSize != kManifestHeaderSize ||
@@ -1755,18 +1756,29 @@ namespace Iridium {
     }
 
     CookProduct makeCookedModelProduct(const CookedModelProductData& data,
-        uint32_t outputSchemaVersion) {
+        uint32_t outputSchemaVersion,
+        std::span<const CookedModelTextureChild> textureChildren) {
+        const bool referenced =
+            outputSchemaVersion == kReferencedCookedModelSchemaVersion;
         CookProduct product{
             .artifactType = "iridium.model",
             .artifactSchemaVersion = outputSchemaVersion,
             .diagnostics = validateModelProduct(data),
         };
         if ((outputSchemaVersion != kCookedModelSchemaVersion &&
-                outputSchemaVersion != kPreviousCookedModelSchemaVersion) ||
+                outputSchemaVersion != kPreviousCookedModelSchemaVersion &&
+                !referenced) ||
             (outputSchemaVersion == kPreviousCookedModelSchemaVersion &&
                 !data.lodChains.empty())) {
             addError(product.diagnostics, "MODEL_OUTPUT_SCHEMA", "/schema",
-                "Only schemas 6 and 7 can be written; LOD chains require schema 7.");
+                "Only schemas 6, 7 and 8 can be written; LOD chains require schema 7 or 8.");
+        }
+        if (referenced
+                ? textureChildren.size() != data.textureViews.size()
+                : !textureChildren.empty()) {
+            addError(product.diagnostics, "MODEL_OUTPUT_TEXTURE_CHILDREN",
+                "/texture_references",
+                "Schema 8 needs one texture child per view; embedded schemas take none.");
         }
         if (hasCookErrors(product.diagnostics)) return product;
         GeometryArenaBuildResult arena = buildModelGeometryArena(data);
@@ -1808,7 +1820,16 @@ namespace Iridium {
                 .alignment = 8,
                 .bytes = serializeModelMaterials(data.materials),
             },
-            {
+            referenced
+            ? CookSection{
+                .id = kCookedModelTextureReferenceSection,
+                .schemaVersion =
+                    kCookedModelTextureReferenceSectionSchemaVersion,
+                .alignment = 8,
+                .bytes = serializeModelTextureReferences(
+                    data.textureViews, textureChildren),
+            }
+            : CookSection{
                 .id = kCookedModelTextureViewSection,
                 .schemaVersion =
                     kTextureViewSectionSchemaVersion,
@@ -1853,15 +1874,18 @@ namespace Iridium {
     }
 
     CookedModelReadResult readCookedModelProduct(
-        const CookedArtifact& artifact) {
+        const CookedArtifact& artifact,
+        const CookedArtifactResolver* resolver) {
         CookedModelReadResult result;
+        const bool referencedArtifact = artifact.artifactSchemaVersion ==
+            kReferencedCookedModelSchemaVersion;
         const bool legacyArtifact = artifact.artifactSchemaVersion ==
             kLegacyCookedModelSchemaVersion;
         const bool previousArtifact = artifact.artifactSchemaVersion ==
             kPreviousCookedModelSchemaVersion;
         if (artifact.artifactType != "iridium.model" ||
-            (!legacyArtifact && !previousArtifact && artifact.artifactSchemaVersion !=
-                kCookedModelSchemaVersion)) {
+            (!legacyArtifact && !previousArtifact && !referencedArtifact &&
+                artifact.artifactSchemaVersion != kCookedModelSchemaVersion)) {
             addError(result.diagnostics, "MODEL_ARTIFACT_TYPE", "/",
                 "Cooked artifact is not a supported model product.");
             return result;
@@ -1880,7 +1904,9 @@ namespace Iridium {
         const CookSection* materialSection =
             section(kCookedModelMaterialSection);
         const CookSection* textureViewSection =
-            section(kCookedModelTextureViewSection);
+            section(referencedArtifact
+                ? kCookedModelTextureReferenceSection
+                : kCookedModelTextureViewSection);
         const CookSection* indexSection =
             section(kCookedModelIndexSection);
         const CookSection* rtPositionSection =
@@ -1900,8 +1926,11 @@ namespace Iridium {
                 artifact.artifactSchemaVersion ||
             materialSection->schemaVersion !=
                 kMaterialSectionSchemaVersion ||
-            textureViewSection->schemaVersion !=
-                kTextureViewSectionSchemaVersion ||
+            textureViewSection->schemaVersion != (referencedArtifact
+                ? kCookedModelTextureReferenceSectionSchemaVersion
+                : kTextureViewSectionSchemaVersion) ||
+            (referencedArtifact &&
+                section(kCookedModelTextureViewSection)) ||
             vertexSection->schemaVersion != 1 ||
             indexSection->schemaVersion != (legacyArtifact ? 1u :
                 kCookedModelIndexSectionSchemaVersion) ||
@@ -1925,9 +1954,21 @@ namespace Iridium {
         auto materials =
             readModelMaterials(materialSection->bytes,
                 result.diagnostics);
-        auto textureViews =
-            readModelTextureViews(textureViewSection->bytes,
-                result.diagnostics);
+        std::optional<std::vector<CookedModelTextureView>> textureViews;
+        if (referencedArtifact) {
+            const auto references = readModelTextureReferences(
+                textureViewSection->bytes, result.diagnostics);
+            if (references) {
+                textureViews = resolveModelTextureReferences(
+                    *references, resolver, result.diagnostics);
+                for (const CookedModelTextureReference& reference : *references)
+                    result.textureChildren.push_back(reference.child);
+            }
+        }
+        else {
+            textureViews = readModelTextureViews(
+                textureViewSection->bytes, result.diagnostics);
+        }
         auto vertices =
             readModelVertices(vertexSection->bytes, result.diagnostics);
         std::optional<std::vector<uint32_t>> indices;
@@ -1961,7 +2002,8 @@ namespace Iridium {
             .rtIndices = std::move(*rtIndices),
             .lodChains = std::move(*lodChains),
         };
-        if (legacyArtifact || previousArtifact)
+        // Schema 8 is a container form of schema 7 data.
+        if (legacyArtifact || previousArtifact || referencedArtifact)
             data.manifest.schemaVersion = kCookedModelSchemaVersion;
         if (legacyArtifact) {
             GeometryArenaBuildResult migrated = buildModelGeometryArena(data);

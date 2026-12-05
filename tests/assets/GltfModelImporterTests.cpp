@@ -2,6 +2,7 @@
 #include "assets/cooker/AssetCooker.h"
 #include "assets/cooker/CookReceipt.h"
 #include "assets/cooker/CookedArtifact.h"
+#include "assets/cooker/CookedArtifactResolver.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/GltfModelImporter.h"
 #include "assets/model/GltfParsedIntermediate.h"
@@ -10,6 +11,7 @@
 #include "assets/model/MaterialPreviewCompileQueue.h"
 #include "assets/model/MaterialPreviewPolicy.h"
 #include "core/tasks/TaskSystem.h"
+#include "utils/Sha256.h"
 #include "material/MaterialAuthoringPatch.h"
 
 #include <algorithm>
@@ -1882,6 +1884,145 @@ namespace {
         return true;
     }
 
+    // M7.9.1c: a schema 8 parent references its texture views as children and
+    // decodes to exactly the embedded product.
+    bool testReferencedTextureChildrenDecodeIdentically() {
+        const auto prepared = preparedFixture();
+        CHECK(prepared && prepared->valid());
+        const CookedArtifactBlob blob = buildPreparedArtifact(*prepared);
+        const CookedArtifactReadResult artifact =
+            readCookedArtifact(blob.bytes, blob.artifactHash);
+        CHECK(artifact.valid());
+        const CookedModelReadResult embedded =
+            readCookedModelProduct(*artifact.artifact);
+        CHECK(embedded.valid());
+        CHECK(!embedded.data->textureViews.empty());
+        CHECK(embedded.textureChildren.empty());
+
+        InMemoryArtifactResolver children;
+        std::vector<CookedModelTextureChild> references;
+        std::vector<CookedArtifactBlob> childBlobs;
+        uint64_t payloadBytes = 0;
+        for (const CookedModelTextureView& view : embedded.data->textureViews) {
+            const CookProduct texture =
+                makeCookedTextureProduct(view.manifest, view.payload);
+            CHECK(!hasCookErrors(texture.diagnostics));
+            const std::string key =
+                sha256(std::as_bytes(std::span(view.viewKey)));
+            CookedArtifactBlob child = serializeCookedArtifact({
+                .assetGuid = view.textureGuid,
+                .artifactType = texture.artifactType,
+                .artifactSchemaVersion = texture.artifactSchemaVersion,
+                .target = artifact.artifact->target,
+                .cookKey = key,
+                .dependencies = {},
+                .sections = texture.sections,
+            });
+            references.push_back({ key, child.artifactHash });
+            children.add(key, child);
+            childBlobs.push_back(std::move(child));
+            payloadBytes += view.payload.size();
+        }
+        const CookProduct referenced = makeCookedModelProduct(*embedded.data,
+            kReferencedCookedModelSchemaVersion, references);
+        CHECK(!hasCookErrors(referenced.diagnostics));
+        CHECK(std::ranges::none_of(referenced.sections, [](const CookSection& section) {
+            return section.id == kCookedModelTextureViewSection;
+        }));
+        // Mismatched child counts and children on an embedded schema are rejected.
+        CHECK(hasCookErrors(makeCookedModelProduct(*embedded.data,
+            kReferencedCookedModelSchemaVersion).diagnostics));
+        CHECK(hasCookErrors(makeCookedModelProduct(*embedded.data,
+            kCookedModelSchemaVersion, references).diagnostics));
+
+        const CookedArtifactBlob parentBlob = serializeCookedArtifact({
+            .assetGuid = artifact.artifact->assetGuid,
+            .artifactType = referenced.artifactType,
+            .artifactSchemaVersion = referenced.artifactSchemaVersion,
+            .target = artifact.artifact->target,
+            .cookKey = artifact.artifact->cookKey,
+            .dependencies = artifact.artifact->dependencies,
+            .sections = referenced.sections,
+        });
+        // MTR1 holds identity, keys and manifests only: no payload bytes.
+        {
+            const auto mtr1 = std::ranges::find_if(referenced.sections,
+                [](const CookSection& section) {
+                    return section.id == kCookedModelTextureReferenceSection;
+                });
+            CHECK(mtr1 != referenced.sections.end());
+            size_t expected = 16;
+            for (const CookedModelTextureView& view : embedded.data->textureViews)
+                expected += 224 + serializeTextureManifest(view.manifest).size();
+            CHECK(mtr1->bytes.size() == expected);
+            CHECK(payloadBytes > 0);
+        }
+        const CookedArtifactReadResult parent =
+            readCookedArtifact(parentBlob.bytes, parentBlob.artifactHash);
+        CHECK(parent.valid());
+        CHECK(parent.artifact->artifactSchemaVersion ==
+            kReferencedCookedModelSchemaVersion);
+
+        const CookedModelReadResult decoded =
+            readCookedModelProduct(*parent.artifact, &children);
+        CHECK(decoded.valid());
+        CHECK(*decoded.data == *embedded.data);
+        CHECK(decoded.textureChildren == references);
+        CHECK(makeCookedModelProduct(*decoded.data).sections ==
+            makeCookedModelProduct(*embedded.data).sections);
+
+        const CookedModelReadResult unresolved =
+            readCookedModelProduct(*parent.artifact);
+        CHECK(!unresolved.valid());
+        CHECK(hasMissingTextureChild(unresolved.diagnostics));
+        InMemoryArtifactResolver partial;
+        for (size_t index = 1; index < references.size(); ++index)
+            partial.add(references[index].cookKey, childBlobs[index]);
+        const CookedModelReadResult missing =
+            readCookedModelProduct(*parent.artifact, &partial);
+        CHECK(!missing.valid() && hasMissingTextureChild(missing.diagnostics));
+        if (references.size() > 1) {
+            InMemoryArtifactResolver swapped;
+            for (size_t index = 0; index < references.size(); ++index)
+                swapped.add(references[index].cookKey, childBlobs[(index + 1) % childBlobs.size()]);
+            const CookedModelReadResult wrong =
+                readCookedModelProduct(*parent.artifact, &swapped);
+            CHECK(!wrong.valid() && hasMissingTextureChild(wrong.diagnostics));
+        }
+
+        // Path-based loads find children in the parent's DDC-layout root.
+        TemporaryDirectory temporary;
+        const auto write = [](const std::filesystem::path& path,
+                               const CookedArtifactBlob& bytes) {
+            std::filesystem::create_directories(path.parent_path());
+            std::ofstream output(path, std::ios::binary);
+            output.write(reinterpret_cast<const char*>(bytes.bytes.data()),
+                static_cast<std::streamsize>(bytes.bytes.size()));
+        };
+        const auto entry = [&](std::string_view key) {
+            return temporary.path / "ddc" / std::string(key.substr(0, 2)) /
+                (std::string(key.substr(2)) + ".irartifact");
+        };
+        const std::string parentKey = artifact.artifact->cookKey;
+        write(entry(parentKey), parentBlob);
+        for (size_t index = 0; index < references.size(); ++index)
+            write(entry(references[index].cookKey), childBlobs[index]);
+        const auto root = derivedDataRootForArtifactPath(entry(parentKey), parentKey);
+        CHECK(root && *root == temporary.path / "ddc");
+        CHECK(!derivedDataRootForArtifactPath(temporary.path / "copy.irartifact", parentKey));
+        CHECK(!derivedDataRootForArtifactPath(entry(parentKey), references[0].cookKey));
+        const DirectoryArtifactResolver directory(*root);
+        const CookedArtifactBlob fromDisk = readCookedArtifactBlobFile(entry(parentKey));
+        const CookedArtifactReadResult diskParent =
+            readCookedArtifact(fromDisk.bytes, fromDisk.artifactHash);
+        CHECK(diskParent.valid());
+        const CookedModelReadResult diskDecoded =
+            readCookedModelProduct(*diskParent.artifact, &directory);
+        CHECK(diskDecoded.valid() && *diskDecoded.data == *embedded.data);
+        CHECK(!directory.resolve("not-a-key"));
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -1897,6 +2038,8 @@ int main() {
         { "live policy inheritance preserves topology", testLivePolicyPrecedenceAndTopologyPreservation },
         { "material override inheritance and cooked routing", testMaterialEditsSurviveSourceChanges },
         { "deterministic artifact", testDeterministicCookAndArtifactRoundTrip },
+        { "schema 8 texture children decode identically",
+            testReferencedTextureChildrenDecodeIdentically },
         { "explicit version-7/schema-6 compatibility",
             testExplicitVersion7Compatibility },
         { "policy recook reuses embedded texture products",

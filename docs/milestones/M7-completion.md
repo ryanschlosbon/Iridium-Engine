@@ -1664,6 +1664,81 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - **Deferred:** `GltfModelImporter.cpp` is 3,481 lines, over the 2,500-line
     limit. It is split in M7.9.1c, which moves the texture-view code anyway.
 
+- **2026-12-05 — M7.9.1c design: model parents reference texture children (lead).**
+  - **Why now:** M7.9.3 publishes children by demand, so textures must be separately
+    loadable. Today every settings identity also writes a second copy of every
+    texture payload inside its parent: 50 of Alfa's 78 MB, and the DDC has no
+    eviction.
+  - **Schema 8 parent:**
+    - Same sections as schema 7, except MTX1 (embedded texture views) is replaced
+      by **MTR1** (texture references, section schema 1).
+    - Each MTR1 record holds, in view order:
+      - texture GUID, source image index and view key;
+      - payload size and the texture manifest (dimensions, format, mips), so
+        residency and budgets need no child read;
+      - the child's CookKey and artifact hash.
+    - The view key is computed exactly as for an embedded view, so material
+      bindings and view identity do not change between 7 and 8.
+  - **Child:** the existing `iridium.texture` DDC artifact (TXM1/TXP1) keyed by
+    `embeddedTextureCookKey`, which the importer already writes. A texture-only
+    edit changes one child and one MTR1 record.
+  - **Decoding:** `readCookedModelProduct(artifact, resolver)`.
+    - A schema 8 parent needs a `CookedArtifactResolver` (CookKey → blob).
+    - Every child is checked for artifact hash, type, GUID, manifest equality,
+      payload size and recomputed view key.
+    - The decoded `CookedModelProductData` is identical to the embedded form, so
+      runtime upload, thumbnails, residency estimates and material preview do not
+      change.
+    - Resolvers:
+      - the DDC;
+      - a read-only DDC-layout directory derived from a parent's path
+        (`root/kk/rest.irartifact`), so path-based tools, frozen fixtures and
+        scripts keep working unchanged;
+      - an in-memory set for uncached builds and tests.
+  - **Cooking:**
+    - `CookProduct` gains `children`.
+    - The cooker stores children before the parent, so a stored parent always had
+      its children stored first.
+    - Uncached builds return the children alongside the parent.
+    - Parent bytes still do not depend on cache availability: child keys and hashes
+      are computed, not looked up.
+  - **Integrity:** the DDC has no eviction, but a corrupt child is quarantined on
+    read. A parent whose child cannot be resolved fails decoding with
+    `MODEL_TEXTURE_CHILD_MISSING`. The editor services then discard the parent
+    entry and cook again once, which rebuilds the child.
+  - **Compatibility:**
+    - Schemas 5, 6 and 7 stay readable.
+    - Schema 7 stays the self-contained export form (for
+      `CloneCookedRevisionFixture` and later M14 packaging).
+    - Frozen products are re-cooked. Captures must be byte-identical, because the
+      decoded data is identical.
+  - **Geometry children:** per-primitive geometry stays in the parent for now. The
+    LOD results are already cached (M7.9.1b). Splitting geometry out is decided
+    with M7.9.3's bounds-proxy/coarser-LOD fallback, where its loader contract is
+    defined.
+  - **Open check:** whether Debug and Release cook tools produce identical texture
+    bytes (the planned "build-configuration identity" in the texture key). It is
+    measured before the key changes.
+  - **Steps:**
+    1. 1c.1 format, resolvers and decoder (no output change).
+    2. 1c.2 importer and cooker emit schema 8; consumers pass resolvers; integrity
+       recovery.
+    3. 1c.3 frozen re-cook, capture identity and the `GltfModelImporter.cpp` split.
+  - **1c.1 result (2026-12-05):**
+    - Added `CookedArtifactResolver` (DDC, directory and in-memory) and the MTR1
+      section codec (`ModelTextureChildren`).
+    - The decoder accepts schema 8. The writer emits it only when asked, and
+      nothing asks yet.
+    - Test: a schema 8 parent with in-memory or directory-resolved children decodes
+      to exactly the schema 7 data. Missing, partial and swapped children fail with
+      the child diagnostics.
+    - Release passes 125/125. Debug passes 124/125: `TaskSystemTests`
+      (background FIFO admission) failed about 1 run in 4 under repetition. The task
+      system is untouched here, so this is treated as a pre-existing flake and
+      tracked separately.
+    - The frozen-set cold cook gives the same keys and hashes as M7.9.1b for all
+      9 products, so there is no output change.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
