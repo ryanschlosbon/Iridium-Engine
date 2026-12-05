@@ -52,7 +52,13 @@ namespace AssetActivityStatusBar {
 
         std::string stageText(const AssetActivity& activity) {
             std::string text = activity.stageLabel;
-            if (activity.total != 0) {
+            if (activity.total > 10000) {
+                // Fine-grained units (texture blocks) read better as a share.
+                text += " " + std::to_string(static_cast<int>(
+                    100.0 * static_cast<double>((std::min)(activity.completed,
+                        activity.total)) / static_cast<double>(activity.total))) + "%";
+            }
+            else if (activity.total != 0) {
                 text += " " + std::to_string(activity.completed) + "/" +
                     std::to_string(activity.total);
             }

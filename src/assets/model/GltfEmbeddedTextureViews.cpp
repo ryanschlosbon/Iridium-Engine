@@ -2,6 +2,7 @@
 // (M7.9.1c) child artifacts. Split from GltfModelImporter.cpp in M7.9.1c.3.
 #include "assets/model/GltfImporterInternal.h"
 
+#include "assets/cooker/CookJobs.h"
 #include "assets/cooker/CookKey.h"
 #include "assets/cooker/CookedArtifact.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -151,118 +153,162 @@ namespace Iridium::gltf_import {
             };
         }
 
-        EmbeddedTextureViewResult cookEmbeddedTextureView(
+        std::optional<EmbeddedTextureViewResult> reuseEmbeddedTextureView(
             const EmbeddedTextureViewJob& job,
+            DerivedDataCache* cache,
+            bool emitChild) {
+            std::optional<CookedArtifactBlob> cachedBlob;
+            std::optional<CookedModelTextureView> reused =
+                readEmbeddedTextureView(
+                    cache, job.derivedCookKey,
+                    job.textureGuid,
+                    job.sourceImageIndex,
+                    emitChild ? &cachedBlob : nullptr);
+            if (!reused) return std::nullopt;
+            EmbeddedTextureViewResult result{
+                .view = std::move(reused),
+                .cacheHit = true,
+            };
+            if (emitChild) {
+                result.child = textureChildArtifact(job.derivedCookKey,
+                    std::move(*cachedBlob), true);
+            }
+            return result;
+        }
+
+        // Decodes the image (unless the parse already did) and prepares its
+        // mip chain and payload layout. Returns the error, or nothing.
+        std::optional<std::string> prepareEmbeddedTextureView(
+            const EmbeddedTextureViewJob& job,
+            std::stop_token stopToken,
+            PreparedTextureEncode& prepared) {
+            TextureImporter textureImporter;
+            ParsedSourceAsset parsedTexture;
+            if (!job.imagePayload->parsedBytes.empty()) {
+                parsedTexture.documentBytes =
+                    job.imagePayload->parsedBytes;
+            }
+            else {
+                parsedTexture = textureImporter.parse({
+                    .relativePath = job.imagePayload->suggestedPath,
+                    .resolvedPath = {},
+                    .bytes = job.imagePayload->bytes,
+                    .stopToken = stopToken,
+                }, job.settings);
+                if (hasCookErrors(parsedTexture.diagnostics)) {
+                    std::string detail;
+                    for (const CookDiagnostic& diagnostic :
+                            parsedTexture.diagnostics) {
+                        if (diagnostic.severity ==
+                                CookDiagnosticSeverity::Error) {
+                            detail = diagnostic.code + ": " +
+                                diagnostic.message;
+                            break;
+                        }
+                    }
+                    return "Image subasset failed deterministic source decoding" +
+                        (detail.empty() ? std::string(".")
+                            : ": " + detail);
+                }
+            }
+            prepared = prepareTextureEncode(parsedTexture, job.settings, stopToken);
+            if (hasCookErrors(prepared.diagnostics)) {
+                return std::string(
+                    "Image subasset failed deterministic texture cooking.");
+            }
+            return std::nullopt;
+        }
+
+        EmbeddedTextureViewResult finishEmbeddedTextureView(
+            const EmbeddedTextureViewJob& job,
+            PreparedTextureEncode&& prepared,
             const CookTarget& target,
             DerivedDataCache* cache,
-            bool emitChild,
-            std::stop_token stopToken) {
-            try {
-                if (stopToken.stop_requested()) {
-                    return { .error = "Texture view cook was cancelled." };
-                }
-                std::optional<CookedArtifactBlob> cachedBlob;
-                if (std::optional<CookedModelTextureView> reused =
-                        readEmbeddedTextureView(
-                            cache, job.derivedCookKey,
-                            job.textureGuid,
-                            job.sourceImageIndex,
-                            emitChild ? &cachedBlob : nullptr)) {
-                    EmbeddedTextureViewResult result{
-                        .view = std::move(reused),
-                        .cacheHit = true,
-                    };
-                    if (emitChild) {
-                        result.child = textureChildArtifact(job.derivedCookKey,
-                            std::move(*cachedBlob), true);
-                    }
-                    return result;
-                }
-
-                TextureImporter textureImporter;
-                ParsedSourceAsset parsedTexture;
-                if (!job.imagePayload->parsedBytes.empty()) {
-                    parsedTexture.documentBytes =
-                        job.imagePayload->parsedBytes;
-                }
-                else {
-                    parsedTexture = textureImporter.parse({
-                        .relativePath = job.imagePayload->suggestedPath,
-                        .resolvedPath = {},
-                        .bytes = job.imagePayload->bytes,
-                        .stopToken = stopToken,
-                    }, job.settings);
-                    if (hasCookErrors(parsedTexture.diagnostics)) {
-                        std::string detail;
-                        for (const CookDiagnostic& diagnostic :
-                                parsedTexture.diagnostics) {
-                            if (diagnostic.severity ==
-                                    CookDiagnosticSeverity::Error) {
-                                detail = diagnostic.code + ": " +
-                                    diagnostic.message;
-                                break;
-                            }
-                        }
-                        return {
-                            .error = "Image subasset failed deterministic source decoding" +
-                                (detail.empty() ? std::string(".")
-                                    : ": " + detail),
-                        };
-                    }
-                }
-
-                const CookProduct textureProduct = textureImporter.cook(
-                    parsedTexture, job.settings, target, {
-                        .assetGuid = job.textureGuid,
-                    }, stopToken);
-                if (hasCookErrors(textureProduct.diagnostics)) {
-                    return {
-                        .error = "Image subasset failed deterministic texture cooking.",
-                    };
-                }
-                const CookSection* manifestSection = findSection(
-                    textureProduct, kCookedTextureManifestSection);
-                const CookSection* payloadSection = findSection(
-                    textureProduct, kCookedTexturePayloadSection);
-                if (!manifestSection || !payloadSection) {
-                    return {
-                        .error = "Texture importer omitted a required product section.",
-                    };
-                }
-                std::vector<CookDiagnostic> textureDiagnostics;
-                const auto textureManifest = readTextureManifest(
-                    manifestSection->bytes, textureDiagnostics);
-                if (!textureManifest ||
-                    hasCookErrors(textureDiagnostics)) {
-                    return {
-                        .error = "Texture importer emitted an invalid manifest.",
-                    };
-                }
-                CookedArtifactBlob textureBlob = serializeEmbeddedTextureView(
-                    job.derivedCookKey, job.textureGuid, target,
-                    textureProduct);
-                std::optional<CookChildArtifact> child;
-                if (emitChild) {
-                    // The cooker stores children (before the parent).
-                    child = textureChildArtifact(job.derivedCookKey,
-                        std::move(textureBlob), false);
-                }
-                else {
-                    storeEmbeddedTextureView(
-                        cache, job.derivedCookKey, textureBlob);
-                }
-                CookedModelTextureView view{
-                    .textureGuid = job.textureGuid,
-                    .sourceImageIndex = job.sourceImageIndex,
-                    .manifest = *textureManifest,
-                    .payload = payloadSection->bytes,
+            bool emitChild) {
+            const CookProduct textureProduct =
+                finishTextureEncode(std::move(prepared));
+            if (hasCookErrors(textureProduct.diagnostics)) {
+                return {
+                    .error = "Image subasset failed deterministic texture cooking.",
                 };
-                view.viewKey = calculateModelTextureViewKey(view);
-                return { .view = std::move(view), .child = std::move(child) };
             }
-            catch (const std::exception& exception) {
-                return { .error = exception.what() };
+            const CookSection* manifestSection = findSection(
+                textureProduct, kCookedTextureManifestSection);
+            const CookSection* payloadSection = findSection(
+                textureProduct, kCookedTexturePayloadSection);
+            if (!manifestSection || !payloadSection) {
+                return {
+                    .error = "Texture importer omitted a required product section.",
+                };
             }
+            std::vector<CookDiagnostic> textureDiagnostics;
+            const auto textureManifest = readTextureManifest(
+                manifestSection->bytes, textureDiagnostics);
+            if (!textureManifest ||
+                hasCookErrors(textureDiagnostics)) {
+                return {
+                    .error = "Texture importer emitted an invalid manifest.",
+                };
+            }
+            CookedArtifactBlob textureBlob = serializeEmbeddedTextureView(
+                job.derivedCookKey, job.textureGuid, target,
+                textureProduct);
+            std::optional<CookChildArtifact> child;
+            if (emitChild) {
+                // The cooker stores children (before the parent).
+                child = textureChildArtifact(job.derivedCookKey,
+                    std::move(textureBlob), false);
+            }
+            else {
+                storeEmbeddedTextureView(
+                    cache, job.derivedCookKey, textureBlob);
+            }
+            CookedModelTextureView view{
+                .textureGuid = job.textureGuid,
+                .sourceImageIndex = job.sourceImageIndex,
+                .manifest = *textureManifest,
+                .payload = payloadSection->bytes,
+            };
+            view.viewKey = calculateModelTextureViewKey(view);
+            return { .view = std::move(view), .child = std::move(child) };
+        }
+
+        // Peak working set of a view while it is prepared: the decoded float
+        // source, its deserialized copy and the mip chain (~3.4x the float
+        // source). Unknown extents count as a whole wave.
+        constexpr uint64_t kTextureViewWaveBudgetBytes = 4ull << 30;
+
+        uint64_t estimateEmbeddedTextureViewBytes(const EmbeddedTextureViewJob& job) {
+            uint64_t floatBytes = 0;
+            if (!job.imagePayload->parsedBytes.empty()) {
+                floatBytes = job.imagePayload->parsedBytes.size();
+            }
+            else if (const std::optional<TextureSourceExtent> extent =
+                    probeTextureSourceExtent(job.imagePayload->suggestedPath,
+                        job.imagePayload->bytes)) {
+                floatBytes = static_cast<uint64_t>(extent->width) * extent->height *
+                    16u * extent->images;
+            }
+            else {
+                return kTextureViewWaveBudgetBytes;
+            }
+            return floatBytes / 5u * 17u;
+        }
+
+        // 4x4 blocks of a full mip chain, the unit of texture progress (at
+        // least one per view).
+        uint64_t estimateEmbeddedTextureViewBlocks(uint64_t bytes) {
+            return (std::max<uint64_t>)(1u, bytes / (16u * 16u) / 17u * 5u * 4u / 3u);
+        }
+
+        uint64_t encodeJobBlocks(const PreparedTextureEncode& prepared,
+            const TextureEncodeJob& job) {
+            const FloatRgbaImage& mip = prepared.mips[job.mip];
+            const uint64_t blocksWide = (static_cast<uint64_t>(mip.width) + 3u) / 4u;
+            const uint64_t blockRows = job.blockRows != 0
+                ? job.blockRows
+                : (static_cast<uint64_t>(mip.height) + 3u) / 4u;
+            return blocksWide * blockRows;
         }
 
     } // namespace
@@ -308,69 +354,177 @@ namespace Iridium::gltf_import {
                 "No embedded texture views required");
             return;
         }
-        // M7R R5b.2 (ADR-0015): a Background parallelFor on the engine
-        // task system replaces the fork-join of up to 16 threads. A cook
-        // task waiting here admits it under its own admission slot;
-        // without a task system on this thread the views cook serially.
-        // Results are merged in job order below, so bytes do not depend
-        // on the schedule.
+        // M7.9.2: a job graph on the Background task system (runCookJobs).
+        //  0. reuse cached views and estimate the rest;
+        //  then per wave of views, largest first, within a working-set
+        //  budget:
+        //  A. decode and prepare each view's mip chain;
+        //  B. encode every strip of every mip of every view in the wave as
+        //     one balanced job list;
+        //  C. assemble, serialize and (without children) store each view.
+        // Results are kept per view and merged in job order below, so the
+        // bytes depend neither on the schedule nor on the wave budget.
         Tasks::TaskSystem* const tasks =
             Tasks::TaskSystem::forCurrentThread();
         const size_t workerCount = tasks
             ? (std::min)(jobs.size(),
                 static_cast<size_t>(tasks->backgroundSlotLimit()))
             : size_t{ 1 };
-        reportCookProgress(context, "textures", 0, jobs.size(),
-            "Cooking unique embedded texture views on " +
-                std::to_string(workerCount) + " workers");
 
         std::vector<EmbeddedTextureViewResult> results(jobs.size());
-        std::atomic_uint64_t completed{ 0 };
+        std::vector<uint8_t> pending(jobs.size(), 0);
+        std::vector<uint64_t> estimates(jobs.size(), 0);
         std::atomic_uint64_t cacheHits{ 0 };
         std::atomic_uint64_t built{ 0 };
-        const auto cookJob = [&](size_t jobIndex) {
-            results[jobIndex] = cookEmbeddedTextureView(
-                jobs[jobIndex], target,
-                context.derivedDataCache,
-                emitChildren,
-                stopToken);
-            const bool hit = results[jobIndex].cacheHit;
-            if (hit) {
-                cacheHits.fetch_add(1,
-                    std::memory_order_relaxed);
-            }
-            else if (results[jobIndex].view) {
-                built.fetch_add(1,
-                    std::memory_order_relaxed);
-            }
-            const uint64_t count = completed.fetch_add(
-                1, std::memory_order_relaxed) + 1;
-            const char* outcome = hit
-                ? "cache hit: "
-                : results[jobIndex].view
-                    ? "cooked: " : "failed: ";
-            reportCookProgress(context, "textures",
-                count, jobs.size(),
-                std::string(outcome) +
-                    jobs[jobIndex].imageKey);
+        std::atomic_uint64_t blocksDone{ 0 };
+        uint64_t blocksTotal = 0;
+        const auto fail = [&](size_t index, std::string error) {
+            results[index] = { .error = std::move(error) };
         };
-        if (tasks != nullptr) {
-            tasks->parallelFor(Tasks::TaskPriority::Background,
-                static_cast<uint32_t>(jobs.size()), 1,
-                [&](Tasks::TaskRange range, uint32_t) {
-                    for (uint32_t jobIndex = range.begin;
-                        jobIndex < range.end &&
-                            !stopToken.stop_requested();
-                        ++jobIndex) {
-                        cookJob(jobIndex);
-                    }
-                }, "asset.gltf.texture_views");
-        }
-        else {
-            for (size_t jobIndex = 0; jobIndex < jobs.size() &&
-                !stopToken.stop_requested(); ++jobIndex) {
-                cookJob(jobIndex);
+
+        reportCookProgress(context, "textures", 0, 0,
+            "Reusing cached texture views");
+        runCookJobs(jobs.size(), [&](size_t index) {
+            try {
+                if (stopToken.stop_requested()) return;
+                if (std::optional<EmbeddedTextureViewResult> reused =
+                        reuseEmbeddedTextureView(jobs[index],
+                            context.derivedDataCache, emitChildren)) {
+                    results[index] = std::move(*reused);
+                    cacheHits.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+                pending[index] = 1;
+                estimates[index] = estimateEmbeddedTextureViewBytes(jobs[index]);
             }
+            catch (const std::exception& exception) {
+                fail(index, exception.what());
+            }
+        }, "asset.gltf.texture_views.reuse");
+        if (stopToken.stop_requested()) {
+            throw std::runtime_error(
+                "glTF embedded texture cooking was cancelled.");
+        }
+
+        // A reused view counts as one completed unit.
+        blocksTotal = cacheHits.load();
+        blocksDone.store(blocksTotal);
+        std::vector<size_t> order;
+        for (size_t index = 0; index < jobs.size(); ++index) {
+            if (!pending[index]) continue;
+            order.push_back(index);
+            blocksTotal += estimateEmbeddedTextureViewBlocks(estimates[index]);
+        }
+        std::ranges::stable_sort(order, std::greater<>{},
+            [&](size_t index) { return estimates[index]; });
+        std::vector<std::vector<size_t>> waves;
+        uint64_t waveBytes = 0;
+        for (const size_t index : order) {
+            if (waves.empty() || (waveBytes + estimates[index] >
+                    kTextureViewWaveBudgetBytes && !waves.back().empty())) {
+                waves.emplace_back();
+                waveBytes = 0;
+            }
+            waves.back().push_back(index);
+            waveBytes += estimates[index];
+        }
+        const auto reportBlocks = [&](uint64_t done, std::string detail) {
+            reportCookProgress(context, "textures",
+                (std::min)(done, blocksTotal), blocksTotal, std::move(detail));
+        };
+        reportBlocks(blocksDone.load(), "Cooking " + std::to_string(order.size()) +
+            " texture views (" + std::to_string(cacheHits.load()) +
+            " cached) on " + std::to_string(workerCount) + " workers in " +
+            std::to_string(waves.size()) + " waves");
+
+        for (size_t waveIndex = 0; waveIndex < waves.size(); ++waveIndex) {
+            const std::vector<size_t>& wave = waves[waveIndex];
+            const std::string waveLabel = "wave " + std::to_string(waveIndex + 1) +
+                "/" + std::to_string(waves.size());
+            std::vector<PreparedTextureEncode> prepared(wave.size());
+            std::vector<uint8_t> ready(wave.size(), 0);
+            runCookJobs(wave.size(), [&](size_t slot) {
+                const size_t index = wave[slot];
+                try {
+                    if (stopToken.stop_requested()) return;
+                    if (std::optional<std::string> error = prepareEmbeddedTextureView(
+                            jobs[index], stopToken, prepared[slot])) {
+                        fail(index, std::move(*error));
+                        return;
+                    }
+                    ready[slot] = 1;
+                }
+                catch (const std::exception& exception) {
+                    fail(index, exception.what());
+                }
+            }, "asset.gltf.texture_views.prepare");
+            if (stopToken.stop_requested()) break;
+
+            struct StripJob {
+                size_t slot = 0;
+                TextureEncodeJob job;
+            };
+            std::vector<StripJob> strips;
+            for (size_t slot = 0; slot < wave.size(); ++slot) {
+                if (!ready[slot]) continue;
+                for (const TextureEncodeJob& job :
+                        textureEncodeJobs(prepared[slot], tasks != nullptr)) {
+                    strips.push_back({ slot, job });
+                }
+            }
+            reportBlocks(blocksDone.load(), "Encoding " +
+                std::to_string(strips.size()) + " jobs of " +
+                std::to_string(wave.size()) + " texture views (" + waveLabel + ")");
+            std::vector<std::exception_ptr> stripErrors(strips.size());
+            runCookJobs(strips.size(), [&](size_t item) {
+                const StripJob& strip = strips[item];
+                try {
+                    if (stopToken.stop_requested()) {
+                        throw std::runtime_error("Texture cook was cancelled.");
+                    }
+                    runTextureEncodeJob(prepared[strip.slot], strip.job);
+                    const uint64_t blocks =
+                        encodeJobBlocks(prepared[strip.slot], strip.job);
+                    reportBlocks(blocksDone.fetch_add(blocks,
+                            std::memory_order_relaxed) + blocks,
+                        "Encoding " + jobs[wave[strip.slot]].imageKey +
+                            " (" + waveLabel + ")");
+                }
+                catch (...) {
+                    stripErrors[item] = std::current_exception();
+                }
+            }, "asset.gltf.texture_views.encode");
+            if (stopToken.stop_requested()) break;
+            // The first failing job of a view, in job order, is its error.
+            for (size_t item = 0; item < strips.size(); ++item) {
+                if (!stripErrors[item] || !ready[strips[item].slot]) continue;
+                ready[strips[item].slot] = 0;
+                try {
+                    std::rethrow_exception(stripErrors[item]);
+                }
+                catch (const std::exception& exception) {
+                    fail(wave[strips[item].slot], exception.what());
+                }
+            }
+
+            runCookJobs(wave.size(), [&](size_t slot) {
+                const size_t index = wave[slot];
+                if (!ready[slot]) return;
+                try {
+                    results[index] = finishEmbeddedTextureView(jobs[index],
+                        std::move(prepared[slot]), target,
+                        context.derivedDataCache, emitChildren);
+                    if (results[index].view) {
+                        built.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+                catch (const std::exception& exception) {
+                    fail(index, exception.what());
+                }
+            }, "asset.gltf.texture_views.finish");
+            reportBlocks(blocksDone.load(), "Cooked " +
+                std::to_string(built.load()) + " of " +
+                std::to_string(order.size()) + " texture views (" + waveLabel + ")");
         }
 
         if (stopToken.stop_requested()) {
@@ -398,7 +552,7 @@ namespace Iridium::gltf_import {
                 children[job.outputIndex] = std::move(*result.child);
             }
         }
-        reportCookProgress(context, "textures", jobs.size(), jobs.size(),
+        reportCookProgress(context, "textures", blocksTotal, blocksTotal,
             "Embedded texture views complete (" +
                 std::to_string(built.load()) + " built, " +
                 std::to_string(cacheHits.load()) + " cache hits)");

@@ -1964,6 +1964,71 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       this, at the cost of re-encoding every texture after each toolset
       update. Deferred: a Verify against a cold DDC after a toolset update
       detects it.
+  - **M7.9.2a result (2026-12-05), cook job graph (refactor tier for bytes):**
+    - **Profile first:** a cold Porsche 930 cook spent 131 of 137 s in texture
+      views, and BC7 encoding at production quality dominated each view
+      (decode at most 1.2 s, mips at most 1.4 s, a 4K BC7 view up to 150 s).
+      The process averaged only 4.6 busy cores.
+    - **Cause, the task system's chunking (ADR-0015 / R5b.2):**
+      - A Background set runs as equal contiguous chunks, one per granted
+        slot, and holds its slots until it finishes.
+      - The 26 views became 13 chunks of 2.
+      - Each nested per-texture set found every slot held, was admitted
+        under its waiter's slot, and ran on one thread.
+      - Utilization fell 4, 3, 2, 1 cores as views finished.
+    - **Runner:** `runCookJobs` (`src/assets/cooker/CookJobs.h`):
+      - It submits lanes rather than jobs, and every lane pulls the next
+        index from a shared counter.
+      - With more jobs than slots it submits 64 lanes per slot, so the equal
+        chunks come out at one per granted slot whatever the grant. A nested
+        set granted 21 slots made 11 chunks of 2 lanes until this.
+      - Results are kept per index, so the schedule never affects bytes.
+      - The task system is unchanged.
+    - **Texture job graph:** `TextureImporter::cook` is now
+      `prepareTextureEncode`, then every `TextureEncodeJob`, then
+      `finishTextureEncode`.
+      - A block-compressed mip above about 16K blocks becomes strips of whole
+        block rows. Each 4×4 block is encoded from its own pixels (no
+        dithering at the flags used), so the strips concatenate to the
+        whole-mip bytes.
+      - `cookEmbeddedTextureViews` runs a cache phase, then waves of views,
+        largest first. Each wave is held within a 4 GiB working-set
+        estimate (from the image header, `probeTextureSourceExtent`).
+      - Per wave: prepare every view, then one balanced job list of every
+        strip of every view, then assemble.
+      - Texture progress counts 4×4 blocks, so the activity bar advances
+        during encoding (shown as a percentage).
+    - **LODs:** `appendGeneratedModelLods` generates each eligible primitive
+      as a job, largest first, and appends in base order.
+    - **Cancellation:** it is checked between strips (about 0.5 s of BC7)
+      instead of after a whole texture (up to 150 s).
+    - **Evidence:**
+      - Cold-DDC Verify, Release cook tool: all 9 frozen-set keys and hashes
+        identical.
+      - `TextureProductTests` "strip encoding matches whole-image encoding":
+        a 600×530 image with varied pixels, BC7 and BC5. The strip path on a
+        task-system thread equals the whole-mip path on a foreign thread.
+      - Release 124/125 (the known `TaskSystemTests` flake). Debug 125/125.
+    - **Indicative cold cook times** (busy machine, not admission evidence):
+
+      | Model | Before | After |
+      |---|---|---|
+      | alfa | 31 s | 6.5 s |
+      | alfa-lod | 8.4 s | 3.7 s |
+      | porsche911 | 27 s | 8.8 s |
+      | porsche930 | 141–152 s | 48–52 s |
+
+      - Porsche 930 now holds about 20 busy cores while encoding. Peak
+        working set falls from 4.7 GB to 1.86 GB.
+      - The remaining dips are wave boundaries: a wave's few views decode
+        before its strips start.
+    - **Remaining (M7.9.2b):**
+      - cancellation-latency telemetry;
+      - editor priority for the asset being viewed;
+      - overlapping the next wave's preparation with the current encode;
+      - the environment importer (Belfast, 24 s) on the same runner.
+      - A faster BC7 encoder is a separate, owner-level question (library
+        and fidelity).
 
 ## Completion report
 

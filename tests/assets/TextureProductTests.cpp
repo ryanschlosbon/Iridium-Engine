@@ -5,6 +5,7 @@
 #include "assets/texture/TextureMipGenerator.h"
 #include "assets/texture/TextureImporter.h"
 #include "assets/texture/TextureProduct.h"
+#include "core/tasks/TaskSystem.h"
 #include "renderer/rhi/TextureResidency.h"
 #include "material/MaterialRuntime.h"
 #include "renderer/color/SceneColor.h"
@@ -15,6 +16,7 @@
 #include <functional>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -340,6 +342,18 @@ namespace {
         return bytes;
     }
 
+    // Every pixel differs (an LCG), so no two blocks encode alike.
+    std::vector<std::byte> makeVariedBmp(uint32_t width, uint32_t height) {
+        std::vector<std::byte> bytes = makeBmp(width, height);
+        uint32_t state = 0x9e3779b9u;
+        for (size_t index = 54; index < bytes.size(); ++index) {
+            state = state * 1664525u + 1013904223u;
+            bytes[index] = static_cast<std::byte>(
+                (index - 54) % 4 == 3 ? 0xffu : (state >> 24));
+        }
+        return bytes;
+    }
+
     std::vector<std::byte> makeBmp2x2() {
         return makeBmp(2, 2);
     }
@@ -547,6 +561,63 @@ namespace {
         CHECK(!unknown.valid());
         CHECK(unknown.diagnostics.front().code ==
             "TEXTURE_SETTINGS_UNKNOWN");
+        return true;
+    }
+
+    // M7.9.2: block-compressed mips larger than one strip encode as parallel
+    // strips when a task system owns the thread. The product must equal the
+    // whole-image encode a foreign thread (no task system) produces.
+    bool stripEncodingMatchesWholeImageEncoding() {
+        Iridium::Tasks::TaskSystem tasks(Iridium::Tasks::TaskSystemConfig{
+            .workerThreadCount = 4 });
+        TextureImporter importer;
+        const std::vector<std::byte> source = makeVariedBmp(600, 530);
+        const CookTarget target{
+            .platform = "windows-x64",
+            .profile = "release",
+            .qualityPolicy = "reference",
+        };
+        for (const nlohmann::json& values : {
+                nlohmann::json{
+                    { "semantic", "color" },
+                    { "view_color_space", "srgb" },
+                    { "quality", "iteration" },
+                    { "mip_policy", "full_chain" },
+                    { "alpha_mode", "opaque" },
+                },
+                nlohmann::json{
+                    { "semantic", "normal" },
+                    { "view_color_space", "linear" },
+                    { "quality", "iteration" },
+                    { "mip_policy", "full_chain" },
+                    { "alpha_mode", "opaque" },
+                } }) {
+            const NormalizedImportSettings settings =
+                importer.normalizeSettings(1, values, true);
+            CHECK(settings.valid());
+            const ParsedSourceAsset parsed = importer.parse({
+                .relativePath = "varied.bmp",
+                .resolvedPath = "varied.bmp",
+                .bytes = source,
+            }, settings);
+            CHECK(!hasCookErrors(parsed.diagnostics));
+            CHECK(Iridium::Tasks::TaskSystem::forCurrentThread() != nullptr);
+            const CookProduct strips =
+                importer.cook(parsed, settings, target, {});
+            CookProduct whole;
+            std::thread([&] {
+                whole = importer.cook(parsed, settings, target, {});
+            }).join();
+            CHECK(!hasCookErrors(strips.diagnostics));
+            CHECK(!hasCookErrors(whole.diagnostics));
+            CHECK(strips.sections == whole.sections);
+            CHECK(strips.sections.size() == 2);
+            std::vector<CookDiagnostic> diagnostics;
+            const auto manifest = readTextureManifest(
+                strips.sections[0].bytes, diagnostics);
+            CHECK(manifest.has_value());
+            CHECK(isBlockCompressed(manifest->storageFormat));
+        }
         return true;
     }
 
@@ -989,6 +1060,8 @@ int main() {
             previewProductsCapResidentExtent },
         { "production texture importer is deterministic",
             productionImporterDecodesMipsAndCompressesDeterministically },
+        { "strip encoding matches whole-image encoding",
+            stripEncodingMatchesWholeImageEncoding },
         { "production texture importer reports Git LFS pointers",
             productionImporterReportsUnresolvedGitLfsPointers },
         { "HDRI importer owns HDR and validates production settings",

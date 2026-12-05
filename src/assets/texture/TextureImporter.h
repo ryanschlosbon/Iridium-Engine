@@ -1,6 +1,15 @@
 #pragma once
 
 #include "assets/cooker/ImporterRegistry.h"
+#include "assets/texture/TextureMipGenerator.h"
+#include "assets/texture/TextureProduct.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <vector>
 
 namespace Iridium {
 
@@ -40,5 +49,52 @@ namespace Iridium {
             const AssetCookContext& context,
             std::stop_token stopToken = {}) const override;
     };
+
+    // M7.9.2: the texture cook as separable jobs, so a caller cooking many
+    // textures (glTF embedded views) runs every texture's encode work in one
+    // balanced job list. TextureImporter::cook is prepare, every encode job,
+    // then finish. The bytes do not depend on how the jobs are split or
+    // scheduled.
+    struct PreparedTextureEncode {
+        // Final mip layout; the payload is sized and filled by the jobs.
+        CookedTextureManifest manifest;
+        std::vector<FloatRgbaImage> mips;
+        TextureCompressionQuality quality = TextureCompressionQuality::Production;
+        std::vector<std::byte> payload;
+        // An error means preparation failed; nothing else is valid.
+        std::vector<CookDiagnostic> diagnostics;
+    };
+
+    // One encode job: a whole mip (blockRows == 0), or `blockRows` block rows
+    // of a block-compressed mip starting at `firstBlockRow`.
+    struct TextureEncodeJob {
+        uint32_t mip = 0;
+        uint32_t firstBlockRow = 0;
+        uint32_t blockRows = 0;
+    };
+
+    struct TextureSourceExtent {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t images = 1;
+    };
+
+    // The source image's extent from its header, without decoding it.
+    [[nodiscard]] std::optional<TextureSourceExtent> probeTextureSourceExtent(
+        const std::filesystem::path& relativePath,
+        std::span<const std::byte> sourceBytes);
+    // Semantic mip processing and the payload layout.
+    [[nodiscard]] PreparedTextureEncode prepareTextureEncode(
+        const ParsedSourceAsset& source,
+        const NormalizedImportSettings& settings,
+        std::stop_token stopToken = {});
+    // With splitMips, block-compressed mips above one strip become strips of
+    // whole block rows; otherwise one job per mip.
+    [[nodiscard]] std::vector<TextureEncodeJob> textureEncodeJobs(
+        const PreparedTextureEncode& prepared, bool splitMips);
+    // Distinct jobs of one prepared texture may run concurrently. Throws.
+    void runTextureEncodeJob(PreparedTextureEncode& prepared,
+        const TextureEncodeJob& job);
+    [[nodiscard]] CookProduct finishTextureEncode(PreparedTextureEncode&& prepared);
 
 } // namespace Iridium

@@ -1659,7 +1659,13 @@ namespace Iridium {
                     lodCache.emplace(*context.derivedDataCache, target);
                 const size_t generatedChains = appendGeneratedModelLods(
                     data, lodSettings, stopToken, &lodStatistics,
-                    lodCache ? &*lodCache : nullptr);
+                    lodCache ? &*lodCache : nullptr,
+                    [&context](size_t completed, size_t total) {
+                        reportCookProgress(context, "geometry-lods",
+                            completed, total,
+                            "LOD candidates for " + std::to_string(completed) +
+                                " of " + std::to_string(total) + " primitives");
+                    });
                 addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Info,
                     "GLTF_LOD_CHAINS_GENERATED", "/lod_chains",
                     "Generated " + std::to_string(generatedChains) +

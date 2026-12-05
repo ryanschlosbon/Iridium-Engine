@@ -2,6 +2,7 @@
 
 #include "assets/model/ModelProduct.h"
 
+#include <functional>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -189,6 +190,9 @@ namespace Iridium {
         const ModelLodGenerationSettings& settings = {},
         std::stop_token stopToken = {},
         ModelLodGenerationStatistics* statistics = nullptr,
-        ModelLodLevelCache* cache = nullptr);
+        ModelLodLevelCache* cache = nullptr,
+        // Called from worker threads as each eligible primitive finishes
+        // (completed, total); must be thread-safe.
+        const std::function<void(size_t, size_t)>& progress = {});
 
 } // namespace Iridium
