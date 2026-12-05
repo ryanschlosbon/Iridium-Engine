@@ -34,6 +34,12 @@ namespace Iridium::gltf_import {
     // (GltfParsedIntermediate.h); schema 2 wrote one JSON object per vertex.
     inline constexpr uint32_t kParsedDocumentSchema = 3;
 
+    // Pinned identity of the vendored glTF parser (a Tool dependency).
+    inline constexpr const char* kFastgltfToolId =
+        "fastgltf-0.9.0-iridium-vendor";
+    inline constexpr const char* kFastgltfToolContentHash =
+        "f6f40933a21eb3b2a3e51457a0caecbff74936b6e665ea5af14cf16ca320eb9e";
+
     using WorkingVertex = GltfWorkingVertex;
 
     void addDiagnostic(std::vector<CookDiagnostic>& diagnostics,

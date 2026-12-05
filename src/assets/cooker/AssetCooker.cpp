@@ -132,7 +132,22 @@ namespace Iridium {
                     !dependency.contentHash.empty()) {
                     // A pinned embedded/library tool identity is already resolved.
                     // The importer implementation version and this exact content
-                    // identity both participate in the cook key.
+                    // identity both participate in the cook key. An importer that
+                    // declares its pinned tools must emit only those, because
+                    // cook receipts are keyed by the declaration.
+                    const std::vector<PinnedToolIdentity>& declared =
+                        result.importer->descriptor().pinnedTools;
+                    if (!declared.empty() &&
+                        std::ranges::find(declared, PinnedToolIdentity{
+                            dependency.location, dependency.contentHash }) ==
+                            declared.end()) {
+                        result.diagnostics.push_back({
+                            .code = "COOK_TOOL_IDENTITY_UNDECLARED",
+                            .field = dependency.location,
+                            .message = "Importer emitted a pinned tool identity "
+                                "its descriptor does not declare.",
+                        });
+                    }
                     continue;
                 }
                 if (dependency.type == AssetDependencyType::SourceFile ||

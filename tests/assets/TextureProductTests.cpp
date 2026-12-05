@@ -433,7 +433,7 @@ namespace {
         CHECK(parsed.dependencies.size() == 1);
         CHECK(parsed.dependencies[0].type == AssetDependencyType::Tool);
         CHECK(parsed.dependencies[0].contentHash ==
-            "9e1ad29041db6629ccab0d9d465a3e1a24a8ffb6e3d8edcc24e6a30545d0e71e");
+            "14a0e5188a89b08b5d2e7cefcfc75ccfa29e82474d9065bf3db3ebf641c17ac9");
 
         const CookTarget target{
             .platform = "windows-x64",

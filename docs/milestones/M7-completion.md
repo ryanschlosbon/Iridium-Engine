@@ -1872,15 +1872,15 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
         its output lies outside any DDC.
       - Checked on alfa-lod: the inspection output of the clone equals the
         embedded cook's except for the whole-file hash.
-    - **Encoder identity (the design's open check, measured; owner decision
-      pending):**
+    - **Encoder identity (the design's open check, measured; owner chose
+      option 1 on 2026-12-05, done in 1d below):**
       - Porsche 911, child form, cold DDCs, same commit: the Release cook tool
         gives 2f97ab94 and the Debug tool gives 8f6528c6, for the same CookKey.
       - 2 of 10 texture views differ (payload, view key and child hash).
         Geometry, LODs and materials are identical.
       - Debug encodes are also about 13× slower (304 s against 23 s).
-      - The project sets no `/fp` or `/arch` flags, and DirectXTex is pinned to
-        a commit. So Debug and Release codegen of the same encoder give
+      - DirectXTex is pinned to a commit. (Correction in 1d: the project sets
+        no `/fp` flags, but DirectXTex's own CMake compiles it with `/fp:fast`.) So Debug and Release codegen of the same encoder give
         different, equally valid BC blocks, and the texture key, which names
         only the codec commit, does not determine the bytes.
       - In a shared DDC the first writer wins. The October entries in
@@ -1903,6 +1903,67 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       cannot read schema 8 artifacts. Such a pair needs a schema 7 artifact set
       (`Cook-FrozenModels.ps1 -ChildArtifacts off`) or an A side at or after
       a70289a.
+  - **1d result (2026-12-05), one encoder identity for every configuration:**
+    - **Cause:** DirectXTex's CMake compiles it with `/fp:fast`. Under
+      `/fp:fast` the optimizer may reorder floating-point math, so an `/Od`
+      Debug build and an `/O2` Release build of the same commit encode
+      different BC blocks.
+    - **Build:** `cmake/IridiumDependencies.cmake` builds DirectXTex with the
+      Release flags (`/O2 /Ob2 /DNDEBUG`, no `/RTC1`) in every configuration.
+      The engine's own Debug flags are restored after the dependency.
+      - Checked: Porsche 911 child form, cold DDCs. The Debug and Release cook
+        tools give the same 11 artifacts (parent 2f97ab94 and 10 children,
+        byte-identical).
+      - The Debug cook drops from 304 s to 184 s. The rest is Iridium's own
+        `/Od` code.
+    - **Identity:** `kDirectXTexCodecContentHash` is now the SHA-256 of the
+      codec id plus a build tag (`msvc-x64-o2-ob2-ndebug-fpfast-all-configs`).
+      This retires entries that `/Od` builds wrote under the old identity, so
+      every texture and model CookKey changed once.
+    - **Receipt defect found and fixed:**
+      - The first re-cook still hit the old keys. The receipt fast path
+        re-hashed source-file dependencies, but trusted the pinned tool
+        identities stored in the receipt.
+      - So a codec or parser identity change never reached a receipt-prepared
+        cook. The fastgltf pin had the same gap.
+      - Fix: `ImporterDescriptor::pinnedTools` declares every pinned tool
+        identity an importer emits (texture: DirectXTex; glTF: fastgltf and
+        DirectXTex). The receipt request identity includes them, so a change
+        misses the receipt and re-parses the source.
+      - `prepareAssetCook` rejects an emitted pinned identity that the
+        descriptor does not declare (`COOK_TOOL_IDENTITY_UNDECLARED`), so the
+        declaration cannot drift.
+      - Test: `AssetCookerTests` "pinned tool identity invalidates receipts".
+    - **Frozen set re-cooked** (`out/m7r/ddc/artifacts.json`):
+
+      | Model | CookKey |
+      |---|---|
+      | alfa | ebc7db91 |
+      | alfa-lod | 57706483 |
+      | porsche911 | 9028df28 |
+      | porsche930 | bbffa361 |
+
+      - The untextured models and the environment keep their 1c.3b keys.
+        Their receipts missed (fastgltf is now in the receipt identity), and
+        the re-parse gave the same keys.
+      - A cold-DDC Verify with the Release cook tool matches all 9. The
+        recurring "CHANGED" lines are gone.
+      - A cold-DDC Verify with the Debug cook tool also matches all 9, byte
+        for byte (Porsche 930: 744 s in Debug). Debug and Release cooks are
+        now interchangeable in a shared DDC.
+    - **Captures (`m7c-791d`, 82c28f6 + 1d)** against `m7c-791c3-a`:
+      - 22 of 24 are byte-identical.
+      - `F4-woit` is within its `woit-order` envelope (final 0.047%, scene
+        0.92%).
+      - The texture bytes that changed from the October encodes do not reach
+        any pixel from the frozen cameras. `m7c-791c3-a` stays the image
+        baseline; `m7c-791d` is pruned to hashes.
+    - **Remaining risk:** the build tag names the flags, not the compiler.
+      An MSVC toolset update could change `/fp:fast` codegen, and with it the
+      bytes behind unchanged keys. Option 2's compiler identity would close
+      this, at the cost of re-encoding every texture after each toolset
+      update. Deferred: a Verify against a cold DDC after a toolset update
+      detects it.
 
 ## Completion report
 

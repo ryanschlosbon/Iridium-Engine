@@ -24,12 +24,25 @@ namespace Iridium {
         Supported,
     };
 
+    // An embedded or vendored tool whose identity the importer pins into its
+    // Tool dependencies (location + content hash), e.g. the texture codec.
+    struct PinnedToolIdentity {
+        std::string location;
+        std::string contentHash;
+
+        auto operator<=>(const PinnedToolIdentity&) const = default;
+    };
+
     struct ImporterDescriptor {
         std::string id;
         uint32_t implementationVersion = 0;
         uint32_t currentSettingsSchemaVersion = 0;
         std::vector<std::string> assetTypes;
         std::vector<std::string> extensions;
+        // Every pinned tool identity parse() may emit. Cook receipts include
+        // them in their request identity, so a codec or parser identity change
+        // re-parses the source instead of reusing the receipt's dependencies.
+        std::vector<PinnedToolIdentity> pinnedTools;
 
         auto operator<=>(const ImporterDescriptor&) const = default;
     };

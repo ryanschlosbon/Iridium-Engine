@@ -555,9 +555,8 @@ namespace Iridium {
                 root, input);
             result.dependencies.push_back({
                 .type = AssetDependencyType::Tool,
-                .location = "fastgltf-0.9.0-iridium-vendor",
-                .contentHash =
-                    "f6f40933a21eb3b2a3e51457a0caecbff74936b6e665ea5af14cf16ca320eb9e",
+                .location = kFastgltfToolId,
+                .contentHash = kFastgltfToolContentHash,
             });
             if (hasCookErrors(result.diagnostics)) return result;
             if (input.metadataOnly) {

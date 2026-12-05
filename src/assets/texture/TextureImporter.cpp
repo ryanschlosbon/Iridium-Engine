@@ -344,6 +344,9 @@ namespace Iridium {
                 ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
                 ".tga", ".dds",
             },
+            .pinnedTools = {
+                { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+            },
         };
         return value;
     }

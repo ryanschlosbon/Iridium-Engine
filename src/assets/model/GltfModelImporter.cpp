@@ -339,6 +339,11 @@ namespace Iridium {
             .currentSettingsSchemaVersion = 2,
             .assetTypes = { "iridium.model" },
             .extensions = { ".gltf", ".glb" },
+            .pinnedTools = {
+                { gltf_import::kFastgltfToolId,
+                    gltf_import::kFastgltfToolContentHash },
+                { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+            },
         };
         static const ImporterDescriptor legacyDescriptor{
             .id = "iridium.gltf-model",
@@ -346,6 +351,11 @@ namespace Iridium {
             .currentSettingsSchemaVersion = 2,
             .assetTypes = { "iridium.model" },
             .extensions = { ".gltf", ".glb" },
+            .pinnedTools = {
+                { gltf_import::kFastgltfToolId,
+                    gltf_import::kFastgltfToolContentHash },
+                { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+            },
         };
         return revision_ == GltfModelImporterRevision::LegacyLod0V7
             ? legacyDescriptor : descriptor;

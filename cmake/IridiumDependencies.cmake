@@ -122,7 +122,17 @@ if(WIN32)
             GIT_REPOSITORY https://github.com/microsoft/DirectXTex.git
             GIT_TAG 4feb3e11a020f35b796fc769a74216a555d4f5ef
     )
+    # DirectXTex compiles with /fp:fast, so its BC output depends on the
+    # optimizer: an /Od debug build encodes different bytes than /O2 for the
+    # same cook key. Build it with the Release optimization flags in every
+    # configuration (no /RTC1) so Debug and Release cooks are byte-identical.
+    # The variable is directory-scoped; add_subdirectory copies it, and the
+    # engine's own value is restored afterwards.
+    set(_iridium_saved_cxx_flags_debug "${CMAKE_CXX_FLAGS_DEBUG}")
+    set(CMAKE_CXX_FLAGS_DEBUG "/Zi /O2 /Ob2 /DNDEBUG")
     FetchContent_MakeAvailable(directxtex)
+    set(CMAKE_CXX_FLAGS_DEBUG "${_iridium_saved_cxx_flags_debug}")
+    unset(_iridium_saved_cxx_flags_debug)
 endif()
 
 # --- PLATFORM DETECTION (MAC vs WINDOWS) ---
