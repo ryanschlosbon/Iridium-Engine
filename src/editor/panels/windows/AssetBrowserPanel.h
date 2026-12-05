@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 namespace Iridium {
+    class AssetActivityTracker;
     class AssetCatalogService;
     class AssetModelPreparationService;
     class AssetThumbnailService;
@@ -33,7 +34,8 @@ public:
         Iridium::AssetThumbnailService*
             thumbnailService,
         Iridium::AssetRuntimeService* runtimeService,
-        Iridium::EditorAssetDocumentService* assetDocuments);
+        Iridium::EditorAssetDocumentService* assetDocuments,
+        Iridium::AssetActivityTracker* activity = nullptr);
 
     void OnImGuiRender(Registry& registry,
         Iridium::AssetManager* assetManager) override;
@@ -165,6 +167,7 @@ private:
         thumbnailService_ = nullptr;
     Iridium::AssetRuntimeService* runtimeService_ = nullptr;
     Iridium::EditorAssetDocumentService* assetDocuments_ = nullptr;
+    Iridium::AssetActivityTracker* activity_ = nullptr;
     Iridium::EditorAssetSettingsTransactionService
         settingsTransactions_;
     std::array<char, 256> search_{};

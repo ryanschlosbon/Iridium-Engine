@@ -338,6 +338,12 @@ namespace Iridium {
         submittedClusterCounts_[frameIndex] = clusterCount;
     }
 
+    void VulkanClusterLightingFeature::recordFrame(uint32_t frameIndex,
+        uint32_t activeLightCount) {
+        recordProbeCluster(frameClusterCount_);
+        recordClusters(frameIndex, frameClusterCount_, activeLightCount);
+    }
+
     bool VulkanClusterLightingFeature::probeClusterActive(void* owner,
         const VulkanFrameRecordContext&) {
         return static_cast<const VulkanClusterLightingFeature*>(owner)->
@@ -504,6 +510,7 @@ namespace Iridium {
         if (clusterCount > (std::numeric_limits<uint32_t>::max)()) {
             throw std::overflow_error("Cluster grid exceeds the GPU index domain");
         }
+        frameClusterCount_ = static_cast<uint32_t>(clusterCount);
         PackedGpuClusterParameters parameters{};
         parameters.view = view;
         parameters.projection = projection;
@@ -574,7 +581,9 @@ namespace Iridium {
             static_cast<uint64_t>(config_.maximumLightReferences) * 4u +
             static_cast<uint64_t>(config_.maximumFallbackLights) * 4u +
             64u + clusterCount * 4u + clusterCount * 4u +
-            clusterScanScratchElementCount(clusterCount) * 4u + 32u;
+            clusterScanScratchElementCount(clusterCount) * 4u + 32u +
+            static_cast<uint64_t>(kMaximumGpuLightCapacity) *
+                sizeof(PackedGpuClusterLightBounds);
         clusterTelemetry_ = {
             .bufferBytesPerFrame = bufferBytesPerFrame,
             .clusterCount = submittedClusterCounts_[frameIndex],

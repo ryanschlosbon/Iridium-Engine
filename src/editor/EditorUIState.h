@@ -5,6 +5,7 @@
 #include "renderer/rhi/ShadowTypes.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "assets/AssetBrowserModel.h"
+#include "editor/EditorPreferences.h"
 
 #include <array>
 #include <optional>
@@ -38,6 +39,7 @@ struct EditorOutputSettings {
 struct EditorUIState {
     // We can add as many booleans here as we want in the future!
     bool showProjectSettings = false;
+    bool showPreferences = false;
     bool showProfiler = false;
     bool showPhysicsDebugger = false;
     bool showMaterialDiagnostics = false;
@@ -50,6 +52,9 @@ struct EditorUIState {
     bool shadowSettingsChanged = false;
     Iridium::ProjectReflectionProbeSettings reflectionProbeSettings;
     bool reflectionProbeSettingsChanged = false;
+    // Edit > Preferences (per machine); `preferencesChanged` marks an edit.
+    Iridium::EditorPreferences preferences;
+    bool preferencesChanged = false;
     // Session-only renderer quality override; zero preserves authored policy.
     int layeredInterfaceOverride = 0;
 

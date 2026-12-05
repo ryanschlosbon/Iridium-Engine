@@ -205,6 +205,14 @@ namespace Iridium {
         const GpuScenePrimitiveRecord& primitive, uint32_t maximumLevel,
         const VulkanIndirectGeometry& base,
         const VulkanIndirectAssetResolver& resolver);
+    // The same prefix from geometry record `geometryIndex`, capped only by
+    // `maximumLevel` (residentLodPrefix is this with the cap lowered to the
+    // instance's content maximum).
+    [[nodiscard]] uint32_t residentLodChainPrefix(
+        std::span<const GpuSceneGeometryRecord> geometries,
+        uint32_t geometryIndex, uint32_t maximumLevel,
+        const VulkanIndirectGeometry& base,
+        const VulkanIndirectAssetResolver& resolver);
 
     // Everything a culler needs from its owner.
     struct VulkanCullerServices {

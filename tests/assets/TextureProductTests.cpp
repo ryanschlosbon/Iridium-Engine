@@ -5,9 +5,14 @@
 #include "assets/texture/TextureMipGenerator.h"
 #include "assets/texture/TextureImporter.h"
 #include "assets/texture/TextureProduct.h"
+#include "core/tasks/TaskSystem.h"
 #include "renderer/rhi/TextureResidency.h"
 #include "material/MaterialRuntime.h"
 #include "renderer/color/SceneColor.h"
+
+#if defined(_WIN32)
+#include <DirectXTex.h>
+#endif
 
 #include <array>
 #include <cmath>
@@ -15,6 +20,7 @@
 #include <functional>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -340,6 +346,18 @@ namespace {
         return bytes;
     }
 
+    // Every pixel differs (an LCG), so no two blocks encode alike.
+    std::vector<std::byte> makeVariedBmp(uint32_t width, uint32_t height) {
+        std::vector<std::byte> bytes = makeBmp(width, height);
+        uint32_t state = 0x9e3779b9u;
+        for (size_t index = 54; index < bytes.size(); ++index) {
+            state = state * 1664525u + 1013904223u;
+            bytes[index] = static_cast<std::byte>(
+                (index - 54) % 4 == 3 ? 0xffu : (state >> 24));
+        }
+        return bytes;
+    }
+
     std::vector<std::byte> makeBmp2x2() {
         return makeBmp(2, 2);
     }
@@ -407,7 +425,7 @@ namespace {
     bool productionImporterDecodesMipsAndCompressesDeterministically() {
         TextureImporter importer;
         CHECK(importer.descriptor().implementationVersion ==
-            kDirectXTexCodecVersion);
+            kTextureCodecVersion);
         const std::vector<std::byte> source = makeBmp2x2();
         CHECK(importer.probe("fixture.bmp", source) ==
             ImportProbeResult::Supported);
@@ -430,10 +448,15 @@ namespace {
             }, settings);
         CHECK(!hasCookErrors(parsed.diagnostics));
         CHECK(!parsed.documentBytes.empty());
-        CHECK(parsed.dependencies.size() == 1);
+        // DirectXTex and bc7e (M7.9.2c) are both pinned tool identities.
+        CHECK(parsed.dependencies.size() == 2);
         CHECK(parsed.dependencies[0].type == AssetDependencyType::Tool);
         CHECK(parsed.dependencies[0].contentHash ==
-            "9e1ad29041db6629ccab0d9d465a3e1a24a8ffb6e3d8edcc24e6a30545d0e71e");
+            "14a0e5188a89b08b5d2e7cefcfc75ccfa29e82474d9065bf3db3ebf641c17ac9");
+        CHECK(parsed.dependencies[1].type == AssetDependencyType::Tool);
+        CHECK(parsed.dependencies[1].location == kBc7eCodecId);
+        CHECK(parsed.dependencies[1].contentHash ==
+            "13fc0017313e32d2f554a1a642a4db9dc661d72d2ecdc162a68e190e8ed18256");
 
         const CookTarget target{
             .platform = "windows-x64",
@@ -458,7 +481,7 @@ namespace {
         CHECK(manifest->width == 2 && manifest->height == 2);
         CHECK(manifest->mips.size() == 2);
         CHECK(manifest->storageFormat == TextureFormat::BC7_sRGB);
-        CHECK(manifest->codecVersion == kDirectXTexCodecVersion);
+        CHECK(manifest->codecVersion == kTextureCodecVersion);
 
         const NormalizedImportSettings previewSettings =
             importer.normalizeSettings(1, {
@@ -547,6 +570,188 @@ namespace {
         CHECK(!unknown.valid());
         CHECK(unknown.diagnostics.front().code ==
             "TEXTURE_SETTINGS_UNKNOWN");
+        return true;
+    }
+
+    // M7.9.2: block-compressed mips larger than one strip encode as parallel
+    // strips when a task system owns the thread. The product must equal the
+    // whole-image encode a foreign thread (no task system) produces.
+    bool stripEncodingMatchesWholeImageEncoding() {
+        Iridium::Tasks::TaskSystem tasks(Iridium::Tasks::TaskSystemConfig{
+            .workerThreadCount = 4 });
+        TextureImporter importer;
+        const std::vector<std::byte> source = makeVariedBmp(600, 530);
+        const CookTarget target{
+            .platform = "windows-x64",
+            .profile = "release",
+            .qualityPolicy = "reference",
+        };
+        for (const nlohmann::json& values : {
+                nlohmann::json{
+                    { "semantic", "color" },
+                    { "view_color_space", "srgb" },
+                    { "quality", "iteration" },
+                    { "mip_policy", "full_chain" },
+                    { "alpha_mode", "opaque" },
+                },
+                nlohmann::json{
+                    { "semantic", "color" },
+                    { "view_color_space", "srgb" },
+                    { "quality", "production" },
+                    { "mip_policy", "full_chain" },
+                    { "alpha_mode", "opaque" },
+                },
+                nlohmann::json{
+                    { "semantic", "normal" },
+                    { "view_color_space", "linear" },
+                    { "quality", "iteration" },
+                    { "mip_policy", "full_chain" },
+                    { "alpha_mode", "opaque" },
+                } }) {
+            const NormalizedImportSettings settings =
+                importer.normalizeSettings(1, values, true);
+            CHECK(settings.valid());
+            const ParsedSourceAsset parsed = importer.parse({
+                .relativePath = "varied.bmp",
+                .resolvedPath = "varied.bmp",
+                .bytes = source,
+            }, settings);
+            CHECK(!hasCookErrors(parsed.diagnostics));
+            CHECK(Iridium::Tasks::TaskSystem::forCurrentThread() != nullptr);
+            const CookProduct strips =
+                importer.cook(parsed, settings, target, {});
+            CookProduct whole;
+            std::thread([&] {
+                whole = importer.cook(parsed, settings, target, {});
+            }).join();
+            CHECK(!hasCookErrors(strips.diagnostics));
+            CHECK(!hasCookErrors(whole.diagnostics));
+            CHECK(strips.sections == whole.sections);
+            CHECK(strips.sections.size() == 2);
+            std::vector<CookDiagnostic> diagnostics;
+            const auto manifest = readTextureManifest(
+                strips.sections[0].bytes, diagnostics);
+            CHECK(manifest.has_value());
+            CHECK(isBlockCompressed(manifest->storageFormat));
+        }
+        return true;
+    }
+
+    // A 250x130 image (partial edge blocks) with smooth colored gradients on
+    // the left and hard two-color edges inside blocks on the right.
+    std::vector<std::byte> makeGradientAndEdgesBmp() {
+        constexpr uint32_t width = 250;
+        constexpr uint32_t height = 130;
+        std::vector<std::byte> bytes = makeBmp(width, height);
+        for (uint32_t y = 0; y < height; ++y) {
+            for (uint32_t x = 0; x < width; ++x) {
+                uint8_t r = 0, g = 0, b = 0;
+                if (x < width / 2) {
+                    r = static_cast<uint8_t>(x * 255u / (width / 2));
+                    g = static_cast<uint8_t>(y * 255u / height);
+                    b = static_cast<uint8_t>(64u + (x + y) % 128u);
+                }
+                else if (((x / 3u) + (y / 5u)) % 2u == 0u) {
+                    r = 230; g = 40; b = 20;
+                }
+                else {
+                    r = 20; g = 60; b = 210;
+                }
+                const size_t pixel = 54u + (static_cast<size_t>(y) * width + x) * 4u;
+                bytes[pixel + 0] = static_cast<std::byte>(b);
+                bytes[pixel + 1] = static_cast<std::byte>(g);
+                bytes[pixel + 2] = static_cast<std::byte>(r);
+                bytes[pixel + 3] = std::byte{ 0xff };
+            }
+        }
+        return bytes;
+    }
+
+    // M7.9.2c: BC7 products (bc7e) decode close to the uncompressed preview
+    // product of the same source, at both tiers. Catches channel order, edge
+    // block and profile mistakes that a deterministic hash would not.
+    bool bc7TiersDecodeCloseToSource() {
+        TextureImporter importer;
+        const std::vector<std::byte> source = makeGradientAndEdgesBmp();
+        const CookTarget target{
+            .platform = "windows-x64",
+            .profile = "release",
+            .qualityPolicy = "reference",
+        };
+        const auto cookMip0 = [&](const char* quality, CookedTextureManifest& manifest,
+                std::vector<std::byte>& mip0) {
+            const NormalizedImportSettings settings = importer.normalizeSettings(1, {
+                { "semantic", "color" },
+                { "view_color_space", "srgb" },
+                { "quality", quality },
+                { "mip_policy", "none" },
+                { "alpha_mode", "opaque" },
+            }, true);
+            if (!settings.valid()) return false;
+            const ParsedSourceAsset parsed = importer.parse({
+                .relativePath = "gradient.bmp",
+                .resolvedPath = "gradient.bmp",
+                .bytes = source,
+            }, settings);
+            if (hasCookErrors(parsed.diagnostics)) return false;
+            const CookProduct product = importer.cook(parsed, settings, target, {});
+            if (hasCookErrors(product.diagnostics) || product.sections.size() != 2) return false;
+            std::vector<CookDiagnostic> diagnostics;
+            const auto read = readTextureManifest(product.sections[0].bytes, diagnostics);
+            if (!read || read->mips.empty()) return false;
+            manifest = *read;
+            const auto& layout = manifest.mips.front();
+            const auto begin = product.sections[1].bytes.begin() +
+                static_cast<std::ptrdiff_t>(layout.byteOffset);
+            mip0.assign(begin, begin + static_cast<std::ptrdiff_t>(layout.byteSize));
+            return true;
+        };
+        CookedTextureManifest previewManifest;
+        std::vector<std::byte> reference;
+        CHECK(cookMip0("preview", previewManifest, reference));
+        CHECK(previewManifest.storageFormat == TextureFormat::RGBA8_sRGB);
+        CHECK(previewManifest.width == 250 && previewManifest.height == 130);
+
+        double psnr[2]{};
+        const char* tiers[2] = { "iteration", "production" };
+        for (size_t tier = 0; tier < 2; ++tier) {
+            CookedTextureManifest manifest;
+            std::vector<std::byte> blocks;
+            CHECK(cookMip0(tiers[tier], manifest, blocks));
+            CHECK(manifest.storageFormat == TextureFormat::BC7_sRGB);
+            CHECK(manifest.codecId == kBc7eCodecId);
+            CHECK(blocks.size() == size_t{ 63 } * 33 * 16);
+            const DirectX::Image image{
+                .width = 250,
+                .height = 130,
+                .format = DXGI_FORMAT_BC7_UNORM,
+                .rowPitch = 63 * 16,
+                .slicePitch = size_t{ 63 } * 16 * 33,
+                .pixels = reinterpret_cast<uint8_t*>(blocks.data()),
+            };
+            DirectX::ScratchImage decoded;
+            CHECK(SUCCEEDED(DirectX::Decompress(image, DXGI_FORMAT_R8G8B8A8_UNORM, decoded)));
+            const DirectX::Image* out = decoded.GetImage(0, 0, 0);
+            CHECK(out != nullptr && out->width == 250 && out->height == 130);
+            double squared = 0.0;
+            for (uint32_t y = 0; y < 130; ++y) {
+                for (uint32_t x = 0; x < 250; ++x) {
+                    for (uint32_t c = 0; c < 4; ++c) {
+                        const double expected = static_cast<double>(std::to_integer<uint8_t>(
+                            reference[(static_cast<size_t>(y) * 250 + x) * 4 + c]));
+                        const double actual = out->pixels[y * out->rowPitch + x * 4 + c];
+                        squared += (expected - actual) * (expected - actual);
+                    }
+                }
+            }
+            const double mse = squared / (250.0 * 130.0 * 4.0);
+            psnr[tier] = mse > 0.0 ? 10.0 * std::log10(255.0 * 255.0 / mse) : 99.0;
+        }
+        std::cout << "  BC7 PSNR iteration " << psnr[0] << " dB, production "
+                  << psnr[1] << " dB\n";
+        CHECK(psnr[0] > 40.0);
+        CHECK(psnr[1] > 40.0);
+        CHECK(psnr[1] + 0.1 >= psnr[0]);
         return true;
     }
 
@@ -989,6 +1194,10 @@ int main() {
             previewProductsCapResidentExtent },
         { "production texture importer is deterministic",
             productionImporterDecodesMipsAndCompressesDeterministically },
+        { "strip encoding matches whole-image encoding",
+            stripEncodingMatchesWholeImageEncoding },
+        { "BC7 tiers decode close to the source",
+            bc7TiersDecodeCloseToSource },
         { "production texture importer reports Git LFS pointers",
             productionImporterReportsUnresolvedGitLfsPointers },
         { "HDRI importer owns HDR and validates production settings",

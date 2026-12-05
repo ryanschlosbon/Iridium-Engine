@@ -283,28 +283,33 @@ namespace Iridium {
         // R3b.7: "gpu-scene.opaque.compact" runs or is skipped before
         // "gbuffer"; wireframe frames always skip it (M7R R5c.4f: they draw
         // every GPU-scene command of the bins indirectly).
-        if (inputs.wireframe) {
+        // M7.10.8: the culler's CPU plan (bins, candidates, CPU-visible
+        // expectations) is timed apart from the command recording below.
+        {
+            CpuScope planScope(context_->profiler, "cpu.render.record.gbuffer.plan");
             const uint32_t frame = context_->scheduler.currentFrameIndex();
-            stagedWireframeIndirect_ = culler_.planWireframe({
-                .submission = &staged_.opaque,
-                .scene = context_->gpuScene.indirectScene(frame),
-                .sceneBuffersMapped = context_->gpuScene.buffersMapped(frame),
-                .assets = vulkanIndirectAssets(*context_),
-                .view = &context_->gpuScene.views()[frame],
-            }, frame);
-        }
-        else {
-            const uint32_t frame = context_->scheduler.currentFrameIndex();
-            stagedIndirectValid_ = culler_.plan({
-                .submission = &staged_.opaque,
-                .scene = context_->gpuScene.indirectScene(frame),
-                .sceneBuffersMapped = context_->gpuScene.buffersMapped(frame),
-                .assets = vulkanIndirectAssets(*context_),
-                .queryOcclusion = settings_.depthOcclusionQuery &&
-                    historyDecision_.eligible,
-                .view = &context_->gpuScene.views()[frame],
-            }, frame);
-            stagedCompact_ = stagedIndirectValid_;
+            if (inputs.wireframe) {
+                stagedWireframeIndirect_ = culler_.planWireframe({
+                    .submission = &staged_.opaque,
+                    .scene = context_->gpuScene.indirectScene(frame),
+                    .sceneBuffersMapped = context_->gpuScene.buffersMapped(frame),
+                    .assets = vulkanIndirectAssets(*context_),
+                    .view = &context_->gpuScene.views()[frame],
+                }, frame);
+            }
+            else {
+                stagedIndirectValid_ = culler_.plan({
+                    .submission = &staged_.opaque,
+                    .scene = context_->gpuScene.indirectScene(frame),
+                    .sceneBuffersMapped = context_->gpuScene.buffersMapped(frame),
+                    .assets = vulkanIndirectAssets(*context_),
+                    .queryOcclusion = settings_.depthOcclusionQuery &&
+                        historyDecision_.eligible,
+                    .view = &context_->gpuScene.views()[frame],
+                    .collectCounters = context_->telemetry.collecting(),
+                }, frame);
+                stagedCompact_ = stagedIndirectValid_;
+            }
         }
         context_->graph.drainRegisteredThrough(gBufferPassId_);
     }
@@ -468,12 +473,14 @@ namespace Iridium {
                     static_cast<VkDeviceSize>(bin.commandBegin) *
                         sizeof(GpuSceneIndexedIndirectCommand),
                     bin.commandCount, sizeof(GpuSceneIndexedIndirectCommand));
-                for (uint32_t command = 0; command < bin.commandCount; ++command) {
-                    const uint32_t primitiveIndex = culler_.gpuOrder()[
-                        bin.packetBegin + command];
-                    telemetry.recordDraw(telemetry.counters().drawOpaque,
-                        scene.geometries[scene.primitives[primitiveIndex].
-                            binding.y].draw.y / 3u);
+                if (telemetry.collecting()) {
+                    for (uint32_t command = 0; command < bin.commandCount; ++command) {
+                        const uint32_t primitiveIndex = culler_.gpuOrder()[
+                            bin.packetBegin + command];
+                        telemetry.recordDraw(telemetry.counters().drawOpaque,
+                            scene.geometries[scene.primitives[primitiveIndex].
+                                binding.y].draw.y / 3u);
+                    }
                 }
                 ++binIndex;
             }
@@ -568,7 +575,6 @@ namespace Iridium {
                     observer, VulkanIndirectStreamView::Opaque, frame };
                 const VkDescriptorSet gpuSceneSet =
                     context_->gpuScene.descriptorSets()[frame];
-                uint64_t oracleVisibleCommands = 0;
                 uint64_t directPackets = 0;
                 bool directBound = false;
                 uint32_t binIndex = 0;
@@ -660,20 +666,14 @@ namespace Iridium {
                         culler_.buffers().counts[frame].buffer,
                         static_cast<VkDeviceSize>(binIndex) * sizeof(uint32_t),
                         bin.commandCount);
-                    for (uint32_t command = 0;
-                            command < bin.commandCount; ++command) {
-                        const uint32_t primitiveIndex = culler_.gpuOrder()[
-                            bin.packetBegin + command];
-                        if (opaque.cpuVisible(primitiveIndex)) {
-                            telemetry.recordDraw(telemetry.counters().drawOpaque,
-                                scene.geometries[scene.primitives[primitiveIndex].
-                                    binding.y].draw.y / 3u);
-                            ++oracleVisibleCommands;
-                        }
-                    }
                     ++binIndex;
                 }
-                telemetry.counters().opaqueIndirectCommands = oracleVisibleCommands;
+                // M7.10.8: the oracle-visible commands and their triangles
+                // were totalled by the plan (no per-command pass here).
+                const OpaqueIndirectVisibleTotals& visible = culler_.visibleTotals();
+                telemetry.recordDraws(telemetry.counters().drawOpaque,
+                    visible.commands, visible.triangles);
+                telemetry.counters().opaqueIndirectCommands = visible.commands;
                 telemetry.counters().opaqueIndirectBins = culler_.bins().size();
                 if (directPackets != 0u)
                     telemetry.counters().opaqueIndirectFallbackPackets += directPackets;

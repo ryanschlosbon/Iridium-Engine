@@ -4,6 +4,7 @@
 #include "panels/core/InspectorPanel.h"
 #include "panels/core/ViewPortPanel.h"
 #include "panels/menus/MenuBarPanel.h"
+#include "panels/windows/PreferencesPanel.h"
 #include "panels/windows/ProjectSettingsPanel.h"
 #include "panels/windows/ProfilerPanel.h"
 #include "panels/windows/MaterialDiagnosticsPanel.h"
@@ -61,6 +62,7 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
         assetModelPreparationService,
     Iridium::AssetThumbnailService*
         assetThumbnailService,
+    Iridium::AssetActivityTracker* assetActivity,
     Iridium::AssetRuntimeService* assetRuntimeService,
     Iridium::EngineLog* engineLog,
     Iridium::EditorSceneDocumentService* sceneDocumentService,
@@ -113,7 +115,8 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
         assetModelPreparationService,
         assetThumbnailService,
         assetRuntimeService,
-        &assetDocuments_);
+        &assetDocuments_,
+        assetActivity);
     assetViewerPanel_.drawAssetParameters = [panel = assetBrowserPanel.get()](
         Iridium::AssetGuid guid, Iridium::AssetManager* manager) {
         panel->renderAssetParameters(guid, manager);
@@ -151,6 +154,20 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
         &uiState.reflectionProbeSettings,
         &uiState.reflectionProbeSettingsChanged,
         &uiState.layeredInterfaceOverride));
+    panels.push_back(std::make_unique<PreferencesPanel>(
+        &uiState.showPreferences, &uiState.preferences,
+        &uiState.preferencesChanged));
+}
+
+bool EditorSystem::consumePreferences(Iridium::EditorPreferences& preferences) {
+    if (!uiState.preferencesChanged) return false;
+    uiState.preferencesChanged = false;
+    preferences = uiState.preferences;
+    return true;
+}
+
+void EditorSystem::setPreferences(const Iridium::EditorPreferences& preferences) {
+    uiState.preferences = preferences;
 }
 
 bool EditorSystem::consumeOutputSettings(EditorOutputSettings& settings) {

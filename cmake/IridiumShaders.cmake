@@ -72,9 +72,11 @@ foreach(_shader_source IN LISTS IRIDIUM_SHADER_SOURCES)
     string(REPLACE "." "_" _spv_base_name "${_shader_name}")
     set(_shader_options)
     if(_shader_name STREQUAL "cluster_sort.comp" OR
-            _shader_name STREQUAL "cluster_sort_prepare.comp")
-        # Subgroup shuffles require SPIR-V 1.3; the renderer already creates
-        # a Vulkan 1.3 device, while older shaders retain their frozen target.
+            _shader_name STREQUAL "cluster_sort_prepare.comp" OR
+            _shader_name STREQUAL "cluster_light_bounds.comp")
+        # Subgroup shuffles and (M7.10.9) the light-bounds subgroup reservation
+        # require SPIR-V 1.3; the renderer already creates a Vulkan 1.3 device,
+        # while older shaders retain their frozen target.
         list(APPEND _shader_options --target-env=vulkan1.1)
     endif()
     iridium_compile_shader("${_shader_source}"

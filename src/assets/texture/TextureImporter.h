@@ -1,15 +1,36 @@
 #pragma once
 
 #include "assets/cooker/ImporterRegistry.h"
+#include "assets/texture/TextureBc7Encoder.h"
+#include "assets/texture/TextureMipGenerator.h"
+#include "assets/texture/TextureProduct.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <vector>
 
 namespace Iridium {
 
-    inline constexpr uint32_t kDirectXTexCodecVersion = 20260508;
+    // The texture importer's implementation version. Texture products use two
+    // codecs: DirectXTex (source decode, BC4/BC5/BC6H and uncompressed
+    // conversion) and bc7e (BC7, M7.9.2c, TextureBc7Encoder.h). Both are pinned
+    // tool identities in every texture and model CookKey.
+    inline constexpr uint32_t kTextureCodecVersion = 20261205;
     inline constexpr const char* kDirectXTexCodecId =
         "microsoft.directxtex.cpu.4feb3e11a020f35b796fc769a74216a555d4f5ef";
+    // Identity of the codec build, part of every texture and model CookKey.
+    // DirectXTex compiles with /fp:fast, so its BC bytes depend on how it is
+    // optimized; cmake/IridiumDependencies.cmake builds it with the Release
+    // flags in every configuration (M7.9.1d). The hash is SHA-256 of
+    // "<kDirectXTexCodecId>;build=msvc-x64-o2-ob2-ndebug-fpfast-all-configs";
+    // change the build tag whenever those flags change. It retires entries
+    // that /Od Debug builds encoded under the previous identity.
     inline constexpr const char*
         kDirectXTexCodecContentHash =
-            "9e1ad29041db6629ccab0d9d465a3e1a24a8ffb6e3d8edcc24e6a30545d0e71e";
+            "14a0e5188a89b08b5d2e7cefcfc75ccfa29e82474d9065bf3db3ebf641c17ac9";
 
     // Production Windows texture importer. Source decoding and canonical float
     // extraction happen in parse(); semantic mip processing and block compression
@@ -33,5 +54,52 @@ namespace Iridium {
             const AssetCookContext& context,
             std::stop_token stopToken = {}) const override;
     };
+
+    // M7.9.2: the texture cook as separable jobs, so a caller cooking many
+    // textures (glTF embedded views) runs every texture's encode work in one
+    // balanced job list. TextureImporter::cook is prepare, every encode job,
+    // then finish. The bytes do not depend on how the jobs are split or
+    // scheduled.
+    struct PreparedTextureEncode {
+        // Final mip layout; the payload is sized and filled by the jobs.
+        CookedTextureManifest manifest;
+        std::vector<FloatRgbaImage> mips;
+        TextureCompressionQuality quality = TextureCompressionQuality::Production;
+        std::vector<std::byte> payload;
+        // An error means preparation failed; nothing else is valid.
+        std::vector<CookDiagnostic> diagnostics;
+    };
+
+    // One encode job: a whole mip (blockRows == 0), or `blockRows` block rows
+    // of a block-compressed mip starting at `firstBlockRow`.
+    struct TextureEncodeJob {
+        uint32_t mip = 0;
+        uint32_t firstBlockRow = 0;
+        uint32_t blockRows = 0;
+    };
+
+    struct TextureSourceExtent {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t images = 1;
+    };
+
+    // The source image's extent from its header, without decoding it.
+    [[nodiscard]] std::optional<TextureSourceExtent> probeTextureSourceExtent(
+        const std::filesystem::path& relativePath,
+        std::span<const std::byte> sourceBytes);
+    // Semantic mip processing and the payload layout.
+    [[nodiscard]] PreparedTextureEncode prepareTextureEncode(
+        const ParsedSourceAsset& source,
+        const NormalizedImportSettings& settings,
+        std::stop_token stopToken = {});
+    // With splitMips, block-compressed mips above one strip become strips of
+    // whole block rows; otherwise one job per mip.
+    [[nodiscard]] std::vector<TextureEncodeJob> textureEncodeJobs(
+        const PreparedTextureEncode& prepared, bool splitMips);
+    // Distinct jobs of one prepared texture may run concurrently. Throws.
+    void runTextureEncodeJob(PreparedTextureEncode& prepared,
+        const TextureEncodeJob& job);
+    [[nodiscard]] CookProduct finishTextureEncode(PreparedTextureEncode&& prepared);
 
 } // namespace Iridium

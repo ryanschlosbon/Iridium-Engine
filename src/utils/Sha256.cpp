@@ -1,17 +1,98 @@
 #include "utils/Sha256.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <bcrypt.h>
+#endif
+
+// M7.9.2b: SHA-256 is on every cook's serial path (section checksums, the
+// payload and artifact hashes, DDC stores, receipts and verification). On
+// Windows it runs through CNG, which uses the CPU's SHA extensions where
+// present; elsewhere a portable implementation hashes in place. SHA-256 is
+// exactly specified, so the digests never depend on the path taken. Files are
+// hashed in fixed-size reads instead of being loaded whole.
 
 namespace Iridium {
 
     namespace {
+
+        using Digest = std::array<uint8_t, 32>;
+
+#if defined(_WIN32)
+
+        void checkStatus(NTSTATUS status, const char* call) {
+            if (!BCRYPT_SUCCESS(status)) {
+                throw std::runtime_error(std::string("SHA-256: ") + call +
+                    " failed.");
+            }
+        }
+
+        // One provider for the process. CNG algorithm handles are safe to share
+        // across threads for creating hash objects.
+        BCRYPT_ALG_HANDLE sha256Provider() {
+            static const BCRYPT_ALG_HANDLE provider = [] {
+                BCRYPT_ALG_HANDLE handle = nullptr;
+                checkStatus(BCryptOpenAlgorithmProvider(&handle,
+                    BCRYPT_SHA256_ALGORITHM, nullptr, 0),
+                    "BCryptOpenAlgorithmProvider");
+                return handle;
+            }();
+            return provider;
+        }
+
+        class Sha256Stream {
+        public:
+            Sha256Stream() {
+                checkStatus(BCryptCreateHash(sha256Provider(), &hash_,
+                    nullptr, 0, nullptr, 0, 0), "BCryptCreateHash");
+            }
+            ~Sha256Stream() {
+                if (hash_ != nullptr) BCryptDestroyHash(hash_);
+            }
+            Sha256Stream(const Sha256Stream&) = delete;
+            Sha256Stream& operator=(const Sha256Stream&) = delete;
+
+            void update(const std::byte* data, size_t size) {
+                // CNG takes ULONG lengths.
+                constexpr size_t MaxChunk = size_t{ 1 } << 30;
+                while (size > 0) {
+                    const size_t chunk = (std::min)(size, MaxChunk);
+                    checkStatus(BCryptHashData(hash_,
+                        reinterpret_cast<PUCHAR>(const_cast<std::byte*>(data)),
+                        static_cast<ULONG>(chunk), 0), "BCryptHashData");
+                    data += chunk;
+                    size -= chunk;
+                }
+            }
+
+            Digest finish() {
+                Digest digest{};
+                checkStatus(BCryptFinishHash(hash_, digest.data(),
+                    static_cast<ULONG>(digest.size()), 0), "BCryptFinishHash");
+                return digest;
+            }
+
+        private:
+            BCRYPT_HASH_HANDLE hash_ = nullptr;
+        };
+
+#else
 
         constexpr std::array<uint32_t, 64> RoundConstants{
             0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
@@ -39,29 +120,11 @@ namespace Iridium {
                 static_cast<uint32_t>(bytes[3]);
         }
 
-    } // namespace
-
-    std::string sha256(std::span<const std::byte> bytes) {
-        std::vector<uint8_t> message;
-        message.reserve(bytes.size() + 72);
-        for (const std::byte value : bytes) {
-            message.push_back(std::to_integer<uint8_t>(value));
-        }
-        const uint64_t bitLength = static_cast<uint64_t>(message.size()) * 8;
-        message.push_back(0x80);
-        while ((message.size() % 64) != 56) message.push_back(0);
-        for (int shift = 56; shift >= 0; shift -= 8) {
-            message.push_back(static_cast<uint8_t>(bitLength >> shift));
-        }
-
-        std::array<uint32_t, 8> state{
-            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-        };
-        std::array<uint32_t, 64> words{};
-        for (size_t block = 0; block < message.size(); block += 64) {
+        void compressBlock(std::array<uint32_t, 8>& state,
+            const uint8_t* block) noexcept {
+            std::array<uint32_t, 64> words{};
             for (size_t index = 0; index < 16; ++index) {
-                words[index] = loadBigEndian(message.data() + block + index * 4);
+                words[index] = loadBigEndian(block + index * 4);
             }
             for (size_t index = 16; index < words.size(); ++index) {
                 const uint32_t s0 = std::rotr(words[index - 15], 7) ^
@@ -70,7 +133,6 @@ namespace Iridium {
                     std::rotr(words[index - 2], 19) ^ (words[index - 2] >> 10);
                 words[index] = words[index - 16] + s0 + words[index - 7] + s1;
             }
-
             uint32_t a = state[0];
             uint32_t b = state[1];
             uint32_t c = state[2];
@@ -108,23 +170,98 @@ namespace Iridium {
             state[7] += h;
         }
 
-        std::ostringstream result;
-        result << std::hex << std::setfill('0');
-        for (const uint32_t value : state) result << std::setw(8) << value;
-        return result.str();
+        class Sha256Stream {
+        public:
+            void update(const std::byte* data, size_t size) {
+                const auto* bytes = reinterpret_cast<const uint8_t*>(data);
+                length_ += size;
+                if (buffered_ != 0) {
+                    const size_t take = (std::min)(size, buffer_.size() - buffered_);
+                    std::memcpy(buffer_.data() + buffered_, bytes, take);
+                    buffered_ += take;
+                    bytes += take;
+                    size -= take;
+                    if (buffered_ < buffer_.size()) return;
+                    compressBlock(state_, buffer_.data());
+                    buffered_ = 0;
+                }
+                for (; size >= buffer_.size(); bytes += buffer_.size(),
+                        size -= buffer_.size()) {
+                    compressBlock(state_, bytes);
+                }
+                std::memcpy(buffer_.data(), bytes, size);
+                buffered_ = size;
+            }
+
+            Digest finish() {
+                const uint64_t bitLength = length_ * 8u;
+                buffer_[buffered_++] = 0x80;
+                if (buffered_ > 56) {
+                    std::fill(buffer_.begin() + buffered_, buffer_.end(), uint8_t{ 0 });
+                    compressBlock(state_, buffer_.data());
+                    buffered_ = 0;
+                }
+                std::fill(buffer_.begin() + buffered_, buffer_.begin() + 56, uint8_t{ 0 });
+                for (size_t index = 0; index < 8; ++index) {
+                    buffer_[56 + index] =
+                        static_cast<uint8_t>(bitLength >> (56 - index * 8));
+                }
+                compressBlock(state_, buffer_.data());
+                Digest digest{};
+                for (size_t word = 0; word < state_.size(); ++word) {
+                    for (size_t index = 0; index < 4; ++index) {
+                        digest[word * 4 + index] =
+                            static_cast<uint8_t>(state_[word] >> (24 - index * 8));
+                    }
+                }
+                return digest;
+            }
+
+        private:
+            std::array<uint32_t, 8> state_{
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+            };
+            std::array<uint8_t, 64> buffer_{};
+            size_t buffered_ = 0;
+            uint64_t length_ = 0;
+        };
+
+#endif
+
+        std::string hexDigest(const Digest& digest) {
+            constexpr char Hex[] = "0123456789abcdef";
+            std::string text(digest.size() * 2, '0');
+            for (size_t index = 0; index < digest.size(); ++index) {
+                text[index * 2] = Hex[digest[index] >> 4];
+                text[index * 2 + 1] = Hex[digest[index] & 0x0f];
+            }
+            return text;
+        }
+
+    } // namespace
+
+    std::string sha256(std::span<const std::byte> bytes) {
+        Sha256Stream stream;
+        stream.update(bytes.data(), bytes.size());
+        return hexDigest(stream.finish());
     }
 
     std::string sha256File(const std::filesystem::path& path) {
-        std::ifstream input(path, std::ios::binary | std::ios::ate);
+        std::ifstream input(path, std::ios::binary);
         if (!input) throw std::runtime_error("Failed to open file for hashing: " + path.string());
-        const std::streamsize size = input.tellg();
-        if (size < 0) throw std::runtime_error("Failed to size file for hashing: " + path.string());
-        input.seekg(0, std::ios::beg);
-        std::vector<std::byte> bytes(static_cast<size_t>(size));
-        if (size != 0 && !input.read(reinterpret_cast<char*>(bytes.data()), size)) {
+        Sha256Stream stream;
+        std::vector<std::byte> buffer(size_t{ 4 } << 20);
+        while (input) {
+            input.read(reinterpret_cast<char*>(buffer.data()),
+                static_cast<std::streamsize>(buffer.size()));
+            const std::streamsize read = input.gcount();
+            if (read > 0) stream.update(buffer.data(), static_cast<size_t>(read));
+        }
+        if (input.bad()) {
             throw std::runtime_error("Failed to read file for hashing: " + path.string());
         }
-        return sha256(bytes);
+        return hexDigest(stream.finish());
     }
 
 } // namespace Iridium

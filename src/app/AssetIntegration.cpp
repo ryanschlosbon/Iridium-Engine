@@ -89,6 +89,9 @@ namespace Iridium {
             std::shared_ptr<LocalDerivedDataCache>
                 cache;
             CookTarget target;
+            // The IridiumCookAsset identity of the baseline, so a recook keeps
+            // its product form (M7.9.1c: schema 8 parents use child artifacts).
+            std::string cookerFeatureVersion = "m3.2-framework-v3";
         };
 
         std::string cookFailureMessage(
@@ -272,6 +275,8 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
+            assetCatalogService_->setActivityTracker(&assetActivity_);
+            assetModelPreparationService_->setActivityTracker(&assetActivity_);
             assetEnvironmentPreparationService_ =
                 std::make_unique<AssetEnvironmentPreparationService>(
                     tasks_,
@@ -300,6 +305,8 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
+            assetEnvironmentPreparationService_->setActivityTracker(&assetActivity_);
+            assetThumbnailService_->setActivityTracker(&assetActivity_);
         }
     }
 
@@ -364,6 +371,16 @@ namespace Iridium {
             "asset.reimport.cancel_requests",
             assetStats.reimport
                 .cancellationRequests);
+        // M7.9.2: how long superseded or cancelled preparations take to stop.
+        cpuProfiler_.recordCounter(
+            "asset.reimport.cancelled_active",
+            assetStats.reimport.cancelledActive);
+        cpuProfiler_.recordCounter(
+            "asset.reimport.cancel_latency_last_us",
+            assetStats.reimport.cancellationLatencyLastNs / 1000u);
+        cpuProfiler_.recordCounter(
+            "asset.reimport.cancel_latency_max_us",
+            assetStats.reimport.cancellationLatencyMaxNs / 1000u);
         cpuProfiler_.recordCounter(
             "asset.publish.count",
             assetTick.publication.published);
@@ -1363,9 +1380,13 @@ namespace Iridium {
             throw std::runtime_error(
                 "Cooked hot-reload baseline container is invalid.");
         }
+        const std::optional<DirectoryArtifactResolver> baselineChildren =
+            siblingArtifactResolver(activeCookedModelArtifact_,
+                baselineArtifact.artifact->cookKey);
         const CookedModelReadResult baselineModel =
             readCookedModelProduct(
-                *baselineArtifact.artifact);
+                *baselineArtifact.artifact,
+                baselineChildren ? &*baselineChildren : nullptr);
         if (!baselineModel.valid()) {
             throw std::runtime_error(
                 "Cooked hot-reload baseline model is invalid.");
@@ -1451,6 +1472,11 @@ namespace Iridium {
                     sourceRecord->metadataPath;
             sourceContext->target =
                 baselineArtifact.artifact->target;
+            if (baselineArtifact.artifact->artifactSchemaVersion ==
+                kReferencedCookedModelSchemaVersion) {
+                sourceContext->cookerFeatureVersion = withChildArtifacts(
+                    sourceContext->cookerFeatureVersion);
+            }
             sourceContext->cache =
                 std::make_shared<
                     LocalDerivedDataCache>(
@@ -1534,6 +1560,9 @@ namespace Iridium {
                                     artifactPath;
                             });
                     CookedArtifactBlob blob;
+                    // Status-bar record of a source-change recook; finished
+                    // when the replacement publishes (or fails before then).
+                    std::shared_ptr<AssetActivityScope> reloadActivity;
                     if (sourceChanged) {
                         const AssetMetadataReadResult
                             metadata =
@@ -1561,7 +1590,8 @@ namespace Iridium {
                                 *metadata.metadata,
                                 sourceContext
                                     ->target,
-                                "m3.2-framework-v3",
+                                sourceContext
+                                    ->cookerFeatureVersion,
                                 stopToken));
                         if (!prepared->valid()) {
                             throw std::runtime_error(
@@ -1572,14 +1602,22 @@ namespace Iridium {
                         }
                         const auto cookProgressStart =
                             std::chrono::steady_clock::now();
+                        reloadActivity = beginAssetActivity(
+                            &assetActivity_,
+                            AssetActivityKind::ModelReload,
+                            sourceContext->sourceRelativePath
+                                .generic_string(),
+                            "prepare", "Source changed on disk");
                         prepared->context.progress =
                             [this,
                                 sourcePath = sourceContext
                                     ->sourceRelativePath
                                     .generic_string(),
-                                cookProgressStart](
+                                cookProgressStart,
+                                observer = reloadActivity->cookObserver()](
                                 const AssetCookContext::Progress&
                                     progress) {
+                                if (observer) observer(progress);
                                 const auto elapsedMilliseconds =
                                     std::chrono::duration_cast<
                                         std::chrono::milliseconds>(
@@ -1640,9 +1678,21 @@ namespace Iridium {
                         throw std::runtime_error(
                             "Cooked model replacement container or GUID is invalid.");
                     }
+                    // M7.9.1c: a recooked parent's children are in the
+                    // reimport DDC; a replaced file's are beside it.
+                    std::optional<DerivedDataArtifactResolver> cacheChildren;
+                    std::optional<DirectoryArtifactResolver> fileChildren;
+                    if (sourceChanged) cacheChildren.emplace(*sourceContext->cache);
+                    else {
+                        fileChildren = siblingArtifactResolver(
+                            artifactPath, decoded.artifact->cookKey);
+                    }
+                    const CookedArtifactResolver* children = cacheChildren
+                        ? static_cast<const CookedArtifactResolver*>(&*cacheChildren)
+                        : fileChildren ? &*fileChildren : nullptr;
                     CookedModelReadResult model =
                         readCookedModelProduct(
-                            *decoded.artifact);
+                            *decoded.artifact, children);
                     if (!model.valid()) {
                         throw std::runtime_error(
                             "Cooked model replacement product is invalid.");
@@ -1663,6 +1713,10 @@ namespace Iridium {
                         std::move(*decoded.artifact);
                     CookedModelProductData product =
                         std::move(*model.data);
+                    if (reloadActivity) {
+                        reloadActivity->stage("publish",
+                            "Waiting for GPU publication");
+                    }
                     return PreparedRuntimeAsset{
                         .cookKey = cookKey,
                         .estimatedUploadBytes =
@@ -1676,13 +1730,15 @@ namespace Iridium {
                                 product =
                                     std::move(product),
                                 cpuBytes,
-                                gpuBytes]() mutable {
+                                gpuBytes,
+                                reloadActivity]() mutable {
                                 try {
                                     mainModel_ =
                                         assetManager_->
                                             replaceSelfContainedModelFromCookedProduct(
                                                 artifact,
                                                 product);
+                                    if (reloadActivity) reloadActivity->succeed();
                                     return RuntimeAssetPublishOutcome{
                                         .succeeded = true,
                                         .cpuResidentBytes =
@@ -1692,6 +1748,7 @@ namespace Iridium {
                                     };
                                 } catch (const std::exception&
                                     exception) {
+                                    if (reloadActivity) reloadActivity->fail(exception.what());
                                     return RuntimeAssetPublishOutcome{
                                         .diagnostic =
                                             exception.what(),

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
+#include <tuple>
+#include <utility>
 
 namespace Iridium {
 
@@ -150,6 +152,10 @@ namespace Iridium {
             }
             if (!pending_.insert(record.guid).second) return false;
             requests_.push_back(record);
+            if (activity_) {
+                queuedActivities_[record.guid] = activity_->queue(
+                    AssetActivityKind::ModelCook, record.sourcePath);
+            }
             if (log_) {
                 log_->info(
                     "Asset Cook",
@@ -176,6 +182,25 @@ namespace Iridium {
         return pending_.contains(assetGuid);
     }
 
+    bool AssetModelPreparationService::prioritize(AssetGuid assetGuid) {
+        std::lock_guard lock(mutex_);
+        const auto queued = std::ranges::find_if(requests_,
+            [assetGuid](const AssetCatalogRecord& record) {
+                return record.guid == assetGuid;
+            });
+        if (queued == requests_.end()) return false;
+        if (queued != requests_.begin()) {
+            // Each strand item prepares the front request, so this one runs
+            // next; the others keep their order.
+            std::rotate(requests_.begin(), queued, queued + 1);
+            if (log_) {
+                log_->info("Asset Cook",
+                    "Prioritized model preparation: " + requests_.front().sourcePath);
+            }
+        }
+        return true;
+    }
+
     void AssetModelPreparationService::shutdown() noexcept {
         {
             std::lock_guard lock(mutex_);
@@ -183,6 +208,13 @@ namespace Iridium {
             shutdown_ = true;
             requests_.clear();
             pending_.clear();
+            if (activity_) {
+                for (const auto& [guid, id] : queuedActivities_) {
+                    activity_->finish(id, AssetActivityState::Cancelled,
+                        "Editor shutdown.");
+                }
+            }
+            queuedActivities_.clear();
         }
         stop_.request_stop();
         // Waits for the preparation in progress, then for the cooks in flight:
@@ -196,7 +228,47 @@ namespace Iridium {
         AssetCatalogRecord record;
         bool usedReceipt = false;
         std::shared_ptr<PreparedAssetCook> prepared;
+        std::shared_ptr<AssetActivityScope> activity;
     };
+
+    AssetMetadataReadResult AssetModelPreparationService::readRecordMetadata(
+        const AssetCatalogRecord& record) const {
+        const std::filesystem::path& recordRoot =
+            assetRootPathFor(roots_, record);
+        const std::filesystem::path sourcePath =
+            recordRoot / record.sourcePath;
+        const std::filesystem::path metadataPath =
+            recordRoot / record.metadataPath;
+        if (!isInsideRoot(recordRoot, sourcePath) ||
+            !isInsideRoot(recordRoot, metadataPath)) {
+            throw std::runtime_error(
+                "Catalog model paths escape the registered asset root.");
+        }
+        AssetMetadataReadResult metadata = readAssetMetadata(metadataPath);
+        if (!metadata.metadata || metadata.hasErrors() ||
+            metadata.metadata->assetGuid != record.guid) {
+            throw std::runtime_error(
+                "Catalog model metadata is invalid or changed identity.");
+        }
+        return metadata;
+    }
+
+    std::shared_ptr<const PreparedAssetCook>
+        AssetModelPreparationService::prepareFromSource(
+            const AssetCatalogRecord& record,
+            std::stop_token stopToken) const {
+        const AssetMetadataReadResult metadata = readRecordMetadata(record);
+        auto prepared = std::make_shared<PreparedAssetCook>(prepareAssetCook(
+            importers_, assetRootPathFor(roots_, record), record.sourcePath,
+            *metadata.metadata, target_,
+            std::string(kEditorModelCookFeatureVersion), stopToken));
+        if (!prepared->valid()) {
+            throw std::runtime_error(diagnosticsMessage(
+                "Catalog model cook preparation failed",
+                prepared->diagnostics));
+        }
+        return prepared;
+    }
 
     // Phase 1, on the strand: metadata, the warm receipt or the source parse,
     // and the cook preparation. Returns null when `result` is already final.
@@ -204,32 +276,13 @@ namespace Iridium {
         AssetModelPreparationService::prepareCook(
             const AssetCatalogRecord& record,
             std::stop_token stopToken,
-            PreparedCatalogModel& result) {
+            PreparedCatalogModel& result,
+            AssetActivityScope& activity) {
         try {
             const std::filesystem::path& recordRoot =
                 assetRootPathFor(roots_, record);
-            const std::filesystem::path
-                sourcePath =
-                    recordRoot /
-                    record.sourcePath;
-            const std::filesystem::path
-                metadataPath =
-                    recordRoot /
-                    record.metadataPath;
-            if (!isInsideRoot(
-                    recordRoot, sourcePath) ||
-                !isInsideRoot(
-                    recordRoot, metadataPath)) {
-                throw std::runtime_error(
-                    "Catalog model paths escape the registered asset root.");
-            }
             const AssetMetadataReadResult metadata =
-                readAssetMetadata(metadataPath);
-            if (!metadata.metadata || metadata.hasErrors() ||
-                metadata.metadata->assetGuid != record.guid) {
-                throw std::runtime_error(
-                    "Catalog model metadata is invalid or changed identity.");
-            }
+                readRecordMetadata(record);
             std::vector<CookDiagnostic>
                 receiptDiagnostics;
             std::optional<PreparedAssetCook>
@@ -238,10 +291,13 @@ namespace Iridium {
                         importers_, *cache_, recordRoot,
                         record.sourcePath,
                         *metadata.metadata, target_,
-                        "m3.6-browser-model-v4",
+                        std::string(kEditorModelCookFeatureVersion),
                         receiptDiagnostics);
             const bool usedReceipt =
                 warmPrepared.has_value();
+            activity.stage("prepare", usedReceipt
+                ? "Using the cached cook receipt"
+                : "Parsing the model source");
             if (log_) {
                 log_->info(
                     "Asset Cook",
@@ -260,7 +316,7 @@ namespace Iridium {
                     importers_, recordRoot,
                     record.sourcePath,
                     *metadata.metadata, target_,
-                    "m3.6-browser-model-v4",
+                    std::string(kEditorModelCookFeatureVersion),
                     stopToken);
             if (!prepared.valid()) {
                 throw std::runtime_error(diagnosticsMessage(
@@ -306,8 +362,10 @@ namespace Iridium {
                 std::chrono::steady_clock::now();
             sharedPrepared->context.progress =
                 [log = log_, sourcePath = record.sourcePath,
-                    cookProgressStart](
+                    cookProgressStart,
+                    observer = activity.cookObserver()](
                     const AssetCookContext::Progress& progress) {
+                    if (observer) observer(progress);
                     if (!log) return;
                     const auto elapsedMilliseconds =
                         std::chrono::duration_cast<
@@ -368,18 +426,59 @@ namespace Iridium {
                             record.sourcePath);
                 }
             }
-            CookedArtifactReadResult artifact = readCookedArtifact(
-                cooked.blob->bytes, cooked.blob->artifactHash);
-            if (!artifact.valid() ||
-                artifact.artifact->assetGuid != record.guid) {
-                throw std::runtime_error(
-                    "Catalog model artifact validation failed.");
+            const DerivedDataArtifactResolver children(*cache_);
+            const auto decode = [&](const CookedArtifactBlob& blob) {
+                CookedArtifactReadResult artifact =
+                    readCookedArtifact(blob.bytes, blob.artifactHash);
+                if (!artifact.valid() ||
+                    artifact.artifact->assetGuid != record.guid) {
+                    throw std::runtime_error(
+                        "Catalog model artifact validation failed.");
+                }
+                CookedModelReadResult product =
+                    readCookedModelProduct(*artifact.artifact, &children);
+                return std::pair{ std::move(artifact), std::move(product) };
+            };
+            auto [artifact, product] = decode(*cooked.blob);
+            if (!product.valid() &&
+                hasMissingTextureChild(product.diagnostics)) {
+                // M7.9.1c integrity recovery: a cached parent whose texture
+                // child is gone (deleted, or quarantined as corrupt). The
+                // rebuild restores the children; the parent is identical.
+                if (log_) {
+                    log_->warning("Asset Cook", diagnosticsMessage(
+                        "Cached model is missing a texture child; cooking again",
+                        product.diagnostics) + ": " + record.sourcePath);
+                }
+                if (state.activity) {
+                    state.activity->stage("textures",
+                        "Restoring missing texture children");
+                }
+                std::shared_ptr<const PreparedAssetCook> rebuildFrom =
+                    sharedPrepared;
+                if (usedReceipt) {
+                    // A receipt preparation never parsed the source.
+                    rebuildFrom = prepareFromSource(
+                        record, stop_.get_token());
+                    if (rebuildFrom->cookKey != sharedPrepared->cookKey) {
+                        throw std::runtime_error(
+                            "Catalog model source changed during texture-child recovery.");
+                    }
+                }
+                const DdcRequestResult rebuilt = rebuildPreparedCook(
+                    *cache_, *rebuildFrom, stop_.get_token());
+                if (rebuilt.status != DdcRequestStatus::Built ||
+                    !rebuilt.blob) {
+                    throw std::runtime_error(diagnosticsMessage(
+                        "Catalog model texture-child recovery failed",
+                        rebuilt.diagnostics));
+                }
+                std::tie(artifact, product) = decode(*rebuilt.blob);
             }
-            CookedModelReadResult product =
-                readCookedModelProduct(*artifact.artifact);
             if (!product.valid()) {
-                throw std::runtime_error(
-                    "Catalog model runtime product validation failed.");
+                throw std::runtime_error(diagnosticsMessage(
+                    "Catalog model runtime product validation failed",
+                    product.diagnostics));
             }
             const auto [cpuBytes, gpuBytes] =
                 residentBytes(*product.data);
@@ -400,12 +499,21 @@ namespace Iridium {
 
     void AssetModelPreparationService::runNext() {
         AssetCatalogRecord record;
+        uint64_t activityId = 0;
         {
             std::lock_guard lock(mutex_);
             if (shutdown_ || requests_.empty()) return;
             record = std::move(requests_.front());
             requests_.pop_front();
+            if (const auto queued = queuedActivities_.find(record.guid);
+                queued != queuedActivities_.end()) {
+                activityId = queued->second;
+                queuedActivities_.erase(queued);
+            }
         }
+        auto activity = std::make_shared<AssetActivityScope>(
+            activityId != 0 ? activity_ : nullptr, activityId);
+        activity->stage("prepare", "Reading import metadata");
         const std::stop_token stopToken = stop_.get_token();
         if (log_) {
             log_->info(
@@ -417,11 +525,12 @@ namespace Iridium {
             .assetGuid = record.guid,
         };
         std::shared_ptr<CookState> state =
-            prepareCook(record, stopToken, result);
+            prepareCook(record, stopToken, result, *activity);
         if (!state) {
-            publish(record, std::move(result), stopToken);
+            publish(record, std::move(result), stopToken, *activity);
             return;
         }
+        state->activity = activity;
         {
             std::lock_guard lock(mutex_);
             ++cooksInFlight_;
@@ -431,8 +540,13 @@ namespace Iridium {
             PreparedCatalogModel completed{
                 .assetGuid = state->record.guid,
             };
+            state->activity->stage("validate",
+                cooked.status == DdcRequestStatus::CacheHit
+                ? "Loading the cached model"
+                : "Validating the cooked model");
             finishCook(*state, cooked, completed);
-            publish(state->record, std::move(completed), stopToken);
+            publish(state->record, std::move(completed), stopToken,
+                *state->activity);
             std::lock_guard lock(mutex_);
             --cooksInFlight_;
             cooksIdle_.notify_all();
@@ -457,7 +571,11 @@ namespace Iridium {
     void AssetModelPreparationService::publish(
         const AssetCatalogRecord& record,
         PreparedCatalogModel result,
-        std::stop_token stopToken) {
+        std::stop_token stopToken,
+        AssetActivityScope& activity) {
+        if (stopToken.stop_requested()) activity.cancel("Cancelled.");
+        else if (!result.succeeded) activity.fail(result.diagnostic);
+        else activity.succeed();
         if (log_) {
             if (stopToken.stop_requested()) {
                 log_->warning(

@@ -1,0 +1,86 @@
+#version 450
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#include "include/clustered_lighting.glsl"
+
+// M7.10.2: one invocation per active light evaluates, once, what lane 0 of
+// every count workgroup evaluated before: the global directional list, the
+// local-light diagnostic, the light's cluster AABB and its reference
+// reservation. The record it writes gates the chunked count and fill stages.
+layout(local_size_x = 64) in;
+
+// Saturating reservation of `references` cluster references against the
+// clusterLimits.z capacity; 0 reserves nothing. M7.10.9: one compare-and-swap
+// per subgroup reserves the subgroup's total (was one per light on a single
+// counter, whose retries serialized with many lights), and each lane takes its
+// exclusive prefix of that block. The counter saturates at capacity + 1 and the
+// overflow is raised by the reservation that crosses capacity, as before. Every
+// reservation succeeds while the total fits; on overflow, count and fill see
+// the flag before they run, so which lanes succeeded then does not matter.
+bool reserveReferences(uint references) {
+    uint maximum = clusterLimits.z;
+    uint total = subgroupAdd(references);
+    uint before = subgroupExclusiveAdd(references);
+    uint base = 0u;
+    if (total != 0u && subgroupElect()) {
+        uint oldValue = atomicAdd(
+            clusterDiagnostics[IRIDIUM_DIAGNOSTIC_REQUESTED], 0u);
+        for (;;) {
+            if (oldValue > maximum) break;
+            uint remaining = maximum + 1u - oldValue;
+            uint newValue = total >= remaining
+                ? maximum + 1u : oldValue + total;
+            uint observed = atomicCompSwap(
+                clusterDiagnostics[IRIDIUM_DIAGNOSTIC_REQUESTED],
+                oldValue, newValue);
+            if (observed == oldValue) {
+                if (newValue > maximum) {
+                    atomicMax(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW],
+                        IRIDIUM_CLUSTER_OVERFLOW_REFERENCES);
+                }
+                break;
+            }
+            oldValue = observed;
+        }
+        base = oldValue;
+    }
+    base = subgroupBroadcastFirst(base);
+    // base <= maximum + 1 and before + references <= 64 * clusterCount: no wrap.
+    return references != 0u && base <= maximum &&
+        base + before + references <= maximum;
+}
+
+void main() {
+    uint activeIndex = gl_GlobalInvocationID.x;
+    if (activeIndex >= clusterInput.x) return;
+    uint slot = activeLightSlots[activeIndex];
+    ClusterLightBounds record;
+    record.minimumSlot = uvec4(0u, 0u, 0u, slot);
+    record.spanFlags = uvec4(0u);
+    uint references = 0u;
+    if (clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW] == 0u) {
+        PackedGpuLight light = lights[slot];
+        if (iridiumLightType(light) == IRIDIUM_LIGHT_TYPE_DIRECTIONAL) {
+            uint globalIndex = atomicAdd(
+                clusterDiagnostics[IRIDIUM_DIAGNOSTIC_DIRECTIONAL], 1u);
+            if (globalIndex < clusterLimits.w)
+                globalLightSlots[globalIndex] = slot;
+            else atomicMax(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW],
+                IRIDIUM_CLUSTER_OVERFLOW_DIRECTIONAL);
+        }
+        else {
+            atomicAdd(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_LOCAL], 1u);
+            IridiumClusterBounds bounds = iridiumLocalLightBounds(light);
+            if (bounds.valid) {
+                uvec3 span = bounds.maximum - bounds.minimum + uvec3(1u);
+                references = span.x * span.y * span.z;
+                record.minimumSlot.xyz = bounds.minimum;
+                record.spanFlags = uvec4(span, IRIDIUM_CLUSTER_BOUNDS_FILL);
+            }
+        }
+    }
+    // Outside the light-type branches so the subgroup reserves together.
+    if (reserveReferences(references))
+        record.spanFlags.w |= IRIDIUM_CLUSTER_BOUNDS_COUNT;
+    clusterLightBounds[activeIndex] = record;
+}

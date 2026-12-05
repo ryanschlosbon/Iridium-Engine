@@ -3,6 +3,7 @@
 #include "assets/material/CompiledMaterialProduct.h"
 #include "assets/cooker/CookedArtifact.h"
 #include "assets/cooker/CookTypes.h"
+#include "assets/model/ModelTextureChildren.h"
 #include "assets/texture/TextureProduct.h"
 
 #include <array>
@@ -17,6 +18,10 @@
 namespace Iridium {
 
     inline constexpr uint32_t kCookedModelSchemaVersion = 7;
+    // M7.9.1c: schema 7 model data whose texture views are child artifacts
+    // (MTR1 references instead of the MTX1 payloads). Decodes to the same
+    // CookedModelProductData; schema 7 stays the self-contained form.
+    inline constexpr uint32_t kReferencedCookedModelSchemaVersion = 8;
     inline constexpr uint32_t kPreviousCookedModelSchemaVersion = 6;
     inline constexpr uint32_t kLegacyCookedModelSchemaVersion = 5;
     inline constexpr uint32_t kCookedModelIndexSectionSchemaVersion = 2;
@@ -204,6 +209,8 @@ namespace Iridium {
     struct CookedModelReadResult {
         std::optional<CookedModelProductData> data;
         std::vector<CookDiagnostic> diagnostics;
+        // Schema 8: each texture view's child, in view order (else empty).
+        std::vector<CookedModelTextureChild> textureChildren;
 
         [[nodiscard]] bool valid() const noexcept {
             return data.has_value() && !hasCookErrors(diagnostics);
@@ -260,10 +267,16 @@ namespace Iridium {
         const CookedModelProductData& data);
     [[nodiscard]] std::vector<CookDiagnostic> validateModelProduct(
         const CookedModelProductData& data);
+    // Schema 8 output needs one child per texture view (its CookKey and
+    // artifact hash); schemas 6 and 7 embed the payloads and take none.
     [[nodiscard]] CookProduct makeCookedModelProduct(
         const CookedModelProductData& data,
-        uint32_t outputSchemaVersion = kCookedModelSchemaVersion);
+        uint32_t outputSchemaVersion = kCookedModelSchemaVersion,
+        std::span<const CookedModelTextureChild> textureChildren = {});
+    // Schema 8 parents resolve their texture children through `resolver`
+    // (MODEL_TEXTURE_CHILD_MISSING without one).
     [[nodiscard]] CookedModelReadResult readCookedModelProduct(
-        const CookedArtifact& artifact);
+        const CookedArtifact& artifact,
+        const CookedArtifactResolver* resolver = nullptr);
 
 } // namespace Iridium

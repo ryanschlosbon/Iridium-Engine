@@ -63,11 +63,23 @@ namespace Iridium {
         auto operator<=>(const CookSection&) const = default;
     };
 
+    // M7.9.1c: a separately addressed artifact that a parent product
+    // references by CookKey and artifact hash (the texture children of
+    // schema 8 models). The cooker stores children before their parent.
+    struct CookChildArtifact {
+        std::string cookKey;
+        std::string artifactHash;
+        std::vector<std::byte> bytes;
+        // Read from the cooker's own cache during the cook; no store needed.
+        bool alreadyStored = false;
+    };
+
     struct CookProduct {
         std::string artifactType;
         uint32_t artifactSchemaVersion = 1;
         std::vector<CookSection> sections;
         std::vector<CookDiagnostic> diagnostics;
+        std::vector<CookChildArtifact> children;
     };
 
 } // namespace Iridium

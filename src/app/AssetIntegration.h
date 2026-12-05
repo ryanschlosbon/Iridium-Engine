@@ -20,6 +20,7 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
+#include "assets/AssetActivityTracker.h"
 #include "assets/AssetCatalog.h"
 #include "assets/AssetCatalogService.h"
 #include "assets/AssetManager.h"
@@ -110,6 +111,9 @@ namespace Iridium {
             environmentPreparation() const noexcept {
             return assetEnvironmentPreparationService_.get();
         }
+        [[nodiscard]] AssetActivityTracker* activity() noexcept {
+            return &assetActivity_;
+        }
         [[nodiscard]] AssetThumbnailService* thumbnails() const noexcept {
             return assetThumbnailService_.get();
         }
@@ -159,6 +163,8 @@ namespace Iridium {
         EditorSceneDocumentService& sceneDocumentService_;
         IRenderBackend* renderBackend = nullptr;
 
+        // Declared before the services: they report into it until shutdown.
+        AssetActivityTracker assetActivity_;
         std::unique_ptr<AssetManager> assetManager_;
         std::unique_ptr<AssetCatalog> assetCatalog_;
         std::unique_ptr<AssetCatalogService> assetCatalogService_;

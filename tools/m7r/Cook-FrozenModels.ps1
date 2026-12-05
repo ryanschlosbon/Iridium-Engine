@@ -3,9 +3,15 @@
 # Third-party sources (e.g. models/alfa_romeo) are read in place from the local asset
 # library (iridium.local.json; Resolve-IridiumAssetPath) and never committed. The cook
 # key is root-relative, so it does not depend on which root holds the source.
+# M7.9.1c: models cook as schema 8 parents whose texture views are separate DDC
+# entries beside them (-ChildArtifacts on, the editor's form); 'off' cooks the
+# self-contained schema 7 form.
 #
 #   powershell -File tools/m7r/Cook-FrozenModels.ps1
-param([string] $Cook = 'out/build/x64-release/bin/IridiumCookAsset.exe')
+param(
+    [string] $Cook = 'out/build/x64-release/bin/IridiumCookAsset.exe',
+    [ValidateSet('on', 'off')] [string] $ChildArtifacts = 'on'
+)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'M7RFixtures.ps1')
 $root = Get-M7RRepoRoot
@@ -19,7 +25,7 @@ try {
         $source = $model.Source
         $metadata = if ($model.Metadata) { " --metadata `"$($model.Metadata)`"" } else { '' }
         $sourcePath = Resolve-IridiumAssetPath $root $source
-        $json = (cmd /c "`"$Cook`" --source `"$sourcePath`"$metadata --ddc `"$ddc`" 2>nul") -join "`n"
+        $json = (cmd /c "`"$Cook`" --source `"$sourcePath`"$metadata --ddc `"$ddc`" --child-artifacts $ChildArtifacts 2>nul") -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Cook failed for $name" }
         $result = $json | ConvertFrom-Json
         if ($result.status -notin @('built', 'cache-hit')) { throw "Cook status $($result.status) for $source" }

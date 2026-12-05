@@ -25,10 +25,12 @@ add_library(iridium_editor STATIC
         panels/core/SceneHierarchyPanel.cpp
         panels/core/ViewPortPanel.cpp
         panels/menus/MenuBarPanel.cpp
+        panels/windows/AssetActivityStatusBar.cpp
         panels/windows/AssetBrowserPanel.cpp
         panels/windows/AssetViewerPanel.cpp
         panels/windows/ConsolePanel.cpp
         panels/windows/MaterialDiagnosticsPanel.cpp
+        panels/windows/PreferencesPanel.cpp
         panels/windows/ProfilerPanel.cpp
         panels/windows/ProjectSettingsPanel.cpp
 )

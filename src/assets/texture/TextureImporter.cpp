@@ -3,12 +3,15 @@
 #include "assets/AssetSourceValidation.h"
 #include "assets/texture/TextureMipGenerator.h"
 #include "assets/texture/TextureProduct.h"
+#include "assets/cooker/CookJobs.h"
+#include "core/tasks/TaskSystem.h"
 
 #include <algorithm>
 #include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <set>
@@ -272,12 +275,6 @@ namespace Iridium {
             case TextureFormat::BC4_UNorm: return DXGI_FORMAT_BC4_UNORM;
             case TextureFormat::BC5_UNorm: return DXGI_FORMAT_BC5_UNORM;
             case TextureFormat::BC6H_UFloat: return DXGI_FORMAT_BC6H_UF16;
-            case TextureFormat::BC7_UNorm:
-            case TextureFormat::BC7_sRGB:
-                // BC7 UNORM and sRGB use identical block bits. Compressing the
-                // already encoded float values as UNORM avoids an implicit second
-                // transfer conversion; the runtime image view supplies sRGB decode.
-                return DXGI_FORMAT_BC7_UNORM;
             default:
                 return DXGI_FORMAT_UNKNOWN;
             }
@@ -300,17 +297,18 @@ namespace Iridium {
             }
         }
 
-        HRESULT encodeMip(const FloatRgbaImage& mip, TextureFormat format,
-            TextureCompressionQuality quality, DirectX::ScratchImage& encoded) {
+        // Encodes `height` rows of `width` RGBA32F pixels.
+        HRESULT encodeImage(uint32_t width, uint32_t height, const float* rgba,
+            TextureFormat format, TextureCompressionQuality quality,
+            DirectX::ScratchImage& encoded) {
             DirectX::Image source{
-                .width = mip.width,
-                .height = mip.height,
+                .width = width,
+                .height = height,
                 .format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-                .rowPitch = static_cast<size_t>(mip.width) * 4 * sizeof(float),
-                .slicePitch = static_cast<size_t>(mip.width) * mip.height *
+                .rowPitch = static_cast<size_t>(width) * 4 * sizeof(float),
+                .slicePitch = static_cast<size_t>(width) * height *
                     4 * sizeof(float),
-                .pixels = reinterpret_cast<uint8_t*>(
-                    const_cast<float*>(mip.rgba.data())),
+                .pixels = reinterpret_cast<uint8_t*>(const_cast<float*>(rgba)),
             };
             if (!isBlockCompressed(format)) {
                 return DirectX::Convert(
@@ -320,15 +318,15 @@ namespace Iridium {
                     DirectX::TEX_THRESHOLD_DEFAULT,
                     encoded);
             }
-            DirectX::TEX_COMPRESS_FLAGS flags = DirectX::TEX_COMPRESS_DEFAULT;
-            if ((format == TextureFormat::BC7_UNorm ||
-                    format == TextureFormat::BC7_sRGB) &&
-                quality == TextureCompressionQuality::Iteration) {
-                flags = static_cast<DirectX::TEX_COMPRESS_FLAGS>(
-                    flags | DirectX::TEX_COMPRESS_BC7_QUICK);
+            (void)quality;
+            // BC7 goes through bc7e (runTextureEncodeJob), never DirectXTex.
+            if (format == TextureFormat::BC7_UNorm ||
+                format == TextureFormat::BC7_sRGB) {
+                return E_INVALIDARG;
             }
-            return DirectX::Compress(source, compressionFormat(format), flags,
-                DirectX::TEX_THRESHOLD_DEFAULT, encoded);
+            return DirectX::Compress(source, compressionFormat(format),
+                DirectX::TEX_COMPRESS_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT,
+                encoded);
         }
 #endif
 
@@ -337,12 +335,16 @@ namespace Iridium {
     const ImporterDescriptor& TextureImporter::descriptor() const noexcept {
         static const ImporterDescriptor value{
             .id = "iridium.texture.directxtex",
-            .implementationVersion = kDirectXTexCodecVersion,
+            .implementationVersion = kTextureCodecVersion,
             .currentSettingsSchemaVersion = 1,
             .assetTypes = { "iridium.texture" },
             .extensions = {
                 ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff",
                 ".tga", ".dds",
+            },
+            .pinnedTools = {
+                { kDirectXTexCodecId, kDirectXTexCodecContentHash },
+                { kBc7eCodecId, kBc7eCodecContentHash },
             },
         };
         return value;
@@ -505,6 +507,11 @@ namespace Iridium {
                 .contentHash =
                     kDirectXTexCodecContentHash,
             });
+            result.dependencies.push_back({
+                .type = AssetDependencyType::Tool,
+                .location = kBc7eCodecId,
+                .contentHash = kBc7eCodecContentHash,
+            });
         } catch (const std::exception& exception) {
             addError(result.diagnostics, "TEXTURE_SOURCE_CONVERT",
                 input.relativePath.generic_string(), exception.what());
@@ -529,13 +536,6 @@ namespace Iridium {
             .artifactType = "iridium.texture",
             .artifactSchemaVersion = kCookedTextureSchemaVersion,
         };
-        const auto cancelled =
-            [&stopToken] {
-                if (stopToken.stop_requested()) {
-                    throw std::runtime_error(
-                        "Texture cook was cancelled.");
-                }
-            };
         if (stopToken.stop_requested()) {
             addError(
                 failed.diagnostics,
@@ -548,13 +548,101 @@ namespace Iridium {
                 "Texture cook input is invalid.");
             return failed;
         }
+        PreparedTextureEncode prepared =
+            prepareTextureEncode(source, settings, stopToken);
+        if (hasCookErrors(prepared.diagnostics)) {
+            failed.diagnostics = std::move(prepared.diagnostics);
+            return failed;
+        }
+        // Strips only pay off when they can run in parallel; a thread without
+        // a task system encodes whole mips (the same bytes).
+        const std::vector<TextureEncodeJob> jobs = textureEncodeJobs(
+            prepared, Tasks::TaskSystem::forCurrentThread() != nullptr);
+        std::vector<std::exception_ptr> errors(jobs.size());
+        runCookJobs(jobs.size(), [&](size_t index) {
+            try {
+                if (stopToken.stop_requested()) {
+                    throw std::runtime_error("Texture cook was cancelled.");
+                }
+                runTextureEncodeJob(prepared, jobs[index]);
+            }
+            catch (...) {
+                errors[index] = std::current_exception();
+            }
+        }, "asset.texture.encode");
+        try {
+            for (const std::exception_ptr& error : errors) {
+                if (error) std::rethrow_exception(error);
+            }
+        }
+        catch (const std::exception& exception) {
+            addError(failed.diagnostics, "TEXTURE_COOK_EXCEPTION", "/",
+                exception.what());
+            return failed;
+        }
+        return finishTextureEncode(std::move(prepared));
+    }
+
+    std::optional<TextureSourceExtent> probeTextureSourceExtent(
+        const std::filesystem::path& relativePath,
+        std::span<const std::byte> sourceBytes) {
+#if defined(_WIN32)
+        if (sourceBytes.empty()) return std::nullopt;
+        DirectX::TexMetadata metadata{};
+        HRESULT result = E_FAIL;
+        const std::string extension = lowerExtension(relativePath);
+        if (extension == ".dds") {
+            result = DirectX::GetMetadataFromDDSMemory(sourceBytes.data(),
+                sourceBytes.size(), DirectX::DDS_FLAGS_NONE, metadata);
+        } else if (extension == ".hdr") {
+            result = DirectX::GetMetadataFromHDRMemory(sourceBytes.data(),
+                sourceBytes.size(), metadata);
+        } else if (extension == ".tga") {
+            result = DirectX::GetMetadataFromTGAMemory(sourceBytes.data(),
+                sourceBytes.size(), DirectX::TGA_FLAGS_NONE, metadata);
+        } else {
+            ComScope com;
+            if (!com.usable()) return std::nullopt;
+            result = DirectX::GetMetadataFromWICMemory(sourceBytes.data(),
+                sourceBytes.size(), DirectX::WIC_FLAGS_NONE, metadata);
+        }
+        if (FAILED(result) || metadata.width == 0 || metadata.height == 0 ||
+            metadata.width > std::numeric_limits<uint32_t>::max() ||
+            metadata.height > std::numeric_limits<uint32_t>::max()) {
+            return std::nullopt;
+        }
+        return TextureSourceExtent{
+            .width = static_cast<uint32_t>(metadata.width),
+            .height = static_cast<uint32_t>(metadata.height),
+            .images = static_cast<uint32_t>((std::max<size_t>)(1,
+                metadata.mipLevels * metadata.arraySize)),
+        };
+#else
+        (void)relativePath;
+        (void)sourceBytes;
+        return std::nullopt;
+#endif
+    }
+
+    PreparedTextureEncode prepareTextureEncode(
+        const ParsedSourceAsset& source,
+        const NormalizedImportSettings& settings,
+        std::stop_token stopToken) {
+        PreparedTextureEncode prepared;
         const TextureSettingsResult canonical =
             canonicalizeTextureSettings(settings.values);
         if (!canonical.valid()) {
-            failed.diagnostics = canonical.diagnostics;
-            return failed;
+            prepared.diagnostics = canonical.diagnostics;
+            return prepared;
         }
 #if defined(_WIN32)
+        const auto cancelled =
+            [&stopToken] {
+                if (stopToken.stop_requested()) {
+                    throw std::runtime_error(
+                        "Texture cook was cancelled.");
+                }
+            };
         try {
             cancelled();
             const std::vector<FloatRgbaImage> parsed =
@@ -600,8 +688,7 @@ namespace Iridium {
 
             const TextureFormat format =
                 selectTextureProductFormat(*canonical.settings);
-            std::vector<std::byte> payload;
-            CookedTextureManifest manifest{
+            prepared.manifest = CookedTextureManifest{
                 .width = mips.front().width,
                 .height = mips.front().height,
                 .storageFormat = format,
@@ -609,9 +696,12 @@ namespace Iridium {
                 .semantic = canonical.settings->semantic,
                 .quality = canonical.settings->quality,
                 .alphaMode = canonical.settings->alphaMode,
-                .codecId = kDirectXTexCodecId,
-                .codecVersion = kDirectXTexCodecVersion,
+                .codecId = format == TextureFormat::BC7_UNorm ||
+                        format == TextureFormat::BC7_sRGB
+                    ? kBc7eCodecId : kDirectXTexCodecId,
+                .codecVersion = kTextureCodecVersion,
             };
+            uint64_t payloadSize = 0;
             for (const FloatRgbaImage& mip : mips) {
                 cancelled();
                 if (format ==
@@ -621,40 +711,141 @@ namespace Iridium {
                     throw std::runtime_error(
                         "BC6H unsigned-float products reject negative HDR values");
                 }
-                DirectX::ScratchImage encoded;
-                const HRESULT encodeResult = encodeMip(mip, format,
-                    canonical.settings->quality, encoded);
-                if (FAILED(encodeResult)) {
-                    throw std::runtime_error(hresultMessage(encodeResult));
-                }
-                const DirectX::Image* output = encoded.GetImage(0, 0, 0);
-                const uint64_t expected =
+                const uint64_t size =
                     textureMipDataSize(format, mip.width, mip.height);
-                if (!output || output->slicePitch != expected) {
-                    throw std::runtime_error(
-                        "DirectXTex returned an unexpected texture mip layout");
-                }
-                manifest.mips.push_back({
+                prepared.manifest.mips.push_back({
                     .width = mip.width,
                     .height = mip.height,
-                    .byteOffset = payload.size(),
-                    .byteSize = expected,
+                    .byteOffset = payloadSize,
+                    .byteSize = size,
                 });
-                payload.insert(payload.end(),
-                    reinterpret_cast<const std::byte*>(output->pixels),
-                    reinterpret_cast<const std::byte*>(
-                        output->pixels + output->slicePitch));
+                payloadSize += size;
             }
-            return makeCookedTextureProduct(manifest, payload);
+            prepared.payload.resize(static_cast<size_t>(payloadSize));
+            prepared.mips = std::move(mips);
+            prepared.quality = canonical.settings->quality;
         } catch (const std::exception& exception) {
-            addError(failed.diagnostics, "TEXTURE_COOK_EXCEPTION", "/",
+            addError(prepared.diagnostics, "TEXTURE_COOK_EXCEPTION", "/",
                 exception.what());
         }
 #else
-        addError(failed.diagnostics, "TEXTURE_CODEC_PLATFORM", "/",
+        (void)source;
+        (void)stopToken;
+        addError(prepared.diagnostics, "TEXTURE_CODEC_PLATFORM", "/",
             "The pinned DirectXTex production cooker is available on Windows.");
 #endif
-        return failed;
+        return prepared;
+    }
+
+    std::vector<TextureEncodeJob> textureEncodeJobs(
+        const PreparedTextureEncode& prepared, bool splitMips) {
+        // About this many 4x4 blocks per strip job (about 20 ms of BC7 at
+        // iteration quality and 0.2 s at production on the reference CPU).
+        constexpr uint64_t kEncodeStripBlocks = 16384;
+        std::vector<TextureEncodeJob> jobs;
+        const TextureFormat format = prepared.manifest.storageFormat;
+        for (uint32_t mip = 0; mip < prepared.mips.size(); ++mip) {
+            const uint64_t blocksWide = (static_cast<uint64_t>(
+                prepared.mips[mip].width) + 3u) / 4u;
+            const uint64_t blockRows = (static_cast<uint64_t>(
+                prepared.mips[mip].height) + 3u) / 4u;
+            if (!splitMips || !isBlockCompressed(format) ||
+                blocksWide * blockRows <= kEncodeStripBlocks) {
+                jobs.push_back({ .mip = mip });
+                continue;
+            }
+            // The codecs encode every 4x4 block from its own pixels (no
+            // dithering or other cross-block state at TEX_COMPRESS_DEFAULT;
+            // bc7e is called once per block row either way), strips start on
+            // block rows, and the layout is block-row major, so the strips
+            // concatenate to the bytes of a whole-mip encode.
+            const uint64_t rowsPerStrip =
+                (std::max<uint64_t>)(1u, kEncodeStripBlocks / blocksWide);
+            for (uint64_t first = 0; first < blockRows; first += rowsPerStrip) {
+                jobs.push_back({
+                    .mip = mip,
+                    .firstBlockRow = static_cast<uint32_t>(first),
+                    .blockRows = static_cast<uint32_t>(
+                        (std::min)(rowsPerStrip, blockRows - first)),
+                });
+            }
+        }
+        return jobs;
+    }
+
+    void runTextureEncodeJob(PreparedTextureEncode& prepared,
+        const TextureEncodeJob& job) {
+#if defined(_WIN32)
+        if (job.mip >= prepared.mips.size() ||
+            job.mip >= prepared.manifest.mips.size()) {
+            throw std::out_of_range("Texture encode job names no mip.");
+        }
+        const FloatRgbaImage& mip = prepared.mips[job.mip];
+        const TextureFormat format = prepared.manifest.storageFormat;
+        const auto& layout = prepared.manifest.mips[job.mip];
+        uint32_t firstRow = 0;
+        uint32_t rows = mip.height;
+        uint64_t offset = layout.byteOffset;
+        uint64_t size = layout.byteSize;
+        if (job.blockRows != 0) {
+            const uint64_t blocksWide = (static_cast<uint64_t>(mip.width) + 3u) / 4u;
+            const uint64_t blockRows = (static_cast<uint64_t>(mip.height) + 3u) / 4u;
+            if (!isBlockCompressed(format) || job.firstBlockRow >= blockRows ||
+                job.blockRows > blockRows - job.firstBlockRow) {
+                throw std::out_of_range("Texture encode strip is out of range.");
+            }
+            const uint64_t rowBytes = layout.byteSize / blockRows;
+            firstRow = job.firstBlockRow * 4u;
+            rows = (std::min)(job.blockRows * 4u, mip.height - firstRow);
+            offset += job.firstBlockRow * rowBytes;
+            size = job.blockRows * rowBytes;
+            (void)blocksWide;
+        }
+        if (offset + size > prepared.payload.size()) {
+            throw std::runtime_error("Texture encode job exceeds its payload.");
+        }
+        if (format == TextureFormat::BC7_UNorm ||
+            format == TextureFormat::BC7_sRGB) {
+            // BC7 UNORM and sRGB use identical block bits. The float values are
+            // already the encoded view values; the runtime image view supplies
+            // the sRGB decode.
+            const uint32_t blockRows = (mip.height + 3u) / 4u;
+            encodeBc7BlockRows(mip.rgba.data(), mip.width, mip.height,
+                job.blockRows != 0 ? job.firstBlockRow : 0u,
+                job.blockRows != 0 ? job.blockRows : blockRows,
+                prepared.quality == TextureCompressionQuality::Production
+                    ? Bc7EncodeEffort::Production : Bc7EncodeEffort::Iteration,
+                std::span<std::byte>(prepared.payload.data() + offset,
+                    static_cast<size_t>(size)));
+            return;
+        }
+        DirectX::ScratchImage encoded;
+        const HRESULT result = encodeImage(mip.width, rows,
+            mip.rgba.data() + static_cast<size_t>(mip.width) * 4u * firstRow,
+            format, prepared.quality, encoded);
+        if (FAILED(result)) {
+            throw std::runtime_error(hresultMessage(result));
+        }
+        const DirectX::Image* output = encoded.GetImage(0, 0, 0);
+        if (!output || output->slicePitch != size ||
+            offset + size > prepared.payload.size()) {
+            throw std::runtime_error(
+                "DirectXTex returned an unexpected texture mip layout");
+        }
+        std::memcpy(prepared.payload.data() + offset, output->pixels,
+            static_cast<size_t>(size));
+#else
+        (void)prepared;
+        (void)job;
+        throw std::runtime_error(
+            "The pinned DirectXTex production cooker is available on Windows.");
+#endif
+    }
+
+    CookProduct finishTextureEncode(PreparedTextureEncode&& prepared) {
+        prepared.mips.clear();
+        prepared.mips.shrink_to_fit();
+        return makeCookedTextureProduct(prepared.manifest, prepared.payload);
     }
 
 } // namespace Iridium

@@ -84,6 +84,11 @@ iridium_add_test(CliOptionRegistryTests
 iridium_add_test(ProjectAssetRootsTests
         SOURCES core/ProjectAssetRootsTests.cpp)
 
+# SHA-256 (M7.9.2b CNG path): FIPS vectors, the pre-M7.9.2b implementation as a
+# reference at every padding boundary, and streaming file hashing.
+iridium_add_test(Sha256Tests
+        SOURCES core/Sha256Tests.cpp)
+
 # M7R R5b.0 spike: the enkiTS v1.12 properties ADR-0015 relies on, against the
 # library itself (priorities, pinned I/O thread, waits inside tasks, no allocation
 # after Initialize). enkiTS publishes ENKITS_TASK_PRIORITIES_NUM, so no shared PCH.
@@ -112,6 +117,11 @@ if(TARGET iridium_qualification)
     # M9.8c: the persisted Project Settings file.
     iridium_add_test(ProjectSettingsFileTests
             SOURCES core/ProjectSettingsFileTests.cpp
+            LIBS iridium_qualification)
+
+    # Editor preferences file and the interactive frame-rate pacer.
+    iridium_add_test(EditorPreferencesTests
+            SOURCES core/EditorPreferencesTests.cpp
             LIBS iridium_qualification)
 
     # R2.4 CLI contract: per-flag table written from the 6b000ad parser.
@@ -148,7 +158,18 @@ if(TARGET iridium_qualification)
             SOURCES qualification/ScriptedChangesTests.cpp
             LIBS iridium_qualification
             NO_PCH)
+
+    # M7C P1 multi-model fixtures: cooked artifact to fixture source matching.
+    iridium_add_test(BenchmarkModelMatchingTests
+            SOURCES qualification/BenchmarkModelMatchingTests.cpp
+            LIBS iridium_qualification
+            NO_PCH)
 endif()
+
+# Compiler code-generation canary: crashes with MSVC 14.52 in Release (see
+# cmake/IridiumCompilerSettings.cmake). No engine libraries.
+iridium_add_test(CompilerCodegenCanaryTests
+        SOURCES core/CompilerCodegenCanaryTests.cpp)
 
 iridium_add_test(TransformSystemTests
         SOURCES ecs/TransformSystemTests.cpp
@@ -268,6 +289,12 @@ iridium_add_test(GpuSceneObservationTests
 # M9 G4: previous transforms of packets without a GPU-scene record.
 iridium_add_test(PreviousTransformCacheTests
         SOURCES renderer/PreviousTransformCacheTests.cpp
+        LIBS iridium_render_extraction)
+
+# M7.10.1: conservative transparent frustum culling (whole-owner bound,
+# instance batches, culled previous-transform keys, residency demand).
+iridium_add_test(TransparentFrustumCullingTests
+        SOURCES renderer/TransparentFrustumCullingTests.cpp
         LIBS iridium_render_extraction)
 
 # M7R R5c.3: compact (key, index) queue sorts keep the packet sorts' permutation.
@@ -535,6 +562,7 @@ endif()
 # --- assets --------------------------------------------------------------------------
 foreach(_asset_test IN ITEMS
         AssetBrowserModelTests
+        AssetActivityTrackerTests
         AssetCatalogServiceTests
         AssetCatalogTests
         AssetContentOperationsTests
@@ -547,6 +575,8 @@ foreach(_asset_test IN ITEMS
         BakedLightingProductTests
         CompiledMaterialProductTests
         GltfModelImporterTests
+        GltfModelLodCacheTests
+        GltfParsedIntermediateTests
         MaterialProvenanceTests
         ModelProductTests
         SourceChangeTrackerTests
@@ -556,6 +586,10 @@ foreach(_asset_test IN ITEMS
             SOURCES assets/${_asset_test}.cpp
             LIBS iridium_assets)
 endforeach()
+if(WIN32)
+    # Test-only decode of BC7 products (M7.9.2c quality check).
+    target_link_libraries(TextureProductTests PRIVATE DirectXTex)
+endif()
 
 # Re-invokes itself as child processes to check cross-process cook determinism.
 iridium_add_test(AssetCookerTests
