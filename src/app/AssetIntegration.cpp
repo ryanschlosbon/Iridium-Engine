@@ -89,6 +89,9 @@ namespace Iridium {
             std::shared_ptr<LocalDerivedDataCache>
                 cache;
             CookTarget target;
+            // The IridiumCookAsset identity of the baseline, so a recook keeps
+            // its product form (M7.9.1c: schema 8 parents use child artifacts).
+            std::string cookerFeatureVersion = "m3.2-framework-v3";
         };
 
         std::string cookFailureMessage(
@@ -1459,6 +1462,11 @@ namespace Iridium {
                     sourceRecord->metadataPath;
             sourceContext->target =
                 baselineArtifact.artifact->target;
+            if (baselineArtifact.artifact->artifactSchemaVersion ==
+                kReferencedCookedModelSchemaVersion) {
+                sourceContext->cookerFeatureVersion = withChildArtifacts(
+                    sourceContext->cookerFeatureVersion);
+            }
             sourceContext->cache =
                 std::make_shared<
                     LocalDerivedDataCache>(
@@ -1572,7 +1580,8 @@ namespace Iridium {
                                 *metadata.metadata,
                                 sourceContext
                                     ->target,
-                                "m3.2-framework-v3",
+                                sourceContext
+                                    ->cookerFeatureVersion,
                                 stopToken));
                         if (!prepared->valid()) {
                             throw std::runtime_error(

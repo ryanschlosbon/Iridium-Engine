@@ -1820,6 +1820,89 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
         Debug passes 125/125.
       - The matched timing pair is deferred while the machine is busy. The split
         changes no code path.
+  - **1c.3b result (2026-12-05), frozen set in the child form:**
+    - **Scripts:** `Cook-FrozenModels.ps1` and `Verify-CookedArtifacts.ps1` take
+      `-ChildArtifacts on|off`, default `on`. `out/m7r/ddc/artifacts.json` now
+      records the schema 8 keys:
+
+      | Model | CookKey |
+      |---|---|
+      | alfa | 04ff6c52 |
+      | alfa-lod | 2029dba1 |
+      | contact | 4aafea25 |
+      | ordinary2 | dc96e39e |
+      | cine8 | 11c35cdc |
+      | woit | 5adb6efb |
+      | porsche911 | f44ce03e |
+      | porsche930 | 90d641e4 |
+      | belfast-env | 80d49156 |
+
+      - The environment's key changes only through the feature suffix; its
+        importer emits no children.
+    - **Captures (same engine, 37b4fc8 + hot-reload change):** A uses the
+      embedded artifacts, B uses the child artifacts.
+      - 22 of 24 are byte-identical.
+      - `F4-woit` is within its run-to-run `woit-order` envelope (final 0.043%,
+        scene 0.92% of pixels changed), as in earlier slices.
+      - A keeps its images (`out/m7r/captures/m7c-791c3-a`) as the current image
+        baseline. B was pruned to hashes.
+    - **The four "CHANGED" models explained:**
+      - The recurring "CHANGED" lines for alfa, alfa-lod, porsche911 and
+        porsche930 do not come from the parents. They come from **texture-view
+        entries** in `out/m7r/ddc` written on 2026-10-02 by an older build of
+        the texture encoder.
+      - These entries use the same `embeddedTextureCookKey`, which names the
+        codec but not the encoder build. The DDC keeps the first entry, so every
+        later cook into that DDC reuses the old BC bytes, while a cold DDC gets
+        the current build's bytes.
+      - Evidence: 12 of 76 alfa-lod MTR1 records have the same child CookKey
+        but a different child hash and view key. The current Release build is
+        deterministic, and every cold Verify today matched.
+      - Before 1c this was invisible to the keys, because schema 7 embeds the
+        reused payload.
+      - Captures A and B both used the same (older) texture bytes, so the
+        comparison isolates the schema change. It is valid.
+      - Follow-up is under "Encoder identity" below.
+    - **Hot reload:**
+      - The cooked-startup recook takes its feature version from the baseline.
+      - A schema 8 baseline recooks with `+child-artifacts-v1`, so the editor
+        hot-reload key matches `IridiumCookAsset --child-artifacts on`.
+    - **`IridiumCloneCookedRevisionFixture`:**
+      - It exports a schema 8 model parent as self-contained schema 7, because
+        its output lies outside any DDC.
+      - Checked on alfa-lod: the inspection output of the clone equals the
+        embedded cook's except for the whole-file hash.
+    - **Encoder identity (the design's open check, measured; owner decision
+      pending):**
+      - Porsche 911, child form, cold DDCs, same commit: the Release cook tool
+        gives 2f97ab94 and the Debug tool gives 8f6528c6, for the same CookKey.
+      - 2 of 10 texture views differ (payload, view key and child hash).
+        Geometry, LODs and materials are identical.
+      - Debug encodes are also about 13× slower (304 s against 23 s).
+      - The project sets no `/fp` or `/arch` flags, and DirectXTex is pinned to
+        a commit. So Debug and Release codegen of the same encoder give
+        different, equally valid BC blocks, and the texture key, which names
+        only the codec commit, does not determine the bytes.
+      - In a shared DDC the first writer wins. The October entries in
+        `out/m7r/ddc` are one result of this. Schema 8 makes it visible in the
+        parent's bytes.
+      - Options:
+        1. Build DirectXTex optimized in every configuration (and drop its
+           runtime checks). Debug and Release should then encode identically,
+           and Debug encodes get faster. This needs a check that the difference
+           is confined to DirectXTex.
+        2. Add a build identity (compiler version and configuration) to the
+           texture codec dependency. Correct, but the Debug editor re-encodes
+           every texture at Debug speed.
+        3. Accept first-writer-wins and keep evidence in cold DDCs.
+      - Options 1 and 2 change every texture and model CookKey once, so the
+        frozen set is re-cooked again. Its captures then change wherever the
+        October encodes differ. That is a texture-encoding change, not a
+        rendering change.
+    - **Risk for later A/B timing pairs:** an A side built before M7.9.1c.1
+      cannot read schema 8 artifacts. Such a pair needs a schema 7 artifact set
+      (`Cook-FrozenModels.ps1 -ChildArtifacts off`) or an A side at or after
+      a70289a.
 
 ## Completion report
 
