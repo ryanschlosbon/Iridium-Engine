@@ -32,7 +32,11 @@ add_library(iridium_assets STATIC
         lighting/BakedLightingProduct.cpp
         material/CompiledMaterialProduct.cpp
         model/AssetModelPreparationService.cpp
+        model/GltfEmbeddedTextureViews.cpp
+        model/GltfImporterInternal.cpp
         model/GltfModelImporter.cpp
+        model/GltfModelImporterParse.cpp
+        model/GltfTriangleTopology.cpp
         model/GltfModelLodCache.cpp
         model/GltfParsedIntermediate.cpp
         model/ModelLodGenerator.cpp
