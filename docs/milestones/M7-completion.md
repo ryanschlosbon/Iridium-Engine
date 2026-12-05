@@ -2087,6 +2087,60 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - **BC7 encoding** is now about 95% of a cold model cook's CPU time.
       The remaining lever is the encoder's per-block cost (owner question,
       in progress).
+  - **BC7 encoder spike (2026-12-05, owner-approved downloads, local only,
+    nothing committed):**
+    - **Candidates:**
+      - bc7e.ispc (bc7enc_rdo; **Apache 2.0**, the rest of that repo is
+        MIT/Unlicense);
+      - Intel ISPC Texture Compressor (MIT);
+      - both built with the official `ispc` v1.32.0 (BSD-3), single target
+        avx2-i32x8.
+    - **Method:** all 63 BC7 textures of the three frozen-set cars (color
+      and metal-roughness/occlusion; BC5 normals excluded). Textures above
+      1024² use their central 1024² region, the same pixels for every
+      encoder: 1.77M blocks per encoder.
+      - One thread per P-core, pinned. Cost is per-thread CPU time.
+      - Every result is decoded with DirectXTex and compared with the 8-bit
+        source. Busy machine, indicative.
+    - **Results** (block-weighted; RGB PSNR, higher is better; +3 dB is
+      half the squared error):
+
+      | Encoder | µs/block | RGB dB | Color dB | Data dB | Alpha dB |
+      |---|---|---|---|---|---|
+      | DirectXTex quick (editor today) | 42.9 | 46.2 | 44.9 | 49.9 | 40.7 |
+      | DirectXTex default (production today) | 1,118 | 51.8 | 51.0 | 53.4 | 48.3 |
+      | ISPC TC veryfast / basic / slow | 2.1 / 8.3 / 28.8 | 51.3 / 53.6 / 53.9 | | | |
+      | bc7e ultrafast | 0.25 | 48.7 | 47.7 | 50.8 | 50.8 |
+      | bc7e veryfast | 1.33 | 53.0 | 52.2 | 54.6 | 51.7 |
+      | bc7e slow | 3.35 | 53.8 | 52.8 | 56.1 | 52.3 |
+      | bc7e veryslow | 13.5 | 54.4 | 53.3 | 56.9 | 52.6 |
+
+      - bc7e veryfast is 32× cheaper than the editor's current encoder at
+        +6.7 dB. It also beats current production quality (DirectXTex
+        default) by 1.2 dB.
+      - bc7e veryslow is 83× cheaper than current production at +2.6 dB.
+      - The worst current-editor deficits are 6–12 dB, on smooth or
+        two-color plastic and decal textures (mode 6 only, no partitions).
+    - **Determinism:**
+      - Both encoders are run-to-run identical (0 of 693 jobs differ).
+      - SSE4 and AVX2 builds differ on about 41 of 63 textures, so the ISA
+        target must be pinned and part of the codec identity.
+      - `--opt=fast-math` emits approximate `rcpps`/`rsqrtps`, whose
+        results differ between CPU vendors. bc7e built without fast-math
+        has none, with the same speed and quality (veryfast 1.28 µs,
+        52.95 dB).
+      - ISPC TC calls `rcp`/`rsqrt` explicitly and would need a patch.
+    - **Porsche 930 implication:** about 10.3M of its ~12.8M blocks (with
+      mips) are BC7.
+      - Iteration BC7 work: about 440 → 14 CPU-s.
+      - Production BC7 work: about 11,500 → 140 CPU-s.
+      - BC5 normals (2.5M blocks, DirectXTex), decode, mips and LODs
+        remain. They are not yet measured separately.
+    - **Recommendation (owner decision pending):**
+      - adopt bc7e: iteration = veryfast, production = veryslow;
+      - avx2-i32x8, no fast-math, ISA in the codec identity;
+      - ispc fetched as a pinned, hash-checked build tool;
+      - measure BC5 next.
 
 ## Completion report
 
