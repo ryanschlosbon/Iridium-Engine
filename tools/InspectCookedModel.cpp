@@ -147,8 +147,12 @@ int main(int argc, char** argv) {
             throw std::runtime_error(
                 "Cooked artifact container validation failed.");
         }
+        // M7.9.1c: schema 8 texture children live in the DDC holding the file.
+        const std::optional<DirectoryArtifactResolver> children =
+            siblingArtifactResolver(argv[1], artifact.artifact->cookKey);
         const CookedModelReadResult model =
-            readCookedModelProduct(*artifact.artifact);
+            readCookedModelProduct(*artifact.artifact,
+                children ? &*children : nullptr);
         if (!model.valid()) {
             throw std::runtime_error(
                 "Typed cooked model validation failed.");

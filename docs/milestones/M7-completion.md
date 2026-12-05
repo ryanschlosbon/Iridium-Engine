@@ -1738,6 +1738,66 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       tracked separately.
     - The frozen-set cold cook gives the same keys and hashes as M7.9.1b for all
       9 products, so there is no output change.
+  - **1c.2 result (2026-12-05):**
+    - **How a cook opts in:**
+      - A cooker feature version ending in `+child-artifacts-v1`
+        (`withChildArtifacts`) sets `AssetCookContext::childArtifacts`.
+      - Both the CookKey and the warm-receipt identity include the feature
+        version, so the two forms never share a key. Existing keys are unchanged,
+        and the importer version is not bumped.
+      - The v7 legacy revision ignores the flag and stays self-contained.
+    - **Importer:**
+      - Returns each texture view's `iridium.texture` artifact as a
+        `CookProduct` child, in view order.
+      - A child comes from the cache read when there is a hit (marked
+        `alreadyStored`), otherwise it is serialized from the build.
+      - Writes schema 8 with MTR1.
+    - **Cooker:**
+      - On the DDC path, stores the children before returning the parent, and
+        a failed child store fails the cook.
+      - `buildPreparedArtifactSet` returns the children of an uncached build.
+      - `buildPreparedArtifact` refuses a product that has children.
+    - **Consumers:**
+      - The editor model and thumbnail services use the new
+        `kEditorModelCookFeatureVersion`, so they share one entry, and decode
+        through the DDC.
+      - AssetManager's file loads, hot reload, the benchmark scene and
+        `InspectCookedModel` resolve children from the DDC that holds the parent
+        file (`siblingArtifactResolver`).
+      - `IridiumCookAsset` gains `--child-artifacts on|off` (off by default).
+        Cooked-startup hot reload keeps the tool's embedded identity until 1c.3.
+    - **Integrity recovery (refined from the design):**
+      - There is no discard. The rebuilt parent is byte-identical, so
+        `rebuildPreparedCook` builds on the calling thread, re-stores the
+        children, and its parent store is a no-op.
+      - A warm-receipt preparation has no parsed source, so the model service
+        re-prepares from source first and checks that the CookKey is unchanged.
+      - The thumbnail service just fails that pass; the model service's
+        recovery restores the children.
+    - **Tests:**
+      - A child-artifact cook decodes identically to the embedded cook, whether
+        built uncached or through the DDC. Parent bytes do not depend on the
+        cache. A deleted child is reported as missing, and the rebuild restores
+        it with an identical parent.
+      - The editor service test deletes every texture child and asks again: the
+        product is identical and the children are back.
+      - Model, material and texture thumbnail hashes are unchanged under
+        schema 8.
+      - Release and Debug pass 125/125.
+    - **Real asset (Alfa LOD settings, release target, cold DDC, indicative
+      timing on a busy machine):**
+
+      | Form | CookKey / artifact hash | Parent | DDC |
+      |---|---|---|---|
+      | Embedded | de6c732f / 5d6c36de (same as frozen M7.9.1b) | 74.5 MB | 123.2 MB |
+      | Children | 2029dba1 / 7df68212 | 54.8 MB | 103.4 MB |
+
+      - Both took about 32 s; the DDC has 190 entries either way.
+      - `InspectCookedModel` gives identical output for the two forms. The only
+        differences are the schema number and the MTX1 (20.8 MB) → MTR1 (73 KB)
+        section.
+    - `GltfModelImporter.cpp` is 3,552 lines, over the 2,500-line limit
+      (3,481 lines before 1c). The split stays scheduled for 1c.3.
 
 ## Completion report
 

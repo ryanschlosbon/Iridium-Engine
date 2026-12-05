@@ -25,6 +25,14 @@ namespace Iridium {
         class TaskSystem;
     }
 
+    struct PreparedAssetCook;
+
+    // The editor's model cook identity. Previews and thumbnails share it, so
+    // they reuse one DDC entry. M7.9.1c: schema 8 parents whose texture views
+    // are separate DDC children.
+    inline constexpr std::string_view kEditorModelCookFeatureVersion =
+        "m3.6-browser-model-v4+child-artifacts-v1";
+
     struct PreparedCatalogModel {
         AssetGuid assetGuid;
         bool succeeded = false;
@@ -76,6 +84,12 @@ namespace Iridium {
 
     private:
         struct CookState;
+        // The record's validated metadata (paths inside its root, same GUID).
+        [[nodiscard]] AssetMetadataReadResult readRecordMetadata(
+            const AssetCatalogRecord& record) const;
+        // A source-parsed preparation, for rebuilding a receipt-prepared cook.
+        [[nodiscard]] std::shared_ptr<const PreparedAssetCook> prepareFromSource(
+            const AssetCatalogRecord& record, std::stop_token stopToken) const;
         [[nodiscard]] std::shared_ptr<CookState> prepareCook(
             const AssetCatalogRecord& record,
             std::stop_token stopToken,

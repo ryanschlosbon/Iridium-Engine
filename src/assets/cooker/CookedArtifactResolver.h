@@ -70,6 +70,12 @@ namespace Iridium {
     [[nodiscard]] std::optional<std::filesystem::path> derivedDataRootForArtifactPath(
         const std::filesystem::path& artifactPath, std::string_view cookKey);
 
+    // A read-only resolver over the DDC that holds `artifactPath`, for
+    // resolving that artifact's children; empty when the path is not a DDC
+    // entry for `cookKey`.
+    [[nodiscard]] std::optional<DirectoryArtifactResolver> siblingArtifactResolver(
+        const std::filesystem::path& artifactPath, std::string_view cookKey);
+
     [[nodiscard]] bool isCookKeyText(std::string_view cookKey) noexcept;
 
 } // namespace Iridium

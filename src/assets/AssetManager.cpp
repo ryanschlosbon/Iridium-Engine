@@ -512,7 +512,8 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset> AssetManager::loadModelFromCookedArtifact(
         const CookedArtifact& artifact,
-        std::span<const RuntimeMaterialBinding> materials) {
+        std::span<const RuntimeMaterialBinding> materials,
+        const CookedArtifactResolver* children) {
         if (const auto cached = cookedModelCache.find(artifact.assetGuid);
             cached != cookedModelCache.end()) {
             if (cached->second->artifactCookKey == artifact.cookKey) {
@@ -523,7 +524,7 @@ namespace Iridium {
         }
 
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             std::string message = "Cooked model artifact validation failed";
             for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
@@ -754,7 +755,8 @@ namespace Iridium {
             const CookedArtifact& artifact,
             std::span<const RuntimeTextureViewBinding>
                 textureViews,
-            const RuntimeMaterialFallbacks& fallbacks) {
+            const RuntimeMaterialFallbacks& fallbacks,
+            const CookedArtifactResolver* children) {
         if (const auto cached =
                 cookedModelCache.find(artifact.assetGuid);
             cached != cookedModelCache.end()) {
@@ -767,7 +769,7 @@ namespace Iridium {
         }
 
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             std::string message =
                 "Complete cooked model artifact validation failed";
@@ -937,7 +939,8 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset>
         AssetManager::loadSelfContainedModelFromCookedArtifact(
-            const CookedArtifact& artifact) {
+            const CookedArtifact& artifact,
+            const CookedArtifactResolver* children) {
         if (const auto cached =
                 cookedModelCache.find(artifact.assetGuid);
             cached != cookedModelCache.end()) {
@@ -949,7 +952,7 @@ namespace Iridium {
                 "Cooked model revision replacement is owned by M3.5 hot publish.");
         }
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model validation failed.");
@@ -1080,9 +1083,11 @@ namespace Iridium {
             const std::filesystem::path& path) {
         const CookedArtifact artifact =
             readCookedArtifactFile(path);
+        const std::optional<DirectoryArtifactResolver> children =
+            siblingArtifactResolver(path, artifact.cookKey);
         std::shared_ptr<ModelAsset> model =
             loadSelfContainedModelFromCookedArtifact(
-                artifact);
+                artifact, children ? &*children : nullptr);
         model->filePath =
             path.lexically_normal().string();
         return model;
@@ -1090,9 +1095,10 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset>
         AssetManager::replaceSelfContainedModelFromCookedArtifact(
-            const CookedArtifact& artifact) {
+            const CookedArtifact& artifact,
+            const CookedArtifactResolver* children) {
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model replacement validation failed.");
@@ -1182,9 +1188,11 @@ namespace Iridium {
             const std::filesystem::path& path) {
         const CookedArtifact artifact =
             readCookedArtifactFile(path);
+        const std::optional<DirectoryArtifactResolver> children =
+            siblingArtifactResolver(path, artifact.cookKey);
         std::shared_ptr<ModelAsset> model =
             replaceSelfContainedModelFromCookedArtifact(
-                artifact);
+                artifact, children ? &*children : nullptr);
         model->filePath =
             path.lexically_normal().string();
         return model;

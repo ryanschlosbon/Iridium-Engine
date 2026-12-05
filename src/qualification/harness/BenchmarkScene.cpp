@@ -206,8 +206,11 @@ namespace Iridium {
             const size_t artifactIndex = matches[index];
             std::shared_ptr<ModelAsset> model = startupModel;
             if (artifactIndex != 0u) {
+                const std::optional<DirectoryArtifactResolver> children =
+                    siblingArtifactResolver(artifacts[artifactIndex].artifactPath,
+                        cooked[artifactIndex].cookKey);
                 model = context.assets->loadSelfContainedModelFromCookedArtifact(
-                    cooked[artifactIndex]);
+                    cooked[artifactIndex], children ? &*children : nullptr);
                 model->filePath = artifacts[artifactIndex].artifactPath.string();
             }
             std::cout << (index == 0u ? "" : ",") << "{\"source\":\"" <<

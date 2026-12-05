@@ -1367,9 +1367,13 @@ namespace Iridium {
             throw std::runtime_error(
                 "Cooked hot-reload baseline container is invalid.");
         }
+        const std::optional<DirectoryArtifactResolver> baselineChildren =
+            siblingArtifactResolver(activeCookedModelArtifact_,
+                baselineArtifact.artifact->cookKey);
         const CookedModelReadResult baselineModel =
             readCookedModelProduct(
-                *baselineArtifact.artifact);
+                *baselineArtifact.artifact,
+                baselineChildren ? &*baselineChildren : nullptr);
         if (!baselineModel.valid()) {
             throw std::runtime_error(
                 "Cooked hot-reload baseline model is invalid.");
@@ -1655,9 +1659,21 @@ namespace Iridium {
                         throw std::runtime_error(
                             "Cooked model replacement container or GUID is invalid.");
                     }
+                    // M7.9.1c: a recooked parent's children are in the
+                    // reimport DDC; a replaced file's are beside it.
+                    std::optional<DerivedDataArtifactResolver> cacheChildren;
+                    std::optional<DirectoryArtifactResolver> fileChildren;
+                    if (sourceChanged) cacheChildren.emplace(*sourceContext->cache);
+                    else {
+                        fileChildren = siblingArtifactResolver(
+                            artifactPath, decoded.artifact->cookKey);
+                    }
+                    const CookedArtifactResolver* children = cacheChildren
+                        ? static_cast<const CookedArtifactResolver*>(&*cacheChildren)
+                        : fileChildren ? &*fileChildren : nullptr;
                     CookedModelReadResult model =
                         readCookedModelProduct(
-                            *decoded.artifact);
+                            *decoded.artifact, children);
                     if (!model.valid()) {
                         throw std::runtime_error(
                             "Cooked model replacement product is invalid.");

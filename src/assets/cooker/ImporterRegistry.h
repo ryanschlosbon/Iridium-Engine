@@ -82,6 +82,10 @@ namespace Iridium {
         // Importers may use it to reuse expensive immutable work, but product
         // correctness and bytes must never depend on cache availability.
         DerivedDataCache* derivedDataCache = nullptr;
+        // M7.9.1c: emit separately addressed children (CookProduct::children)
+        // where the importer supports them. Set from the cooker feature
+        // version (requestsChildArtifacts), so it is part of the CookKey.
+        bool childArtifacts = false;
         // Optional thread-safe observer for coarse cook stages and bounded
         // sub-work progress. Importers may call this from worker threads.
         std::function<void(const Progress&)> progress;

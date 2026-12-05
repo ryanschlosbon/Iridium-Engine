@@ -67,4 +67,12 @@ namespace Iridium {
         return directory.parent_path();
     }
 
+    std::optional<DirectoryArtifactResolver> siblingArtifactResolver(
+        const std::filesystem::path& artifactPath, std::string_view cookKey) {
+        std::optional<std::filesystem::path> root =
+            derivedDataRootForArtifactPath(artifactPath, cookKey);
+        if (!root) return std::nullopt;
+        return DirectoryArtifactResolver(std::move(*root));
+    }
+
 } // namespace Iridium

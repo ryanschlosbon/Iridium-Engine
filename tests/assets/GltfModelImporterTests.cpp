@@ -5,6 +5,7 @@
 #include "assets/cooker/CookedArtifactResolver.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/GltfModelImporter.h"
+#include "assets/model/AssetModelPreparationService.h"
 #include "assets/model/GltfParsedIntermediate.h"
 #include "assets/model/ModelProduct.h"
 #include "assets/model/ModelRuntimeProduct.h"
@@ -2023,6 +2024,99 @@ namespace {
         return true;
     }
 
+    // M7.9.1c.2: a cook that requests child artifacts emits a schema 8 parent
+    // whose bytes do not depend on the cache; the DDC path stores the texture
+    // children, and a lost child is restored by rebuildPreparedCook.
+    bool testChildArtifactCookStoresChildrenAndRecovers() {
+        const AssetMetadataReadResult metadataRead = readAssetMetadata(
+            fixtureRoot() / "gltf_model_cooker_fixture.gltf.iridium.meta");
+        CHECK(metadataRead.metadata.has_value());
+        ImporterRegistry registry;
+        registry.registerImporter(std::make_shared<GltfModelImporter>());
+        const CookTarget target{
+            .platform = "windows-x64",
+            .profile = "release",
+            .qualityPolicy = "reference",
+        };
+        const PreparedAssetCook embedded = prepareAssetCook(registry, fixtureRoot(),
+            "gltf_model_cooker_fixture.gltf", *metadataRead.metadata, target,
+            "m3.4-model-v1");
+        const auto referenced = std::make_shared<PreparedAssetCook>(prepareAssetCook(
+            registry, fixtureRoot(), "gltf_model_cooker_fixture.gltf",
+            *metadataRead.metadata, target, withChildArtifacts("m3.4-model-v1")));
+        CHECK(embedded.valid() && referenced->valid());
+        CHECK(!embedded.context.childArtifacts && referenced->context.childArtifacts);
+        CHECK(embedded.cookKey != referenced->cookKey);
+        CHECK(withChildArtifacts(referenced->cookerFeatureVersion) ==
+            referenced->cookerFeatureVersion);
+        CHECK(requestsChildArtifacts(kEditorModelCookFeatureVersion));
+
+        const CookedArtifactBlob embeddedBlob = buildPreparedArtifact(embedded);
+        const CookedArtifactReadResult embeddedArtifact =
+            readCookedArtifact(embeddedBlob.bytes, embeddedBlob.artifactHash);
+        CHECK(embeddedArtifact.valid());
+        const CookedModelReadResult expected =
+            readCookedModelProduct(*embeddedArtifact.artifact);
+        CHECK(expected.valid() && !expected.data->textureViews.empty());
+
+        // Uncached: the single-blob build refuses children; the set build
+        // returns them in view order.
+        bool refused = false;
+        try { (void)buildPreparedArtifact(*referenced); }
+        catch (const std::logic_error&) { refused = true; }
+        CHECK(refused);
+        const PreparedArtifactSet set = buildPreparedArtifactSet(*referenced);
+        CHECK(set.children.size() == expected.data->textureViews.size());
+        InMemoryArtifactResolver memory;
+        for (const auto& [key, blob] : set.children) memory.add(key, blob);
+        const CookedArtifactReadResult setParent =
+            readCookedArtifact(set.parent.bytes, set.parent.artifactHash);
+        CHECK(setParent.valid());
+        CHECK(setParent.artifact->artifactSchemaVersion ==
+            kReferencedCookedModelSchemaVersion);
+        CHECK(setParent.artifact->cookKey == referenced->cookKey);
+        const CookedModelReadResult fromSet =
+            readCookedModelProduct(*setParent.artifact, &memory);
+        CHECK(fromSet.valid() && *fromSet.data == *expected.data);
+        for (size_t index = 0; index < set.children.size(); ++index) {
+            CHECK(fromSet.textureChildren[index].cookKey == set.children[index].first);
+        }
+
+        // Cached: the same parent bytes, with every child stored.
+        TemporaryDirectory temporary;
+        LocalDerivedDataCache cache(temporary.path / "ddc", *testTasks);
+        const DdcRequestResult built = requestPreparedCook(cache, referenced).get();
+        CHECK(built.status == DdcRequestStatus::Built && built.blob);
+        CHECK(built.blob->artifactHash == set.parent.artifactHash);
+        for (const auto& [key, blob] : set.children) {
+            const DdcReadResult child = cache.read(key);
+            CHECK(child.status == DdcLookupStatus::Hit && child.blob &&
+                child.blob->artifactHash == blob.artifactHash);
+        }
+        const DerivedDataArtifactResolver ddc(cache);
+        const auto decodeCached = [&](const CookedArtifactBlob& blob) {
+            const CookedArtifactReadResult parent =
+                readCookedArtifact(blob.bytes, blob.artifactHash);
+            if (!parent.valid()) return CookedModelReadResult{};
+            return readCookedModelProduct(*parent.artifact, &ddc);
+        };
+        CHECK(decodeCached(*built.blob).valid());
+
+        // A lost child fails decoding with the recoverable diagnostic; the
+        // rebuild restores it and leaves the parent identical.
+        std::filesystem::remove(cache.entryPath(set.children.front().first));
+        const DdcRequestResult hit = requestPreparedCook(cache, referenced).get();
+        CHECK(hit.status == DdcRequestStatus::CacheHit && hit.blob);
+        const CookedModelReadResult broken = decodeCached(*hit.blob);
+        CHECK(!broken.valid() && hasMissingTextureChild(broken.diagnostics));
+        const DdcRequestResult rebuilt = rebuildPreparedCook(cache, *referenced);
+        CHECK(rebuilt.status == DdcRequestStatus::Built && rebuilt.blob);
+        CHECK(rebuilt.blob->artifactHash == hit.blob->artifactHash);
+        const CookedModelReadResult restored = decodeCached(*rebuilt.blob);
+        CHECK(restored.valid() && *restored.data == *expected.data);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -2040,6 +2134,8 @@ int main() {
         { "deterministic artifact", testDeterministicCookAndArtifactRoundTrip },
         { "schema 8 texture children decode identically",
             testReferencedTextureChildrenDecodeIdentically },
+        { "child-artifact cook stores children and recovers",
+            testChildArtifactCookStoresChildrenAndRecovers },
         { "explicit version-7/schema-6 compatibility",
             testExplicitVersion7Compatibility },
         { "policy recook reuses embedded texture products",

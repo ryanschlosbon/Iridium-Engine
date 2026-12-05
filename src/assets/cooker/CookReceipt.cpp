@@ -198,6 +198,8 @@ namespace Iridium {
             .context = {
                 .assetGuid = metadata.assetGuid,
                 .subassets = metadata.subassets,
+                .childArtifacts =
+                    requestsChildArtifacts(cookerFeatureVersion),
             },
             .importer = selection.importer,
             .settings = std::move(settings),

@@ -16,6 +16,7 @@
 #include "renderer/rhi/IRenderBackend.h"
 #include "renderer/rhi/EditorRenderBridge.h"
 #include "assets/cooker/CookedArtifact.h"
+#include "assets/cooker/CookedArtifactResolver.h"
 #include "assets/environment/EnvironmentProduct.h"
 #include "assets/model/ModelRuntimeProduct.h"
 #include "assets/model/MaterialPreviewCompileQueue.h"
@@ -62,18 +63,23 @@ namespace Iridium {
             previewCompiler_.setTaskSystem(tasks);
         }
 
+        // M7.9.1c: `children` resolves the texture children of a schema 8
+        // parent; the *File variants use the DDC that holds the file.
         std::shared_ptr<ModelAsset> loadModelFromCookedArtifact(
             const CookedArtifact& artifact,
-            std::span<const RuntimeMaterialBinding> materials);
+            std::span<const RuntimeMaterialBinding> materials,
+            const CookedArtifactResolver* children = nullptr);
         std::shared_ptr<ModelAsset>
             loadCompleteModelFromCookedArtifact(
                 const CookedArtifact& artifact,
                 std::span<const RuntimeTextureViewBinding>
                     textureViews,
-                const RuntimeMaterialFallbacks& fallbacks);
+                const RuntimeMaterialFallbacks& fallbacks,
+                const CookedArtifactResolver* children = nullptr);
         std::shared_ptr<ModelAsset>
             loadSelfContainedModelFromCookedArtifact(
-                const CookedArtifact& artifact);
+                const CookedArtifact& artifact,
+                const CookedArtifactResolver* children = nullptr);
         std::shared_ptr<ModelAsset>
             loadSelfContainedModelFromCookedArtifactFile(
                 const std::filesystem::path& path);
@@ -81,7 +87,8 @@ namespace Iridium {
             loadBuiltInCubeModel();
         std::shared_ptr<ModelAsset>
             replaceSelfContainedModelFromCookedArtifact(
-                const CookedArtifact& artifact);
+                const CookedArtifact& artifact,
+                const CookedArtifactResolver* children = nullptr);
         std::shared_ptr<ModelAsset>
             replaceSelfContainedModelFromCookedProduct(
                 const CookedArtifact& artifact,

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
+#include <tuple>
+#include <utility>
 
 namespace Iridium {
 
@@ -210,6 +212,45 @@ namespace Iridium {
         std::shared_ptr<AssetActivityScope> activity;
     };
 
+    AssetMetadataReadResult AssetModelPreparationService::readRecordMetadata(
+        const AssetCatalogRecord& record) const {
+        const std::filesystem::path& recordRoot =
+            assetRootPathFor(roots_, record);
+        const std::filesystem::path sourcePath =
+            recordRoot / record.sourcePath;
+        const std::filesystem::path metadataPath =
+            recordRoot / record.metadataPath;
+        if (!isInsideRoot(recordRoot, sourcePath) ||
+            !isInsideRoot(recordRoot, metadataPath)) {
+            throw std::runtime_error(
+                "Catalog model paths escape the registered asset root.");
+        }
+        AssetMetadataReadResult metadata = readAssetMetadata(metadataPath);
+        if (!metadata.metadata || metadata.hasErrors() ||
+            metadata.metadata->assetGuid != record.guid) {
+            throw std::runtime_error(
+                "Catalog model metadata is invalid or changed identity.");
+        }
+        return metadata;
+    }
+
+    std::shared_ptr<const PreparedAssetCook>
+        AssetModelPreparationService::prepareFromSource(
+            const AssetCatalogRecord& record,
+            std::stop_token stopToken) const {
+        const AssetMetadataReadResult metadata = readRecordMetadata(record);
+        auto prepared = std::make_shared<PreparedAssetCook>(prepareAssetCook(
+            importers_, assetRootPathFor(roots_, record), record.sourcePath,
+            *metadata.metadata, target_,
+            std::string(kEditorModelCookFeatureVersion), stopToken));
+        if (!prepared->valid()) {
+            throw std::runtime_error(diagnosticsMessage(
+                "Catalog model cook preparation failed",
+                prepared->diagnostics));
+        }
+        return prepared;
+    }
+
     // Phase 1, on the strand: metadata, the warm receipt or the source parse,
     // and the cook preparation. Returns null when `result` is already final.
     std::shared_ptr<AssetModelPreparationService::CookState>
@@ -221,28 +262,8 @@ namespace Iridium {
         try {
             const std::filesystem::path& recordRoot =
                 assetRootPathFor(roots_, record);
-            const std::filesystem::path
-                sourcePath =
-                    recordRoot /
-                    record.sourcePath;
-            const std::filesystem::path
-                metadataPath =
-                    recordRoot /
-                    record.metadataPath;
-            if (!isInsideRoot(
-                    recordRoot, sourcePath) ||
-                !isInsideRoot(
-                    recordRoot, metadataPath)) {
-                throw std::runtime_error(
-                    "Catalog model paths escape the registered asset root.");
-            }
             const AssetMetadataReadResult metadata =
-                readAssetMetadata(metadataPath);
-            if (!metadata.metadata || metadata.hasErrors() ||
-                metadata.metadata->assetGuid != record.guid) {
-                throw std::runtime_error(
-                    "Catalog model metadata is invalid or changed identity.");
-            }
+                readRecordMetadata(record);
             std::vector<CookDiagnostic>
                 receiptDiagnostics;
             std::optional<PreparedAssetCook>
@@ -251,7 +272,7 @@ namespace Iridium {
                         importers_, *cache_, recordRoot,
                         record.sourcePath,
                         *metadata.metadata, target_,
-                        "m3.6-browser-model-v4",
+                        std::string(kEditorModelCookFeatureVersion),
                         receiptDiagnostics);
             const bool usedReceipt =
                 warmPrepared.has_value();
@@ -276,7 +297,7 @@ namespace Iridium {
                     importers_, recordRoot,
                     record.sourcePath,
                     *metadata.metadata, target_,
-                    "m3.6-browser-model-v4",
+                    std::string(kEditorModelCookFeatureVersion),
                     stopToken);
             if (!prepared.valid()) {
                 throw std::runtime_error(diagnosticsMessage(
@@ -386,18 +407,59 @@ namespace Iridium {
                             record.sourcePath);
                 }
             }
-            CookedArtifactReadResult artifact = readCookedArtifact(
-                cooked.blob->bytes, cooked.blob->artifactHash);
-            if (!artifact.valid() ||
-                artifact.artifact->assetGuid != record.guid) {
-                throw std::runtime_error(
-                    "Catalog model artifact validation failed.");
+            const DerivedDataArtifactResolver children(*cache_);
+            const auto decode = [&](const CookedArtifactBlob& blob) {
+                CookedArtifactReadResult artifact =
+                    readCookedArtifact(blob.bytes, blob.artifactHash);
+                if (!artifact.valid() ||
+                    artifact.artifact->assetGuid != record.guid) {
+                    throw std::runtime_error(
+                        "Catalog model artifact validation failed.");
+                }
+                CookedModelReadResult product =
+                    readCookedModelProduct(*artifact.artifact, &children);
+                return std::pair{ std::move(artifact), std::move(product) };
+            };
+            auto [artifact, product] = decode(*cooked.blob);
+            if (!product.valid() &&
+                hasMissingTextureChild(product.diagnostics)) {
+                // M7.9.1c integrity recovery: a cached parent whose texture
+                // child is gone (deleted, or quarantined as corrupt). The
+                // rebuild restores the children; the parent is identical.
+                if (log_) {
+                    log_->warning("Asset Cook", diagnosticsMessage(
+                        "Cached model is missing a texture child; cooking again",
+                        product.diagnostics) + ": " + record.sourcePath);
+                }
+                if (state.activity) {
+                    state.activity->stage("textures",
+                        "Restoring missing texture children");
+                }
+                std::shared_ptr<const PreparedAssetCook> rebuildFrom =
+                    sharedPrepared;
+                if (usedReceipt) {
+                    // A receipt preparation never parsed the source.
+                    rebuildFrom = prepareFromSource(
+                        record, stop_.get_token());
+                    if (rebuildFrom->cookKey != sharedPrepared->cookKey) {
+                        throw std::runtime_error(
+                            "Catalog model source changed during texture-child recovery.");
+                    }
+                }
+                const DdcRequestResult rebuilt = rebuildPreparedCook(
+                    *cache_, *rebuildFrom, stop_.get_token());
+                if (rebuilt.status != DdcRequestStatus::Built ||
+                    !rebuilt.blob) {
+                    throw std::runtime_error(diagnosticsMessage(
+                        "Catalog model texture-child recovery failed",
+                        rebuilt.diagnostics));
+                }
+                std::tie(artifact, product) = decode(*rebuilt.blob);
             }
-            CookedModelReadResult product =
-                readCookedModelProduct(*artifact.artifact);
             if (!product.valid()) {
-                throw std::runtime_error(
-                    "Catalog model runtime product validation failed.");
+                throw std::runtime_error(diagnosticsMessage(
+                    "Catalog model runtime product validation failed",
+                    product.diagnostics));
             }
             const auto [cpuBytes, gpuBytes] =
                 residentBytes(*product.data);

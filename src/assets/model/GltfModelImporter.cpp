@@ -954,7 +954,8 @@ namespace Iridium {
             DerivedDataCache* cache,
             std::string_view cookKey,
             const AssetGuid& textureGuid,
-            uint32_t sourceImageIndex) {
+            uint32_t sourceImageIndex,
+            std::optional<CookedArtifactBlob>* cachedBlob) {
             if (!cache) return std::nullopt;
             DdcReadResult cached = cache->read(cookKey);
             if (cached.status != DdcLookupStatus::Hit ||
@@ -994,17 +995,16 @@ namespace Iridium {
                 .payload = payloadSection->bytes,
             };
             view.viewKey = calculateModelTextureViewKey(view);
+            if (cachedBlob) *cachedBlob = std::move(cached.blob);
             return view;
         }
 
-        void storeEmbeddedTextureView(
-            DerivedDataCache* cache,
+        CookedArtifactBlob serializeEmbeddedTextureView(
             std::string_view cookKey,
             const AssetGuid& textureGuid,
             const CookTarget& target,
             const CookProduct& product) {
-            if (!cache) return;
-            const CookedArtifactBlob blob = serializeCookedArtifact({
+            return serializeCookedArtifact({
                 .assetGuid = textureGuid,
                 .artifactType = product.artifactType,
                 .artifactSchemaVersion = product.artifactSchemaVersion,
@@ -1013,6 +1013,13 @@ namespace Iridium {
                 .dependencies = embeddedTextureDependencies(),
                 .sections = product.sections,
             });
+        }
+
+        void storeEmbeddedTextureView(
+            DerivedDataCache* cache,
+            std::string_view cookKey,
+            const CookedArtifactBlob& blob) {
+            if (!cache) return;
             // Reuse is optional. Failure to publish an optimization must not
             // invalidate the deterministic parent model product.
             (void)cache->storeAtomic(cookKey, blob);
@@ -1062,28 +1069,49 @@ namespace Iridium {
 
         struct EmbeddedTextureViewResult {
             std::optional<CookedModelTextureView> view;
+            // M7.9.1c: the view's texture artifact, when the cook emits
+            // child artifacts.
+            std::optional<CookChildArtifact> child;
             std::string error;
             bool cacheHit = false;
         };
+
+        CookChildArtifact textureChildArtifact(std::string cookKey,
+            CookedArtifactBlob blob, bool alreadyStored) {
+            return CookChildArtifact{
+                .cookKey = std::move(cookKey),
+                .artifactHash = std::move(blob.artifactHash),
+                .bytes = std::move(blob.bytes),
+                .alreadyStored = alreadyStored,
+            };
+        }
 
         EmbeddedTextureViewResult cookEmbeddedTextureView(
             const EmbeddedTextureViewJob& job,
             const CookTarget& target,
             DerivedDataCache* cache,
+            bool emitChild,
             std::stop_token stopToken) {
             try {
                 if (stopToken.stop_requested()) {
                     return { .error = "Texture view cook was cancelled." };
                 }
+                std::optional<CookedArtifactBlob> cachedBlob;
                 if (std::optional<CookedModelTextureView> reused =
                         readEmbeddedTextureView(
                             cache, job.derivedCookKey,
                             job.textureGuid,
-                            job.sourceImageIndex)) {
-                    return {
+                            job.sourceImageIndex,
+                            emitChild ? &cachedBlob : nullptr)) {
+                    EmbeddedTextureViewResult result{
                         .view = std::move(reused),
                         .cacheHit = true,
                     };
+                    if (emitChild) {
+                        result.child = textureChildArtifact(job.derivedCookKey,
+                            std::move(*cachedBlob), true);
+                    }
+                    return result;
                 }
 
                 TextureImporter textureImporter;
@@ -1145,10 +1173,19 @@ namespace Iridium {
                         .error = "Texture importer emitted an invalid manifest.",
                     };
                 }
-                storeEmbeddedTextureView(
-                    cache, job.derivedCookKey,
-                    job.textureGuid, target,
+                CookedArtifactBlob textureBlob = serializeEmbeddedTextureView(
+                    job.derivedCookKey, job.textureGuid, target,
                     textureProduct);
+                std::optional<CookChildArtifact> child;
+                if (emitChild) {
+                    // The cooker stores children (before the parent).
+                    child = textureChildArtifact(job.derivedCookKey,
+                        std::move(textureBlob), false);
+                }
+                else {
+                    storeEmbeddedTextureView(
+                        cache, job.derivedCookKey, textureBlob);
+                }
                 CookedModelTextureView view{
                     .textureGuid = job.textureGuid,
                     .sourceImageIndex = job.sourceImageIndex,
@@ -1156,19 +1193,23 @@ namespace Iridium {
                     .payload = payloadSection->bytes,
                 };
                 view.viewKey = calculateModelTextureViewKey(view);
-                return { .view = std::move(view) };
+                return { .view = std::move(view), .child = std::move(child) };
             }
             catch (const std::exception& exception) {
                 return { .error = exception.what() };
             }
         }
 
+        // With emitChildren, `children` receives each view's texture artifact
+        // in view order and the cooker (not this function) stores them.
         void cookEmbeddedTextureViews(
             CookedModelProductData& data,
             std::span<const EmbeddedTextureViewJob> jobs,
             const CookTarget& target,
             const AssetCookContext& context,
             std::stop_token stopToken,
+            bool emitChildren,
+            std::vector<CookChildArtifact>& children,
             std::vector<CookDiagnostic>& diagnostics) {
             if (jobs.empty()) {
                 reportCookProgress(context, "textures", 0, 0,
@@ -1199,6 +1240,7 @@ namespace Iridium {
                 results[jobIndex] = cookEmbeddedTextureView(
                     jobs[jobIndex], target,
                     context.derivedDataCache,
+                    emitChildren,
                     stopToken);
                 const bool hit = results[jobIndex].cacheHit;
                 if (hit) {
@@ -1243,6 +1285,10 @@ namespace Iridium {
                 throw std::runtime_error(
                     "glTF embedded texture cooking was cancelled.");
             }
+            if (emitChildren) {
+                // One job per view (views are deduplicated by recipe).
+                children.resize(data.textureViews.size());
+            }
             for (size_t index = 0; index < jobs.size(); ++index) {
                 const EmbeddedTextureViewJob& job = jobs[index];
                 EmbeddedTextureViewResult& result = results[index];
@@ -1256,6 +1302,9 @@ namespace Iridium {
                 }
                 data.textureViews[job.outputIndex] =
                     std::move(*result.view);
+                if (emitChildren) {
+                    children[job.outputIndex] = std::move(*result.child);
+                }
             }
             reportCookProgress(context, "textures", jobs.size(), jobs.size(),
                 "Embedded texture views complete (" +
@@ -2778,9 +2827,15 @@ namespace Iridium {
                         materialKey);
                 }
             }
+            // M7.9.1c: a cook that requests child artifacts gets a schema 8
+            // parent that references its texture views. The legacy revision
+            // keeps its historical self-contained form.
+            const bool referenceTextures = context.childArtifacts &&
+                revision_ != GltfModelImporterRevision::LegacyLod0V7;
+            std::vector<CookChildArtifact> textureChildren;
             cookEmbeddedTextureViews(data, textureViewJobs,
-                target, context, stopToken,
-                failed.diagnostics);
+                target, context, stopToken, referenceTextures,
+                textureChildren, failed.diagnostics);
             if (hasCookErrors(failed.diagnostics)) return failed;
 
             const Json& primitives = parsed.at("primitives");
@@ -3453,11 +3508,27 @@ namespace Iridium {
             }
             reportCookProgress(context, "model-product", 0, 1,
                 "Serializing model sections");
+            std::vector<CookedModelTextureChild> textureReferences;
+            if (referenceTextures) {
+                textureReferences.reserve(textureChildren.size());
+                for (const CookChildArtifact& child : textureChildren) {
+                    textureReferences.push_back({
+                        .cookKey = child.cookKey,
+                        .artifactHash = child.artifactHash,
+                    });
+                }
+            }
             CookProduct product =
                 makeCookedModelProduct(data,
                     revision_ == GltfModelImporterRevision::LegacyLod0V7
                         ? kPreviousCookedModelSchemaVersion
-                        : kCookedModelSchemaVersion);
+                        : referenceTextures
+                            ? kReferencedCookedModelSchemaVersion
+                            : kCookedModelSchemaVersion,
+                    textureReferences);
+            if (referenceTextures && !hasCookErrors(product.diagnostics)) {
+                product.children = std::move(textureChildren);
+            }
             product.diagnostics.insert(
                 product.diagnostics.end(),
                 failed.diagnostics.begin(),
