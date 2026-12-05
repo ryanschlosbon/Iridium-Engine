@@ -2029,6 +2029,64 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - the environment importer (Belfast, 24 s) on the same runner.
       - A faster BC7 encoder is a separate, owner-level question (library
         and fidelity).
+  - **M7.9.2b result (2026-12-05), telemetry, priority, overlap and hashing
+    (refactor tier for bytes):**
+    - **Cancellation telemetry:** `AssetReimportScheduler` records when a
+      stop is requested for the running preparation (supersede, cancel or
+      shutdown) and, when that preparation returns, the latency
+      (`cancelledActive`, last/max/total ns). The profiler shows
+      `asset.reimport.cancelled_active` and
+      `asset.reimport.cancel_latency_last_us` / `_max_us`.
+    - **Editor priority:** while the asset being viewed is still queued,
+      `EditorHost` calls `AssetModelPreparationService::prioritize`, which
+      moves its request to the front (the others keep their order). The
+      next strand item prepares it. Not covered:
+      - priority between services (thumbnail and preview cooks share the
+        task system's Background FIFO);
+      - an automated ordering test, which would need a strand hold, a test
+        hook the service does not expose. The test checks that only a
+        queued request can be prioritized.
+    - **Wave overlap:** each wave's job list starts with the next wave's
+      prepare jobs, then the current wave's strips. Decoding the next wave
+      overlaps encoding, and at most two waves are resident.
+    - **SHA-256 (profile first):** a cold Belfast environment cook ran its
+      convolution on about 21 cores for 20 s and then spent 3.4 s on one
+      thread.
+      - Serializing the 134 MB artifact took 1.5 s and the DDC store 1.9 s.
+        Between them the artifact was hashed about six times (section
+        checksums, payload, artifact, and the store's validating read).
+      - `sha256` copied its whole input byte by byte before a portable
+        compression loop.
+      - It now streams through Windows CNG (`BCryptHash*`, part of the OS,
+        using the CPU's SHA extensions), with a no-copy portable fallback
+        elsewhere. `sha256File` reads in 4 MiB chunks instead of loading
+        the file whole.
+      - `Sha256Tests`: FIPS 180-2 vectors, and the pre-M7.9.2b
+        implementation as a reference at every length 0–256 and three
+        large lengths, plus streaming file hashing.
+    - **Environment convolution, not changed:** its per-element costs are
+      uniform, so the chunking flaw does not apply (about 21 of 22 slots
+      busy). The 20 s is about 2.1 billion GGX samples (prefiltered mips at
+      1,024 samples per texel). Reducing that changes the bytes, so it is a
+      fidelity decision (sample count, a filtered-importance-sampling
+      variant, or a GPU bake) and is not taken here.
+    - **Evidence:**
+      - Belfast cold cook: artifact byte-identical; 24.0 → 21.5 s
+        (serialize 1.50 → 0.23 s, DDC store 1.94 → 0.6 s).
+      - Porsche 930 cold cook: parent and every child byte-identical;
+        53.2 → 42.9 s at the same CPU time (752 / 744 CPU-s). The idle dips
+        between waves are gone, and the single-thread tail falls from about
+        8 s to 1.75 s.
+      - Peak working set rises from 3.4 to 4.0 GB, with two waves resident
+        (same 250 ms sampler).
+      - Cold-DDC Verify of the frozen set (Release cook tool): all 9 keys
+        and hashes identical. Alfa 6.5 → 5.0 s, alfa-lod 3.7 → 1.9 s,
+        Porsche 911 8.8 → 6.9 s, Porsche 930 42.2 s, Belfast 21.5 s.
+      - Debug and Release 126/126.
+      - Busy machine, indicative wall-clock only.
+    - **BC7 encoding** is now about 95% of a cold model cook's CPU time.
+      The remaining lever is the encoder's per-block cost (owner question,
+      in progress).
 
 ## Completion report
 

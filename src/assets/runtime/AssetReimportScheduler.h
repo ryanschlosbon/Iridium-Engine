@@ -53,6 +53,13 @@ namespace Iridium {
         uint64_t enqueued = 0;
         uint64_t coalesced = 0;
         uint64_t cancellationRequests = 0;
+        // M7.9.2: active preparations that ended after a cancellation request,
+        // and the time from the first request to the preparation ending
+        // (cooperative stop, or the stale result being discarded).
+        uint64_t cancelledActive = 0;
+        uint64_t cancellationLatencyLastNs = 0;
+        uint64_t cancellationLatencyMaxNs = 0;
+        uint64_t cancellationLatencyTotalNs = 0;
         uint64_t prepared = 0;
         uint64_t failed = 0;
         uint64_t superseded = 0;
@@ -104,6 +111,9 @@ namespace Iridium {
         // Prepares the oldest queued request (a strand item).
         void runNext();
         void schedule();
+        // Requests a stop of the active preparation and notes when it was
+        // first requested. Requires mutex_.
+        void requestActiveStopLocked();
 
         mutable std::mutex mutex_;
         // Signals completions to waitForCompletion (no worker waits on it).
@@ -114,6 +124,8 @@ namespace Iridium {
         std::optional<AssetGuid> activeAsset_;
         std::string activeRequestKey_;
         std::optional<std::stop_source> activeStop_;
+        std::optional<std::chrono::steady_clock::time_point>
+            activeStopRequestedAt_;
         uint64_t serialCounter_ = 0;
         AssetReimportSchedulerStats stats_;
         bool shutdown_ = false;

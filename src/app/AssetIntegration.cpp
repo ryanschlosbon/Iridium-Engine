@@ -371,6 +371,16 @@ namespace Iridium {
             "asset.reimport.cancel_requests",
             assetStats.reimport
                 .cancellationRequests);
+        // M7.9.2: how long superseded or cancelled preparations take to stop.
+        cpuProfiler_.recordCounter(
+            "asset.reimport.cancelled_active",
+            assetStats.reimport.cancelledActive);
+        cpuProfiler_.recordCounter(
+            "asset.reimport.cancel_latency_last_us",
+            assetStats.reimport.cancellationLatencyLastNs / 1000u);
+        cpuProfiler_.recordCounter(
+            "asset.reimport.cancel_latency_max_us",
+            assetStats.reimport.cancellationLatencyMaxNs / 1000u);
         cpuProfiler_.recordCounter(
             "asset.publish.count",
             assetTick.publication.published);

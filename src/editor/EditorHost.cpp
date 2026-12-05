@@ -197,7 +197,12 @@ namespace Iridium {
         }
 
         if (!assetModelPreparationService || !assetCatalog) return {};
-        if (assetModelPreparationService->pending(presentationGuid)) return {};
+        if (assetModelPreparationService->pending(presentationGuid)) {
+            // M7.9.2: the asset being viewed is prepared before other queued
+            // model preparations (scene references, recooks).
+            (void)assetModelPreparationService->prioritize(presentationGuid);
+            return {};
+        }
         if (assetRuntimeService) {
             const auto snapshot = assetRuntimeService->snapshot(presentationGuid);
             if (snapshot &&

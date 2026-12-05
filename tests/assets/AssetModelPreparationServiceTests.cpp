@@ -125,6 +125,9 @@ namespace {
         CHECK(results[0].cpuResidentBytes > 0);
         CHECK(results[0].gpuResidentBytes > 0);
         CHECK(!service.pending(record.guid));
+        // M7.9.2b: only a queued request can be prioritized.
+        CHECK(!service.prioritize(record.guid));
+        CHECK(!service.prioritize(createAssetGuidV7()));
         // Editor status bar: one cook, queued once, finished after the
         // validate stage (a coalesced second request adds nothing).
         {

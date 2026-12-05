@@ -275,7 +275,8 @@ namespace Iridium::gltf_import {
 
         // Peak working set of a view while it is prepared: the decoded float
         // source, its deserialized copy and the mip chain (~3.4x the float
-        // source). Unknown extents count as a whole wave.
+        // source). Unknown extents count as a whole wave. Waves are packed to
+        // this budget; a wave and the next one's preparation overlap.
         constexpr uint64_t kTextureViewWaveBudgetBytes = 4ull << 30;
 
         uint64_t estimateEmbeddedTextureViewBytes(const EmbeddedTextureViewJob& job) {
@@ -437,68 +438,94 @@ namespace Iridium::gltf_import {
             " cached) on " + std::to_string(workerCount) + " workers in " +
             std::to_string(waves.size()) + " waves");
 
-        for (size_t waveIndex = 0; waveIndex < waves.size(); ++waveIndex) {
+        // M7.9.2b: the next wave's prepare jobs share one job list with the
+        // current wave's strips (prepares first, so they start at once), so
+        // decoding overlaps encoding instead of idling the workers between
+        // waves. At most two waves are in memory.
+        struct WaveState {
+            std::vector<PreparedTextureEncode> prepared;
+            std::vector<uint8_t> ready;
+        };
+        struct StripJob {
+            size_t slot = 0;
+            TextureEncodeJob job;
+        };
+        const auto makeWave = [&](size_t waveIndex) {
+            return WaveState{
+                .prepared = std::vector<PreparedTextureEncode>(waves[waveIndex].size()),
+                .ready = std::vector<uint8_t>(waves[waveIndex].size(), 0),
+            };
+        };
+        const auto prepareSlot = [&](WaveState& state, size_t waveIndex, size_t slot) {
+            const size_t index = waves[waveIndex][slot];
+            try {
+                if (stopToken.stop_requested()) return;
+                if (std::optional<std::string> error = prepareEmbeddedTextureView(
+                        jobs[index], stopToken, state.prepared[slot])) {
+                    fail(index, std::move(*error));
+                    return;
+                }
+                state.ready[slot] = 1;
+            }
+            catch (const std::exception& exception) {
+                fail(index, exception.what());
+            }
+        };
+
+        WaveState current = waves.empty() ? WaveState{} : makeWave(0);
+        if (!waves.empty()) {
+            runCookJobs(waves[0].size(), [&](size_t slot) {
+                prepareSlot(current, 0, slot);
+            }, "asset.gltf.texture_views.prepare");
+        }
+        for (size_t waveIndex = 0; waveIndex < waves.size() &&
+                !stopToken.stop_requested(); ++waveIndex) {
             const std::vector<size_t>& wave = waves[waveIndex];
             const std::string waveLabel = "wave " + std::to_string(waveIndex + 1) +
                 "/" + std::to_string(waves.size());
-            std::vector<PreparedTextureEncode> prepared(wave.size());
-            std::vector<uint8_t> ready(wave.size(), 0);
-            runCookJobs(wave.size(), [&](size_t slot) {
-                const size_t index = wave[slot];
-                try {
-                    if (stopToken.stop_requested()) return;
-                    if (std::optional<std::string> error = prepareEmbeddedTextureView(
-                            jobs[index], stopToken, prepared[slot])) {
-                        fail(index, std::move(*error));
-                        return;
-                    }
-                    ready[slot] = 1;
-                }
-                catch (const std::exception& exception) {
-                    fail(index, exception.what());
-                }
-            }, "asset.gltf.texture_views.prepare");
-            if (stopToken.stop_requested()) break;
-
-            struct StripJob {
-                size_t slot = 0;
-                TextureEncodeJob job;
-            };
             std::vector<StripJob> strips;
             for (size_t slot = 0; slot < wave.size(); ++slot) {
-                if (!ready[slot]) continue;
+                if (!current.ready[slot]) continue;
                 for (const TextureEncodeJob& job :
-                        textureEncodeJobs(prepared[slot], tasks != nullptr)) {
+                        textureEncodeJobs(current.prepared[slot], tasks != nullptr)) {
                     strips.push_back({ slot, job });
                 }
             }
+            const bool hasNext = waveIndex + 1 < waves.size();
+            WaveState next = hasNext ? makeWave(waveIndex + 1) : WaveState{};
+            const size_t prepares = hasNext ? waves[waveIndex + 1].size() : 0;
             reportBlocks(blocksDone.load(), "Encoding " +
                 std::to_string(strips.size()) + " jobs of " +
                 std::to_string(wave.size()) + " texture views (" + waveLabel + ")");
             std::vector<std::exception_ptr> stripErrors(strips.size());
-            runCookJobs(strips.size(), [&](size_t item) {
-                const StripJob& strip = strips[item];
+            runCookJobs(prepares + strips.size(), [&](size_t item) {
+                if (item < prepares) {
+                    prepareSlot(next, waveIndex + 1, item);
+                    return;
+                }
+                const size_t stripIndex = item - prepares;
+                const StripJob& strip = strips[stripIndex];
                 try {
                     if (stopToken.stop_requested()) {
                         throw std::runtime_error("Texture cook was cancelled.");
                     }
-                    runTextureEncodeJob(prepared[strip.slot], strip.job);
+                    runTextureEncodeJob(current.prepared[strip.slot], strip.job);
                     const uint64_t blocks =
-                        encodeJobBlocks(prepared[strip.slot], strip.job);
+                        encodeJobBlocks(current.prepared[strip.slot], strip.job);
                     reportBlocks(blocksDone.fetch_add(blocks,
                             std::memory_order_relaxed) + blocks,
                         "Encoding " + jobs[wave[strip.slot]].imageKey +
                             " (" + waveLabel + ")");
                 }
                 catch (...) {
-                    stripErrors[item] = std::current_exception();
+                    stripErrors[stripIndex] = std::current_exception();
                 }
             }, "asset.gltf.texture_views.encode");
             if (stopToken.stop_requested()) break;
             // The first failing job of a view, in job order, is its error.
             for (size_t item = 0; item < strips.size(); ++item) {
-                if (!stripErrors[item] || !ready[strips[item].slot]) continue;
-                ready[strips[item].slot] = 0;
+                if (!stripErrors[item] || !current.ready[strips[item].slot]) continue;
+                current.ready[strips[item].slot] = 0;
                 try {
                     std::rethrow_exception(stripErrors[item]);
                 }
@@ -509,10 +536,10 @@ namespace Iridium::gltf_import {
 
             runCookJobs(wave.size(), [&](size_t slot) {
                 const size_t index = wave[slot];
-                if (!ready[slot]) return;
+                if (!current.ready[slot]) return;
                 try {
                     results[index] = finishEmbeddedTextureView(jobs[index],
-                        std::move(prepared[slot]), target,
+                        std::move(current.prepared[slot]), target,
                         context.derivedDataCache, emitChildren);
                     if (results[index].view) {
                         built.fetch_add(1, std::memory_order_relaxed);
@@ -525,6 +552,7 @@ namespace Iridium::gltf_import {
             reportBlocks(blocksDone.load(), "Cooked " +
                 std::to_string(built.load()) + " of " +
                 std::to_string(order.size()) + " texture views (" + waveLabel + ")");
+            current = std::move(next);
         }
 
         if (stopToken.stop_requested()) {

@@ -182,6 +182,25 @@ namespace Iridium {
         return pending_.contains(assetGuid);
     }
 
+    bool AssetModelPreparationService::prioritize(AssetGuid assetGuid) {
+        std::lock_guard lock(mutex_);
+        const auto queued = std::ranges::find_if(requests_,
+            [assetGuid](const AssetCatalogRecord& record) {
+                return record.guid == assetGuid;
+            });
+        if (queued == requests_.end()) return false;
+        if (queued != requests_.begin()) {
+            // Each strand item prepares the front request, so this one runs
+            // next; the others keep their order.
+            std::rotate(requests_.begin(), queued, queued + 1);
+            if (log_) {
+                log_->info("Asset Cook",
+                    "Prioritized model preparation: " + requests_.front().sourcePath);
+            }
+        }
+        return true;
+    }
+
     void AssetModelPreparationService::shutdown() noexcept {
         {
             std::lock_guard lock(mutex_);

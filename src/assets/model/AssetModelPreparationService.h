@@ -76,6 +76,10 @@ namespace Iridium {
         [[nodiscard]] bool request(const AssetCatalogRecord& record);
         [[nodiscard]] std::vector<PreparedCatalogModel> takeResults();
         [[nodiscard]] bool pending(AssetGuid assetGuid) const;
+        // M7.9.2: moves a queued request to the front so it is prepared
+        // next (the editor's viewed asset). Work already running is not
+        // interrupted. Returns whether the request was queued.
+        bool prioritize(AssetGuid assetGuid);
         // Optional editor status reporting; set before the first request.
         void setActivityTracker(AssetActivityTracker* tracker) noexcept {
             activity_ = tracker;

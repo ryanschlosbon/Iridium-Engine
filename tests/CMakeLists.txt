@@ -84,6 +84,11 @@ iridium_add_test(CliOptionRegistryTests
 iridium_add_test(ProjectAssetRootsTests
         SOURCES core/ProjectAssetRootsTests.cpp)
 
+# SHA-256 (M7.9.2b CNG path): FIPS vectors, the pre-M7.9.2b implementation as a
+# reference at every padding boundary, and streaming file hashing.
+iridium_add_test(Sha256Tests
+        SOURCES core/Sha256Tests.cpp)
+
 # M7R R5b.0 spike: the enkiTS v1.12 properties ADR-0015 relies on, against the
 # library itself (priorities, pinned I/O thread, waits inside tasks, no allocation
 # after Initialize). enkiTS publishes ENKITS_TASK_PRIORITIES_NUM, so no shared PCH.
