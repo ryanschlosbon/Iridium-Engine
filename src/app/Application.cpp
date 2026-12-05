@@ -281,6 +281,7 @@ namespace Iridium {
                 .modelPreparation = assets_.modelPreparation(),
                 .environmentPreparation = assets_.environmentPreparation(),
                 .thumbnails = assets_.thumbnails(),
+                .activity = assets_.activity(),
                 .runtime = assets_.runtime(),
                 .mainModel = &assets_.mainModel(),
                 .loadedEnvironments = &assets_.loadedEnvironments(),

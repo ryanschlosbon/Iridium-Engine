@@ -228,19 +228,32 @@ void AssetEnvironmentPreparationService::runNext() {
         requests_.pop_front();
     }
     const std::stop_token stopToken = stop_.get_token();
+    std::shared_ptr<AssetActivityScope> activity = beginAssetActivity(activity_,
+        AssetActivityKind::EnvironmentCook, record.sourcePath, "prepare",
+        "Reading the environment source");
+    const auto report = [activity, stopToken](const PreparedCatalogEnvironment& done) {
+        if (stopToken.stop_requested()) activity->cancel("Cancelled.");
+        else if (!done.succeeded) activity->fail(done.diagnostic);
+        else activity->succeed();
+    };
     PreparedCatalogEnvironment result{ .assetGuid = record.guid };
     std::shared_ptr<CookState> state = prepareCook(record, stopToken, result);
     if (!state) {
+        report(result);
         publish(record, std::move(result));
         return;
     }
+    state->prepared->context.progress = activity->cookObserver();
     {
         std::lock_guard lock(mutex_);
         ++cooksInFlight_;
     }
-    const auto finished = [this, state](const DdcRequestResult& cooked) {
+    const auto finished = [this, state, activity, report](const DdcRequestResult& cooked) {
         PreparedCatalogEnvironment completed{ .assetGuid = state->record.guid };
+        activity->stage("validate", cooked.status == DdcRequestStatus::CacheHit
+            ? "Loading the cached environment" : "Validating the cooked environment");
         finishCook(*state, cooked, completed);
+        report(completed);
         publish(state->record, std::move(completed));
         std::lock_guard lock(mutex_);
         --cooksInFlight_;

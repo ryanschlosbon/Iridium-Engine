@@ -4,6 +4,7 @@
 # source-controlled sidecars.
 add_library(iridium_assets STATIC
         AssetBrowserModel.cpp
+        AssetActivityTracker.cpp
         AssetCatalogService.cpp
         AssetContentOperations.cpp
         AssetDiscovery.cpp

@@ -54,6 +54,7 @@ namespace Iridium {
             assets_.catalogService,
             assets_.modelPreparation,
             assets_.thumbnails,
+            assets_.activity,
             assets_.runtime,
             init.log, init.sceneDocuments, init.transactions, init.tasks);
     }

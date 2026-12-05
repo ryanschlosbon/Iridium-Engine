@@ -62,6 +62,7 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
         assetModelPreparationService,
     Iridium::AssetThumbnailService*
         assetThumbnailService,
+    Iridium::AssetActivityTracker* assetActivity,
     Iridium::AssetRuntimeService* assetRuntimeService,
     Iridium::EngineLog* engineLog,
     Iridium::EditorSceneDocumentService* sceneDocumentService,
@@ -114,7 +115,8 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
         assetModelPreparationService,
         assetThumbnailService,
         assetRuntimeService,
-        &assetDocuments_);
+        &assetDocuments_,
+        assetActivity);
     assetViewerPanel_.drawAssetParameters = [panel = assetBrowserPanel.get()](
         Iridium::AssetGuid guid, Iridium::AssetManager* manager) {
         panel->renderAssetParameters(guid, manager);

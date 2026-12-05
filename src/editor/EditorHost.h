@@ -38,6 +38,7 @@ namespace Iridium {
     class AssetCatalog;
     class AssetCatalogService;
     class AssetEnvironmentPreparationService;
+    class AssetActivityTracker;
     class AssetManager;
     class AssetModelPreparationService;
     class AssetRuntimeService;
@@ -61,6 +62,7 @@ namespace Iridium {
         AssetModelPreparationService* modelPreparation = nullptr;
         AssetEnvironmentPreparationService* environmentPreparation = nullptr;
         AssetThumbnailService* thumbnails = nullptr;
+        AssetActivityTracker* activity = nullptr;
         AssetRuntimeService* runtime = nullptr;
         const std::shared_ptr<ModelAsset>* mainModel = nullptr;
         const std::map<AssetGuid, LoadedEnvironmentAsset>* loadedEnvironments =

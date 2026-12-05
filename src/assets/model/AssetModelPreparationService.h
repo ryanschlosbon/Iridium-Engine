@@ -2,6 +2,7 @@
 
 #include "assets/AssetCatalog.h"
 #include "assets/AssetDiscovery.h"
+#include "assets/AssetActivityTracker.h"
 #include "assets/AssetImport.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/ModelProduct.h"
@@ -9,6 +10,7 @@
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -66,6 +68,10 @@ namespace Iridium {
         [[nodiscard]] bool request(const AssetCatalogRecord& record);
         [[nodiscard]] std::vector<PreparedCatalogModel> takeResults();
         [[nodiscard]] bool pending(AssetGuid assetGuid) const;
+        // Optional editor status reporting; set before the first request.
+        void setActivityTracker(AssetActivityTracker* tracker) noexcept {
+            activity_ = tracker;
+        }
         void shutdown() noexcept;
 
     private:
@@ -73,13 +79,15 @@ namespace Iridium {
         [[nodiscard]] std::shared_ptr<CookState> prepareCook(
             const AssetCatalogRecord& record,
             std::stop_token stopToken,
-            PreparedCatalogModel& result);
+            PreparedCatalogModel& result,
+            AssetActivityScope& activity);
         void finishCook(const CookState& state,
             const DdcRequestResult& cooked,
             PreparedCatalogModel& result);
         void publish(const AssetCatalogRecord& record,
             PreparedCatalogModel result,
-            std::stop_token stopToken);
+            std::stop_token stopToken,
+            AssetActivityScope& activity);
         // Prepares the oldest queued request (a strand item); its cook
         // completes it through a continuation.
         void runNext();
@@ -93,6 +101,8 @@ namespace Iridium {
         std::deque<AssetCatalogRecord> requests_;
         std::vector<PreparedCatalogModel> results_;
         std::set<AssetGuid> pending_;
+        std::map<AssetGuid, uint64_t> queuedActivities_;
+        AssetActivityTracker* activity_ = nullptr;
         bool shutdown_ = false;
         uint32_t cooksInFlight_ = 0;
         std::condition_variable cooksIdle_;

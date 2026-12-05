@@ -95,9 +95,11 @@ namespace {
                 "fixture.gltf.iridium.meta",
             .status = AssetCatalogStatus::Ready,
         };
+        AssetActivityTracker activity;
         AssetModelPreparationService service(*testTasks, temporary.path,
             temporary.path / "ddc",
             editorTarget());
+        service.setActivityTracker(&activity);
         CHECK(service.request(record));
         CHECK(!service.request(record));
         CHECK(service.pending(record.guid));
@@ -123,6 +125,18 @@ namespace {
         CHECK(results[0].cpuResidentBytes > 0);
         CHECK(results[0].gpuResidentBytes > 0);
         CHECK(!service.pending(record.guid));
+        // Editor status bar: one cook, queued once, finished after the
+        // validate stage (a coalesced second request adds nothing).
+        {
+            const AssetActivitySnapshot snapshot = activity.snapshot();
+            CHECK(snapshot.running.empty() && snapshot.queued.empty());
+            CHECK(snapshot.recent.size() == 1);
+            CHECK(snapshot.recent[0].kind == AssetActivityKind::ModelCook);
+            CHECK(snapshot.recent[0].state == AssetActivityState::Succeeded);
+            CHECK(snapshot.recent[0].label == "fixture.gltf");
+            CHECK(snapshot.recent[0].stage == "validate");
+            CHECK(snapshot.recent[0].step == snapshot.recent[0].stepCount);
+        }
 
         const AssetThumbnailPixels modelThumbnail =
             makeAssetThumbnail(

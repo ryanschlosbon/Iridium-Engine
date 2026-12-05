@@ -17,6 +17,7 @@
 
 // Forward declarations to keep the header clean and API-agnostic
 namespace Iridium {
+    class AssetActivityTracker;
     class AssetCatalog;
     class AssetCatalogService;
     class AssetModelPreparationService;
@@ -50,6 +51,7 @@ public:
             assetModelPreparationService,
         Iridium::AssetThumbnailService*
             assetThumbnailService,
+        Iridium::AssetActivityTracker* assetActivity,
         Iridium::AssetRuntimeService* assetRuntimeService,
         Iridium::EngineLog* engineLog,
         Iridium::EditorSceneDocumentService* sceneDocumentService,

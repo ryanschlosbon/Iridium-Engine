@@ -993,10 +993,19 @@ namespace Iridium {
                 std::lock_guard lock(mutex_);
                 cookInFlight_ = true;
             }
-            const auto finished = [this, job, cook, stopToken](
+            std::shared_ptr<AssetActivityScope> activity = beginAssetActivity(
+                activity_, AssetActivityKind::Thumbnail,
+                job.rootRecord.sourcePath, "prepare",
+                job.detail ? "Selected preview" : "Browser thumbnails");
+            cook->prepared->context.progress = activity->cookObserver();
+            const auto finished = [this, job, cook, stopToken, activity](
                 const DdcRequestResult& cooked) {
+                activity->stage("render", "Rendering previews");
                 PreparedAssetThumbnailBatch result =
                     finishCook(job, stopToken, *cook, cooked);
+                if (stopToken.stop_requested()) activity->cancel("Cancelled.");
+                else if (!result.diagnostic.empty()) activity->fail(result.diagnostic);
+                else activity->succeed();
                 if (completeJob(job, std::move(result), stopToken)) {
                     // Posted before cookInFlight_ clears, so shutdown's
                     // waitIdle sees it.

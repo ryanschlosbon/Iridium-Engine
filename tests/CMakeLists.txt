@@ -557,6 +557,7 @@ endif()
 # --- assets --------------------------------------------------------------------------
 foreach(_asset_test IN ITEMS
         AssetBrowserModelTests
+        AssetActivityTrackerTests
         AssetCatalogServiceTests
         AssetCatalogTests
         AssetContentOperationsTests

@@ -272,6 +272,8 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
+            assetCatalogService_->setActivityTracker(&assetActivity_);
+            assetModelPreparationService_->setActivityTracker(&assetActivity_);
             assetEnvironmentPreparationService_ =
                 std::make_unique<AssetEnvironmentPreparationService>(
                     tasks_,
@@ -300,6 +302,8 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
+            assetEnvironmentPreparationService_->setActivityTracker(&assetActivity_);
+            assetThumbnailService_->setActivityTracker(&assetActivity_);
         }
     }
 
@@ -1534,6 +1538,9 @@ namespace Iridium {
                                     artifactPath;
                             });
                     CookedArtifactBlob blob;
+                    // Status-bar record of a source-change recook; finished
+                    // when the replacement publishes (or fails before then).
+                    std::shared_ptr<AssetActivityScope> reloadActivity;
                     if (sourceChanged) {
                         const AssetMetadataReadResult
                             metadata =
@@ -1572,14 +1579,22 @@ namespace Iridium {
                         }
                         const auto cookProgressStart =
                             std::chrono::steady_clock::now();
+                        reloadActivity = beginAssetActivity(
+                            &assetActivity_,
+                            AssetActivityKind::ModelReload,
+                            sourceContext->sourceRelativePath
+                                .generic_string(),
+                            "prepare", "Source changed on disk");
                         prepared->context.progress =
                             [this,
                                 sourcePath = sourceContext
                                     ->sourceRelativePath
                                     .generic_string(),
-                                cookProgressStart](
+                                cookProgressStart,
+                                observer = reloadActivity->cookObserver()](
                                 const AssetCookContext::Progress&
                                     progress) {
+                                if (observer) observer(progress);
                                 const auto elapsedMilliseconds =
                                     std::chrono::duration_cast<
                                         std::chrono::milliseconds>(
@@ -1663,6 +1678,10 @@ namespace Iridium {
                         std::move(*decoded.artifact);
                     CookedModelProductData product =
                         std::move(*model.data);
+                    if (reloadActivity) {
+                        reloadActivity->stage("publish",
+                            "Waiting for GPU publication");
+                    }
                     return PreparedRuntimeAsset{
                         .cookKey = cookKey,
                         .estimatedUploadBytes =
@@ -1676,13 +1695,15 @@ namespace Iridium {
                                 product =
                                     std::move(product),
                                 cpuBytes,
-                                gpuBytes]() mutable {
+                                gpuBytes,
+                                reloadActivity]() mutable {
                                 try {
                                     mainModel_ =
                                         assetManager_->
                                             replaceSelfContainedModelFromCookedProduct(
                                                 artifact,
                                                 product);
+                                    if (reloadActivity) reloadActivity->succeed();
                                     return RuntimeAssetPublishOutcome{
                                         .succeeded = true,
                                         .cpuResidentBytes =
@@ -1692,6 +1713,7 @@ namespace Iridium {
                                     };
                                 } catch (const std::exception&
                                     exception) {
+                                    if (reloadActivity) reloadActivity->fail(exception.what());
                                     return RuntimeAssetPublishOutcome{
                                         .diagnostic =
                                             exception.what(),

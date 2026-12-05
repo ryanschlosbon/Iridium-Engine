@@ -1,4 +1,5 @@
 #include "editor/panels/windows/AssetBrowserPanel.h"
+#include "editor/panels/windows/AssetActivityStatusBar.h"
 #include "editor/TransparencyAuthoringPresentation.h"
 #include "editor/MaterialParameterEditor.h"
 #include "material/TransparencyDiagnostics.h"
@@ -513,7 +514,8 @@ AssetBrowserPanel::AssetBrowserPanel(bool* open, Entity* selectedEntity,
     Iridium::AssetThumbnailService*
         thumbnailService,
     Iridium::AssetRuntimeService* runtimeService,
-    Iridium::EditorAssetDocumentService* assetDocuments)
+    Iridium::EditorAssetDocumentService* assetDocuments,
+    Iridium::AssetActivityTracker* activity)
     : open_(open), selectedEntity_(selectedEntity),
       uiState_(uiState), model_(catalog),
       catalog_(catalog),
@@ -522,6 +524,7 @@ AssetBrowserPanel::AssetBrowserPanel(bool* open, Entity* selectedEntity,
       thumbnailService_(thumbnailService),
       runtimeService_(runtimeService),
       assetDocuments_(assetDocuments),
+      activity_(activity),
       settingsTransactions_(
           [catalogService](Iridium::AssetGuid rootGuid,
               nlohmann::json settings) {
@@ -3318,11 +3321,13 @@ void AssetBrowserPanel::OnImGuiRender(Registry& registry,
         ImGuiTableFlags_Resizable |
         ImGuiTableFlags_BordersInnerV |
         ImGuiTableFlags_SizingStretchProp;
+    const float statusBarHeight = activity_
+        ? AssetActivityStatusBar::reservedHeight() : 1.0f;
     if (ImGui::BeginTable(
             "asset-browser-layout",
             layoutColumns,
             layoutFlags,
-            ImVec2(0.0f, -1.0f))) {
+            ImVec2(0.0f, -statusBarHeight))) {
         if (inlineFolders) {
             ImGui::TableSetupColumn(
                 "Folders",
@@ -3446,6 +3451,10 @@ void AssetBrowserPanel::OnImGuiRender(Registry& registry,
             ImGui::EndChild();
         }
         ImGui::EndTable();
+    }
+    if (activity_) {
+        const auto now = Iridium::AssetActivity::Clock::now();
+        AssetActivityStatusBar::draw(activity_->snapshot(now), now);
     }
     ImGui::SetNextWindowSize(
         ImVec2(360.0f, 520.0f),
