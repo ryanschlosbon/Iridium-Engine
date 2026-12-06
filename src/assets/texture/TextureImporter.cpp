@@ -59,10 +59,6 @@ namespace Iridium {
             }
         }
 
-        void appendFloat(std::vector<std::byte>& bytes, float value) {
-            appendU32(bytes, std::bit_cast<uint32_t>(value));
-        }
-
         uint32_t readU32(std::span<const std::byte> bytes, size_t& cursor) {
             if (cursor + 4 > bytes.size()) {
                 throw std::runtime_error("parsed texture document is truncated");
@@ -75,13 +71,23 @@ namespace Iridium {
             return value;
         }
 
-        float readFloat(std::span<const std::byte> bytes, size_t& cursor) {
-            return std::bit_cast<float>(readU32(bytes, cursor));
+        static_assert(std::endian::native == std::endian::little,
+            "parsed texture documents store little-endian floats");
+
+        bool allFinite(const float* values, size_t count) noexcept {
+            bool finite = true;
+            for (size_t index = 0; index < count; ++index) {
+                // Exponent all ones is infinity or NaN.
+                finite &= (std::bit_cast<uint32_t>(values[index]) &
+                    0x7f800000u) != 0x7f800000u;
+            }
+            return finite;
         }
 
+        // M7.9.2d: the float arrays are copied in bulk; the bytes are the
+        // little-endian floats the per-value writer produced.
         std::vector<std::byte> serializeParsedImages(
             std::span<const FloatRgbaImage> images) {
-            std::vector<std::byte> bytes;
             uint64_t floatCount = 0;
             for (const FloatRgbaImage& image : images) {
                 floatCount += image.rgba.size();
@@ -90,6 +96,7 @@ namespace Iridium {
                 ((std::numeric_limits<size_t>::max)() - 16) / 4) {
                 throw std::overflow_error("parsed texture document is too large");
             }
+            std::vector<std::byte> bytes;
             bytes.reserve(static_cast<size_t>(16 + floatCount * 4 +
                 images.size() * 8));
             appendU32(bytes, ParsedTextureMagic);
@@ -99,9 +106,9 @@ namespace Iridium {
             for (const FloatRgbaImage& image : images) {
                 appendU32(bytes, image.width);
                 appendU32(bytes, image.height);
-                for (float value : image.rgba) {
-                    appendFloat(bytes, value);
-                }
+                const auto* first =
+                    reinterpret_cast<const std::byte*>(image.rgba.data());
+                bytes.insert(bytes.end(), first, first + image.rgba.size() * 4);
             }
             return bytes;
         }
@@ -138,12 +145,12 @@ namespace Iridium {
                         "parsed texture pixels are truncated");
                 }
                 image.rgba.resize(static_cast<size_t>(count));
-                for (float& value : image.rgba) {
-                    value = readFloat(bytes, cursor);
-                    if (!std::isfinite(value)) {
-                        throw std::runtime_error(
-                            "parsed texture contains non-finite pixels");
-                    }
+                std::memcpy(image.rgba.data(), bytes.data() + cursor,
+                    static_cast<size_t>(count) * 4);
+                cursor += static_cast<size_t>(count) * 4;
+                if (!allFinite(image.rgba.data(), image.rgba.size())) {
+                    throw std::runtime_error(
+                        "parsed texture contains non-finite pixels");
                 }
                 result.push_back(std::move(image));
             }
@@ -259,15 +266,76 @@ namespace Iridium {
                 &metadata, image);
         }
 
-        HRESULT convertToFloat(const DirectX::Image& source,
-            DirectX::ScratchImage& converted) {
-            if (DirectX::IsCompressed(source.format)) {
-                return DirectX::Decompress(source,
-                    DXGI_FORMAT_R32G32B32A32_FLOAT, converted);
+        // M7.9.2d: converts one decoded image to RGBA32F in row bands on the
+        // cook job system, copying each band into the result and checking it
+        // is finite in the same pass. DirectXTex converts each scanline on
+        // its own (no dithering at TEX_FILTER_DEFAULT), so the bands produce
+        // the bytes of a whole-image conversion. Block-compressed and planar
+        // sources convert whole.
+        FloatRgbaImage convertToFloat(const DirectX::Image& source) {
+            if (source.width > 65536 || source.height > 65536) {
+                throw std::runtime_error("decoded source is too large");
             }
-            return DirectX::Convert(source, DXGI_FORMAT_R32G32B32A32_FLOAT,
-                DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT,
-                converted);
+            FloatRgbaImage image{
+                .width = static_cast<uint32_t>(source.width),
+                .height = static_cast<uint32_t>(source.height),
+                .rgba = std::vector<float>(source.width * source.height * 4),
+            };
+            const bool whole = DirectX::IsCompressed(source.format) ||
+                DirectX::IsPlanar(source.format) ||
+                DirectX::IsPacked(source.format);
+            const size_t bandRows = whole ? source.height
+                : (std::max<size_t>)(1, 262144 / source.width);
+            const size_t bands = (source.height + bandRows - 1) / bandRows;
+            std::vector<HRESULT> results(bands, S_OK);
+            std::vector<uint8_t> layout(bands, 1);
+            std::vector<uint8_t> finite(bands, 1);
+            runCookBands(source.height, bandRows, [&](size_t first, size_t last) {
+                const size_t band = first / bandRows;
+                DirectX::Image view = source;
+                view.height = last - first;
+                view.slicePitch = source.rowPitch * view.height;
+                view.pixels = source.pixels + first * source.rowPitch;
+                DirectX::ScratchImage converted;
+                HRESULT result = DirectX::IsCompressed(source.format)
+                    ? DirectX::Decompress(view,
+                        DXGI_FORMAT_R32G32B32A32_FLOAT, converted)
+                    : DirectX::Convert(view, DXGI_FORMAT_R32G32B32A32_FLOAT,
+                        DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT,
+                        converted);
+                results[band] = result;
+                if (FAILED(result)) return;
+                const DirectX::Image* pixels = converted.GetImage(0, 0, 0);
+                if (!pixels || pixels->format != DXGI_FORMAT_R32G32B32A32_FLOAT ||
+                    pixels->width != source.width || pixels->height != view.height) {
+                    layout[band] = 0;
+                    return;
+                }
+                const size_t rowFloats = source.width * 4;
+                bool bandFinite = true;
+                for (size_t row = 0; row < view.height; ++row) {
+                    const auto* sourceRow = reinterpret_cast<const float*>(
+                        pixels->pixels + row * pixels->rowPitch);
+                    float* target = image.rgba.data() + (first + row) * rowFloats;
+                    std::memcpy(target, sourceRow, rowFloats * sizeof(float));
+                    bandFinite &= allFinite(target, rowFloats);
+                }
+                finite[band] = bandFinite ? 1 : 0;
+            }, "asset.texture.decode.convert");
+            for (size_t band = 0; band < bands; ++band) {
+                if (FAILED(results[band])) {
+                    throw std::runtime_error(hresultMessage(results[band]));
+                }
+                if (!layout[band]) {
+                    throw std::runtime_error(
+                        "DirectXTex returned an unexpected float format");
+                }
+            }
+            if (std::ranges::find(finite, uint8_t{ 0 }) != finite.end()) {
+                throw std::runtime_error(
+                    "decoded source contains non-finite pixels");
+            }
+            return image;
         }
 
         DXGI_FORMAT compressionFormat(TextureFormat format) {
@@ -404,10 +472,10 @@ namespace Iridium {
         return result;
     }
 
-    ParsedSourceAsset TextureImporter::parse(
+    DecodedTextureSource decodeTextureSource(
         const ImportSource& input,
-        const NormalizedImportSettings& settings) const {
-        ParsedSourceAsset result;
+        const NormalizedImportSettings& settings) {
+        DecodedTextureSource result;
         if (input.stopToken.stop_requested()) {
             addError(
                 result.diagnostics,
@@ -462,45 +530,37 @@ namespace Iridium {
         }
 
         try {
-            std::vector<FloatRgbaImage> images;
-            images.reserve(metadata.mipLevels);
+            result.images.reserve(metadata.mipLevels);
             for (size_t mip = 0; mip < metadata.mipLevels; ++mip) {
                 const DirectX::Image* source = decoded.GetImage(mip, 0, 0);
                 if (!source) {
                     throw std::runtime_error(
                         "DirectXTex returned a missing source mip");
                 }
-                DirectX::ScratchImage converted;
-                const HRESULT convertResult = convertToFloat(*source, converted);
-                if (FAILED(convertResult)) {
-                    throw std::runtime_error(hresultMessage(convertResult));
-                }
-                const DirectX::Image* pixels = converted.GetImage(0, 0, 0);
-                if (!pixels || pixels->format !=
-                    DXGI_FORMAT_R32G32B32A32_FLOAT) {
-                    throw std::runtime_error(
-                        "DirectXTex returned an unexpected float format");
-                }
-                FloatRgbaImage image{
-                    .width = static_cast<uint32_t>(pixels->width),
-                    .height = static_cast<uint32_t>(pixels->height),
-                    .rgba = std::vector<float>(
-                        pixels->width * pixels->height * 4),
-                };
-                for (size_t row = 0; row < pixels->height; ++row) {
-                    const auto* sourceRow = reinterpret_cast<const float*>(
-                        pixels->pixels + row * pixels->rowPitch);
-                    std::copy_n(sourceRow, pixels->width * 4,
-                        image.rgba.begin() + row * pixels->width * 4);
-                }
-                if (std::any_of(image.rgba.begin(), image.rgba.end(),
-                    [](float value) { return !std::isfinite(value); })) {
-                    throw std::runtime_error(
-                        "decoded source contains non-finite pixels");
-                }
-                images.push_back(std::move(image));
+                result.images.push_back(convertToFloat(*source));
             }
-            result.documentBytes = serializeParsedImages(images);
+        } catch (const std::exception& exception) {
+            result.images.clear();
+            addError(result.diagnostics, "TEXTURE_SOURCE_CONVERT",
+                input.relativePath.generic_string(), exception.what());
+        }
+#else
+        (void)input;
+        addError(result.diagnostics, "TEXTURE_CODEC_PLATFORM", "/",
+            "The pinned DirectXTex production importer is available on Windows.");
+#endif
+        return result;
+    }
+
+    ParsedSourceAsset TextureImporter::parse(
+        const ImportSource& input,
+        const NormalizedImportSettings& settings) const {
+        ParsedSourceAsset result;
+        DecodedTextureSource decoded = decodeTextureSource(input, settings);
+        result.diagnostics = std::move(decoded.diagnostics);
+        if (hasCookErrors(result.diagnostics)) return result;
+        try {
+            result.documentBytes = serializeParsedImages(decoded.images);
             result.dependencies.push_back({
                 .type = AssetDependencyType::Tool,
                 .location = kDirectXTexCodecId,
@@ -516,11 +576,6 @@ namespace Iridium {
             addError(result.diagnostics, "TEXTURE_SOURCE_CONVERT",
                 input.relativePath.generic_string(), exception.what());
         }
-#else
-        (void)input;
-        addError(result.diagnostics, "TEXTURE_CODEC_PLATFORM", "/",
-            "The pinned DirectXTex production importer is available on Windows.");
-#endif
         return result;
     }
 
@@ -628,6 +683,31 @@ namespace Iridium {
         const ParsedSourceAsset& source,
         const NormalizedImportSettings& settings,
         std::stop_token stopToken) {
+        std::vector<FloatRgbaImage> images;
+        try {
+            if (stopToken.stop_requested()) {
+                throw std::runtime_error("Texture cook was cancelled.");
+            }
+            images = deserializeParsedImages(source.documentBytes);
+        } catch (const std::exception& exception) {
+            PreparedTextureEncode prepared;
+            const TextureSettingsResult canonical =
+                canonicalizeTextureSettings(settings.values);
+            if (!canonical.valid()) {
+                prepared.diagnostics = canonical.diagnostics;
+                return prepared;
+            }
+            addError(prepared.diagnostics, "TEXTURE_COOK_EXCEPTION", "/",
+                exception.what());
+            return prepared;
+        }
+        return prepareTextureEncode(std::move(images), settings, stopToken);
+    }
+
+    PreparedTextureEncode prepareTextureEncode(
+        std::vector<FloatRgbaImage>&& parsed,
+        const NormalizedImportSettings& settings,
+        std::stop_token stopToken) {
         PreparedTextureEncode prepared;
         const TextureSettingsResult canonical =
             canonicalizeTextureSettings(settings.values);
@@ -645,26 +725,28 @@ namespace Iridium {
             };
         try {
             cancelled();
-            const std::vector<FloatRgbaImage> parsed =
-                deserializeParsedImages(source.documentBytes);
+            if (parsed.empty()) {
+                throw std::runtime_error("Texture source has no images.");
+            }
             std::vector<FloatRgbaImage> mips;
             if (canonical.settings->mipPolicy == TextureMipPolicy::FullChain) {
-                mips = generateTextureMipChain(parsed.front(),
+                mips = generateTextureMipChain(std::move(parsed.front()),
                     *canonical.settings);
             } else if (canonical.settings->mipPolicy ==
                 TextureMipPolicy::PreserveSource) {
                 TextureImportSettings perMip = *canonical.settings;
                 perMip.mipPolicy = TextureMipPolicy::None;
-                for (const FloatRgbaImage& sourceMip : parsed) {
+                for (FloatRgbaImage& sourceMip : parsed) {
                     cancelled();
-                    mips.push_back(generateTextureMipChain(
-                        sourceMip, perMip).front());
+                    mips.push_back(std::move(generateTextureMipChain(
+                        std::move(sourceMip), perMip).front()));
                 }
             } else {
                 TextureImportSettings baseOnly = *canonical.settings;
                 baseOnly.mipPolicy = TextureMipPolicy::None;
-                mips = generateTextureMipChain(parsed.front(), baseOnly);
+                mips = generateTextureMipChain(std::move(parsed.front()), baseOnly);
             }
+            parsed.clear();
             if (canonical.settings->quality ==
                     TextureCompressionQuality::Preview &&
                 canonical.settings->mipPolicy ==
@@ -729,7 +811,7 @@ namespace Iridium {
                 exception.what());
         }
 #else
-        (void)source;
+        (void)parsed;
         (void)stopToken;
         addError(prepared.diagnostics, "TEXTURE_CODEC_PLATFORM", "/",
             "The pinned DirectXTex production cooker is available on Windows.");

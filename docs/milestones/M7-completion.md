@@ -2225,6 +2225,92 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - **One-time cost:** every existing editor DDC re-cooks every texture
       on its next request (new keys), quickly now. Old entries stay
       orphaned, because the DDC has no eviction.
+  - **Decode/mip options and owner decision (2026-12-05):** profiled cold
+    930 cook (8.5 s wall, 49 CPU-s): BC7 29 CPU-s ran in parallel, but each
+    4K view spent about 1.6 s preparing on one thread (decode 0.18, float
+    conversion 0.1, copy and finite check 0.23, parsed-document serialize
+    0.4 and deserialize 0.26, mips 0.82, of which the sRGB 4K→2K level was
+    0.53). Options put to the owner:
+    - A, byte-identical: drop the in-process parsed-document round trip,
+      bulk (de)serializers, fuse the copy and finite check, row-parallel
+      conversion and mips, retune the wave estimate.
+    - B, sRGB math: B1 a bit-exact 8-bit sRGB→linear table (byte-identical);
+      B2 a linear-space mip chain encoded to sRGB once per level (more
+      accurate, bytes change).
+    - C, fidelity (bytes change): C1 a windowed filter (Kaiser-class)
+      instead of the 2×2 box, with correct odd-size reduction; C2
+      normal-variance → roughness in mips (Toksvig-class specular AA,
+      pairs each material's normal and roughness maps); C3 roughness
+      averaged in α² space.
+    - Not taken: a faster PNG decoder (about 1 CPU-s of the cook).
+    - **Owner decision:** A first, then C1 and C2; B as well. B1 lands with
+      A. B2 lands with C1, which rewrites the mip chain in linear space.
+  - **M7.9.2d result (2026-12-05), texture decode and mips (refactor tier):**
+    - **Behaviour:**
+      - `decodeTextureSource` (new, `TextureImporter.h`) is
+        `TextureImporter::parse` without the document. The glTF texture
+        views decode with it and hand the floats straight to the new
+        `prepareTextureEncode(std::vector<FloatRgbaImage>&&, …)`, so no
+        parsed document is built or read back for them.
+      - Standalone parses still emit the document; its (de)serializer now
+        copies float arrays in bulk (same little-endian bytes).
+      - Float conversion runs in row bands (`runCookBands`, new in
+        `CookJobs.h`), with the copy and the finite check fused into each
+        band. DirectXTex converts per scanline (no dithering at
+        `TEX_FILTER_DEFAULT`; RGBA8→RGBA32F takes its non-WIC path), so
+        bands give whole-image bytes.
+      - The mip generator takes level 0 by move and runs the base pass,
+        every level and the coverage search in row bands; each output value
+        is computed as before.
+      - B1: level-0 sRGB decode goes through a 256-entry table holding both
+        k/255 roundings. A value that matches neither falls back to the
+        formula, so results are bit-identical.
+      - The first wave's views decode in parallel and then prepare one at a
+        time. A background set keeps its slots until it finishes, so
+        side-by-side prepares would get one slot each for their bands and
+        leave the largest view's mips serial.
+      - Wave estimate 1.6× the float source (was 3.4×); wave budget 2 GiB
+        (was 4).
+    - **Verification:**
+      - Debug 126/126.
+      - Frozen-set Verify with the Release cook tool: all 9 identical
+        (cooked bytes unchanged, so captures and runtime are unchanged; no
+        capture or timing pair needed).
+      - Standalone texture cooks (4K color, 4K normal, 2K color) give the
+        same artifact hash with the baseline Release, the WIP Release and
+        the WIP Debug tools.
+    - **Timing:**
+      - Interleaved A/B against a baseline Release built from 862072d on the
+        same machine and session.
+      - The machine ran about 2× slower than earlier in the day: the
+        baseline 930 used 110 CPU-s against the 51 recorded in M7.9.2c, and
+        Belfast took 32 s against 21. Ratios are meaningful; absolute
+        numbers are not.
+
+      | Cook | Baseline | M7.9.2d |
+      |---|---|---|
+      | Porsche 930 (model) | 12.6–13.9 s, 111 CPU-s | 10.2–10.7 s, 99 CPU-s |
+      | 4K color texture | 3.67 s | 1.47 s |
+      | 4K normal texture | 1.84–2.00 s | 0.69–0.74 s |
+      | 2K color texture | 1.10 s | 0.55–0.59 s |
+
+    - **Memory:**
+      - Standalone 4K texture: peak working set 1.01 → 0.76 GB.
+      - Porsche 930: peak private memory 1.33 → about 1.9 GB, during the
+        first wave's prepare, because its decoded views are held while they
+        prepare in turn. That buys about 0.5 s of critical path; acceptable
+        on the reference machine.
+      - Correction: the "4.6 GB peak working set" in the M7.9.2c result was
+        not reproduced with the OS peak counters (`PeakWorkingSet64`); the
+        baseline 930 peaks at about 1.5 GB working set.
+    - **Remaining critical path (930, slow-machine numbers):**
+      - First-wave prepare 1.4 s: decode about 0.45 s, of which conversion
+        bands nested under saturated slots run nearly serially; then
+        per-view prepares.
+      - BC7/BC5 encode about 6 s.
+      - Child-artifact store 1.2 s and geometry 0.5 s.
+      - Next: C1 rewrites the mip chain and can run each level for all views
+        of a wave as one band list. The store/geometry tail is separate.
 
 ## Completion report
 

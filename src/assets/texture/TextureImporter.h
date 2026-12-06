@@ -88,9 +88,26 @@ namespace Iridium {
     [[nodiscard]] std::optional<TextureSourceExtent> probeTextureSourceExtent(
         const std::filesystem::path& relativePath,
         std::span<const std::byte> sourceBytes);
+    // M7.9.2d: TextureImporter::parse without its document. The decoded
+    // source as float RGBA images (the source's own mips, base first), or
+    // the errors parse() would report. Conversion runs as row bands on the
+    // calling thread's task system when it has one.
+    struct DecodedTextureSource {
+        std::vector<FloatRgbaImage> images;
+        std::vector<CookDiagnostic> diagnostics;
+    };
+    [[nodiscard]] DecodedTextureSource decodeTextureSource(
+        const ImportSource& input, const NormalizedImportSettings& settings);
+
     // Semantic mip processing and the payload layout.
     [[nodiscard]] PreparedTextureEncode prepareTextureEncode(
         const ParsedSourceAsset& source,
+        const NormalizedImportSettings& settings,
+        std::stop_token stopToken = {});
+    // The same from decoded images, which it consumes; a caller that decodes
+    // and cooks in one process skips the parsed document (M7.9.2d).
+    [[nodiscard]] PreparedTextureEncode prepareTextureEncode(
+        std::vector<FloatRgbaImage>&& images,
         const NormalizedImportSettings& settings,
         std::stop_token stopToken = {});
     // With splitMips, block-compressed mips above one strip become strips of

@@ -183,42 +183,55 @@ namespace Iridium::gltf_import {
             return result;
         }
 
-        // Decodes the image (unless the parse already did) and prepares its
-        // mip chain and payload layout. Returns the error, or nothing.
-        std::optional<std::string> prepareEmbeddedTextureView(
+        // A view's preparation in two steps: decode the image to float
+        // images, then build its mip chain and payload layout. Each returns
+        // the error, or nothing. M7.9.2d: the decoded images go straight to
+        // the prepare; the parsed document (a serialized copy of the same
+        // floats) is never built. A pre-parsed payload decodes to nothing and
+        // prepares from its document.
+        std::optional<std::string> decodeEmbeddedTextureView(
             const EmbeddedTextureViewJob& job,
             std::stop_token stopToken,
+            std::vector<FloatRgbaImage>& images) {
+            if (!job.imagePayload->parsedBytes.empty()) return std::nullopt;
+            DecodedTextureSource decoded = decodeTextureSource({
+                .relativePath = job.imagePayload->suggestedPath,
+                .resolvedPath = {},
+                .bytes = job.imagePayload->bytes,
+                .stopToken = stopToken,
+            }, job.settings);
+            if (hasCookErrors(decoded.diagnostics)) {
+                std::string detail;
+                for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
+                    if (diagnostic.severity ==
+                            CookDiagnosticSeverity::Error) {
+                        detail = diagnostic.code + ": " +
+                            diagnostic.message;
+                        break;
+                    }
+                }
+                return "Image subasset failed deterministic source decoding" +
+                    (detail.empty() ? std::string(".")
+                        : ": " + detail);
+            }
+            images = std::move(decoded.images);
+            return std::nullopt;
+        }
+
+        std::optional<std::string> prepareDecodedEmbeddedTextureView(
+            const EmbeddedTextureViewJob& job,
+            std::stop_token stopToken,
+            std::vector<FloatRgbaImage>&& images,
             PreparedTextureEncode& prepared) {
-            TextureImporter textureImporter;
-            ParsedSourceAsset parsedTexture;
             if (!job.imagePayload->parsedBytes.empty()) {
-                parsedTexture.documentBytes =
-                    job.imagePayload->parsedBytes;
+                ParsedSourceAsset parsedTexture;
+                parsedTexture.documentBytes = job.imagePayload->parsedBytes;
+                prepared = prepareTextureEncode(parsedTexture, job.settings, stopToken);
             }
             else {
-                parsedTexture = textureImporter.parse({
-                    .relativePath = job.imagePayload->suggestedPath,
-                    .resolvedPath = {},
-                    .bytes = job.imagePayload->bytes,
-                    .stopToken = stopToken,
-                }, job.settings);
-                if (hasCookErrors(parsedTexture.diagnostics)) {
-                    std::string detail;
-                    for (const CookDiagnostic& diagnostic :
-                            parsedTexture.diagnostics) {
-                        if (diagnostic.severity ==
-                                CookDiagnosticSeverity::Error) {
-                            detail = diagnostic.code + ": " +
-                                diagnostic.message;
-                            break;
-                        }
-                    }
-                    return "Image subasset failed deterministic source decoding" +
-                        (detail.empty() ? std::string(".")
-                            : ": " + detail);
-                }
+                prepared = prepareTextureEncode(std::move(images),
+                    job.settings, stopToken);
             }
-            prepared = prepareTextureEncode(parsedTexture, job.settings, stopToken);
             if (hasCookErrors(prepared.diagnostics)) {
                 return std::string(
                     "Image subasset failed deterministic texture cooking.");
@@ -280,11 +293,16 @@ namespace Iridium::gltf_import {
             return { .view = std::move(view), .child = std::move(child) };
         }
 
-        // Peak working set of a view while it is prepared: the decoded float
-        // source, its deserialized copy and the mip chain (~3.4x the float
-        // source). Unknown extents count as a whole wave. Waves are packed to
-        // this budget; a wave and the next one's preparation overlap.
-        constexpr uint64_t kTextureViewWaveBudgetBytes = 4ull << 30;
+        // Peak working set of a view while it is prepared: the decoded
+        // source, its float conversion and the mip chain (~1.6x the float
+        // source since M7.9.2d removed the parsed-document copies). Unknown
+        // extents count as a whole wave. Waves are packed to this budget; a
+        // wave and the next one's preparation overlap. M7.9.2d: 2 GiB keeps
+        // the first wave (prepared before any encoding starts) small; the
+        // Porsche 930 peaks at about 1.9 GB of private memory.
+        constexpr uint64_t kTextureViewWaveBudgetBytes = 2ull << 30;
+        constexpr uint64_t kTextureViewPeakNumerator = 8;
+        constexpr uint64_t kTextureViewPeakDenominator = 5;
 
         uint64_t estimateEmbeddedTextureViewBytes(const EmbeddedTextureViewJob& job) {
             uint64_t floatBytes = 0;
@@ -300,13 +318,16 @@ namespace Iridium::gltf_import {
             else {
                 return kTextureViewWaveBudgetBytes;
             }
-            return floatBytes / 5u * 17u;
+            return floatBytes / kTextureViewPeakDenominator *
+                kTextureViewPeakNumerator;
         }
 
         // 4x4 blocks of a full mip chain, the unit of texture progress (at
         // least one per view).
         uint64_t estimateEmbeddedTextureViewBlocks(uint64_t bytes) {
-            return (std::max<uint64_t>)(1u, bytes / (16u * 16u) / 17u * 5u * 4u / 3u);
+            const uint64_t floatBytes = bytes / kTextureViewPeakNumerator *
+                kTextureViewPeakDenominator;
+            return (std::max<uint64_t>)(1u, floatBytes / (16u * 16u) * 4u / 3u);
         }
 
         uint64_t encodeJobBlocks(const PreparedTextureEncode& prepared,
@@ -463,12 +484,32 @@ namespace Iridium::gltf_import {
                 .ready = std::vector<uint8_t>(waves[waveIndex].size(), 0),
             };
         };
-        const auto prepareSlot = [&](WaveState& state, size_t waveIndex, size_t slot) {
+        // Returns whether the view decoded; a failure is recorded.
+        const auto decodeSlot = [&](size_t waveIndex, size_t slot,
+                std::vector<FloatRgbaImage>& images) {
+            const size_t index = waves[waveIndex][slot];
+            try {
+                if (stopToken.stop_requested()) return false;
+                if (std::optional<std::string> error = decodeEmbeddedTextureView(
+                        jobs[index], stopToken, images)) {
+                    fail(index, std::move(*error));
+                    return false;
+                }
+                return true;
+            }
+            catch (const std::exception& exception) {
+                fail(index, exception.what());
+                return false;
+            }
+        };
+        const auto prepareDecodedSlot = [&](WaveState& state, size_t waveIndex,
+                size_t slot, std::vector<FloatRgbaImage>&& images) {
             const size_t index = waves[waveIndex][slot];
             try {
                 if (stopToken.stop_requested()) return;
-                if (std::optional<std::string> error = prepareEmbeddedTextureView(
-                        jobs[index], stopToken, state.prepared[slot])) {
+                if (std::optional<std::string> error =
+                        prepareDecodedEmbeddedTextureView(jobs[index], stopToken,
+                            std::move(images), state.prepared[slot])) {
                     fail(index, std::move(*error));
                     return;
                 }
@@ -478,12 +519,31 @@ namespace Iridium::gltf_import {
                 fail(index, exception.what());
             }
         };
+        const auto prepareSlot = [&](WaveState& state, size_t waveIndex, size_t slot) {
+            std::vector<FloatRgbaImage> images;
+            if (decodeSlot(waveIndex, slot, images)) {
+                prepareDecodedSlot(state, waveIndex, slot, std::move(images));
+            }
+        };
 
+        // M7.9.2d: nothing else runs while the first wave prepares. Its views
+        // decode in parallel (the decoders are single-threaded) and then
+        // prepare one at a time, largest first, so each view's row bands get
+        // every worker. Preparing them side by side would admit each view's
+        // band sets under that view's one slot, leaving the largest view's
+        // mips serial on the critical path.
         WaveState current = waves.empty() ? WaveState{} : makeWave(0);
         if (!waves.empty()) {
+            std::vector<std::vector<FloatRgbaImage>> decoded(waves[0].size());
+            std::vector<uint8_t> decodedOk(waves[0].size(), 0);
             runCookJobs(waves[0].size(), [&](size_t slot) {
-                prepareSlot(current, 0, slot);
-            }, "asset.gltf.texture_views.prepare");
+                decodedOk[slot] = decodeSlot(0, slot, decoded[slot]) ? 1 : 0;
+            }, "asset.gltf.texture_views.decode");
+            for (size_t slot = 0; slot < waves[0].size(); ++slot) {
+                if (!decodedOk[slot]) continue;
+                prepareDecodedSlot(current, 0, slot, std::move(decoded[slot]));
+                decoded[slot] = {};
+            }
         }
         for (size_t waveIndex = 0; waveIndex < waves.size() &&
                 !stopToken.stop_requested(); ++waveIndex) {

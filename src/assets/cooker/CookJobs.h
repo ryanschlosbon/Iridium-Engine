@@ -53,4 +53,20 @@ namespace Iridium {
             }, scopeName);
     }
 
+    // M7.9.2d: runs body(first, last) over [0, count) in contiguous bands of
+    // `grain` items (the last band may be shorter), as cook jobs. A cook job
+    // may call this (background fork-join cannot deadlock, ADR-0015). Bands
+    // must write disjoint outputs; the band split never affects results.
+    template <class Body>
+    void runCookBands(size_t count, size_t grain, Body&& body,
+        const char* scopeName = nullptr) {
+        if (count == 0) return;
+        grain = (std::max<size_t>)(grain, 1);
+        const size_t bands = (count + grain - 1) / grain;
+        runCookJobs(bands, [&](size_t band) {
+            const size_t first = band * grain;
+            body(first, (std::min)(count, first + grain));
+        }, scopeName);
+    }
+
 } // namespace Iridium
