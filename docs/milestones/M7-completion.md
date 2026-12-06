@@ -2380,6 +2380,96 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       or M8 virtual shadow maps address that.
     - The per-pixel rotation noise is static (no temporal variation).
 
+- **2026-12-06 — Spot and point narrow-penumbra filter, blocker-search floor,
+  and point-shadow winding (owner report, feature tier).**
+  - **Owner report:** spot and point lights also step in some cases.
+  - **Change 1, filters** (`spot_shadow.glsl`, `point_shadow.glsl`,
+    `shadow_filter.glsl`; models and a test in `ShadowFiltering.h` and
+    `DirectionalShadowTests`):
+    - Spot and point get the directional treatment: the slope-bounded
+      receiver plane in every search and filter tap, and the B-spline filter
+      below two texels with the same disk hand-off.
+    - Spot: the filter reads the light's atlas tile only (blocks crossing the
+      tile edge repeat its edge texels). The wide disk now uses bilinear
+      comparisons, like the directional and point disks, instead of single
+      nearest-texel comparisons (the grain in wide spot penumbrae).
+    - Point: the filter works in texels of the cube face the receiver
+      selects. The hand-off is decided in face texels
+      (`receiverDistance / majorDistance` per angular texel).
+    - Point, cube-face edges: across an edge the neighbouring face's texels
+      are not on this face's grid. Where the B-spline footprint would come
+      within half a texel of the edge, narrow penumbrae use a 12-tap disk of
+      seamless bilinear comparisons at the matched spread instead, ramped in
+      over one texel. Three cheaper variants were rejected:
+      - reading off-face blocks per texel: an occupancy loss in every
+        main-view shader, even T-F1 with no local lights (`forward.opaque`
+        +118%);
+      - truncating the kernel at the face edge: visible bands along every
+        cube seam;
+      - a fixed four-tap bilinear kernel: support too narrow, so the texel
+        grid shows as a staircase.
+      The edge fallback shares the wide disk's loop (a second loop cost
+      occupancy). The bilinear comparison's plane allowance is one scalar per
+      tap (tap distance plus a texel), not per corner.
+    - **Blocker-search floor, all owners:** the search never covers less than
+      4.75 texels (the widest narrow-filter footprint plus a texel). A small
+      light's physical search can be under one texel (1 cm emitter 5 m away on
+      a 512 cube: 0.25 texels). A search that finds nothing returns fully lit,
+      but the filter beside it reaches blocker texels, so the penumbra was cut
+      off along the shadow texel grid in a hard staircase. This was the main
+      local-light stepping.
+  - **Change 2, point-shadow winding** (`VulkanPointShadowPools.cpp`): cube
+    faces keep the sampling orientation (no y flip), which mirrors them
+    relative to the spot and main views. With the same clockwise front face
+    the point pass culled light-facing triangles, so closed meshes shadowed
+    only through their back faces and single-sided casters cast no point
+    shadow at all. Front face is now counter-clockwise. The F5-point frozen
+    fixture's accepted reference had no triangle shadows; it now has them.
+  - **Coverage:** `m7-shadow-closeup-manifest.v1.json` gains
+    `m7_spot_shadow_closeup_v1` and `m7_point_shadow_closeup_v1`: the M5
+    contact caster's slanted edge from a 1 cm spot or point light 5 m away,
+    seen from 0.4 m (point face texels about 2 cm, about 60 screen pixels at
+    1080p).
+  - **Verification:**
+    - Debug and Release 126/126 (a new `DirectionalShadowTests` case: the
+      search floor covers the narrow footprint and the local plan reports
+      it). Shader ownership now requires
+      the B-spline filter in every main-view shader.
+    - Synchronization validation clean on the three close-ups; frozen-set
+      captures 0 validation messages.
+    - Close-ups (shadow-visibility view, baseline with only the winding fix
+      against the full change): point at 1 cm and 5 cm emitters goes from a
+      texel staircase to a smooth ramp; spot at 5 cm from grainy to smooth. A
+      seam case (point light at [3.6, 0, 4], the edge crossing the +X/-Z face
+      edge) is smooth across the seam, with light disk grain beside it before
+      temporal AA.
+    - Frozen set, final-sdr: filters alone change only F5-point (1.49% of
+      pixels, max 35/255, penumbra edges) and F5-hetero (0.14%, max 9).
+      Winding alone changes only F5-point (9.5%: the missing triangle
+      shadows) and F5-hetero (0.03%, max 7e-5 scene-linear). Every other
+      fixture is byte-identical (F4-woit within its ordering class).
+    - `TaskSystemTests` fails intermittently in Debug (line 208, an ordering
+      check; repeated runs reproduce it). Pre-existing, untouched here.
+  - **Timing** (feature admission, five processes per side, quiet;
+    `out/m9/timing/local-shadow-filter-final`; A = 25f4556, B = this change
+    including the winding fix, which measured as free):
+    - GPU frame: T-F1 +0.007 ms (+1.2%); T-F7 +0.005 ms (+0.3%); T-F5-hetero
+      +0.051 ms (+7.1%, `lighting.deferred` +0.049); T-F6-probecap +0.021 ms
+      (+2.2%); T-PC3-point-r10 +0.185 ms (+7.9%: `lighting.deferred` +0.088,
+      sorted transparency +0.056, opaque forward +0.023). Shadow-map passes
+      are unchanged.
+    - The cost is point filtering. The spot change measured as free. Of
+      PC3's +0.185, about 0.09 ms is the cube-face-edge handling: truncating
+      at the edge measured +0.094 but banded along every seam.
+    - First full run, rejected: with the per-texel off-face branch, every
+      main-view shader lost occupancy (T-F1 +0.119 ms, T-F7 +0.092,
+      PC3 +0.354).
+  - **Remaining:**
+    - Point shadow detail is bounded by cube resolution (512 at high: 2 cm
+      texels at 5 m), so the hard-limit ramp is several centimetres wide up
+      close. Higher tiers or virtual shadow maps address that.
+    - The per-pixel rotation noise remains static.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

@@ -105,4 +105,18 @@ float iridiumShadowSmoothFilterScale(float penumbraRadiusTexels) {
         penumbraRadiusTexels * penumbraRadiusTexels + 0.5));
 }
 
+// The blocker search never covers less than the narrow filter's widest
+// footprint (2 * scale at the smooth limit, ~3.74 texels) plus a texel of
+// sampling margin. A receiver whose search finds nothing is fully lit; with a
+// smaller search (a small light's physical search can be under one texel) the
+// filter would still have reached blocker texels there, and the cut-off
+// followed the shadow texel grid as a hard staircase beside the penumbra.
+const float IRIDIUM_SHADOW_MINIMUM_SEARCH_RADIUS = 4.75;
+
+float iridiumShadowSearchRadius(float physicalRadiusTexels,
+    float maximumRadiusTexels) {
+    return max(clamp(physicalRadiusTexels, 0.0, maximumRadiusTexels),
+        IRIDIUM_SHADOW_MINIMUM_SEARCH_RADIUS);
+}
+
 #endif

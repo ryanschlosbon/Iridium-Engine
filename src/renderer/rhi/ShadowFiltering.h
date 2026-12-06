@@ -86,6 +86,19 @@ namespace Iridium {
             penumbraRadiusTexels * penumbraRadiusTexels + 0.5f));
     }
 
+    // Blocker-search floor (iridiumShadowSearchRadius): the narrow filter's
+    // widest footprint plus a texel of sampling margin. A receiver whose search
+    // finds nothing is fully lit, so a search narrower than the filter cuts the
+    // penumbra off along the shadow texel grid.
+    inline constexpr float kShadowMinimumSearchRadiusTexels = 4.75f;
+
+    [[nodiscard]] inline float shadowSearchRadius(float physicalRadiusTexels,
+        float maximumRadiusTexels) noexcept {
+        return (std::max)(std::clamp(physicalRadiusTexels, 0.0f,
+            (std::max)(maximumRadiusTexels, 0.0f)),
+            kShadowMinimumSearchRadiusTexels);
+    }
+
     [[nodiscard]] inline ShadowContactFilterPlan localShadowFilterPlan(
         float receiverDistanceMeters, float averageBlockerDistanceMeters,
         float sourceRadiusMeters, float texelsPerRadian,
@@ -111,9 +124,9 @@ namespace Iridium {
                 projectMaximumPenumbraTexels));
         result.penumbraRadiusTexels = std::clamp(
             penumbraAngle * texelsPerRadian, 0.0f, maximumRadius);
-        result.blockerSearchRadiusTexels = std::clamp(
+        result.blockerSearchRadiusTexels = shadowSearchRadius(
             sourceRadiusMeters / receiverDistanceMeters * texelsPerRadian,
-            0.0f, maximumRadius);
+            maximumRadius);
         result.blockerSearchSamples = profile.blockerSearchSamples;
         result.contactHardening = result.penumbraRadiusTexels > 0.0f;
         return result;

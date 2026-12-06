@@ -178,7 +178,11 @@ namespace {
                     "iridiumShadowReceiverPlaneGradient",
                     "iridiumPointShadowReference",
                     // M7.10.6b: bilinear point-shadow comparisons.
-                    "iridiumPointShadowBilinearCompare" })
+                    "iridiumPointShadowBilinearCompare",
+                    // Narrow penumbrae: the B-spline filter for every owner.
+                    "iridiumDirectionalShadowSmoothFilter",
+                    "iridiumSpotShadowSmoothFilter",
+                    "iridiumPointShadowSmoothFilter" })
                 IRIDIUM_CHECK_MSG(compiled.module.callsFunction(function),
                     name << ' ' << function);
         }

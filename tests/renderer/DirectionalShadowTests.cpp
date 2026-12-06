@@ -471,6 +471,31 @@ namespace {
         return true;
     }
 
+    bool blockerSearchCoversTheNarrowFilterFootprint() {
+        // A search that finds nothing returns fully lit, so it must reach every
+        // texel the widest narrow filter can weight, with a texel of margin.
+        const float widestSupport =
+            2.0f * shadowSmoothFilterScale(kShadowSmoothLimitTexels);
+        CHECK(kShadowMinimumSearchRadiusTexels >= widestSupport + 1.0f);
+        // A small light's physical search (here half a texel) is raised to the
+        // floor; wider searches and the clamp above the floor are unchanged.
+        CHECK(shadowSearchRadius(0.5f, 48.0f) ==
+            kShadowMinimumSearchRadiusTexels);
+        CHECK(shadowSearchRadius(20.0f, 48.0f) == 20.0f);
+        CHECK(shadowSearchRadius(80.0f, 48.0f) == 48.0f);
+        CHECK(shadowSearchRadius(80.0f, 2.0f) ==
+            kShadowMinimumSearchRadiusTexels);
+        // The local plan reports the floored search: a 1 cm emitter 5 m away
+        // on a 512 cube is a quarter-texel physical search.
+        const ShadowContactFilterPlan plan = localShadowFilterPlan(5.0f, 4.0f,
+            0.01f, 256.0f, ShadowFilterProfile{ .blockerSearchSamples = 16,
+                .filterSamples = 32, .maximumPenumbraTexels = 48.0f,
+                .contactHardening = true }, 48.0f);
+        CHECK(plan.blockerSearchRadiusTexels ==
+            kShadowMinimumSearchRadiusTexels);
+        return true;
+    }
+
     bool casterSetsAreConservativePerCascadeAndFailVisible() {
         const DirectionalShadowCamera camera{
             .position = { 0.0f, 1.0f, 4.0f },
@@ -554,6 +579,8 @@ int main() {
             receiverPlaneAllowanceFollowsSlopedReceiversAcrossWideSearches },
         { "narrow-penumbra filter is smooth and matches the disk",
             narrowPenumbraFilterIsSmoothAndMatchesTheDiskAtTheHandOff },
+        { "blocker search covers the narrow filter footprint",
+            blockerSearchCoversTheNarrowFilterFootprint },
         { "caster sets are conservative per cascade and fail visible",
             casterSetsAreConservativePerCascadeAndFailVisible },
         { "future visibility contracts keep deterministic fallbacks",

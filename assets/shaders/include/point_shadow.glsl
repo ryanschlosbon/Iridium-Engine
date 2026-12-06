@@ -62,12 +62,13 @@ vec4 iridiumPointShadowGather(uint tier, vec3 direction, uint cubeIndex) {
 // up to the constant A, exactly, on whichever cube face c selects. Each
 // comparison is against the receiver's biased reference corrected by the
 // plane's depth there relative to the receiver's own (centerDepth), bounded
-// to the configured world-texel allowance.
+// as a slope: the configured world-texel allowance per texel of distance from
+// the receiver (iridiumShadowReceiverPlaneReferenceAt).
 struct IridiumPointShadowReceiverPlane {
     vec3 depthPerUnitMajor;
     float centerDepth;
     float reference;
-    float maximumCorrection;
+    float correctionPerTexel;
 };
 
 vec3 iridiumPointShadowUnitMajor(vec3 direction) {
@@ -77,16 +78,18 @@ vec3 iridiumPointShadowUnitMajor(vec3 direction) {
 }
 
 float iridiumPointShadowPlaneReference(
-    IridiumPointShadowReceiverPlane receiver, float planeDepth) {
+    IridiumPointShadowReceiverPlane receiver, float planeDepth,
+    float offsetTexels) {
+    float allowance = receiver.correctionPerTexel * max(offsetTexels, 1.0);
     return receiver.reference + clamp(planeDepth - receiver.centerDepth,
-        -receiver.maximumCorrection, receiver.maximumCorrection);
+        -allowance, allowance);
 }
 
 float iridiumPointShadowReference(IridiumPointShadowReceiverPlane receiver,
-    vec3 sampleDirection) {
+    vec3 sampleDirection, float offsetTexels) {
     return iridiumPointShadowPlaneReference(receiver, dot(
         receiver.depthPerUnitMajor,
-        iridiumPointShadowUnitMajor(sampleDirection)));
+        iridiumPointShadowUnitMajor(sampleDirection)), offsetTexels);
 }
 
 // The cube face a direction selects (the Vulkan cube face table:
@@ -139,9 +142,13 @@ IridiumPointShadowCubeFace iridiumPointShadowCubeFace(vec3 direction,
 // corner, the implementation's corner texel). Across an edge the plane is
 // extrapolated in this face's projection, which only errs towards lit by up
 // to half a texel of depth (the neighbouring face's major distance is larger).
+// tapOffsetTexels is the tap's distance from the receiver; the four texels'
+// plane allowance adds one texel for their spread around the tap (one scalar:
+// per-texel distances cost measurable time across a 48-tap disk).
 float iridiumPointShadowBilinearCompare(
     IridiumPointShadowReceiverPlane receiver, uint tier, uint cubeIndex,
-    vec3 sampleDirection, float resolution, float angularTexel) {
+    vec3 sampleDirection, float resolution, float angularTexel,
+    float tapOffsetTexels) {
     IridiumPointShadowCubeFace face = iridiumPointShadowCubeFace(
         sampleDirection, receiver.depthPerUnitMajor, angularTexel);
     vec2 coordinate = vec2(dot(face.sAxis, sampleDirection),
@@ -159,36 +166,90 @@ float iridiumPointShadowBilinearCompare(
         face.sAxis * corner.x + face.tAxis * corner.y, cubeIndex);
     float planeDepth00 = dot(receiver.depthPerUnitMajor, sampleDirection) *
         inverseMajor - dot(face.texelGradient, blend);
+    float allowance = receiver.correctionPerTexel * (tapOffsetTexels + 1.0);
     vec4 references = receiver.reference + clamp(planeDepth00 +
         vec4(0.0, face.texelGradient.x, face.texelGradient.y,
             face.texelGradient.x + face.texelGradient.y) -
-        receiver.centerDepth, -receiver.maximumCorrection,
-        receiver.maximumCorrection);
+        receiver.centerDepth, -allowance, allowance);
     // iridiumShadowCompare per texel: (0,0), (1,0), (0,1), (1,1).
     vec4 visible = vec4(lessThanEqual(references, storedDepth.wzxy));
     return mix(mix(visible.x, visible.y, blend.x),
         mix(visible.z, visible.w, blend.x), blend.y);
 }
 
-// The directional and spot hard filter: a fixed 3x3 tent of bilinear
-// comparisons one texel apart, here in the receiver's tangent frame. It is
-// temporally stable (no per-pixel rotation, which makes a sub-texel hard edge
-// sparkle) and matches the width of the former 1.5-texel nearest-texel disk.
-float iridiumPointShadowHardFilter(IridiumPointShadowReceiverPlane receiver,
-    uint tier, uint cubeIndex, vec3 direction, vec3 tangent, vec3 bitangent,
+// The directional narrow-penumbra filter on the cube face the receiver's
+// direction selects: B-spline-weighted comparisons over every texel in the
+// kernel's footprint, in that face's texels (scale <= ~1.94: at most 4x4
+// gathers). The receiver plane is affine in face coordinates. Callers use it
+// only where the footprint stays on the face (iridiumPointShadowSmoothFit);
+// the clamps below just keep every read on the face. (Reading off-face blocks
+// per texel measured as an occupancy loss across every main-view shader.)
+float iridiumPointShadowSmoothFilter(IridiumPointShadowReceiverPlane receiver,
+    uint tier, uint cubeIndex, vec3 direction, float scale,
     float resolution, float angularTexel) {
-    const float tentWeights[3] = float[3](1.0, 2.0, 1.0);
-    vec3 tangentStep = tangent * angularTexel;
-    vec3 bitangentStep = bitangent * angularTexel;
+    IridiumPointShadowCubeFace face = iridiumPointShadowCubeFace(direction,
+        receiver.depthPerUnitMajor, angularTexel);
+    float inverseMajor = 1.0 / dot(face.majorAxis, direction);
+    vec2 position = (vec2(dot(face.sAxis, direction),
+        dot(face.tAxis, direction)) * inverseMajor * 0.5 + 0.5) *
+        resolution - vec2(0.5); // texel-centre coordinates
+    float support = 2.0 * scale;
+    int lastTexel = int(resolution) - 1;
+    ivec2 first = max(ivec2(floor(position - support)) + ivec2(1),
+        ivec2(-1));
+    ivec2 last = min(ivec2(ceil(position + support)) - ivec2(1),
+        ivec2(lastTexel));
+    float cornerLimit = 1.0 - 0.25 * angularTexel;
+    float inverseScale = 1.0 / scale;
     float visibility = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            // Cube sampling needs no normalized direction.
-            visibility += tentWeights[x + 1] * tentWeights[y + 1] *
-                iridiumPointShadowBilinearCompare(receiver, tier,
-                    cubeIndex, direction + tangentStep * float(x) +
-                        bitangentStep * float(y), resolution, angularTexel);
-    return visibility / 16.0;
+    float totalWeight = 0.0;
+    for (int y = first.y; y <= last.y; y += 2) {
+        for (int x = first.x; x <= last.x; x += 2) {
+            // Gather order: (x,y+1), (x+1,y+1), (x+1,y), (x,y).
+            vec2 corner = clamp((vec2(x, y) + vec2(1.0)) * angularTexel -
+                vec2(1.0), vec2(-cornerLimit), vec2(cornerLimit));
+            vec4 stored = iridiumPointShadowGather(tier, face.majorAxis +
+                face.sAxis * corner.x + face.tAxis * corner.y, cubeIndex);
+            vec2 d0 = vec2(x, y) - position;
+            vec2 d1 = d0 + vec2(1.0);
+            vec2 weightX = vec2(iridiumShadowCubicBSpline(d0.x * inverseScale),
+                iridiumShadowCubicBSpline(d1.x * inverseScale));
+            vec2 weightY = vec2(iridiumShadowCubicBSpline(d0.y * inverseScale),
+                iridiumShadowCubicBSpline(d1.y * inverseScale));
+            // Texel order (x,y), (x+1,y), (x,y+1), (x+1,y+1).
+            vec4 weights = vec4(weightX.x * weightY.x, weightX.y * weightY.x,
+                weightX.x * weightY.y, weightX.y * weightY.y);
+            vec4 offsetX = vec4(d0.x, d1.x, d0.x, d1.x);
+            vec4 offsetY = vec4(d0.y, d0.y, d1.y, d1.y);
+            vec4 allowance = receiver.correctionPerTexel * max(
+                sqrt(offsetX * offsetX + offsetY * offsetY), vec4(1.0));
+            vec4 references = receiver.reference + clamp(
+                face.texelGradient.x * offsetX +
+                face.texelGradient.y * offsetY, -allowance, allowance);
+            visibility += dot(weights,
+                vec4(lessThanEqual(references, stored.wzxy)));
+            totalWeight += dot(weights, vec4(1.0));
+        }
+    }
+    return visibility / max(totalWeight, 1.0e-6);
+}
+
+// How far the smooth filter's footprint at this scale (in face texels) stays
+// on the face the receiver's direction selects: 0 where it would come within
+// half a texel of the edge, rising to 1 a texel further in. Across a face
+// edge the neighbouring face's texels do not sit on this face's grid, and
+// weighting them as if they did shows the seam; the ramp hides the hand-off
+// to the disk.
+float iridiumPointShadowSmoothFit(vec3 direction, float scale,
+    float resolution) {
+    vec3 magnitude = abs(direction);
+    float major = max(magnitude.x, max(magnitude.y, magnitude.z));
+    float minor = magnitude.x >= magnitude.y && magnitude.x >= magnitude.z
+        ? max(magnitude.y, magnitude.z)
+        : magnitude.y >= magnitude.z ? max(magnitude.x, magnitude.z)
+        : max(magnitude.x, magnitude.y);
+    float edgeTexels = (1.0 - minor / major) * 0.5 * resolution;
+    return clamp(edgeTexels - 2.0 * scale - 0.5, 0.0, 1.0);
 }
 
 float iridiumPointShadowVisibility(uint lightSlot, PackedGpuLight lightRecord,
@@ -249,30 +310,36 @@ float iridiumPointShadowVisibility(uint lightSlot, PackedGpuLight lightRecord,
     plane.centerDepth = dot(plane.depthPerUnitMajor,
         iridiumPointShadowUnitMajor(direction));
     float safeMajorDistance = max(majorDistance, 0.00001);
-    plane.maximumCorrection = planeValid
+    plane.correctionPerTexel = planeValid
         ? entry.depthBias.y * entry.filterParameters.z * worldUnitsPerTexel /
             (safeMajorDistance * receiverDistance)
         : 0.0;
+    // Face texels per angular texel (the penumbra's unit, a texel at the face
+    // centre) at the receiver, isotropic: 1 / cos of the angle to the face axis.
+    float faceTexelScale = receiverDistance / safeMajorDistance;
+    float rotation = iridiumShadowRotation(gl_FragCoord.xy);
+    // Zero (the hard limit) without contact hardening.
+    float penumbraRadius = 0.0;
     if (entry.filterMetadata.z != 0u && entry.filterMetadata.x != 0u &&
         entry.filterParameters.x > 0.0) {
         float texelsPerRadian = resolution * 0.5;
         float maximumRadius = entry.filterParameters.y;
-        float searchRadius = clamp(entry.filterParameters.x /
-            receiverDistance * texelsPerRadian, 0.0, maximumRadius);
-        float rotation = iridiumShadowRotation(gl_FragCoord.xy);
+        // In angular texels: at least as many face texels (faceTexelScale >= 1).
+        float searchRadius = iridiumShadowSearchRadius(
+            entry.filterParameters.x / receiverDistance * texelsPerRadian,
+            maximumRadius);
         float blockerDistance = 0.0;
         uint blockerCount = 0u;
         for (uint sampleIndex = 0u; sampleIndex < 32u; ++sampleIndex) {
             if (sampleIndex >= entry.filterMetadata.x) break;
             vec2 disk = iridiumShadowDiskSample(sampleIndex,
-                entry.filterMetadata.x, rotation) * searchRadius *
-                angularTexel;
-            vec3 sampleDirection = direction + tangent * disk.x +
-                bitangent * disk.y;
+                entry.filterMetadata.x, rotation) * searchRadius;
+            vec3 sampleDirection = direction + (tangent * disk.x +
+                bitangent * disk.y) * angularTexel;
             float storedDepth = iridiumPointShadowDepth(entry.metadata.z,
                 sampleDirection, entry.metadata.w);
             if (storedDepth < iridiumPointShadowReference(plane,
-                    sampleDirection)) {
+                    sampleDirection, length(disk))) {
                 float blockerMajor = entry.depthBias.y /
                     max(entry.depthBias.x - storedDepth, 0.000001);
                 blockerDistance += blockerMajor * receiverDistance /
@@ -285,29 +352,55 @@ float iridiumPointShadowVisibility(uint lightSlot, PackedGpuLight lightRecord,
         float penumbraAngle = entry.filterParameters.x *
             max(receiverDistance - blockerDistance, 0.0) /
             max(blockerDistance * receiverDistance, 0.000001);
-        float penumbraRadius = clamp(penumbraAngle * texelsPerRadian,
+        penumbraRadius = clamp(penumbraAngle * texelsPerRadian,
             0.0, maximumRadius);
-        if (penumbraRadius <= 1.0)
-            return iridiumPointShadowHardFilter(plane, entry.metadata.z,
-                entry.metadata.w, direction, tangent, bitangent, resolution,
-                angularTexel);
-        float visibility = 0.0;
-        uint filterSamples = max(entry.filterMetadata.y, 1u);
-        for (uint sampleIndex = 0u; sampleIndex < 64u; ++sampleIndex) {
-            if (sampleIndex >= filterSamples) break;
-            vec2 disk = iridiumShadowDiskSample(sampleIndex,
-                filterSamples, rotation) * penumbraRadius * angularTexel;
-            visibility += iridiumPointShadowBilinearCompare(plane,
-                entry.metadata.z, entry.metadata.w,
-                direction + tangent * disk.x + bitangent * disk.y,
-                resolution, angularTexel);
-        }
-        return visibility / float(filterSamples);
     }
 
-    return iridiumPointShadowHardFilter(plane, entry.metadata.z,
-        entry.metadata.w, direction, tangent, bitangent, resolution,
-        angularTexel);
+    // The hand-off is decided in the receiver face's own texels, which the
+    // smooth filter works in.
+    float faceRadius = penumbraRadius * faceTexelScale;
+    float smoothScale = iridiumShadowSmoothFilterScale(faceRadius);
+    float smoothVisibility = 0.0;
+    float smoothFit = 0.0;
+    if (faceRadius < IRIDIUM_SHADOW_SMOOTH_LIMIT) {
+        smoothFit = iridiumPointShadowSmoothFit(direction, smoothScale,
+            resolution);
+        if (smoothFit > 0.0) {
+            smoothVisibility = iridiumPointShadowSmoothFilter(plane,
+                entry.metadata.z, entry.metadata.w, direction, smoothScale,
+                resolution, angularTexel);
+            if (smoothFit >= 1.0 &&
+                faceRadius <= IRIDIUM_SHADOW_SMOOTH_BLEND_START)
+                return smoothVisibility;
+        }
+    }
+    // The stochastic disk of bilinear comparisons (each tap on the face it
+    // selects, seamless). Near a face edge it also serves narrow penumbrae
+    // with a short tap count, at the smooth filter's spread (uniform disk r
+    // plus bilinear: r^2/4 + 1/6 = s^2/3). One loop for both: a second one
+    // measured as an occupancy loss.
+    bool narrow = faceRadius <= IRIDIUM_SHADOW_SMOOTH_BLEND_START;
+    float diskRadius = narrow ? 2.0 * sqrt(max(smoothScale * smoothScale /
+        3.0 - 1.0 / 6.0, 0.0)) / faceTexelScale : penumbraRadius;
+    uint filterSamples = max(narrow ? min(entry.filterMetadata.y, 12u)
+        : entry.filterMetadata.y, 1u);
+    float visibility = 0.0;
+    for (uint sampleIndex = 0u; sampleIndex < 64u; ++sampleIndex) {
+        if (sampleIndex >= filterSamples) break;
+        vec2 disk = iridiumShadowDiskSample(sampleIndex,
+            filterSamples, rotation) * diskRadius;
+        visibility += iridiumPointShadowBilinearCompare(plane,
+            entry.metadata.z, entry.metadata.w,
+            direction + (tangent * disk.x + bitangent * disk.y) *
+                angularTexel, resolution, angularTexel, length(disk));
+    }
+    visibility /= float(filterSamples);
+    if (faceRadius >= IRIDIUM_SHADOW_SMOOTH_LIMIT) return visibility;
+    // Both filters have the same spread across the blend band, so the
+    // hand-off is not seen.
+    return mix(smoothVisibility, visibility, 1.0 - smoothFit * (1.0 -
+        smoothstep(IRIDIUM_SHADOW_SMOOTH_BLEND_START,
+            IRIDIUM_SHADOW_SMOOTH_LIMIT, faceRadius)));
 }
 
 #endif

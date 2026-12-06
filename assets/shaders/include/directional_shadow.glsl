@@ -235,8 +235,9 @@ float iridiumSampleDirectionalShadowCascade(uint shadowIndex, uint cascade,
     if (filterMetadata.z != 0u && filterMetadata.x != 0u &&
         filterParameters.x > 0.0) {
         float maximumRadius = filterParameters.y;
-        float searchRadius = clamp(filterParameters.x * coordinate.z *
-            depthSpan / max(texelWorldSize, 0.000001), 0.0, maximumRadius);
+        float searchRadius = iridiumShadowSearchRadius(filterParameters.x *
+            coordinate.z * depthSpan / max(texelWorldSize, 0.000001),
+            maximumRadius);
         float rotation = iridiumShadowRotation(gl_FragCoord.xy);
         vec2 blockers = iridiumDirectionalShadowBlockerSearch(layer, uv,
             searchRadius, filterMetadata.x, rotation, referenceDepth,
@@ -340,8 +341,9 @@ vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
     float correctionPerTexel = filterParameters.z * texelWorldSize /
         max(depthSpan, 0.000001);
     float maximumRadius = filterParameters.y;
-    float searchRadius = clamp(filterParameters.x * coordinate.z *
-        depthSpan / max(texelWorldSize, 0.000001), 0.0, maximumRadius);
+    float searchRadius = iridiumShadowSearchRadius(filterParameters.x *
+        coordinate.z * depthSpan / max(texelWorldSize, 0.000001),
+        maximumRadius);
     vec2 blockers = iridiumDirectionalShadowBlockerSearch(layer, uv,
         searchRadius, filterMetadata.x, iridiumShadowRotation(gl_FragCoord.xy),
         referenceDepth, depthGradient, correctionPerTexel);
