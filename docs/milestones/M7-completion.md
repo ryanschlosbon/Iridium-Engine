@@ -2516,6 +2516,17 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - Spot close-up: about 8–16 pixels per atlas texel.
     - At that magnification the shadow map's stored silhouette staircase is
       what shows. The filter cannot recover sub-texel outline detail.
+  - **Owner check and decision (2026-12-06):**
+    - In the standard start level (Alfa Romeo under the default directional
+      light), Shadow Texel Density reads red or magenta almost everywhere:
+      over 16 screen pixels per texel. The stepping shows at every viewing
+      distance.
+    - The owner concludes this is a conventional-map resolution limit and
+      that virtual shadow maps are the raster answer. No further work on the
+      stepping in conventional maps. It is taken up when M7.8 VSM resumes in
+      the planned order (after M7.9–M7.12, M9c and M8). Ray-traced shadows
+      remain an M10 option.
+    - The debug views stay as the tool for judging VSM page resolution.
 
 ## Completion report
 
