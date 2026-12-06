@@ -170,9 +170,9 @@ namespace Iridium {
         case RenderDebugView::MotionVectors:
             return "per-pixel motion of opaque surfaces (current minus previous unjittered position): hue is direction, brightness is log2 pixels moved (white at 64 px), black is no motion, magenta is no previous position";
         case RenderDebugView::ShadowPenumbra:
-            return "first shadowed directional light's contact-hardening penumbra radius in shadow texels on its primary cascade: blue <=1, cyan <=2 (up to 2 the smooth B-spline filter, blending into the stochastic disk from 1.5), green <=4, yellow <=8, orange <=16, red <=32, magenta above, white where the maximum radius clamps; near-black means the blocker search found nothing, gray means contact hardening is off";
+            return "contact-hardening penumbra radius of the shadowed light giving the most direct light at each pixel (directional, spot or point; deferred surfaces, forward surfaces show dark gray), in the texels its filter works in (directional primary cascade, spot atlas, point cube face): blue <=1, cyan <=2 (up to 2 the smooth B-spline filter, blending into the stochastic disk from 1.5), green <=4, yellow <=8, orange <=16, red <=32, magenta above, white where the maximum radius clamps; near-black means the blocker search found nothing, gray means contact hardening is off";
         case RenderDebugView::ShadowTexelDensity:
-            return "checkerboard of the first shadowed directional light's primary-cascade shadow texels, tinted by screen pixels per shadow texel: blue <=1, cyan <=2, green <=4, yellow <=8, orange <=16, red <=32, magenta above";
+            return "checkerboard of the shadow texels of the shadowed light giving the most direct light at each pixel (directional primary cascade, spot atlas, point cube face; deferred and forward surfaces), tinted by the screen pixels one texel spans along its most stretched axis: blue <=1, cyan <=2, green <=4, yellow <=8, orange <=16, red <=32, magenta above; black where no shadowed light reaches the surface";
         }
         return "unknown debug-view semantics";
     }

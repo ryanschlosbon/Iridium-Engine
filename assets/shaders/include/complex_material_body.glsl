@@ -58,6 +58,8 @@ layout(std430, set = 1, binding = 21) readonly buffer MaterialTable {
 #include "include/directional_shadow.glsl"
 #include "include/spot_shadow.glsl"
 #include "include/point_shadow.glsl"
+#define IRIDIUM_SHADOW_DIAGNOSTIC_DENSITY_ONLY
+#include "include/shadow_diagnostics.glsl"
 
 layout(set = IRIDIUM_SCENE_SET, binding = 0) uniform sampler2D gDepth;
 layout(set = IRIDIUM_SCENE_SET, binding = 1) uniform sampler2D gNormalRoughMetal;
@@ -747,8 +749,14 @@ void main() {
     }
 
     if (materialDebugView == 25u || materialDebugView == 26u) {
-        // Shadow filter diagnostics are deferred-receiver only.
-        iridiumWriteMaterialOutput(vec4(0.02, 0.02, 0.02, alpha), false);
+        // The receiver the direct-light loop below builds.
+        IridiumShadowReceiver diagnosticReceiver =
+            IridiumShadowReceiver(fragWorldPos, frame.normal,
+                shadowGeometricNormal, dFdx(fragWorldPos), dFdy(fragWorldPos));
+        iridiumWriteMaterialOutput(vec4(iridiumShadowDiagnostic(
+            materialDebugView, iridiumDirectLightRange(fragWorldPos,
+                IRIDIUM_MATERIAL_SCENE_PIXEL), diagnosticReceiver,
+            shadowViewDepth), alpha), false);
         return;
     }
 

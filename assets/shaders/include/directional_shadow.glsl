@@ -270,18 +270,6 @@ float iridiumSampleDirectionalShadowCascade(uint shadowIndex, uint cascade,
 // Diagnostic only (debug views 25 and 26). Repeats the primary cascade's
 // receiver setup from iridiumSampleDirectionalShadowCascade (keep the two in
 // step) and runs the shared blocker search, without the filter.
-vec3 iridiumShadowDiagnosticBand(float value) {
-    // <=1 blue, <=2 cyan, <=4 green, <=8 yellow, <=16 orange, <=32 red,
-    // above that magenta.
-    if (value <= 1.0) return vec3(0.05, 0.15, 1.0);
-    if (value <= 2.0) return vec3(0.0, 0.85, 0.9);
-    if (value <= 4.0) return vec3(0.1, 0.9, 0.1);
-    if (value <= 8.0) return vec3(1.0, 0.9, 0.05);
-    if (value <= 16.0) return vec3(1.0, 0.45, 0.0);
-    if (value <= 32.0) return vec3(1.0, 0.05, 0.05);
-    return vec3(1.0, 0.0, 0.9);
-}
-
 vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
     IridiumShadowReceiver receiver, vec3 surfaceToLight, float viewDepth) {
     uint shadowIndex = iridiumDirectionalShadowOwner(lightSlot);
@@ -307,18 +295,16 @@ vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
         any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return vec3(0.0);
     vec2 size = vec2(textureSize(iridiumDirectionalShadowMap, 0).xy);
+    vec4 clipDx = iridiumWorldToShadowClip[layer] *
+        vec4(receiver.worldPositionDx, 0.0);
+    vec4 clipDy = iridiumWorldToShadowClip[layer] *
+        vec4(receiver.worldPositionDy, 0.0);
 
     if (debugView == 26u) {
-        // Shadow texels per screen pixel along the receiver: a checkerboard of
-        // shadow-map texels tinted by how many screen pixels one texel spans.
-        float pixelWorldSize = max(length(receiver.worldPositionDx),
-            length(receiver.worldPositionDy));
-        float texelsAcrossPixels = texelWorldSize /
-            max(pixelWorldSize, 1.0e-6);
-        ivec2 texelCoordinate = ivec2(floor(uv * size));
-        float checker = ((texelCoordinate.x + texelCoordinate.y) & 1) == 0
-            ? 1.0 : 0.55;
-        return iridiumShadowDiagnosticBand(texelsAcrossPixels) * checker;
+        // A checkerboard of shadow-map texels tinted by how many screen
+        // pixels one texel spans along its most magnified axis.
+        return iridiumShadowDiagnosticTexelDensity(uv * size,
+            clipDx.xy * 0.5 * size, clipDy.xy * 0.5 * size);
     }
 
     float noL = clamp(dot(receiver.shadingNormal, surfaceToLight), 0.0, 1.0);
@@ -329,13 +315,12 @@ vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
         receiverWorldBias / max(depthSpan, 0.000001);
     uvec4 filterMetadata = iridiumShadowFilterMetadata[shadowIndex];
     vec4 filterParameters = iridiumShadowFilterParameters[shadowIndex];
+#ifdef IRIDIUM_SHADOW_DIAGNOSTIC_DENSITY_ONLY
+    return vec3(0.02); // penumbra view: deferred receivers only
+#endif
     if (filterMetadata.z == 0u || filterMetadata.x == 0u ||
         filterParameters.x <= 0.0)
         return vec3(0.3); // contact hardening off: fixed hard filter
-    vec4 clipDx = iridiumWorldToShadowClip[layer] *
-        vec4(receiver.worldPositionDx, 0.0);
-    vec4 clipDy = iridiumWorldToShadowClip[layer] *
-        vec4(receiver.worldPositionDy, 0.0);
     vec2 depthGradient = iridiumShadowReceiverPlaneGradient(
         clipDx.xy * 0.5, clipDy.xy * 0.5, clipDx.z, clipDy.z);
     float correctionPerTexel = filterParameters.z * texelWorldSize /
@@ -347,12 +332,10 @@ vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
     vec2 blockers = iridiumDirectionalShadowBlockerSearch(layer, uv,
         searchRadius, filterMetadata.x, iridiumShadowRotation(gl_FragCoord.xy),
         referenceDepth, depthGradient, correctionPerTexel);
-    if (blockers.y == 0.0) return vec3(0.04); // search found no blocker
     float penumbraRadius = max((referenceDepth - blockers.x) * depthSpan *
         filterParameters.x / max(texelWorldSize, 0.000001), 0.0);
-    // White where the physical penumbra is cut by the maximum radius.
-    if (penumbraRadius >= maximumRadius) return vec3(1.0);
-    return iridiumShadowDiagnosticBand(penumbraRadius);
+    return iridiumShadowDiagnosticPenumbra(blockers.y > 0.0, penumbraRadius,
+        maximumRadius);
 }
 
 float iridiumDirectionalShadowVisibility(uint lightSlot,

@@ -2474,6 +2474,48 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     the `local-*` and `shadowfilter-*` captures, the `local-shadow-filter*`,
     `probe-*` and `shadow-narrow-penumbra` timing runs) is pruned to
     summaries.
+- **2026-12-06 — Shadow debug views for every shadowed light, deferred and
+  forward.** The owner still saw stepping on a wall under a warm local light.
+  Both shadow debug views showed it flat grey: the views covered only the
+  first directional light on deferred receivers, and forward materials wrote a
+  neutral grey. So the views said nothing about that wall.
+  - **Change (diagnostic only):**
+    - New `assets/shaders/include/shadow_diagnostics.glsl`, included by the
+      deferred lighting body and the forward complex-material body.
+    - Each pixel shows the shadowed light giving it the most unshadowed direct
+      light (luminance × N·L): directional, spot or point.
+    - Spot and point diagnostics repeat their production receiver setup and
+      blocker search without the filter (keep them in step).
+    - Texel density now uses the screen-to-texel Jacobian's smallest singular
+      value: screen pixels per texel along the most magnified axis, so grazing
+      receivers count. Point uses the texels of the cube face the receiver
+      selects; spot uses atlas texels.
+    - Penumbra is reported in the texels each filter works in (point: face
+      texels). Colours are unchanged; black now also means no shadowed light
+      reaches the surface.
+    - Forward materials get texel density only; the penumbra view writes
+      dark grey there (`IRIDIUM_SHADOW_DIAGNOSTIC_DENSITY_ONLY`). With the
+      blocker searches inlined into the forward shaders, PC3 measured
+      +0.10 ms GPU with the view off: forward opaque +0.026 and sorted
+      transparency +0.08, deferred unchanged.
+  - **Verification:**
+    - Release 126/126.
+    - Matched timing pair against 4d856e6 (`out/m7r/timing/diag-views-pair`,
+      final variant `diag-views-pair2`), GPU median: T-F1-all −0.004 ms,
+      T-F5-hetero within noise, T-PC3-point-r10 +0.006 ms, with forward
+      passes within ±0.005 ms.
+    - Sync validation is clean on the spot, point and heterogeneous fixtures
+      in both views.
+    - Frozen set against `local-b2`: 22 of 24 byte-identical. The two that
+      differ are F4-woit (order-dependent output); its baseline image was
+      pruned, so the envelope check could not run.
+  - **Findings:**
+    - Point close-up: one cube-face texel (512 tier) spans over 32 screen
+      pixels at 1080p. The penumbra is at most one texel, so the B-spline
+      filter is in use.
+    - Spot close-up: about 8–16 pixels per atlas texel.
+    - At that magnification the shadow map's stored silhouette staircase is
+      what shows. The filter cannot recover sub-texel outline detail.
 
 ## Completion report
 

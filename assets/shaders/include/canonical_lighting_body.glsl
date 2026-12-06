@@ -8,6 +8,7 @@
 #include "include/directional_shadow.glsl"
 #include "include/spot_shadow.glsl"
 #include "include/point_shadow.glsl"
+#include "include/shadow_diagnostics.glsl"
 
 layout(location = 0) in vec2 fragTexCoord;
 layout(location = 0) out vec4 outColor;
@@ -171,18 +172,8 @@ void main() {
         fragPos, uvec2(gl_FragCoord.xy));
     uint directLightCount = iridiumDirectLightCount(lightRange);
     if (push.debugView.x == 25 || push.debugView.x == 26) {
-        // The first shadowed directional light's filter diagnostics.
-        outColor = vec4(0.0, 0.0, 0.0, 1.0);
-        for (uint index = 0u; index < directLightCount; ++index) {
-            uint lightSlot = iridiumDirectLightSlot(lightRange, index);
-            if (iridiumDirectionalShadowOwner(lightSlot) == 2u) continue;
-            IridiumDirectLightSample light = iridiumEvaluateDirectLightSlot(
-                lightSlot, fragPos, N);
-            outColor = vec4(iridiumDirectionalShadowDiagnostic(
-                uint(push.debugView.x), lightSlot, shadowReceiver,
-                light.direction, viewDepth), 1.0);
-            break;
-        }
+        outColor = vec4(iridiumShadowDiagnostic(uint(push.debugView.x),
+            lightRange, shadowReceiver, viewDepth), 1.0);
         return;
     }
     for (uint index = 0u; index < directLightCount; ++index) {
