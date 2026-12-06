@@ -14,9 +14,9 @@
   "bloom": {
     "anti_firefly": "auto",
     "enabled": true,
-    "intensity": 0.04,
+    "intensity": 0.089,
     "knee": 0.0,
-    "levels": 6,
+    "levels": 8,
     "radius": 0.6,
     "threshold": 0.0,
     "tint": [

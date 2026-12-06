@@ -703,7 +703,8 @@ void main() {
     if (materialDebugView != 0u && materialDebugView != 15u &&
         materialDebugView != 16u && materialDebugView != 17u &&
         materialDebugView != 20u && materialDebugView != 21u &&
-        materialDebugView != 23u) {
+        materialDebugView != 23u && materialDebugView != 25u &&
+        materialDebugView != 26u) {
         if (materialDebugView == 1u)
             iridiumWriteMaterialOutput(vec4(baseColor, 1.0), false);
         else if (materialDebugView == 2u)
@@ -742,6 +743,12 @@ void main() {
         iridiumWriteMaterialOutput(vec4(
             iridiumDirectionalShadowCascadeDebug(shadowViewDepth), alpha),
             false);
+        return;
+    }
+
+    if (materialDebugView == 25u || materialDebugView == 26u) {
+        // Shadow filter diagnostics are deferred-receiver only.
+        iridiumWriteMaterialOutput(vec4(0.02, 0.02, 0.02, alpha), false);
         return;
     }
 

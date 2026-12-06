@@ -92,7 +92,8 @@ void main() {
 #endif
 
     if (push.debugView.x != 0 && push.debugView.x != 15 &&
-        push.debugView.x != 16 && push.debugView.x != 17) {
+        push.debugView.x != 16 && push.debugView.x != 17 &&
+        push.debugView.x != 25 && push.debugView.x != 26) {
         if (push.debugView.x == 1) outColor = vec4(diffuse, 1.0);
         else if (push.debugView.x == 2) outColor = vec4(N * 0.5 + 0.5, 1.0);
         else if (push.debugView.x == 3) outColor = vec4(vec3(roughness), 1.0);
@@ -133,7 +134,8 @@ void main() {
 
     vec3 fragPos = ReconstructWorldPos(fragTexCoord, rawDepth);
     if (rawDepth == 1.0) {
-        if (push.debugView.x >= 15 && push.debugView.x <= 17) {
+        if ((push.debugView.x >= 15 && push.debugView.x <= 17) ||
+            push.debugView.x == 25 || push.debugView.x == 26) {
             outColor = vec4(0.0, 0.0, 0.0, 1.0);
             return;
         }
@@ -168,6 +170,21 @@ void main() {
     IridiumDirectLightRange lightRange = iridiumDirectLightRange(
         fragPos, uvec2(gl_FragCoord.xy));
     uint directLightCount = iridiumDirectLightCount(lightRange);
+    if (push.debugView.x == 25 || push.debugView.x == 26) {
+        // The first shadowed directional light's filter diagnostics.
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        for (uint index = 0u; index < directLightCount; ++index) {
+            uint lightSlot = iridiumDirectLightSlot(lightRange, index);
+            if (iridiumDirectionalShadowOwner(lightSlot) == 2u) continue;
+            IridiumDirectLightSample light = iridiumEvaluateDirectLightSlot(
+                lightSlot, fragPos, N);
+            outColor = vec4(iridiumDirectionalShadowDiagnostic(
+                uint(push.debugView.x), lightSlot, shadowReceiver,
+                light.direction, viewDepth), 1.0);
+            break;
+        }
+        return;
+    }
     for (uint index = 0u; index < directLightCount; ++index) {
         uint lightSlot = iridiumDirectLightSlot(lightRange, index);
         IridiumDirectLightSample light = iridiumEvaluateDirectLightSlot(

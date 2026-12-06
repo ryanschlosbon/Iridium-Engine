@@ -239,7 +239,8 @@ namespace Iridium::AppCli {
             "material-id, material-flags, closure-class, cluster-occupancy, cluster-overflow, "
             "direct-lighting, shadow-cascade, shadow-visibility, transparency-class, "
             "transparency-fallback, transparency-interval, transparency-pyramid-mip, "
-            "transparency-layers, or transparency-overflow",
+            "transparency-layers, transparency-overflow, motion-vectors, "
+            "shadow-penumbra, or shadow-texel-density",
             "--debug-view requires a view name",
             [&c](std::string_view value) {
                 const auto view = parseRenderDebugView(value);
