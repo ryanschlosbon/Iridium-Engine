@@ -362,7 +362,11 @@ VkPipeline VulkanPointShadowPools::createPipeline(bool alphaMasked,
         raster.polygonMode = VK_POLYGON_MODE_FILL;
         raster.cullMode = doubleSided ? VK_CULL_MODE_NONE :
             VK_CULL_MODE_BACK_BIT;
-        raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+        // Cube faces keep the sampling orientation (buildPointShadowFaces: no
+        // y flip), which mirrors the image relative to the spot and main
+        // views. Light-facing triangles therefore wind counter-clockwise
+        // here; culling them instead left single-sided casters unshadowed.
+        raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
         raster.depthBiasEnable = VK_TRUE;
         raster.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo multisample{
