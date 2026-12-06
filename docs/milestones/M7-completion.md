@@ -2469,6 +2469,11 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       texels at 5 m), so the hard-limit ramp is several centimetres wide up
       close. Higher tiers or virtual shadow maps address that.
     - The per-pixel rotation noise remains static.
+  - **Accepted by the owner 2026-12-06**, with the seam-clean edge handling
+    at +0.185 ms on PC3. The shadow series' raw evidence (`out/shadow-diag`,
+    the `local-*` and `shadowfilter-*` captures, the `local-shadow-filter*`,
+    `probe-*` and `shadow-narrow-penumbra` timing runs) is pruned to
+    summaries.
 
 ## Completion report
 
