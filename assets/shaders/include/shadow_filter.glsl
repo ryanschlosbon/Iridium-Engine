@@ -67,4 +67,42 @@ float iridiumShadowReceiverPlaneReference(float referenceDepth,
         -maximumCorrection, maximumCorrection);
 }
 
+// The receiver plane bounded as a slope: correctionPerTexel is the allowance
+// for each shadow texel of distance from the receiver (at least one texel's
+// worth). A fixed allowance stops following a sloped receiver a few texels out,
+// so a wide blocker search or filter counts the receiver as its own blocker.
+float iridiumShadowReceiverPlaneReferenceAt(float referenceDepth,
+    vec2 depthGradient, vec2 uvOffset, float correctionPerTexel,
+    float offsetTexels) {
+    return iridiumShadowReceiverPlaneReference(referenceDepth, depthGradient,
+        uvOffset, correctionPerTexel * max(offsetTexels, 1.0));
+}
+
+// Uniform cubic B-spline, support |x| < 2. It is C2, so a filter weighting
+// texel comparisons by it has no slope breaks on the shadow texel grid (a tent
+// of bilinear comparisons is piecewise linear on that grid, which a magnified
+// shadow shows as steps).
+float iridiumShadowCubicBSpline(float x) {
+    x = abs(x);
+    if (x >= 2.0) return 0.0;
+    if (x < 1.0) return (4.0 - 6.0 * x * x + 3.0 * x * x * x) / 6.0;
+    float t = 2.0 - x;
+    return t * t * t / 6.0;
+}
+
+// Narrow penumbrae (radius in shadow texels up to the limit) use a smooth,
+// deterministic B-spline filter; the stochastic disk takes over across the
+// blend band. Its scale matches the disk's per-axis spread (uniform disk r plus
+// bilinear reconstruction: r^2/4 + 1/6 = scale^2/3), and is never narrower
+// than the fixed hard-shadow filter (the former 3x3 tent of bilinear
+// comparisons, variance 2/3: scale sqrt(2)).
+const float IRIDIUM_SHADOW_SMOOTH_BLEND_START = 1.5;
+const float IRIDIUM_SHADOW_SMOOTH_LIMIT = 2.0;
+const float IRIDIUM_SHADOW_HARD_FILTER_SCALE = 1.41421356237;
+
+float iridiumShadowSmoothFilterScale(float penumbraRadiusTexels) {
+    return max(IRIDIUM_SHADOW_HARD_FILTER_SCALE, sqrt(0.75 *
+        penumbraRadiusTexels * penumbraRadiusTexels + 0.5));
+}
+
 #endif

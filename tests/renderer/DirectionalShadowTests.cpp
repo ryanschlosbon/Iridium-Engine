@@ -406,6 +406,71 @@ namespace {
         return true;
     }
 
+    bool receiverPlaneAllowanceFollowsSlopedReceiversAcrossWideSearches() {
+        // One shadow texel of receiver depth is 0.001; the configured clamp is
+        // 2 texels of depth per texel of tap distance.
+        constexpr float texelDepth = 0.001f;
+        constexpr float correctionPerTexel = 2.0f * texelDepth;
+        CHECK(shadowReceiverPlaneAllowance(correctionPerTexel, 0.25f) ==
+            correctionPerTexel);
+        CHECK(std::abs(shadowReceiverPlaneAllowance(correctionPerTexel, 48.0f) -
+            96.0f * texelDepth) < 1.0e-7f);
+
+        // A receiver rising toward the light by 1.5 texels of depth per texel,
+        // read 48 texels uphill: its own stored depth there is 72 texels of
+        // depth nearer the light than the receiver.
+        constexpr float texels = 4096.0f;
+        const glm::vec2 gradient{ -1.5f * texelDepth * texels, 0.0f };
+        const glm::vec2 offset{ 48.0f / texels, 0.0f };
+        constexpr float referenceDepth = 0.5f - 1.25f * texelDepth;
+        const float storedReceiver = 0.5f - 72.0f * texelDepth;
+        const float slopeBounded = directionalShadowReceiverPlaneReferenceDepth(
+            referenceDepth, gradient, offset,
+            shadowReceiverPlaneAllowance(correctionPerTexel, 48.0f));
+        const float fixedClamp = directionalShadowReceiverPlaneReferenceDepth(
+            referenceDepth, gradient, offset, correctionPerTexel);
+        CHECK(!(storedReceiver < slopeBounded)); // not its own blocker
+        CHECK(storedReceiver < fixedClamp);      // the former self-blocking
+        return true;
+    }
+
+    bool narrowPenumbraFilterIsSmoothAndMatchesTheDiskAtTheHandOff() {
+        CHECK(std::abs(shadowCubicBSpline(0.0f) - 2.0f / 3.0f) < 1.0e-6f);
+        CHECK(shadowCubicBSpline(2.0f) == 0.0f);
+        CHECK(shadowCubicBSpline(-2.5f) == 0.0f);
+        // Partition of unity and C1 continuity at the knots.
+        for (float x = 0.0f; x < 1.0f; x += 0.125f) {
+            float sum = 0.0f;
+            for (int k = -2; k <= 2; ++k) sum += shadowCubicBSpline(x - k);
+            CHECK(std::abs(sum - 1.0f) < 1.0e-5f);
+        }
+        constexpr float h = 1.0e-3f;
+        for (float knot : { 1.0f, 2.0f }) {
+            const float left = (shadowCubicBSpline(knot) -
+                shadowCubicBSpline(knot - h)) / h;
+            const float right = (shadowCubicBSpline(knot + h) -
+                shadowCubicBSpline(knot)) / h;
+            CHECK(std::abs(left - right) < 1.0e-2f);
+        }
+
+        // Hard limit: the former 3x3 tent-of-bilinears spread.
+        CHECK(shadowSmoothFilterScale(0.0f) == kShadowHardFilterScale);
+        CHECK(shadowSmoothFilterScale(1.0f) == kShadowHardFilterScale);
+        // Continuous where the disk-matched width overtakes it.
+        CHECK(std::abs(shadowSmoothFilterScale(std::sqrt(2.0f)) -
+            kShadowHardFilterScale) < 1.0e-5f);
+        // Through the blend band the B-spline variance equals the disk's.
+        for (float r : { kShadowSmoothBlendStartTexels,
+                 kShadowSmoothLimitTexels }) {
+            const float scale = shadowSmoothFilterScale(r);
+            CHECK(std::abs(scale * scale / 3.0f -
+                (r * r / 4.0f + 1.0f / 6.0f)) < 1.0e-5f);
+        }
+        // The shader's 4x4 gather bound: support stays inside 8 texels.
+        CHECK(2.0f * shadowSmoothFilterScale(kShadowSmoothLimitTexels) < 4.0f);
+        return true;
+    }
+
     bool casterSetsAreConservativePerCascadeAndFailVisible() {
         const DirectionalShadowCamera camera{
             .position = { 0.0f, 1.0f, 4.0f },
@@ -485,6 +550,10 @@ int main() {
             contactHardeningUsesPhysicalEmitterExtent },
         { "receiver plane bias is analytic bounded and fail safe",
             receiverPlaneBiasIsAnalyticBoundedAndFailSafe },
+        { "receiver-plane allowance follows sloped receivers",
+            receiverPlaneAllowanceFollowsSlopedReceiversAcrossWideSearches },
+        { "narrow-penumbra filter is smooth and matches the disk",
+            narrowPenumbraFilterIsSmoothAndMatchesTheDiskAtTheHandOff },
         { "caster sets are conservative per cascade and fail visible",
             casterSetsAreConservativePerCascadeAndFailVisible },
         { "future visibility contracts keep deterministic fallbacks",

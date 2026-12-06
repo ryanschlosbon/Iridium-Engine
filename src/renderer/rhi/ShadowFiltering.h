@@ -53,6 +53,39 @@ namespace Iridium {
         return result;
     }
 
+    // Receiver-plane allowance as a slope (shadow_filter.glsl,
+    // iridiumShadowReceiverPlaneReferenceAt): the configured clamp is the
+    // correction allowed per shadow texel of tap distance, never less than one
+    // texel's worth. A fixed allowance lets a sloped receiver count itself as a
+    // blocker beyond a few texels of a wide search.
+    [[nodiscard]] inline float shadowReceiverPlaneAllowance(
+        float correctionPerTexel, float offsetTexels) noexcept {
+        return correctionPerTexel * (std::max)(offsetTexels, 1.0f);
+    }
+
+    // Uniform cubic B-spline, support |x| < 2 (iridiumShadowCubicBSpline).
+    [[nodiscard]] inline float shadowCubicBSpline(float x) noexcept {
+        x = std::abs(x);
+        if (x >= 2.0f) return 0.0f;
+        if (x < 1.0f) return (4.0f - 6.0f * x * x + 3.0f * x * x * x) / 6.0f;
+        const float t = 2.0f - x;
+        return t * t * t / 6.0f;
+    }
+
+    // Narrow-penumbra hand-off (iridiumShadowSmoothFilterScale and the
+    // IRIDIUM_SHADOW_SMOOTH_* constants): the B-spline filter's scale matches
+    // the stochastic disk's per-axis variance r^2/4 + 1/6 (= scale^2/3) and is
+    // never narrower than the fixed hard filter (variance 2/3, scale sqrt(2)).
+    inline constexpr float kShadowSmoothBlendStartTexels = 1.5f;
+    inline constexpr float kShadowSmoothLimitTexels = 2.0f;
+    inline constexpr float kShadowHardFilterScale = 1.41421356237f;
+
+    [[nodiscard]] inline float shadowSmoothFilterScale(
+        float penumbraRadiusTexels) noexcept {
+        return (std::max)(kShadowHardFilterScale, std::sqrt(0.75f *
+            penumbraRadiusTexels * penumbraRadiusTexels + 0.5f));
+    }
+
     [[nodiscard]] inline ShadowContactFilterPlan localShadowFilterPlan(
         float receiverDistanceMeters, float averageBlockerDistanceMeters,
         float sourceRadiusMeters, float texelsPerRadian,

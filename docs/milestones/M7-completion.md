@@ -2312,6 +2312,74 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - Next: C1 rewrites the mip chain and can run each level for all views
         of a wave as one band list. The store/geometry tail is separate.
 
+- **2026-12-05 — Directional shadow narrow-penumbra filter and slope-bounded
+  receiver plane (owner report, feature tier).**
+  - **Owner report:** soft directional shadows close to the camera look stepped,
+    as if softened from a low-resolution map, despite 4096² cascades.
+  - **Diagnosis** (debug views `shadow-penumbra` and `shadow-texel-density`,
+    `c4b8a67`): at close range a cascade-0 texel spans about 8 screen pixels.
+    Where the physical penumbra is under about two texels, the hard filter (a
+    3×3 tent of bilinear comparisons) is piecewise linear on the shadow texel
+    grid. Its slope breaks at every texel boundary reproduce the shadow map's
+    staircase. Separately, the fixed 2-texel receiver-plane clamp stopped
+    following sloped receivers a few texels out, so a 48-texel blocker search
+    counted the receiver as its own blocker. Every lit pixel then ran the hard
+    filter, and outer-penumbra widths were underestimated.
+  - **Change** (`shadow_filter.glsl`, `directional_shadow.glsl`; models and
+    tests in `ShadowFiltering.h` and `DirectionalShadowTests`):
+    - The receiver-plane clamp is now a slope: the configured texels of depth
+      per texel of tap distance, at least one texel's worth. It applies to the
+      blocker search and the filter taps. The setting keeps its value (2.0).
+    - Hard and narrow penumbrae use B-spline-weighted comparisons over every
+      texel of the kernel's footprint (C2, deterministic, `textureGather`, at
+      most 4×4 gathers). The scale is √2 texels at the hard limit (the old
+      tent's spread). Above that it matches the stochastic disk's per-axis
+      variance, r²/4 + 1/6 = s²/3. The disk takes over between penumbra radii
+      1.5 and 2 texels. The disk path is unchanged above 2.
+    - The blocker search is shared by production and the diagnostic view.
+    - Directional only (deferred, complex forward, probe capture). Spot and
+      point keep the tent hard filter and the fixed clamp.
+  - **Coverage gap closed:** the frozen set never exercises magnified shadow
+    texels (below). `assets/m7-shadow-closeup-manifest.v1.json`
+    (`m7_directional_shadow_closeup_v1`) frames the M5 contact shadow from
+    0.4 m. With `--shadow-directional-source-diameter 0.12` the old filter
+    shows texel steps; the new one is smooth.
+  - **Verification:**
+    - Debug 126/126 (two new tests: slope allowance against the old
+      self-blocking case; B-spline continuity, the hand-off variance match and
+      the 4×4 gather bound).
+    - Vulkan validation with synchronization checks is clean on the close-up,
+      the M5 contact fixture and the forward spot fixture. Frozen-set capture
+      with validation: 0 messages.
+    - Frozen set against a `c4b8a67` Release baseline: every fixture is
+      byte-identical (F4-woit within its ordering class). F5-hetero's
+      shadow-visibility view is byte-identical at native 4K: its narrow
+      penumbrae are all fully lit or fully shadowed.
+  - **Timing:** five-process protocol (`out/m9/timing/shadow-narrow-penumbra`,
+    quiet preflight, A = `c4b8a67`):
+
+    | Route | GPU frame B−A | Notable pass |
+    |---|---|---|
+    | T-F1-all | −0.080 ms (−10.7%), 5/5 | `forward.opaque` −0.071 ms (−44%) |
+    | T-F7-stack | −0.071 ms (−4.2%), 5/5 | `forward.opaque` −0.064 ms (−16%) |
+    | T-F5-hetero | +0.003 ms (+0.4%), 2/5 | `lighting.deferred` +0.002 ms |
+    | T-F6-probecap | −0.046 ms (−4.3%), 5/5 | `forward.opaque` −0.036 ms (−11%) |
+
+    - Forward savings come from lit pixels no longer filtering their own false
+      blockers; their output was already exactly 1.
+    - CPU frame time is neutral to −1.8%. Memory and allocations are
+      unchanged.
+    - Close-up at native 4K, three interleaved pairs per sun size:
+      `lighting.deferred` median 0.170 ms on both sides at 0.12° and 0.535°.
+  - **Remaining:**
+    - Spot and point lights: same hard filter and fixed clamp (the owner sees
+      stepping there too). The spot wide filter also still uses single
+      nearest-texel comparisons.
+    - Resolution remains the limit for detail: cascade-0 texels are about
+      2–6 mm, so outlines still waver at texel scale. Tighter cascade fitting
+      or M8 virtual shadow maps address that.
+    - The per-pixel rotation noise is static (no temporal variation).
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

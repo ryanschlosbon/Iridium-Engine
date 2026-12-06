@@ -23,7 +23,7 @@ layout(std140, set = IRIDIUM_LIGHTING_SET, binding = 21) uniform
 
 float iridiumDirectionalShadowBilinearCompare(uint layer, vec2 uv,
     vec2 receiverUv, float referenceDepth, vec2 depthGradient,
-    float maximumPlaneCorrection) {
+    float correctionPerTexel) {
     ivec2 size = textureSize(iridiumDirectionalShadowMap, 0).xy;
     vec2 pixel = uv * vec2(size) - vec2(0.5);
     ivec2 base = ivec2(floor(pixel));
@@ -34,41 +34,129 @@ float iridiumDirectionalShadowBilinearCompare(uint layer, vec2 uv,
     ivec2 p01 = clamp(base + ivec2(0, 1), ivec2(0), maximumPixel);
     ivec2 p11 = clamp(base + ivec2(1, 1), ivec2(0), maximumPixel);
     vec2 inverseSize = 1.0 / vec2(size);
-    vec2 uv00 = (vec2(p00) + vec2(0.5)) * inverseSize;
-    vec2 uv10 = (vec2(p10) + vec2(0.5)) * inverseSize;
-    vec2 uv01 = (vec2(p01) + vec2(0.5)) * inverseSize;
-    vec2 uv11 = (vec2(p11) + vec2(0.5)) * inverseSize;
-    float v00 = iridiumShadowCompare(iridiumShadowReceiverPlaneReference(
-        referenceDepth, depthGradient, uv00 - receiverUv,
-        maximumPlaneCorrection), texelFetch(
+    vec2 offset00 = (vec2(p00) + vec2(0.5)) * inverseSize - receiverUv;
+    vec2 offset10 = (vec2(p10) + vec2(0.5)) * inverseSize - receiverUv;
+    vec2 offset01 = (vec2(p01) + vec2(0.5)) * inverseSize - receiverUv;
+    vec2 offset11 = (vec2(p11) + vec2(0.5)) * inverseSize - receiverUv;
+    vec2 texels = vec2(size);
+    float v00 = iridiumShadowCompare(iridiumShadowReceiverPlaneReferenceAt(
+        referenceDepth, depthGradient, offset00, correctionPerTexel,
+        length(offset00 * texels)), texelFetch(
         iridiumDirectionalShadowMap, ivec3(p00, int(layer)), 0).r);
-    float v10 = iridiumShadowCompare(iridiumShadowReceiverPlaneReference(
-        referenceDepth, depthGradient, uv10 - receiverUv,
-        maximumPlaneCorrection), texelFetch(
+    float v10 = iridiumShadowCompare(iridiumShadowReceiverPlaneReferenceAt(
+        referenceDepth, depthGradient, offset10, correctionPerTexel,
+        length(offset10 * texels)), texelFetch(
         iridiumDirectionalShadowMap, ivec3(p10, int(layer)), 0).r);
-    float v01 = iridiumShadowCompare(iridiumShadowReceiverPlaneReference(
-        referenceDepth, depthGradient, uv01 - receiverUv,
-        maximumPlaneCorrection), texelFetch(
+    float v01 = iridiumShadowCompare(iridiumShadowReceiverPlaneReferenceAt(
+        referenceDepth, depthGradient, offset01, correctionPerTexel,
+        length(offset01 * texels)), texelFetch(
         iridiumDirectionalShadowMap, ivec3(p01, int(layer)), 0).r);
-    float v11 = iridiumShadowCompare(iridiumShadowReceiverPlaneReference(
-        referenceDepth, depthGradient, uv11 - receiverUv,
-        maximumPlaneCorrection), texelFetch(
+    float v11 = iridiumShadowCompare(iridiumShadowReceiverPlaneReferenceAt(
+        referenceDepth, depthGradient, offset11, correctionPerTexel,
+        length(offset11 * texels)), texelFetch(
         iridiumDirectionalShadowMap, ivec3(p11, int(layer)), 0).r);
     return mix(mix(v00, v10, blend.x), mix(v01, v11, blend.x), blend.y);
 }
 
-float iridiumDirectionalShadowHardFilter(uint layer, vec2 uv,
-    vec2 texel, float referenceDepth, vec2 depthGradient,
-    float maximumPlaneCorrection) {
-    const float tentWeights[3] = float[3](1.0, 2.0, 1.0);
+// Deterministic B-spline-weighted comparisons over every texel in the kernel's
+// footprint (scale <= ~1.94 texels keeps it within 8x8 texels: 16 gathers).
+// Each texel is compared against the receiver plane at its own centre. Texels
+// outside the map read the opaque-white border, which is unoccluded.
+float iridiumDirectionalShadowSmoothFilter(uint layer, vec2 uv, float scale,
+    float referenceDepth, vec2 depthGradient, float correctionPerTexel) {
+    vec2 size = vec2(textureSize(iridiumDirectionalShadowMap, 0).xy);
+    vec2 inverseSize = 1.0 / size;
+    vec2 position = uv * size - vec2(0.5); // texel-centre coordinates
+    float support = 2.0 * scale;
+    ivec2 first = ivec2(floor(position - support)) + ivec2(1);
+    ivec2 last = ivec2(ceil(position + support)) - ivec2(1);
+    float inverseScale = 1.0 / scale;
     float visibility = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            visibility += tentWeights[x + 1] * tentWeights[y + 1] *
-                iridiumDirectionalShadowBilinearCompare(layer,
-                    uv + vec2(x, y) * texel, uv, referenceDepth,
-                    depthGradient, maximumPlaneCorrection);
-    return visibility / 16.0;
+    float totalWeight = 0.0;
+    for (int y = first.y; y <= last.y; y += 2) {
+        for (int x = first.x; x <= last.x; x += 2) {
+            // Gathered at the shared corner: texels (x..x+1, y..y+1) in the
+            // order (x,y+1), (x+1,y+1), (x+1,y), (x,y).
+            vec4 stored = textureGather(iridiumDirectionalShadowMap,
+                vec3((vec2(x, y) + vec2(1.0)) * inverseSize, float(layer)));
+            vec2 d0 = vec2(x, y) - position;
+            vec2 d1 = d0 + vec2(1.0);
+            vec2 weightX = vec2(iridiumShadowCubicBSpline(d0.x * inverseScale),
+                iridiumShadowCubicBSpline(d1.x * inverseScale));
+            vec2 weightY = vec2(iridiumShadowCubicBSpline(d0.y * inverseScale),
+                iridiumShadowCubicBSpline(d1.y * inverseScale));
+            // Texel order (x,y), (x+1,y), (x,y+1), (x+1,y+1).
+            vec4 weights = vec4(weightX.x * weightY.x, weightX.y * weightY.x,
+                weightX.x * weightY.y, weightX.y * weightY.y);
+            vec2 d10 = vec2(d1.x, d0.y);
+            vec2 d01 = vec2(d0.x, d1.y);
+            vec4 references = vec4(
+                iridiumShadowReceiverPlaneReferenceAt(referenceDepth,
+                    depthGradient, d0 * inverseSize, correctionPerTexel,
+                    length(d0)),
+                iridiumShadowReceiverPlaneReferenceAt(referenceDepth,
+                    depthGradient, d10 * inverseSize, correctionPerTexel,
+                    length(d10)),
+                iridiumShadowReceiverPlaneReferenceAt(referenceDepth,
+                    depthGradient, d01 * inverseSize, correctionPerTexel,
+                    length(d01)),
+                iridiumShadowReceiverPlaneReferenceAt(referenceDepth,
+                    depthGradient, d1 * inverseSize, correctionPerTexel,
+                    length(d1)));
+            visibility += dot(weights,
+                vec4(lessThanEqual(references, stored.wzxy)));
+            totalWeight += dot(weights, vec4(1.0));
+        }
+    }
+    return visibility / max(totalWeight, 1.0e-6);
+}
+
+float iridiumDirectionalShadowHardFilter(uint layer, vec2 uv,
+    float referenceDepth, vec2 depthGradient, float correctionPerTexel) {
+    return iridiumDirectionalShadowSmoothFilter(layer, uv,
+        IRIDIUM_SHADOW_HARD_FILTER_SCALE, referenceDepth, depthGradient,
+        correctionPerTexel);
+}
+
+// Raw-depth blocker search: x is the average blocker depth, y the blocker count.
+vec2 iridiumDirectionalShadowBlockerSearch(uint layer, vec2 uv,
+    float searchRadius, uint sampleCount, float rotation,
+    float referenceDepth, vec2 depthGradient, float correctionPerTexel) {
+    vec2 texel = 1.0 / vec2(textureSize(iridiumDirectionalShadowMap, 0).xy);
+    float blockerDepth = 0.0;
+    uint blockerCount = 0u;
+    for (uint sampleIndex = 0u; sampleIndex < 32u; ++sampleIndex) {
+        if (sampleIndex >= sampleCount) break;
+        vec2 disk = iridiumShadowDiskSample(sampleIndex, sampleCount,
+            rotation) * searchRadius;
+        vec2 sampleUv = clamp(uv + disk * texel, vec2(0.0), vec2(1.0));
+        float storedDepth = texture(iridiumDirectionalShadowMap,
+            vec3(sampleUv, float(layer))).r;
+        if (storedDepth < iridiumShadowReceiverPlaneReferenceAt(
+                referenceDepth, depthGradient, sampleUv - uv,
+                correctionPerTexel, length(disk))) {
+            blockerDepth += storedDepth;
+            ++blockerCount;
+        }
+    }
+    return vec2(blockerCount == 0u ? 0.0 : blockerDepth / float(blockerCount),
+        float(blockerCount));
+}
+
+float iridiumDirectionalShadowDiskFilter(uint layer, vec2 uv,
+    float penumbraRadius, uint sampleCount, float rotation,
+    float referenceDepth, vec2 depthGradient, float correctionPerTexel) {
+    vec2 texel = 1.0 / vec2(textureSize(iridiumDirectionalShadowMap, 0).xy);
+    float visibility = 0.0;
+    for (uint sampleIndex = 0u; sampleIndex < 64u; ++sampleIndex) {
+        if (sampleIndex >= sampleCount) break;
+        vec2 offset = iridiumShadowDiskSample(sampleIndex, sampleCount,
+            rotation) * penumbraRadius * texel;
+        visibility += iridiumDirectionalShadowBilinearCompare(layer,
+            clamp(uv + offset, vec2(0.0), vec2(1.0)), uv, referenceDepth,
+            depthGradient, correctionPerTexel);
+    }
+    return visibility / float(sampleCount);
 }
 
 uint iridiumDirectionalShadowOwner(uint lightSlot) {
@@ -133,8 +221,6 @@ float iridiumSampleDirectionalShadowCascade(uint shadowIndex, uint cascade,
         iridiumShadowBiasParameters.z * mix(1.0, 2.0, 1.0 - noL);
     float receiverBias = receiverWorldBias / max(depthSpan, 0.000001);
     float referenceDepth = coordinate.z - receiverBias;
-    vec2 texel = 1.0 / vec2(textureSize(
-        iridiumDirectionalShadowMap, 0).xy);
     uvec4 filterMetadata = iridiumShadowFilterMetadata[shadowIndex];
     vec4 filterParameters = iridiumShadowFilterParameters[shadowIndex];
     vec4 clipDx = iridiumWorldToShadowClip[layer] *
@@ -143,7 +229,8 @@ float iridiumSampleDirectionalShadowCascade(uint shadowIndex, uint cascade,
         vec4(receiver.worldPositionDy, 0.0);
     vec2 depthGradient = iridiumShadowReceiverPlaneGradient(
         clipDx.xy * 0.5, clipDy.xy * 0.5, clipDx.z, clipDy.z);
-    float maximumPlaneCorrection = filterParameters.z * texelWorldSize /
+    // The configured plane clamp, in depth per shadow texel of tap distance.
+    float correctionPerTexel = filterParameters.z * texelWorldSize /
         max(depthSpan, 0.000001);
     if (filterMetadata.z != 0u && filterMetadata.x != 0u &&
         filterParameters.x > 0.0) {
@@ -151,52 +238,37 @@ float iridiumSampleDirectionalShadowCascade(uint shadowIndex, uint cascade,
         float searchRadius = clamp(filterParameters.x * coordinate.z *
             depthSpan / max(texelWorldSize, 0.000001), 0.0, maximumRadius);
         float rotation = iridiumShadowRotation(gl_FragCoord.xy);
-        float blockerDepth = 0.0;
-        uint blockerCount = 0u;
-        for (uint sampleIndex = 0u; sampleIndex < 32u; ++sampleIndex) {
-            if (sampleIndex >= filterMetadata.x) break;
-            vec2 offset = iridiumShadowDiskSample(sampleIndex,
-                filterMetadata.x, rotation) * searchRadius * texel;
-            vec2 sampleUv = clamp(uv + offset, vec2(0.0), vec2(1.0));
-            float storedDepth = texture(iridiumDirectionalShadowMap,
-                vec3(sampleUv, float(layer))).r;
-            float sampleReference = iridiumShadowReceiverPlaneReference(
-                referenceDepth, depthGradient, sampleUv - uv,
-                maximumPlaneCorrection);
-            if (storedDepth < sampleReference) {
-                blockerDepth += storedDepth;
-                ++blockerCount;
-            }
-        }
-        if (blockerCount == 0u) return 1.0;
-        blockerDepth /= float(blockerCount);
-        float penumbraRadius = clamp((referenceDepth - blockerDepth) *
+        vec2 blockers = iridiumDirectionalShadowBlockerSearch(layer, uv,
+            searchRadius, filterMetadata.x, rotation, referenceDepth,
+            depthGradient, correctionPerTexel);
+        if (blockers.y == 0.0) return 1.0;
+        float penumbraRadius = clamp((referenceDepth - blockers.x) *
             depthSpan * filterParameters.x /
             max(texelWorldSize, 0.000001), 0.0, maximumRadius);
-        if (penumbraRadius <= 1.0)
-            return iridiumDirectionalShadowHardFilter(layer, uv, texel,
-                referenceDepth, depthGradient, maximumPlaneCorrection);
-        float visibility = 0.0;
-        uint filterSamples = max(filterMetadata.y, 1u);
-        for (uint sampleIndex = 0u; sampleIndex < 64u; ++sampleIndex) {
-            if (sampleIndex >= filterSamples) break;
-            vec2 offset = iridiumShadowDiskSample(sampleIndex,
-                filterSamples, rotation) * penumbraRadius * texel;
-            visibility += iridiumDirectionalShadowBilinearCompare(layer,
-                clamp(uv + offset, vec2(0.0), vec2(1.0)),
-                uv, referenceDepth, depthGradient,
-                maximumPlaneCorrection);
-        }
-        return visibility / float(filterSamples);
+        if (penumbraRadius >= IRIDIUM_SHADOW_SMOOTH_LIMIT)
+            return iridiumDirectionalShadowDiskFilter(layer, uv,
+                penumbraRadius, max(filterMetadata.y, 1u), rotation,
+                referenceDepth, depthGradient, correctionPerTexel);
+        float smoothVisibility = iridiumDirectionalShadowSmoothFilter(layer,
+            uv, iridiumShadowSmoothFilterScale(penumbraRadius),
+            referenceDepth, depthGradient, correctionPerTexel);
+        if (penumbraRadius <= IRIDIUM_SHADOW_SMOOTH_BLEND_START)
+            return smoothVisibility;
+        // Both filters have the same spread here, so the hand-off is not seen.
+        return mix(smoothVisibility, iridiumDirectionalShadowDiskFilter(layer,
+            uv, penumbraRadius, max(filterMetadata.y, 1u), rotation,
+            referenceDepth, depthGradient, correctionPerTexel),
+            smoothstep(IRIDIUM_SHADOW_SMOOTH_BLEND_START,
+                IRIDIUM_SHADOW_SMOOTH_LIMIT, penumbraRadius));
     }
 
-    return iridiumDirectionalShadowHardFilter(layer, uv, texel,
-        referenceDepth, depthGradient, maximumPlaneCorrection);
+    return iridiumDirectionalShadowHardFilter(layer, uv, referenceDepth,
+        depthGradient, correctionPerTexel);
 }
 
 // Diagnostic only (debug views 25 and 26). Repeats the primary cascade's
-// receiver setup and blocker search from iridiumSampleDirectionalShadowCascade
-// without the filter, so the production path is untouched. Keep the two in step.
+// receiver setup from iridiumSampleDirectionalShadowCascade (keep the two in
+// step) and runs the shared blocker search, without the filter.
 vec3 iridiumShadowDiagnosticBand(float value) {
     // <=1 blue, <=2 cyan, <=4 green, <=8 yellow, <=16 orange, <=32 red,
     // above that magenta.
@@ -254,7 +326,6 @@ vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
         iridiumShadowBiasParameters.z * mix(1.0, 2.0, 1.0 - noL);
     float referenceDepth = coordinate.z -
         receiverWorldBias / max(depthSpan, 0.000001);
-    vec2 texel = 1.0 / size;
     uvec4 filterMetadata = iridiumShadowFilterMetadata[shadowIndex];
     vec4 filterParameters = iridiumShadowFilterParameters[shadowIndex];
     if (filterMetadata.z == 0u || filterMetadata.x == 0u ||
@@ -266,31 +337,16 @@ vec3 iridiumDirectionalShadowDiagnostic(uint debugView, uint lightSlot,
         vec4(receiver.worldPositionDy, 0.0);
     vec2 depthGradient = iridiumShadowReceiverPlaneGradient(
         clipDx.xy * 0.5, clipDy.xy * 0.5, clipDx.z, clipDy.z);
-    float maximumPlaneCorrection = filterParameters.z * texelWorldSize /
+    float correctionPerTexel = filterParameters.z * texelWorldSize /
         max(depthSpan, 0.000001);
     float maximumRadius = filterParameters.y;
     float searchRadius = clamp(filterParameters.x * coordinate.z *
         depthSpan / max(texelWorldSize, 0.000001), 0.0, maximumRadius);
-    float rotation = iridiumShadowRotation(gl_FragCoord.xy);
-    float blockerDepth = 0.0;
-    uint blockerCount = 0u;
-    for (uint sampleIndex = 0u; sampleIndex < 32u; ++sampleIndex) {
-        if (sampleIndex >= filterMetadata.x) break;
-        vec2 offset = iridiumShadowDiskSample(sampleIndex,
-            filterMetadata.x, rotation) * searchRadius * texel;
-        vec2 sampleUv = clamp(uv + offset, vec2(0.0), vec2(1.0));
-        float storedDepth = texture(iridiumDirectionalShadowMap,
-            vec3(sampleUv, float(layer))).r;
-        if (storedDepth < iridiumShadowReceiverPlaneReference(
-                referenceDepth, depthGradient, sampleUv - uv,
-                maximumPlaneCorrection)) {
-            blockerDepth += storedDepth;
-            ++blockerCount;
-        }
-    }
-    if (blockerCount == 0u) return vec3(0.04); // search found no blocker
-    blockerDepth /= float(blockerCount);
-    float penumbraRadius = max((referenceDepth - blockerDepth) * depthSpan *
+    vec2 blockers = iridiumDirectionalShadowBlockerSearch(layer, uv,
+        searchRadius, filterMetadata.x, iridiumShadowRotation(gl_FragCoord.xy),
+        referenceDepth, depthGradient, correctionPerTexel);
+    if (blockers.y == 0.0) return vec3(0.04); // search found no blocker
+    float penumbraRadius = max((referenceDepth - blockers.x) * depthSpan *
         filterParameters.x / max(texelWorldSize, 0.000001), 0.0);
     // White where the physical penumbra is cut by the maximum radius.
     if (penumbraRadius >= maximumRadius) return vec3(1.0);
