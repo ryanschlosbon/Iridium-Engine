@@ -1,0 +1,411 @@
+#include "editor/panels/windows/AssetImportSettingsEditor.h"
+#include "editor/panels/windows/AssetSettingsControls.h"
+#include "editor/panels/windows/SpecularAntialiasingEditor.h"
+#include "editor/panels/windows/TransparencyPolicyEditor.h"
+#include "editor/MaterialParameterEditor.h"
+
+#include "assets/environment/EnvironmentConvolution.h"
+#include "assets/environment/EnvironmentProduct.h"
+#include "assets/thumbnail/AssetThumbnailService.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <iterator>
+#include <span>
+#include <string>
+
+#include <imgui.h>
+
+namespace AssetImportSettingsEditor {
+
+    namespace {
+
+        using AssetSettingsControls::itemTooltip;
+        using AssetSettingsControls::jsonBoolControl;
+        using AssetSettingsControls::jsonStringControl;
+
+        uint32_t fullMipCount(uint32_t size) noexcept {
+            uint32_t result = 0;
+            do {
+                ++result;
+                size = (std::max)(size >> 1u, 1u);
+            } while (size != 1u);
+            return result;
+        }
+
+        uint64_t estimatedEnvironmentBytes(const nlohmann::json& settings) {
+            const uint32_t radiance = settings.value("radiance_size", 1024u);
+            const uint32_t irradiance = settings.value("irradiance_size", 32u);
+            const uint32_t prefiltered = settings.value("prefiltered_size", 1024u);
+            const uint32_t brdf = settings.value("brdf_lut_size", 256u);
+            using Iridium::EnvironmentImageProductDesc;
+            using Iridium::TextureFormat;
+            return Iridium::environmentProductByteSize({ radiance, radiance,
+                       fullMipCount(radiance), 6, TextureFormat::RGBA16_SFloat }) +
+                Iridium::environmentProductByteSize({ irradiance, irradiance,
+                    1, 6, TextureFormat::RGBA16_SFloat }) +
+                Iridium::environmentProductByteSize({ prefiltered, prefiltered,
+                    fullMipCount(prefiltered), 6, TextureFormat::RGBA16_SFloat }) +
+                Iridium::environmentProductByteSize({ brdf, brdf,
+                    1, 1, TextureFormat::RG16_SFloat });
+        }
+
+        struct EnvironmentQualityRecipe {
+            uint32_t radiance = 1024;
+            uint32_t prefiltered = 1024;
+            uint32_t samples = 1024;
+        };
+
+        constexpr std::array kEnvironmentQualityRecipes{
+            EnvironmentQualityRecipe{ 512, 256, 128 },
+            EnvironmentQualityRecipe{ 1024, 512, 512 },
+            EnvironmentQualityRecipe{ 1024, 1024, 1024 },
+            EnvironmentQualityRecipe{ 2048, 2048, 4096 },
+        };
+
+        int environmentQualityIndex(const nlohmann::json& settings) {
+            for (size_t index = 0; index < kEnvironmentQualityRecipes.size(); ++index) {
+                const EnvironmentQualityRecipe recipe =
+                    kEnvironmentQualityRecipes[index];
+                if (settings.value("radiance_size", 1024u) == recipe.radiance &&
+                    settings.value("prefiltered_size", 1024u) == recipe.prefiltered &&
+                    settings.value("prefiltered_samples", 1024u) == recipe.samples &&
+                    settings.value("brdf_samples", 1024u) == recipe.samples)
+                    return static_cast<int>(index);
+            }
+            return static_cast<int>(kEnvironmentQualityRecipes.size());
+        }
+
+        void applyEnvironmentQuality(nlohmann::json& settings, size_t index) {
+            const EnvironmentQualityRecipe recipe =
+                kEnvironmentQualityRecipes.at(index);
+            settings["radiance_size"] = recipe.radiance;
+            settings["irradiance_size"] = 32u;
+            settings["prefiltered_size"] = recipe.prefiltered;
+            settings["brdf_lut_size"] = 256u;
+            settings["prefiltered_samples"] = recipe.samples;
+            settings["brdf_samples"] = recipe.samples;
+        }
+
+        bool powerOfTwoSetting(const char* label, nlohmann::json& settings,
+            const char* key, std::span<const int> choices, int fallback) {
+            const int value = settings.value(key, fallback);
+            int selected = 0;
+            for (size_t index = 0; index < choices.size(); ++index)
+                if (choices[index] == value) selected = static_cast<int>(index);
+            std::array<const char*, 8> labels{};
+            std::array<std::string, 8> storage{};
+            if (choices.size() > labels.size()) return false;
+            for (size_t index = 0; index < choices.size(); ++index) {
+                storage[index] = std::to_string(choices[index]);
+                labels[index] = storage[index].c_str();
+            }
+            if (!ImGui::Combo(label, &selected, labels.data(),
+                    static_cast<int>(choices.size()))) return false;
+            settings[key] = choices[static_cast<size_t>(selected)];
+            return true;
+        }
+
+        bool drawModelSettings(nlohmann::json& settings,
+            const Iridium::AssetCatalogRecord& record,
+            const Iridium::AssetThumbnailSourceDetail& detail,
+            const Iridium::CompiledTransparencyPolicy* cookedTransparencyPolicy) {
+            bool changed = false;
+            if (record.assetType == "iridium.material") {
+                ImGui::BeginDisabled(record.importerVersion < 8);
+                if (record.importerVersion < 8)
+                    ImGui::TextWrapped("Material authoring requires importer 8. This asset uses the frozen legacy importer.");
+                const auto source = detail.materialSourceValues.find(record.guid);
+                if (source != detail.materialSourceValues.end())
+                    changed |= Iridium::drawMaterialParameterEditor(settings,
+                        record.guid.toString(), source->second);
+                else ImGui::TextDisabled("Preparing source material parameters...");
+                ImGui::EndDisabled();
+            }
+            if (!record.parentGuid) {
+                changed |= jsonBoolControl(
+                    "Generate missing tangents",
+                    settings,
+                    "generate_missing_tangents",
+                    true);
+                changed |= jsonBoolControl(
+                    "Recalculate normals",
+                    settings,
+                    "recalculate_normals",
+                    false);
+                changed |= jsonBoolControl(
+                    "Recalculate tangents",
+                    settings,
+                    "recalculate_tangents",
+                    false);
+                changed |= jsonBoolControl(
+                    "Reverse winding",
+                    settings,
+                    "reverse_winding",
+                    false);
+                ImGui::TextDisabled(
+                    "glTF winding is converted automatically. Reverse winding is a repair override for malformed exports.");
+                float importScale =
+                    settings.value(
+                        "import_scale", 1.0f);
+                if (ImGui::DragFloat(
+                        "Import scale",
+                        &importScale,
+                        0.01f,
+                        1.0e-6f,
+                        1.0e6f,
+                        "%.6g",
+                        ImGuiSliderFlags_Logarithmic |
+                        ImGuiSliderFlags_AlwaysClamp)) {
+                    settings[
+                        "import_scale"] =
+                            importScale;
+                    changed = true;
+                }
+                ImGui::TextDisabled(
+                    "Uniformly bakes source units into render, bounds, and RT geometry.");
+                ImGui::TextUnformatted("Transparency renderer");
+                ImGui::SameLine();
+                ImGui::TextDisabled("Classified hybrid (production)");
+                itemTooltip(
+                    "Classified hybrid uses Alpha Clip, Sorted Surface, Thin Glass, Layered Glass, and Weighted OIT according to each stable material/primitive policy. Runtime architecture is no longer an artist import setting.");
+                if (settings.value("transparency_execution_mode",
+                        std::string("classified")) == "legacy_two_bucket") {
+                    ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
+                        "Historical legacy metadata is ignored by production runtime.");
+                }
+                bool required = true;
+                ImGui::BeginDisabled();
+                ImGui::Checkbox(
+                    "Bake node transforms",
+                    &required);
+                ImGui::Checkbox(
+                    "Preserve ray-tracing geometry",
+                    &required);
+                ImGui::EndDisabled();
+                ImGui::TextDisabled(
+                    "The disabled settings are required by the M3 geometry contract.");
+            }
+            if (TransparencyPolicyEditor::isTarget(record.assetType)) {
+                ImGui::TextWrapped(record.assetType == "iridium.material"
+                    ? "Material transport defaults are inherited by primitives unless a primitive has its own policy override."
+                    : "Primitive transport override: topology and layer budget apply to this geometry. Edit its material for color, metallic, roughness or transmission.");
+                changed |= TransparencyPolicyEditor::draw(
+                    settings, record,
+                    cookedTransparencyPolicy);
+            }
+            else {
+                ImGui::SeparatorText("Transparency policy");
+                ImGui::TextWrapped(
+                    "Select a material or model-primitive subasset to edit its stable transparency class and Layered Glass budget.");
+                ImGui::TextDisabled(
+                    "Material policies are inherited by primitives; primitive policies are precise overrides.");
+            }
+            changed |= SpecularAntialiasingEditor::draw(settings, &record);
+            return changed;
+        }
+
+        bool drawTextureSettings(nlohmann::json& settings) {
+            bool changed = false;
+            static constexpr const char*
+                semanticLabels[] = {
+                    "Color", "Normal", "Scalar",
+                    "HDR color", "Data",
+                };
+            static constexpr const char*
+                semanticValues[] = {
+                    "color", "normal", "scalar",
+                    "hdr_color", "data",
+                };
+            static constexpr const char*
+                qualityLabels[] = {
+                    "Iteration", "Production",
+                };
+            static constexpr const char*
+                qualityValues[] = {
+                    "iteration", "production",
+                };
+            static constexpr const char*
+                mipLabels[] = {
+                    "Full chain",
+                    "Preserve source", "None",
+                };
+            static constexpr const char*
+                mipValues[] = {
+                    "full_chain",
+                    "preserve_source", "none",
+                };
+            static constexpr const char*
+                alphaLabels[] = {
+                    "Opaque", "Straight",
+                    "Coverage preserving",
+                };
+            static constexpr const char*
+                alphaValues[] = {
+                    "opaque", "straight",
+                    "coverage",
+                };
+            static constexpr const char*
+                colorLabels[] = {
+                    "sRGB", "Linear",
+                };
+            static constexpr const char*
+                colorValues[] = {
+                    "srgb", "linear",
+                };
+            changed |= jsonStringControl(
+                "Semantic", settings,
+                "semantic", semanticLabels,
+                semanticValues);
+            changed |= jsonStringControl(
+                "Compression", settings,
+                "quality", qualityLabels,
+                qualityValues);
+            changed |= jsonStringControl(
+                "Mip policy", settings,
+                "mip_policy", mipLabels,
+                mipValues);
+            changed |= jsonStringControl(
+                "Alpha", settings,
+                "alpha_mode", alphaLabels,
+                alphaValues);
+            changed |= jsonStringControl(
+                "Texture view", settings,
+                "view_color_space",
+                colorLabels, colorValues);
+            changed |= jsonBoolControl(
+                "Flip normal green",
+                settings,
+                "flip_green", false);
+            changed |= jsonBoolControl(
+                "Reconstruct normal Z",
+                settings,
+                "reconstruct_normal_z",
+                true);
+            float threshold =
+                settings.value(
+                    "alpha_coverage_threshold",
+                    0.5f);
+            if (ImGui::SliderFloat(
+                    "Coverage threshold",
+                    &threshold, 0.01f, 0.99f,
+                    "%.2f")) {
+                settings[
+                    "alpha_coverage_threshold"] =
+                        threshold;
+                changed = true;
+            }
+            return changed;
+        }
+
+        bool drawEnvironmentSettings(nlohmann::json& settings) {
+            bool changed = false;
+            static constexpr const char* qualityLabels[]{
+                "Iteration", "High", "Ultra", "Cinematic", "Custom",
+            };
+            int quality = environmentQualityIndex(settings);
+            if (ImGui::Combo("Reflection quality", &quality, qualityLabels,
+                    static_cast<int>(std::size(qualityLabels)))) {
+                if (quality >= 0 && quality <
+                    static_cast<int>(kEnvironmentQualityRecipes.size()))
+                    applyEnvironmentQuality(settings,
+                        static_cast<size_t>(quality));
+                changed = true;
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Controls the cooked sky and GGX reflection product. "
+                    "Ultra is the high-end project default; Cinematic is intended "
+                    "for a small number of hero environments.");
+            }
+
+            static constexpr std::array skySizes{ 256, 512, 1024, 2048, 4096 };
+            static constexpr std::array reflectionSizes{ 128, 256, 512, 1024, 2048 };
+            static constexpr std::array sampleCounts{
+                64, 128, 256, 512, 1024, 2048, 4096, 8192,
+            };
+            if (ImGui::CollapsingHeader("Custom quality settings")) {
+                changed |= powerOfTwoSetting("Sky resolution", settings,
+                    "radiance_size", skySizes, 1024);
+                changed |= powerOfTwoSetting("Reflection resolution", settings,
+                    "prefiltered_size", reflectionSizes, 1024);
+                changed |= powerOfTwoSetting("GGX filter samples", settings,
+                    "prefiltered_samples", sampleCounts, 1024);
+                changed |= powerOfTwoSetting("BRDF integration samples", settings,
+                    "brdf_samples", sampleCounts, 1024);
+                ImGui::TextDisabled("Changing any value makes this a Custom recipe.");
+            }
+            if (settings.value("prefiltered_size", 1024u) < 1024u) {
+                if (ImGui::Button("Upgrade to Ultra")) {
+                    applyEnvironmentQuality(settings, 2u);
+                    changed = true;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Stages the 1024-face high-end recipe. Apply and "
+                        "reimport below to replace the current cooked product.");
+            }
+            const double mebibytes = static_cast<double>(
+                estimatedEnvironmentBytes(settings)) / (1024.0 * 1024.0);
+            ImGui::Text("Estimated resident memory: %.1f MiB", mebibytes);
+            ImGui::TextDisabled("Smooth materials use the full reflection resolution; "
+                "rough materials automatically use filtered lower mips.");
+            if (mebibytes > 640.0)
+                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f),
+                    "Exceeds the editor's 640 MiB per-environment publication limit.");
+            else if (mebibytes > 256.0)
+                ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
+                    "Hero setting: hot replacement temporarily needs both products.");
+            return changed;
+        }
+
+        bool drawFixtureTextSettings(nlohmann::json& settings) {
+            bool changed = false;
+            static constexpr const char*
+                transformLabels[] = {
+                    "Identity", "Uppercase",
+                };
+            static constexpr const char*
+                transformValues[] = {
+                    "identity", "uppercase",
+                };
+            changed |= jsonStringControl(
+                "Transform", settings,
+                "transform",
+                transformLabels,
+                transformValues);
+            int repeat = settings.value(
+                "repeat", 1);
+            if (ImGui::SliderInt(
+                    "Repeat", &repeat, 1, 16)) {
+                settings["repeat"] =
+                    repeat;
+                changed = true;
+            }
+            return changed;
+        }
+
+    } // namespace
+
+    bool draw(nlohmann::json& settings,
+        const Iridium::AssetCatalogRecord& record,
+        const Iridium::AssetThumbnailSourceDetail& detail,
+        const Iridium::CompiledTransparencyPolicy* cookedTransparencyPolicy) {
+        if (record.parentGuid) {
+            ImGui::TextDisabled(
+                "Edits are stored on the source asset under this stable subasset GUID.");
+        }
+        if (record.importerId == "iridium.gltf-model")
+            return drawModelSettings(settings, record, detail,
+                cookedTransparencyPolicy);
+        if (record.importerId == "iridium.texture.directxtex")
+            return drawTextureSettings(settings);
+        if (record.importerId == "iridium.environment.hdri")
+            return drawEnvironmentSettings(settings);
+        if (record.importerId == "iridium.fixture-text")
+            return drawFixtureTextSettings(settings);
+        ImGui::TextDisabled(
+            "This importer has no editable settings UI.");
+        return false;
+    }
+
+} // namespace AssetImportSettingsEditor

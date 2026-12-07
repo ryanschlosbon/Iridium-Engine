@@ -1,15 +1,15 @@
 #include "editor/panels/windows/AssetBrowserPanel.h"
 #include "editor/panels/windows/AssetActivityStatusBar.h"
-#include "editor/panels/windows/SpecularAntialiasingEditor.h"
-#include "editor/TransparencyAuthoringPresentation.h"
-#include "editor/MaterialParameterEditor.h"
+#include "editor/panels/windows/AssetDetailsView.h"
+#include "editor/panels/windows/AssetFolderOrder.h"
+#include "editor/panels/windows/AssetImportSettingsEditor.h"
+#include "editor/panels/windows/AssetSettingsControls.h"
+#include "editor/panels/windows/TransparencyPolicyEditor.h"
 #include "material/TransparencyDiagnostics.h"
 
 #include "assets/AssetCatalogService.h"
 #include "core/ProjectAssetRoots.h"
 #include "assets/AssetManager.h"
-#include "assets/environment/EnvironmentConvolution.h"
-#include "assets/environment/EnvironmentProduct.h"
 #include "assets/model/AssetModelPreparationService.h"
 #include "assets/runtime/AssetRuntimeService.h"
 #include "assets/thumbnail/AssetThumbnailService.h"
@@ -41,468 +41,7 @@ namespace {
             148.0f, 192.0f,
         };
 
-    const Iridium::AssetBrowserFolder*
-        findFolder(
-            std::span<const
-                Iridium::AssetBrowserFolder> folders,
-            std::string_view path) {
-        for (const Iridium::AssetBrowserFolder&
-                folder : folders) {
-            if (folder.path == path) {
-                return &folder;
-            }
-            if (const auto* nested =
-                    findFolder(
-                        folder.children, path)) {
-                return nested;
-            }
-        }
-        return nullptr;
-    }
-
-    // Folder-order keys: the parent path for the project root (the original
-    // file format), "<root>:<parent>" for other roots.
-    std::string folderOrderKey(std::string_view root, std::string_view parent) {
-        if (root.empty() || root == Iridium::kProjectAssetRootId) {
-            return std::string(parent);
-        }
-        return std::string(root) + ":" + std::string(parent);
-    }
-
-    void applyFolderOrder(
-        std::vector<Iridium::AssetBrowserFolder>& folders,
-        const std::map<std::string, std::vector<std::string>>& order,
-        std::string_view root,
-        std::string_view parent = {}) {
-        const auto found = order.find(folderOrderKey(root, parent));
-        if (found != order.end()) {
-            const auto rank = [&found](std::string_view path) {
-                const auto position = std::ranges::find(found->second, path);
-                return position == found->second.end()
-                    ? found->second.size()
-                    : static_cast<size_t>(std::distance(
-                        found->second.begin(), position));
-            };
-            std::ranges::stable_sort(folders,
-                [&rank](const Iridium::AssetBrowserFolder& lhs,
-                    const Iridium::AssetBrowserFolder& rhs) {
-                    const size_t lhsRank = rank(lhs.path);
-                    const size_t rhsRank = rank(rhs.path);
-                    return lhsRank != rhsRank ? lhsRank < rhsRank
-                        : lhs.name < rhs.name;
-                });
-        }
-        for (auto& folder : folders) {
-            applyFolderOrder(folder.children, order, root, folder.path);
-        }
-    }
-
-    const char* runtimeStateName(
-        Iridium::RuntimeAssetState state) noexcept {
-        using Iridium::RuntimeAssetState;
-        switch (state) {
-        case RuntimeAssetState::Missing: return "Missing";
-        case RuntimeAssetState::Queued: return "Queued";
-        case RuntimeAssetState::Ready: return "Ready";
-        case RuntimeAssetState::ReadyWithError: return "Ready with error";
-        case RuntimeAssetState::Failed: return "Failed";
-        case RuntimeAssetState::Evicted: return "Evicted";
-        }
-        return "Unknown";
-    }
-
-    const char* dependencyTypeName(
-        Iridium::AssetDependencyType type) noexcept {
-        using Iridium::AssetDependencyType;
-        switch (type) {
-        case AssetDependencyType::SourceFile:
-            return "Source";
-        case AssetDependencyType::Asset:
-            return "Asset";
-        case AssetDependencyType::Tool:
-            return "Tool";
-        case AssetDependencyType::OptionalAsset:
-            return "Optional asset";
-        }
-        return "Unknown";
-    }
-
-    bool jsonBoolControl(
-        const char* label,
-        nlohmann::json& settings,
-        const char* key,
-        bool fallback) {
-        bool value =
-            settings.value(key, fallback);
-        if (!ImGui::Checkbox(label, &value)) {
-            return false;
-        }
-        settings[key] = value;
-        return true;
-    }
-
-    bool jsonStringControl(
-        const char* label,
-        nlohmann::json& settings,
-        const char* key,
-        std::span<const char* const> labels,
-        std::span<const char* const> values,
-        size_t fallbackIndex = 0) {
-        const std::string current =
-            settings.value(
-                key,
-                std::string(
-                    values[fallbackIndex]));
-        int selected =
-            static_cast<int>(fallbackIndex);
-        for (size_t index = 0;
-            index < values.size(); ++index) {
-            if (current == values[index]) {
-                selected =
-                    static_cast<int>(index);
-                break;
-            }
-        }
-        if (!ImGui::Combo(label, &selected,
-                labels.data(),
-                static_cast<int>(
-                    labels.size()))) {
-            return false;
-        }
-        settings[key] = values[
-            static_cast<size_t>(selected)];
-        return true;
-    }
-
-    void itemTooltip(const char* text) {
-        if (!ImGui::IsItemHovered()) return;
-        ImGui::BeginTooltip();
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
-        ImGui::TextUnformatted(text);
-        ImGui::PopTextWrapPos();
-        ImGui::EndTooltip();
-    }
-
-    bool transparencyPolicyTarget(std::string_view assetType) noexcept {
-        return assetType == "iridium.material" ||
-            assetType == "iridium.model-primitive";
-    }
-
-    struct TransparencyLayerBudgetPresentation {
-        const char* label;
-        const char* value;
-        const char* guidance;
-        const char* tooltip;
-        uint32_t interfaceCount;
-        bool runtimeAvailable;
-    };
-
-    constexpr std::array kTransparencyLayerBudgets{
-        TransparencyLayerBudgetPresentation{
-            "Ordinary - 2 interfaces (one shell)",
-            "ordinary2",
-            "Use for normal closed glass: windows, lenses, bottles, and body panels with one entry and one exit.",
-            "Default production tier. Stores one closed shell (entry + exit), has the lowest layered-glass cost, and is the right choice unless diagnostics show more interfaces are needed.",
-            2u,
-            true,
-        },
-        TransparencyLayerBudgetPresentation{
-            "Hero - 4 interfaces (nested glass)",
-            "hero4",
-            "Use for important assets with two nested shells, such as a thick windshield assembly or glass inside glass.",
-            "Hero tier. Stores up to two closed shells and has roughly twice Ordinary2 peel storage. Its nested capture, local composition, and scene resolve are active; use it only where Ordinary2 visibly loses an interface.",
-            4u,
-            true,
-        },
-        TransparencyLayerBudgetPresentation{
-            "Cinematic - 8 interfaces (explicit)",
-            "cinematic8",
-            "Reserve for complex close-up glass where four interfaces demonstrably overflow and the shot justifies the cost.",
-            "Cinematic tier. Stores up to four closed shells and can cost roughly four times Ordinary2 peel storage. Its bounded capture, local composition, and scene resolve are active, but it is never selected automatically; use it only after a Hero4 overflow is measured.",
-            8u,
-            true,
-        },
-    };
-
-    size_t transparencyLayerBudgetIndex(
-        const nlohmann::json& policy) noexcept {
-        const std::string quality = policy.value(
-            "quality", std::string("ordinary2"));
-        for (size_t index = 0;
-            index < kTransparencyLayerBudgets.size(); ++index) {
-            if (quality == kTransparencyLayerBudgets[index].value)
-                return index;
-        }
-        return 0u;
-    }
-
-    bool drawTransparencyPolicyEditor(
-        nlohmann::json& settings,
-        const Iridium::AssetCatalogRecord& target,
-        const Iridium::CompiledTransparencyPolicy*
-            cookedPolicy) {
-        if (!settings.contains("transparency_policies") ||
-            !settings["transparency_policies"].is_object()) {
-            settings["transparency_policies"] = nlohmann::json::object();
-        }
-        nlohmann::json& policies = settings["transparency_policies"];
-        const std::string targetGuid = target.guid.toString();
-        bool overrideEnabled = policies.contains(targetGuid) &&
-            policies[targetGuid].is_object();
-        const Iridium::TransparencyAuthoringPresentation presentation =
-            Iridium::describeTransparencyAuthoring(
-                target.assetType == "iridium.model-primitive",
-                cookedPolicy, overrideEnabled);
-        bool changed = false;
-
-        ImGui::SeparatorText("Transparency policy");
-        ImGui::TextWrapped("Target: %s", target.displayName.c_str());
-        ImGui::TextWrapped("Source locator: %s", target.sourceKey.c_str());
-        ImGui::TextDisabled("%s policy | stable GUID %s",
-            target.assetType == "iridium.model-primitive"
-                ? "Primitive override" : "Material",
-            targetGuid.c_str());
-        if (target.assetType == "iridium.model-primitive") {
-            ImGui::TextDisabled(
-                "Primitive policy takes precedence over its material policy.");
-            ImGui::TextWrapped(
-                "Primitive locators identify geometry, not optical material. "
-                "A Thin Glass override changes routing but cannot create missing "
-                "transmission or repair metallic source values.");
-        }
-        else {
-            ImGui::TextDisabled(
-                "Material policy applies to its primitives unless a primitive override exists.");
-        }
-
-        if (presentation.cookedOpaquePrimitive) {
-            ImGui::TextDisabled(
-                "Cooked result: Opaque (transparency options collapsed).");
-            ImGui::TextDisabled(
-                "This primitive has no detected transparent material behavior.");
-        }
-
-        const char* overrideLabel = presentation.cookedOpaquePrimitive
-            ? "Override opaque primitive transparency"
-            : "Override inherited transparency policy";
-        if (ImGui::Checkbox(overrideLabel,
-                &overrideEnabled)) {
-            if (overrideEnabled) {
-                policies[targetGuid] = {
-                    { "class", "auto" },
-                    { "priority", 0 },
-                    { "quality", "ordinary2" },
-                    { "schema_version", 1 },
-                    { "thin_sheet_thickness_m", 0.0 },
-                };
-            }
-            else {
-                policies.erase(targetGuid);
-            }
-            changed = true;
-        }
-        if (presentation.cookedOpaquePrimitive) {
-            itemTooltip(
-                "Advanced escape hatch for intentional art direction. Enabling it reveals the full policy editor, but routing alone cannot add alpha, transmission, or repair the source material.");
-            if (!overrideEnabled) return changed;
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                "Opaque override active: choose an explicit class below to force transparent routing.");
-        }
-        else {
-            itemTooltip(
-                "Leave this off for the safe inherited defaults: Auto classification, Ordinary2 layered quality, priority zero, and zero fabricated thin-sheet thickness.");
-        }
-
-        if (target.assetType == "iridium.model-primitive" && overrideEnabled) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.2f, 1.0f));
-            ImGui::TextWrapped("This primitive's transparency policy overrides its material's policy. "
-                "Disable the override above to inherit the material policy.");
-            ImGui::PopStyleColor();
-        }
-
-        nlohmann::json inheritedPolicy{
-            { "class", "auto" },
-            { "priority", 0 },
-            { "quality", "ordinary2" },
-            { "schema_version", 1 },
-            { "thin_sheet_thickness_m", 0.0 },
-        };
-        nlohmann::json& policy = overrideEnabled
-            ? policies[targetGuid] : inheritedPolicy;
-        policy["schema_version"] = 1;
-
-        static constexpr const char* classLabels[]{
-            "Auto (recommended)",
-            "Alpha Clip - binary cutout",
-            "Sorted Surface - simple blend",
-            "Thin Glass - sheet/window",
-            "Layered Glass - closed volume",
-            "Weighted OIT - dense approximate effect",
-        };
-        static constexpr const char* classValues[]{
-            "auto", "alpha_clip", "sorted_surface", "thin_glass",
-            "layered_glass", "weighted_oit",
-        };
-        ImGui::BeginDisabled(!overrideEnabled);
-        changed |= jsonStringControl("Transparency class", policy, "class",
-            classLabels, classValues);
-        itemTooltip(
-            "Auto inspects coverage, transmission, volume features, and validated mesh topology. Use explicit classes only to express intentional art direction; incompatible choices diagnose and fall back safely.");
-
-        const std::string requestedClass = policy.value(
-            "class", std::string("auto"));
-        if (requestedClass == "auto") {
-            ImGui::TextDisabled(
-                "Auto: closed volume -> Layered Glass; transmission -> Thin Glass; ordinary blend -> Sorted Surface.");
-        }
-        else if (requestedClass == "layered_glass") {
-            ImGui::TextDisabled(
-                "Requires a consistently oriented closed manifold; invalid topology falls back to Thin Glass.");
-        }
-        else if (requestedClass == "thin_glass") {
-            ImGui::TextDisabled(
-                "Thin Glass requires the linked source material to carry "
-                "transmission; this class does not synthesize an optical closure.");
-        }
-        else if (requestedClass == "weighted_oit") {
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                "Weighted OIT is approximate, non-refractive, and arrives in M6.7.");
-        }
-
-        size_t budgetIndex = transparencyLayerBudgetIndex(policy);
-        int selectedBudget = static_cast<int>(budgetIndex);
-        std::array<const char*, kTransparencyLayerBudgets.size()> budgetLabels{};
-        for (size_t index = 0; index < budgetLabels.size(); ++index)
-            budgetLabels[index] = kTransparencyLayerBudgets[index].label;
-        if (ImGui::Combo("Layer budget", &selectedBudget,
-                budgetLabels.data(), static_cast<int>(budgetLabels.size()))) {
-            budgetIndex = static_cast<size_t>(selectedBudget);
-            policy["quality"] = kTransparencyLayerBudgets[budgetIndex].value;
-            changed = true;
-        }
-        itemTooltip(kTransparencyLayerBudgets[budgetIndex].tooltip);
-        const TransparencyLayerBudgetPresentation& budget =
-            kTransparencyLayerBudgets[budgetIndex];
-        ImGui::TextWrapped("%s", budget.guidance);
-        ImGui::TextDisabled("Maximum stored interfaces: %u",
-            budget.interfaceCount);
-        if (!budget.runtimeAvailable) {
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                "This quality tier is authorable but not available in the active runtime.");
-        }
-
-        int priority = policy.value("priority", 0);
-        if (ImGui::InputInt("Layer priority", &priority)) {
-            policy["priority"] = priority;
-            changed = true;
-        }
-        itemTooltip(
-            "Higher signed priority wins when multiple layered-glass islands compete for the bounded atlas. Keep zero unless an important asset needs deterministic preference.");
-
-        float thickness = policy.value("thin_sheet_thickness_m", 0.0f);
-        if (ImGui::DragFloat("Thin-sheet thickness (m)", &thickness,
-                0.001f, 0.0f, 1.0e6f, "%.4g m",
-                ImGuiSliderFlags_Logarithmic |
-                    ImGuiSliderFlags_AlwaysClamp)) {
-            policy["thin_sheet_thickness_m"] = thickness;
-            changed = true;
-        }
-        itemTooltip(
-            "Only affects Thin Glass. Zero means an infinitesimal sheet with no fabricated absorption distance or lateral screen offset. Layered Glass measures thickness from paired geometry instead.");
-        ImGui::EndDisabled();
-
-        if (overrideEnabled) {
-            if (ImGui::Button("Reset to inherited Auto")) {
-                policies.erase(targetGuid);
-                changed = true;
-            }
-            itemTooltip(
-                "Removes this GUID override. The asset returns to Auto classification and Ordinary2 when layered glass is selected.");
-        }
-        return changed;
-    }
-
-    uint32_t fullMipCount(uint32_t size) noexcept {
-        uint32_t result = 0;
-        do {
-            ++result;
-            size = (std::max)(size >> 1u, 1u);
-        } while (size != 1u);
-        return result;
-    }
-
-    uint64_t estimatedEnvironmentBytes(const nlohmann::json& settings) {
-        const uint32_t radiance = settings.value("radiance_size", 1024u);
-        const uint32_t irradiance = settings.value("irradiance_size", 32u);
-        const uint32_t prefiltered = settings.value("prefiltered_size", 1024u);
-        const uint32_t brdf = settings.value("brdf_lut_size", 256u);
-        using Iridium::EnvironmentImageProductDesc;
-        using Iridium::TextureFormat;
-        return Iridium::environmentProductByteSize({ radiance, radiance,
-                   fullMipCount(radiance), 6, TextureFormat::RGBA16_SFloat }) +
-            Iridium::environmentProductByteSize({ irradiance, irradiance,
-                1, 6, TextureFormat::RGBA16_SFloat }) +
-            Iridium::environmentProductByteSize({ prefiltered, prefiltered,
-                fullMipCount(prefiltered), 6, TextureFormat::RGBA16_SFloat }) +
-            Iridium::environmentProductByteSize({ brdf, brdf,
-                1, 1, TextureFormat::RG16_SFloat });
-    }
-
-    struct EnvironmentQualityRecipe {
-        uint32_t radiance = 1024;
-        uint32_t prefiltered = 1024;
-        uint32_t samples = 1024;
-    };
-
-    constexpr std::array kEnvironmentQualityRecipes{
-        EnvironmentQualityRecipe{ 512, 256, 128 },
-        EnvironmentQualityRecipe{ 1024, 512, 512 },
-        EnvironmentQualityRecipe{ 1024, 1024, 1024 },
-        EnvironmentQualityRecipe{ 2048, 2048, 4096 },
-    };
-
-    int environmentQualityIndex(const nlohmann::json& settings) {
-        for (size_t index = 0; index < kEnvironmentQualityRecipes.size(); ++index) {
-            const EnvironmentQualityRecipe recipe =
-                kEnvironmentQualityRecipes[index];
-            if (settings.value("radiance_size", 1024u) == recipe.radiance &&
-                settings.value("prefiltered_size", 1024u) == recipe.prefiltered &&
-                settings.value("prefiltered_samples", 1024u) == recipe.samples &&
-                settings.value("brdf_samples", 1024u) == recipe.samples)
-                return static_cast<int>(index);
-        }
-        return static_cast<int>(kEnvironmentQualityRecipes.size());
-    }
-
-    void applyEnvironmentQuality(nlohmann::json& settings, size_t index) {
-        const EnvironmentQualityRecipe recipe =
-            kEnvironmentQualityRecipes.at(index);
-        settings["radiance_size"] = recipe.radiance;
-        settings["irradiance_size"] = 32u;
-        settings["prefiltered_size"] = recipe.prefiltered;
-        settings["brdf_lut_size"] = 256u;
-        settings["prefiltered_samples"] = recipe.samples;
-        settings["brdf_samples"] = recipe.samples;
-    }
-
-    bool powerOfTwoSetting(const char* label, nlohmann::json& settings,
-        const char* key, std::span<const int> choices, int fallback) {
-        const int value = settings.value(key, fallback);
-        int selected = 0;
-        for (size_t index = 0; index < choices.size(); ++index)
-            if (choices[index] == value) selected = static_cast<int>(index);
-        std::array<const char*, 8> labels{};
-        std::array<std::string, 8> storage{};
-        if (choices.size() > labels.size()) return false;
-        for (size_t index = 0; index < choices.size(); ++index) {
-            storage[index] = std::to_string(choices[index]);
-            labels[index] = storage[index].c_str();
-        }
-        if (!ImGui::Combo(label, &selected, labels.data(),
-                static_cast<int>(choices.size()))) return false;
-        settings[key] = choices[static_cast<size_t>(selected)];
-        return true;
-    }
+    using AssetSettingsControls::itemTooltip;
 
 } // namespace
 
@@ -639,36 +178,12 @@ void AssetBrowserPanel::requestFolderMove(
 }
 
 void AssetBrowserPanel::loadFolderOrder() {
-    folderOrder_.clear();
-    std::ifstream input(folderOrderPath_, std::ios::binary);
-    if (!input) return;
-    const nlohmann::json document = nlohmann::json::parse(input, nullptr, false);
-    if (!document.is_object() || document.value("schemaVersion", 0) != 1 ||
-        !document.contains("parents") || !document["parents"].is_object()) {
-        return;
-    }
-    for (const auto& [parent, children] : document["parents"].items()) {
-        if (!children.is_array()) continue;
-        std::vector<std::string> paths;
-        for (const auto& child : children) {
-            if (child.is_string()) paths.push_back(child.get<std::string>());
-        }
-        folderOrder_.insert_or_assign(parent, std::move(paths));
-    }
+    folderOrder_ = AssetFolderOrder::load(folderOrderPath_);
 }
 
 void AssetBrowserPanel::saveFolderOrder() {
     try {
-        std::filesystem::create_directories(folderOrderPath_.parent_path());
-        nlohmann::json document{
-            { "schemaVersion", 1 },
-            { "parents", folderOrder_ },
-        };
-        std::ofstream output(folderOrderPath_,
-            std::ios::binary | std::ios::trunc);
-        if (!output) throw std::runtime_error("Could not open folder order file");
-        output << document.dump(2) << '\n';
-        if (!output) throw std::runtime_error("Could not write folder order file");
+        AssetFolderOrder::save(folderOrderPath_, folderOrder_);
     }
     catch (const std::exception& exception) {
         actionDiagnostic_ = "Folder order could not be saved: " +
@@ -679,7 +194,7 @@ void AssetBrowserPanel::saveFolderOrder() {
 void AssetBrowserPanel::rebuildOrderedFolders() {
     for (RootSection& section : rootSections_) {
         section.orderedFolders = section.folders;
-        applyFolderOrder(section.orderedFolders, folderOrder_, section.id);
+        AssetFolderOrder::apply(section.orderedFolders, folderOrder_, section.id);
     }
 }
 
@@ -700,7 +215,7 @@ void AssetBrowserPanel::reorderFolderBefore(std::string_view root,
         return;
     }
     const auto* parentFolder = sourceParent.empty()
-        ? nullptr : findFolder(section->folders, sourceParent);
+        ? nullptr : AssetFolderOrder::find(section->folders, sourceParent);
     const auto siblings = parentFolder
         ? std::span<const Iridium::AssetBrowserFolder>(parentFolder->children)
         : std::span<const Iridium::AssetBrowserFolder>(section->folders);
@@ -714,7 +229,7 @@ void AssetBrowserPanel::reorderFolderBefore(std::string_view root,
     order.erase(source);
     const auto targetAfterErase = std::ranges::find(order, targetPath);
     order.insert(targetAfterErase, moved);
-    folderOrder_.insert_or_assign(folderOrderKey(root, sourceParent), std::move(order));
+    folderOrder_.insert_or_assign(AssetFolderOrder::key(root, sourceParent), std::move(order));
     rebuildOrderedFolders();
     saveFolderOrder();
     actionDiagnostic_ = "Custom folder order saved.";
@@ -1049,77 +564,6 @@ void AssetBrowserPanel::drawRootActions(const std::string& root) {
     }
 }
 
-void AssetBrowserPanel::drawDrawerRecord(
-    const Iridium::AssetCatalogRecord& record,
-    Iridium::AssetManager* assetManager,
-    Iridium::AssetBrowserDrawerSection section) {
-    using namespace Iridium;
-    ImGui::PushID(
-        record.guid.toString().c_str());
-    void* thumbnail = assetManager
-        ? assetManager->getEditorThumbnail(
-            record.guid)
-        : nullptr;
-    ImGui::BeginChild("model-content-card", ImVec2(132.0f, 154.0f),
-        ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
-    bool selected = false;
-    if (thumbnail) {
-        selected = ImGui::ImageButton("##content-thumbnail",
-            ImTextureRef(
-                reinterpret_cast<ImTextureID>(
-                    thumbnail)),
-            ImVec2(104.0f, 96.0f));
-    }
-    else {
-        selected = ImGui::Button(record.assetType.c_str(),
-            ImVec2(104.0f, 96.0f));
-    }
-    const std::string label =
-        record.sourceKey.empty()
-        ? record.displayName
-        : std::filesystem::path(
-            record.sourceKey)
-            .filename().string();
-    if (selected) {
-        selectItem({
-            .record = record,
-        });
-    }
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-        openInAssetViewer({.record = record});
-    ImGui::TextWrapped("%s", label.c_str());
-    ImGui::TextDisabled("%s", section ==
-            AssetBrowserDrawerSection::TransparentPrimitive
-        ? "Transparent Primitive"
-        : record.assetType == "iridium.model-primitive"
-            ? "Primitive" : "Material");
-    const AssetDragKind kind =
-        assetDragKindForType(
-            record.assetType);
-    const AssetBrowserItem item{
-        .record = record,
-    };
-    if (item.assignable() &&
-        ImGui::BeginDragDropSource()) {
-        const AssetDragPayloadBytes payload =
-            encodeAssetDragPayload({
-                .guid = record.guid,
-                .kind = kind,
-            });
-        ImGui::SetDragDropPayload(
-            kAssetBrowserDragPayloadType.data(),
-            &payload, sizeof(payload));
-        ImGui::TextUnformatted(
-            label.c_str());
-        ImGui::TextDisabled(
-            "%s",
-            record.assetType.c_str());
-        ImGui::EndDragDropSource();
-    }
-    ImGui::EndChild();
-    ImGui::PopID();
-}
-
 void AssetBrowserPanel::drawAssetDrawer(
     const Iridium::AssetBrowserItem& root,
     Iridium::AssetManager* assetManager) {
@@ -1145,53 +589,15 @@ void AssetBrowserPanel::drawAssetDrawer(
         ImGui::TextDisabled("No imported materials or model primitives.");
         return;
     }
-    if (ImGui::BeginChild("model-contents-horizontal",
-            ImVec2(0.0f, 174.0f), ImGuiChildFlags_None,
-            ImGuiWindowFlags_HorizontalScrollbar)) {
-        static constexpr std::array sections{
-            Iridium::AssetBrowserDrawerSection::Material,
-            Iridium::AssetBrowserDrawerSection::ModelPrimitive,
-            Iridium::AssetBrowserDrawerSection::TransparentPrimitive,
-        };
-        bool drewSection = false;
-        const float visibleMinX = ImGui::GetWindowPos().x;
-        const float visibleMaxX = visibleMinX + ImGui::GetWindowSize().x;
-        for (const Iridium::AssetBrowserDrawerSection section : sections) {
-            const bool sectionPresent = std::ranges::any_of(drawerCacheContents_,
-                [section](const DrawerCachedRecord& content) {
-                    return content.section == section;
-                });
-            if (!sectionPresent) continue;
-            if (drewSection) {
-                ImGui::SameLine();
-                ImGui::Dummy(ImVec2(8.0f, 0.0f));
-                ImGui::SameLine();
-            }
-            ImGui::BeginGroup();
-            ImGui::TextDisabled("%s",
-                Iridium::assetBrowserDrawerSectionLabel(section).data());
-            bool drewRecord = false;
-            for (const DrawerCachedRecord& content : drawerCacheContents_) {
-                if (content.section != section) continue;
-                if (drewRecord) ImGui::SameLine();
-                const float cardMinX = ImGui::GetCursorScreenPos().x;
-                const float cardMaxX = cardMinX + 132.0f;
-                if (cardMaxX >= visibleMinX && cardMinX <= visibleMaxX) {
-                    drawerVisibleDemandGuids_.push_back(content.record.guid);
-                    drawDrawerRecord(content.record, assetManager, section);
-                }
-                else {
-                    // Retain horizontal layout while avoiding child windows,
-                    // image commands and thumbnail lookups for clipped cards.
-                    ImGui::Dummy(ImVec2(132.0f, 154.0f));
-                }
-                drewRecord = true;
-            }
-            ImGui::EndGroup();
-            drewSection = true;
-        }
+    const AssetDrawerView::Interaction interaction = AssetDrawerView::draw(
+        drawerCacheContents_, assetManager, drawerVisibleDemandGuids_);
+    if (interaction.selected) {
+        selectItem({
+            .record = *interaction.selected,
+        });
     }
-    ImGui::EndChild();
+    if (interaction.opened)
+        openInAssetViewer({.record = *interaction.opened});
 }
 
 void AssetBrowserPanel::invalidateDrawerCache() {
@@ -1215,15 +621,7 @@ void AssetBrowserPanel::ensureDrawerCache(
         drawerCacheRecords_ = catalog_
             ? catalog_->recordsForSourceRoot(rootGuid)
             : std::vector<AssetCatalogRecord>{};
-        for (const AssetCatalogRecord& record : drawerCacheRecords_) {
-            if (record.assetType == "iridium.material" ||
-                record.assetType == "iridium.model-primitive") {
-                drawerCacheContents_.push_back({
-                    .record = record,
-                    .section = assetBrowserDrawerSection(record, false),
-                });
-            }
-        }
+        drawerCacheContents_ = AssetDrawerView::collect(drawerCacheRecords_);
         sortNeeded = true;
     }
 
@@ -1246,41 +644,14 @@ void AssetBrowserPanel::ensureDrawerCache(
             ? assetManager->findCookedModel(rootGuid) : nullptr;
         if (drawerCacheDetail_.available ||
             !drawerCacheDetail_.diagnostic.empty() || runtimeModel) {
-            const auto transparentPolicy = [](const CompiledTransparencyPolicy& policy) {
-                return policy.resolvedClass != TransparencyClass::None &&
-                    policy.resolvedClass != TransparencyClass::AlphaClip;
-            };
-            for (DrawerCachedRecord& content : drawerCacheContents_) {
-                bool transparent = false;
-                if (content.record.assetType == "iridium.model-primitive") {
-                    const auto detail = std::ranges::find_if(
-                        drawerCacheDetail_.transparencyDetails,
-                        [&](const AssetThumbnailTransparencyDetail& value) {
-                            return value.assetGuid == content.record.guid;
-                        });
-                    if (detail != drawerCacheDetail_.transparencyDetails.end()) {
-                        transparent = transparentPolicy(detail->policy);
-                    }
-                    else if (runtimeModel) {
-                        transparent = std::ranges::any_of(runtimeModel->subMeshes,
-                            [&](const SubMesh& primitive) {
-                                return primitive.sourcePrimitiveGuid == content.record.guid &&
-                                    transparentPolicy(primitive.transparency);
-                            });
-                    }
-                }
-                content.section = assetBrowserDrawerSection(content.record, transparent);
-            }
+            AssetDrawerView::classify(drawerCacheContents_, drawerCacheDetail_,
+                runtimeModel.get());
             drawerCacheClassified_ = true;
             sortNeeded = true;
         }
     }
     if (sortNeeded) {
-        std::ranges::sort(drawerCacheContents_,
-            [](const DrawerCachedRecord& lhs, const DrawerCachedRecord& rhs) {
-                if (lhs.section != rhs.section) return lhs.section < rhs.section;
-                return lhs.record.sourceKey < rhs.record.sourceKey;
-            });
+        AssetDrawerView::sort(drawerCacheContents_);
     }
 }
 
@@ -1437,7 +808,7 @@ std::span<const Iridium::AssetBrowserFolder>
         return section->folders;
     }
     const auto* folder =
-        findFolder(
+        AssetFolderOrder::find(
             section->folders,
             *model_.directory());
     return folder
@@ -2126,281 +1497,8 @@ void AssetBrowserPanel::drawSettingsEditor(
     Iridium::AssetGuid rootGuid,
     const Iridium::CompiledTransparencyPolicy*
         cookedTransparencyPolicy) {
-    bool changed = false;
-    if (selected.record.parentGuid) {
-        ImGui::TextDisabled(
-            "Edits are stored on the source asset under this stable subasset GUID.");
-    }
-    if (selected.record.importerId ==
-        "iridium.gltf-model") {
-        if (selected.record.assetType == "iridium.material") {
-            ImGui::BeginDisabled(selected.record.importerVersion < 8);
-            if (selected.record.importerVersion < 8)
-                ImGui::TextWrapped("Material authoring requires importer 8. This asset uses the frozen legacy importer.");
-            const auto source = detailCache_.materialSourceValues.find(selected.record.guid);
-            if (source != detailCache_.materialSourceValues.end())
-                changed |= Iridium::drawMaterialParameterEditor(settingsDraft_,
-                    selected.record.guid.toString(), source->second);
-            else ImGui::TextDisabled("Preparing source material parameters...");
-            ImGui::EndDisabled();
-        }
-        if (!selected.record.parentGuid) {
-        changed |= jsonBoolControl(
-            "Generate missing tangents",
-            settingsDraft_,
-            "generate_missing_tangents",
-            true);
-        changed |= jsonBoolControl(
-            "Recalculate normals",
-            settingsDraft_,
-            "recalculate_normals",
-            false);
-        changed |= jsonBoolControl(
-            "Recalculate tangents",
-            settingsDraft_,
-            "recalculate_tangents",
-            false);
-        changed |= jsonBoolControl(
-            "Reverse winding",
-            settingsDraft_,
-            "reverse_winding",
-            false);
-        ImGui::TextDisabled(
-            "glTF winding is converted automatically. Reverse winding is a repair override for malformed exports.");
-        float importScale =
-            settingsDraft_.value(
-                "import_scale", 1.0f);
-        if (ImGui::DragFloat(
-                "Import scale",
-                &importScale,
-                0.01f,
-                1.0e-6f,
-                1.0e6f,
-                "%.6g",
-                ImGuiSliderFlags_Logarithmic |
-                ImGuiSliderFlags_AlwaysClamp)) {
-            settingsDraft_[
-                "import_scale"] =
-                    importScale;
-            changed = true;
-        }
-        ImGui::TextDisabled(
-            "Uniformly bakes source units into render, bounds, and RT geometry.");
-        ImGui::TextUnformatted("Transparency renderer");
-        ImGui::SameLine();
-        ImGui::TextDisabled("Classified hybrid (production)");
-        itemTooltip(
-            "Classified hybrid uses Alpha Clip, Sorted Surface, Thin Glass, Layered Glass, and Weighted OIT according to each stable material/primitive policy. Runtime architecture is no longer an artist import setting.");
-        if (settingsDraft_.value("transparency_execution_mode",
-                std::string("classified")) == "legacy_two_bucket") {
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                "Historical legacy metadata is ignored by production runtime.");
-        }
-        bool required = true;
-        ImGui::BeginDisabled();
-        ImGui::Checkbox(
-            "Bake node transforms",
-            &required);
-        ImGui::Checkbox(
-            "Preserve ray-tracing geometry",
-            &required);
-        ImGui::EndDisabled();
-        ImGui::TextDisabled(
-            "The disabled settings are required by the M3 geometry contract.");
-        }
-        if (transparencyPolicyTarget(selected.record.assetType)) {
-            ImGui::TextWrapped(selected.record.assetType == "iridium.material"
-                ? "Material transport defaults are inherited by primitives unless a primitive has its own policy override."
-                : "Primitive transport override: topology and layer budget apply to this geometry. Edit its material for color, metallic, roughness or transmission.");
-            changed |= drawTransparencyPolicyEditor(
-                settingsDraft_, selected.record,
-                cookedTransparencyPolicy);
-        }
-        else {
-            ImGui::SeparatorText("Transparency policy");
-            ImGui::TextWrapped(
-                "Select a material or model-primitive subasset to edit its stable transparency class and Layered Glass budget.");
-            ImGui::TextDisabled(
-                "Material policies are inherited by primitives; primitive policies are precise overrides.");
-        }
-        changed |= SpecularAntialiasingEditor::draw(settingsDraft_, &selected.record);
-    }
-    else if (selected.record.importerId ==
-        "iridium.texture.directxtex") {
-        static constexpr const char*
-            semanticLabels[] = {
-                "Color", "Normal", "Scalar",
-                "HDR color", "Data",
-            };
-        static constexpr const char*
-            semanticValues[] = {
-                "color", "normal", "scalar",
-                "hdr_color", "data",
-            };
-        static constexpr const char*
-            qualityLabels[] = {
-                "Iteration", "Production",
-            };
-        static constexpr const char*
-            qualityValues[] = {
-                "iteration", "production",
-            };
-        static constexpr const char*
-            mipLabels[] = {
-                "Full chain",
-                "Preserve source", "None",
-            };
-        static constexpr const char*
-            mipValues[] = {
-                "full_chain",
-                "preserve_source", "none",
-            };
-        static constexpr const char*
-            alphaLabels[] = {
-                "Opaque", "Straight",
-                "Coverage preserving",
-            };
-        static constexpr const char*
-            alphaValues[] = {
-                "opaque", "straight",
-                "coverage",
-            };
-        static constexpr const char*
-            colorLabels[] = {
-                "sRGB", "Linear",
-            };
-        static constexpr const char*
-            colorValues[] = {
-                "srgb", "linear",
-            };
-        changed |= jsonStringControl(
-            "Semantic", settingsDraft_,
-            "semantic", semanticLabels,
-            semanticValues);
-        changed |= jsonStringControl(
-            "Compression", settingsDraft_,
-            "quality", qualityLabels,
-            qualityValues);
-        changed |= jsonStringControl(
-            "Mip policy", settingsDraft_,
-            "mip_policy", mipLabels,
-            mipValues);
-        changed |= jsonStringControl(
-            "Alpha", settingsDraft_,
-            "alpha_mode", alphaLabels,
-            alphaValues);
-        changed |= jsonStringControl(
-            "Texture view", settingsDraft_,
-            "view_color_space",
-            colorLabels, colorValues);
-        changed |= jsonBoolControl(
-            "Flip normal green",
-            settingsDraft_,
-            "flip_green", false);
-        changed |= jsonBoolControl(
-            "Reconstruct normal Z",
-            settingsDraft_,
-            "reconstruct_normal_z",
-            true);
-        float threshold =
-            settingsDraft_.value(
-                "alpha_coverage_threshold",
-                0.5f);
-        if (ImGui::SliderFloat(
-                "Coverage threshold",
-                &threshold, 0.01f, 0.99f,
-                "%.2f")) {
-            settingsDraft_[
-                "alpha_coverage_threshold"] =
-                    threshold;
-            changed = true;
-        }
-    }
-    else if (selected.record.importerId ==
-        "iridium.environment.hdri") {
-        static constexpr const char* qualityLabels[]{
-            "Iteration", "High", "Ultra", "Cinematic", "Custom",
-        };
-        int quality = environmentQualityIndex(settingsDraft_);
-        if (ImGui::Combo("Reflection quality", &quality, qualityLabels,
-                static_cast<int>(std::size(qualityLabels)))) {
-            if (quality >= 0 && quality <
-                static_cast<int>(kEnvironmentQualityRecipes.size()))
-                applyEnvironmentQuality(settingsDraft_,
-                    static_cast<size_t>(quality));
-            changed = true;
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Controls the cooked sky and GGX reflection product. "
-                "Ultra is the high-end project default; Cinematic is intended "
-                "for a small number of hero environments.");
-        }
-
-        static constexpr std::array skySizes{ 256, 512, 1024, 2048, 4096 };
-        static constexpr std::array reflectionSizes{ 128, 256, 512, 1024, 2048 };
-        static constexpr std::array sampleCounts{
-            64, 128, 256, 512, 1024, 2048, 4096, 8192,
-        };
-        if (ImGui::CollapsingHeader("Custom quality settings")) {
-            changed |= powerOfTwoSetting("Sky resolution", settingsDraft_,
-                "radiance_size", skySizes, 1024);
-            changed |= powerOfTwoSetting("Reflection resolution", settingsDraft_,
-                "prefiltered_size", reflectionSizes, 1024);
-            changed |= powerOfTwoSetting("GGX filter samples", settingsDraft_,
-                "prefiltered_samples", sampleCounts, 1024);
-            changed |= powerOfTwoSetting("BRDF integration samples", settingsDraft_,
-                "brdf_samples", sampleCounts, 1024);
-            ImGui::TextDisabled("Changing any value makes this a Custom recipe.");
-        }
-        if (settingsDraft_.value("prefiltered_size", 1024u) < 1024u) {
-            if (ImGui::Button("Upgrade to Ultra")) {
-                applyEnvironmentQuality(settingsDraft_, 2u);
-                changed = true;
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Stages the 1024-face high-end recipe. Apply and "
-                    "reimport below to replace the current cooked product.");
-        }
-        const double mebibytes = static_cast<double>(
-            estimatedEnvironmentBytes(settingsDraft_)) / (1024.0 * 1024.0);
-        ImGui::Text("Estimated resident memory: %.1f MiB", mebibytes);
-        ImGui::TextDisabled("Smooth materials use the full reflection resolution; "
-            "rough materials automatically use filtered lower mips.");
-        if (mebibytes > 640.0)
-            ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f),
-                "Exceeds the editor's 640 MiB per-environment publication limit.");
-        else if (mebibytes > 256.0)
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                "Hero setting: hot replacement temporarily needs both products.");
-    }
-    else if (selected.record.importerId ==
-        "iridium.fixture-text") {
-        static constexpr const char*
-            transformLabels[] = {
-                "Identity", "Uppercase",
-            };
-        static constexpr const char*
-            transformValues[] = {
-                "identity", "uppercase",
-            };
-        changed |= jsonStringControl(
-            "Transform", settingsDraft_,
-            "transform",
-            transformLabels,
-            transformValues);
-        int repeat = settingsDraft_.value(
-            "repeat", 1);
-        if (ImGui::SliderInt(
-                "Repeat", &repeat, 1, 16)) {
-            settingsDraft_["repeat"] =
-                repeat;
-            changed = true;
-        }
-    }
-    else {
-        ImGui::TextDisabled(
-            "This importer has no editable settings UI.");
-    }
+    const bool changed = AssetImportSettingsEditor::draw(settingsDraft_,
+        selected.record, detailCache_, cookedTransparencyPolicy);
     settingsDirty_ =
         settingsDirty_ || changed;
 
@@ -2452,7 +1550,7 @@ void AssetBrowserPanel::drawSettingsEditor(
             rootGuid,
             selected.record.assetType == "iridium.material"
                 ? "Edit material parameters and policy"
-                : transparencyPolicyTarget(selected.record.assetType)
+                : TransparencyPolicyEditor::isTarget(selected.record.assetType)
                 ? "Edit transparency policy"
                 : "Edit import settings",
             publishedSettings,
@@ -2518,84 +1616,7 @@ void AssetBrowserPanel::drawDetails(
             "Select an asset to inspect it.");
         return;
     }
-    void* thumbnail = assetManager
-        ? assetManager->
-            getEditorDetailThumbnail(
-                selected->record.guid)
-        : nullptr;
-    if (!thumbnail && assetManager) {
-        thumbnail =
-            assetManager->getEditorThumbnail(
-                selected->record.guid);
-    }
-    const float previewSize =
-        std::clamp(
-            ImGui::GetContentRegionAvail().x,
-            96.0f, 240.0f);
-    if (thumbnail) {
-        const float offset =
-            (ImGui::GetContentRegionAvail().x -
-                previewSize) * 0.5f;
-        if (offset > 0.0f) {
-            ImGui::SetCursorPosX(
-                ImGui::GetCursorPosX() +
-                offset);
-        }
-        ImGui::Image(
-            ImTextureRef(
-                reinterpret_cast<
-                    ImTextureID>(thumbnail)),
-            ImVec2(previewSize,
-                previewSize));
-    }
-    else {
-        ImGui::TextDisabled(
-            "Thumbnail is being prepared...");
-    }
-    ImGui::Separator();
-    ImGui::TextWrapped(
-        "%s",
-        selected->record.displayName.c_str());
-    ImGui::TextDisabled(
-        "%s",
-        selected->record.guid
-            .toString().c_str());
-    ImGui::TextWrapped(
-        "%s",
-        selected->record.sourcePath.c_str());
-    ImGui::Separator();
-    ImGui::Text(
-        "Importer: %s @ %u",
-        selected->record.importerId.c_str(),
-        selected->record.importerVersion);
-    if (!selected->record.sourceKey.empty()) {
-        ImGui::TextWrapped(
-            "Source key: %s",
-            selected->record.sourceKey.c_str());
-    }
-    if (!selected->record.tags.empty()) {
-        std::string tags;
-        for (const std::string& tag :
-            selected->record.tags) {
-            if (!tags.empty()) tags += ", ";
-            tags += tag;
-        }
-        ImGui::TextWrapped(
-            "Tags: %s", tags.c_str());
-    }
-    if (selected->decoration.runtimeState) {
-        ImGui::Text(
-            "Runtime: %s",
-            runtimeStateName(
-                *selected->decoration
-                    .runtimeState));
-    }
-    const std::string diagnostic =
-        selected->diagnosticSummary();
-    if (!diagnostic.empty()) {
-        ImGui::TextWrapped(
-            "%s", diagnostic.c_str());
-    }
+    AssetDetailsView::drawSummary(*selected, assetManager);
 
     const Iridium::AssetGuid rootGuid =
         selected->record.parentGuid
@@ -2604,28 +1625,7 @@ void AssetBrowserPanel::drawDetails(
     if (runtimeService_) {
         const std::optional<Iridium::RuntimeAssetSnapshot>
             runtime = runtimeService_->snapshot(rootGuid);
-        if (runtime) {
-            ImGui::SeparatorText("Live imported model");
-            ImGui::Text("State: %s | revision %llu",
-                runtimeStateName(runtime->state),
-                static_cast<unsigned long long>(runtime->revision));
-            if (!runtime->cookKey.empty()) {
-                ImGui::TextWrapped("Active cook: %s",
-                    runtime->cookKey.c_str());
-            }
-            if (!runtime->pendingCookKey.empty()) {
-                ImGui::TextWrapped("Pending cook: %s",
-                    runtime->pendingCookKey.c_str());
-                ImGui::TextColored(
-                    ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                    "The viewport is still showing the previous revision.");
-            }
-            else if (runtime->state ==
-                    Iridium::RuntimeAssetState::Ready) {
-                ImGui::TextDisabled(
-                    "This cook is published in the viewport.");
-            }
-        }
+        if (runtime) AssetDetailsView::drawRuntime(*runtime);
     }
     if (thumbnailService_) {
         if (detailCacheRoot_ !=
@@ -2654,53 +1654,7 @@ void AssetBrowserPanel::drawDetails(
             if (transparency !=
                     detailCache_.transparencyDetails.end()) {
                 cookedTransparencyPolicy = &transparency->policy;
-                const Iridium::TransparencyDiagnosticSummary
-                    transparencyDiagnostics =
-                        Iridium::describeTransparencyPolicy(
-                            transparency->policy);
-                ImGui::SeparatorText("Cooked transparency result");
-                ImGui::Text("Requested: %s",
-                    Iridium::transparencyClassName(
-                        transparency->policy.requestedClass).data());
-                ImGui::Text("Resolved: %s | quality: %s",
-                    Iridium::transparencyClassName(
-                        transparency->policy.resolvedClass).data(),
-                    Iridium::transparencyQualityName(
-                        transparency->policy.quality).data());
-                ImGui::Text("Runtime pieces: %u",
-                    transparency->runtimePrimitiveCount);
-                ImGui::Text("Route: %s",
-                    Iridium::transparencyExecutionRouteName(
-                        transparency->policy.resolvedClass).data());
-                ImGui::Text("Topology: %s",
-                    Iridium::transparencyTopologyDiagnosticName(
-                        transparencyDiagnostics.topology).data());
-                itemTooltip(
-                    Iridium::transparencyTopologyDiagnosticDescription(
-                        transparencyDiagnostics.topology).data());
-                if (!transparency->uniformPolicy) {
-                    ImGui::TextColored(
-                        ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                        "Connected runtime pieces resolved differently.");
-                }
-                if ((transparency->policy.flags &
-                        Iridium::CompiledTransparencyFallbackApplied) != 0u) {
-                    ImGui::TextColored(
-                        ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                        "Requested class was incompatible; the safe resolved class is active.");
-                    ImGui::TextWrapped("Reason: %s",
-                        Iridium::transparencyFallbackReasonDescription(
-                            transparencyDiagnostics.fallback).data());
-                }
-                else {
-                    ImGui::TextDisabled(
-                        "No compatibility fallback is active.");
-                }
-                if (transparencyDiagnostics.policySanitized) {
-                    ImGui::TextColored(
-                        ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
-                        "Authored policy values were sanitized during cook.");
-                }
+                AssetDetailsView::drawCookedTransparency(*transparency);
             }
             syncSettingsDraft(
                 rootGuid,
@@ -2714,32 +1668,7 @@ void AssetBrowserPanel::drawDetails(
             }
             if (!selected->record.parentGuid && ImGui::CollapsingHeader(
                     "Dependencies")) {
-                if (detailCache_
-                        .dependencies.empty()) {
-                    ImGui::TextDisabled(
-                        "%s",
-                        detailCache_.diagnostic.empty()
-                        ? "No cooked dependencies."
-                        : detailCache_.diagnostic.c_str());
-                }
-                for (const Iridium::
-                        AssetDependency& dependency :
-                    detailCache_
-                        .dependencies) {
-                    std::string identity =
-                        dependency.location;
-                    if (identity.empty() &&
-                        dependency.assetGuid) {
-                        identity =
-                            dependency.assetGuid
-                                ->toString();
-                    }
-                    ImGui::BulletText(
-                        "%s: %s",
-                        dependencyTypeName(
-                            dependency.type),
-                        identity.c_str());
-                }
+                AssetDetailsView::drawDependencies(detailCache_);
             }
         }
         else {

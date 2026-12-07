@@ -6,6 +6,7 @@
 #include "editor/EditorUIState.h"
 #include "editor/EditorAssetSettingsTransactionService.h"
 #include "editor/EditorMaterialDraftHistory.h"
+#include "editor/panels/windows/AssetDrawerView.h"
 
 #include <array>
 #include <filesystem>
@@ -100,10 +101,6 @@ private:
         Iridium::AssetGuid rootGuid,
         Iridium::AssetManager* assetManager);
     void invalidateDrawerCache();
-    void drawDrawerRecord(
-        const Iridium::AssetCatalogRecord& record,
-        Iridium::AssetManager* assetManager,
-        Iridium::AssetBrowserDrawerSection section);
     void openContentDialog(
         ContentDialogMode mode,
         std::filesystem::path path = {},
@@ -213,14 +210,9 @@ private:
         inspectedItem_;
     std::optional<Iridium::AssetBrowserItem>
         drawerItem_;
-    struct DrawerCachedRecord {
-        Iridium::AssetCatalogRecord record;
-        Iridium::AssetBrowserDrawerSection section =
-            Iridium::AssetBrowserDrawerSection::Unsupported;
-    };
     std::optional<Iridium::AssetGuid> drawerCacheRoot_;
     std::vector<Iridium::AssetCatalogRecord> drawerCacheRecords_;
-    std::vector<DrawerCachedRecord> drawerCacheContents_;
+    std::vector<AssetDrawerView::Entry> drawerCacheContents_;
     Iridium::AssetThumbnailSourceDetail drawerCacheDetail_;
     std::vector<Iridium::AssetGuid> drawerVisibleDemandGuids_;
     bool drawerCacheClassified_ = false;
