@@ -18,7 +18,17 @@ namespace Iridium {
     // codecs: DirectXTex (source decode, BC4/BC5/BC6H and uncompressed
     // conversion) and bc7e (BC7, M7.9.2c, TextureBc7Encoder.h). Both are pinned
     // tool identities in every texture and model CookKey.
-    inline constexpr uint32_t kTextureCodecVersion = 20261205;
+    inline constexpr uint32_t kTextureCodecVersion = 20261206;
+    // M7.9.2e: kTextureCodecVersion as a pinned tool identity. A glTF model's
+    // CookKey is otherwise blind to it (only its embedded views carry the
+    // texture importer version), so a mip or encode change would reuse stale
+    // model products. The hash is SHA-256 of
+    // "iridium.texture.processing;version=<kTextureCodecVersion>"; a
+    // TextureProductTests check fails until both are bumped together.
+    inline constexpr const char* kTextureProcessingToolId =
+        "iridium.texture.processing";
+    inline constexpr const char* kTextureProcessingContentHash =
+        "6fb24fc30ca653d9753144d89b0a6f0a4153830ed5e6b117b1326021730e3939";
     inline constexpr const char* kDirectXTexCodecId =
         "microsoft.directxtex.cpu.4feb3e11a020f35b796fc769a74216a555d4f5ef";
     // Identity of the codec build, part of every texture and model CookKey.

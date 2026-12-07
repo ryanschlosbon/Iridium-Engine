@@ -637,10 +637,13 @@ namespace Iridium {
                     "glTF model contains no scene to cook.");
             }
 
-            // Texture views encode with DirectXTex and bc7e (M7.9.2c).
+            // Texture views encode with DirectXTex and bc7e (M7.9.2c) after
+            // the texture processing of kTextureCodecVersion (M7.9.2e).
             for (const auto& [toolId, toolHash] : {
                     std::pair{ kDirectXTexCodecId, kDirectXTexCodecContentHash },
-                    std::pair{ kBc7eCodecId, kBc7eCodecContentHash } }) {
+                    std::pair{ kBc7eCodecId, kBc7eCodecContentHash },
+                    std::pair{ kTextureProcessingToolId,
+                        kTextureProcessingContentHash } }) {
                 if (asset.images.empty() ||
                     std::ranges::any_of(result.dependencies,
                         [toolId](const AssetDependency& dependency) {

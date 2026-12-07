@@ -428,8 +428,9 @@ namespace {
             }
         }
         CHECK(prepared->valid());
-        // fastgltf, DirectXTex and bc7e (M7.9.2c).
-        CHECK(prepared->resolvedDependencies.size() == 3);
+        // fastgltf, DirectXTex, bc7e (M7.9.2c) and the texture processing
+        // revision (M7.9.2e).
+        CHECK(prepared->resolvedDependencies.size() == 4);
         CHECK(std::ranges::all_of(
             prepared->resolvedDependencies,
             [](const AssetDependency& dependency) {

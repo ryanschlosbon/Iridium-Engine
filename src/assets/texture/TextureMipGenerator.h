@@ -16,8 +16,11 @@ namespace Iridium {
     };
 
     // Level 0 is the source after its alpha policy and (normal maps) normal
-    // canonicalization. Runs as row bands on the calling thread's task system
-    // when it has one (M7.9.2d); the bytes are the same either way.
+    // canonicalization. Each further level is a Kaiser-windowed reduction of
+    // the one above, filtered in linear light (sRGB color), as unnormalized
+    // vectors (normals) or alpha-weighted (straight/coverage alpha), with a
+    // ringing clamp (M7.9.2e). Runs as row bands on the calling thread's task
+    // system when it has one (M7.9.2d); the bytes are the same either way.
     [[nodiscard]] std::vector<FloatRgbaImage> generateTextureMipChain(
         const FloatRgbaImage& source, const TextureImportSettings& settings);
     // Takes the source's storage as level 0 instead of copying it.

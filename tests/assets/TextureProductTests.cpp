@@ -9,6 +9,7 @@
 #include "renderer/rhi/TextureResidency.h"
 #include "material/MaterialRuntime.h"
 #include "renderer/color/SceneColor.h"
+#include "utils/Sha256.h"
 
 #if defined(_WIN32)
 #include <DirectXTex.h>
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -208,6 +210,84 @@ namespace {
         const auto coverageB = generateTextureMipChain(coverage, coverageSettings);
         CHECK(coverageA == coverageB);
         CHECK(std::abs(alphaCoverage(coverageA[1], 0.5f) - 0.5) <= 0.25);
+
+        // M7.9.2e: odd sizes resample the whole extent; 3 -> 1 sees the last
+        // texel, which a 2x2 box would drop.
+        const TextureImportSettings linearData{
+            .semantic = TextureSemantic::Data,
+            .viewColorSpace = TextureViewColorSpace::Linear,
+        };
+        FloatRgbaImage odd{ .width = 3, .height = 1, .rgba = {
+            0.0f, 0.0f, 0.0f, 1.0f,
+            0.0f, 0.0f, 0.0f, 1.0f,
+            1.0f, 1.0f, 1.0f, 1.0f,
+        } };
+        const auto oddMips = generateTextureMipChain(odd, linearData);
+        CHECK(oddMips.size() == 2);
+        CHECK(oddMips[1].width == 1 && oddMips[1].height == 1);
+        CHECK(oddMips[1].rgba[0] > 0.1f && oddMips[1].rgba[0] <= 1.0f);
+        CHECK(oddMips[1].rgba[3] == 1.0f);
+
+        // The ringing clamp keeps a hard step exact: no overshoot, no
+        // undershoot, and texels away from the edge keep their values.
+        FloatRgbaImage step{ .width = 16, .height = 2,
+            .rgba = std::vector<float>(16 * 2 * 4, 1.0f) };
+        for (uint32_t y = 0; y < 2; ++y) {
+            for (uint32_t x = 0; x < 8; ++x) {
+                for (uint32_t c = 0; c < 3; ++c) step.rgba[(y * 16 + x) * 4 + c] = 0.0f;
+            }
+        }
+        const auto stepMips = generateTextureMipChain(step, linearData);
+        for (uint32_t x = 0; x < 8; ++x) {
+            CHECK(stepMips[1].rgba[x * 4] == (x < 4 ? 0.0f : 1.0f));
+        }
+        for (const FloatRgbaImage& level : stepMips) {
+            for (const float value : level.rgba) {
+                CHECK(value >= 0.0f && value <= 1.0f);
+            }
+        }
+
+        // Straight alpha weights color by alpha: a transparent neighbour does
+        // not bleed into a visible texel, and a fully transparent area keeps
+        // its own average color.
+        FloatRgbaImage straight{ .width = 2, .height = 2, .rgba = {
+            1.0f, 0.0f, 0.0f, 1.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f, 1.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+        } };
+        const TextureImportSettings straightLinear{
+            .semantic = TextureSemantic::Color,
+            .alphaMode = TextureAlphaMode::Straight,
+            .viewColorSpace = TextureViewColorSpace::Linear,
+        };
+        const auto straightMips = generateTextureMipChain(straight, straightLinear);
+        CHECK(straightMips[1].rgba[0] > 0.99f);
+        CHECK(straightMips[1].rgba[1] < 0.01f);
+        CHECK(std::abs(straightMips[1].rgba[3] - 0.5f) < 1e-5f);
+        for (size_t texel = 0; texel < 4; ++texel) straight.rgba[texel * 4 + 3] = 0.0f;
+        const auto clearMips = generateTextureMipChain(straight, straightLinear);
+        CHECK(std::abs(clearMips[1].rgba[0] - 0.5f) < 1e-5f);
+        CHECK(std::abs(clearMips[1].rgba[1] - 0.5f) < 1e-5f);
+
+        // Non-power-of-two chains reach 1x1 with floor halving.
+        FloatRgbaImage npot{ .width = 5, .height = 3,
+            .rgba = std::vector<float>(5 * 3 * 4, 0.25f) };
+        const auto npotMips = generateTextureMipChain(npot, linearData);
+        CHECK(npotMips.size() == 3);
+        CHECK(npotMips[1].width == 2 && npotMips[1].height == 1);
+        CHECK(npotMips[2].width == 1 && npotMips[2].height == 1);
+        CHECK(npotMips[2].rgba[0] == 0.25f);
+        return true;
+    }
+
+    // M7.9.2e: the texture processing tool identity must follow the codec
+    // version, or glTF models would reuse texture views from the previous one.
+    bool textureProcessingIdentityTracksCodecVersion() {
+        const std::string identity = std::string(kTextureProcessingToolId) +
+            ";version=" + std::to_string(kTextureCodecVersion);
+        CHECK(sha256(std::as_bytes(std::span(identity))) ==
+            kTextureProcessingContentHash);
         return true;
     }
 
@@ -1187,6 +1267,7 @@ int main() {
         { "settings are canonical and semantic", settingsAreCanonicalAndSemantic },
         { "block layouts are exact", blockLayoutsAreExact },
         { "mips respect color normal and coverage", mipGenerationRespectsColorNormalAndCoverage },
+        { "texture processing identity tracks codec version", textureProcessingIdentityTracksCodecVersion },
         { "manifest round trips and validates layout", manifestRoundTripsAndRejectsWrongLayout },
         { "residency fallback growth and retirement", residencyUsesFallbackGrowthAndDelayedReuse },
         { "samplers deduplicate", samplersDeduplicateByFullSemantics },

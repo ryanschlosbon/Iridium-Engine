@@ -7,6 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 namespace Iridium {
 
@@ -69,15 +70,6 @@ namespace Iridium {
                 }
             }
             return srgbToLinear(value);
-        }
-
-        std::array<float, 4> texel(
-            const FloatRgbaImage& image, uint32_t x, uint32_t y) {
-            x = std::min(x, image.width - 1);
-            y = std::min(y, image.height - 1);
-            const size_t offset = (static_cast<size_t>(y) * image.width + x) * 4;
-            return { image.rgba[offset], image.rgba[offset + 1],
-                image.rgba[offset + 2], image.rgba[offset + 3] };
         }
 
         // M7.9.2d: the mip work runs in row bands on the cook job system.
@@ -170,60 +162,355 @@ namespace Iridium {
             }
         }
 
-        // Output rows [firstRow, lastRow) of the 2x2 box reduction of `input`.
-        void downsampleRows(const FloatRgbaImage& input, FloatRgbaImage& output,
-            const TextureImportSettings& settings, size_t firstRow, size_t lastRow) {
+        // M7.9.2e (C1): the mip filter. Each level is a separable Kaiser-
+        // windowed sinc reduction of the previous level (radius 3 output
+        // texels, alpha 4: the widely used NVTT default), which keeps detail
+        // the 2x2 box blurs away. Odd and non-power-of-two sizes resample
+        // over the whole source extent (scale = in / out per axis) instead of
+        // dropping the last row or column. Taps past an edge mirror back into
+        // the image. Each pass clamps its result to the range of the source
+        // texels under the output texel, so the sharpening lobes cannot ring
+        // past the local values (no halos, no negative colors).
+        //
+        // The chain filters a working copy of every level:
+        // - sRGB color is filtered in linear light and encoded once per level
+        //   (B2), never decoded again from an encoded level;
+        // - normals are filtered as unnormalized vectors and normalized only
+        //   in the output, so every level points along the true average of
+        //   the base normals beneath it;
+        // - color with straight or coverage alpha is weighted by alpha (plus a
+        //   small bias that keeps fully transparent areas at their own
+        //   average), so transparent texels do not bleed their color into
+        //   visible ones;
+        // - coverage alpha is rescaled in the output only, so the rescale of
+        //   one level does not compound into the next.
+        constexpr double kKaiserRadius = 3.0;
+        constexpr double kKaiserAlpha = 4.0;
+        constexpr float kAlphaWeightBias = 1.0f / 255.0f;
+        // Texels at or below this alpha do not bound the color clamp.
+        constexpr float kVisibleAlpha = 0.5f / 255.0f;
+        // Output texels per band; a band also filters the source rows its
+        // vertical taps reach past its edges.
+        constexpr size_t kFilterBandPixels = 65536;
+
+        double besselI0(double x) noexcept {
+            double sum = 1.0;
+            double term = 1.0;
+            const double quarterSquare = x * x * 0.25;
+            for (int k = 1; k < 64 && term > sum * 1e-17; ++k) {
+                term *= quarterSquare / (static_cast<double>(k) * k);
+                sum += term;
+            }
+            return sum;
+        }
+
+        double kaiserSinc(double x) noexcept {
+            x = std::abs(x);
+            if (x >= kKaiserRadius) return 0.0;
+            constexpr double pi = 3.14159265358979323846;
+            const double sinc = x < 1e-9 ? 1.0 : std::sin(pi * x) / (pi * x);
+            const double ratio = x / kKaiserRadius;
+            return sinc * besselI0(kKaiserAlpha * std::sqrt(1.0 - ratio * ratio)) /
+                besselI0(kKaiserAlpha);
+        }
+
+        uint32_t mirrorIndex(int64_t index, uint32_t size) noexcept {
+            const int64_t period = static_cast<int64_t>(size) * 2;
+            int64_t wrapped = index % period;
+            if (wrapped < 0) wrapped += period;
+            return static_cast<uint32_t>(
+                wrapped < size ? wrapped : period - 1 - wrapped);
+        }
+
+        // The taps of one axis. Output texel i reads the contiguous unmirrored
+        // source indices [first[i], first[i] + count[i]); `source` holds each
+        // tap's mirrored index. The clamp range [low[i], high[i]] is the
+        // source texels whose centers lie under the output texel.
+        struct AxisTaps {
+            std::vector<int64_t> first;
+            std::vector<uint32_t> count;
+            std::vector<size_t> offset;
+            std::vector<uint32_t> source;
+            std::vector<float> weight;
+            std::vector<uint32_t> low;
+            std::vector<uint32_t> high;
+        };
+
+        AxisTaps buildAxisTaps(uint32_t in, uint32_t out) {
+            AxisTaps taps;
+            taps.first.resize(out);
+            taps.count.resize(out);
+            taps.offset.resize(out);
+            taps.low.resize(out);
+            taps.high.resize(out);
+            const double scale = static_cast<double>(in) / out;
+            std::vector<double> weights;
+            for (uint32_t i = 0; i < out; ++i) {
+                taps.low[i] = static_cast<uint32_t>(
+                    static_cast<uint64_t>(i) * in / out);
+                taps.high[i] = static_cast<uint32_t>(
+                    ((static_cast<uint64_t>(i) + 1) * in + out - 1) / out - 1);
+                taps.offset[i] = taps.weight.size();
+                if (in == out) {
+                    taps.first[i] = i;
+                    taps.count[i] = 1;
+                    taps.source.push_back(i);
+                    taps.weight.push_back(1.0f);
+                    continue;
+                }
+                const double center = (i + 0.5) * scale - 0.5;
+                const double reach = kKaiserRadius * scale;
+                int64_t first = static_cast<int64_t>(std::ceil(center - reach));
+                int64_t last = static_cast<int64_t>(std::floor(center + reach));
+                weights.clear();
+                double total = 0.0;
+                for (int64_t j = first; j <= last; ++j) {
+                    const double value = kaiserSinc((j - center) / scale);
+                    weights.push_back(value);
+                    total += value;
+                }
+                // Trim zero taps at both ends.
+                size_t begin = 0;
+                size_t end = weights.size();
+                while (begin < end && weights[begin] == 0.0) ++begin;
+                while (end > begin && weights[end - 1] == 0.0) --end;
+                taps.first[i] = first + static_cast<int64_t>(begin);
+                taps.count[i] = static_cast<uint32_t>(end - begin);
+                for (size_t t = begin; t < end; ++t) {
+                    taps.source.push_back(mirrorIndex(first + static_cast<int64_t>(t), in));
+                    taps.weight.push_back(static_cast<float>(weights[t] / total));
+                }
+            }
+            return taps;
+        }
+
+        bool alphaWeighted(const TextureImportSettings& settings) noexcept {
+            return settings.semantic != TextureSemantic::Normal &&
+                settings.alphaMode != TextureAlphaMode::Opaque;
+        }
+
+        // The working representation is the output itself for linear,
+        // opaque, non-normal textures; the chain then filters the previous
+        // output level directly.
+        bool workingIsOutput(const TextureImportSettings& settings) noexcept {
+            return settings.semantic != TextureSemantic::Normal &&
+                settings.viewColorSpace != TextureViewColorSpace::sRGB &&
+                !alphaWeighted(settings);
+        }
+
+        // One row of the base level in the working representation.
+        void baseRowToWorking(const FloatRgbaImage& base, uint32_t row,
+            const TextureImportSettings& settings, float* working) {
             const SrgbByteTable& table = srgbByteTable();
-            for (uint32_t y = static_cast<uint32_t>(firstRow); y < lastRow; ++y) {
-                for (uint32_t x = 0; x < output.width; ++x) {
-                    std::array<std::array<float, 4>, 4> samples = {
-                        texel(input, x * 2, y * 2),
-                        texel(input, x * 2 + 1, y * 2),
-                        texel(input, x * 2, y * 2 + 1),
-                        texel(input, x * 2 + 1, y * 2 + 1),
-                    };
-                    std::array<float, 4> value{};
-                    if (settings.semantic == TextureSemantic::Normal) {
-                        for (auto sample : samples) {
-                            const float nx = sample[0] * 2.0f - 1.0f;
-                            const float ny = sample[1] * 2.0f - 1.0f;
-                            const float nz = sample[2] * 2.0f - 1.0f;
-                            value[0] += nx;
-                            value[1] += ny;
-                            value[2] += nz;
-                            value[3] += sample[3] * 0.25f;
-                        }
-                        const float length = std::sqrt(value[0] * value[0] +
-                            value[1] * value[1] + value[2] * value[2]);
-                        if (length > 1e-8f) {
-                            value[0] /= length;
-                            value[1] /= length;
-                            value[2] /= length;
-                        } else {
-                            value = { 0.0f, 0.0f, 1.0f, value[3] };
-                        }
-                        value[0] = value[0] * 0.5f + 0.5f;
-                        value[1] = value[1] * 0.5f + 0.5f;
-                        value[2] = value[2] * 0.5f + 0.5f;
-                    } else {
-                        for (auto sample : samples) {
-                            for (uint32_t channel = 0; channel < 3; ++channel) {
-                                value[channel] += settings.viewColorSpace ==
-                                    TextureViewColorSpace::sRGB
-                                    ? srgbToLinearFast(table, sample[channel]) * 0.25f
-                                    : sample[channel] * 0.25f;
-                            }
-                            value[3] += sample[3] * 0.25f;
-                        }
-                        if (settings.viewColorSpace == TextureViewColorSpace::sRGB) {
-                            for (uint32_t channel = 0; channel < 3; ++channel) {
-                                value[channel] = linearToSrgb(value[channel]);
-                            }
-                        }
+            const float* source = base.rgba.data() + static_cast<size_t>(row) * base.width * 4;
+            const bool normal = settings.semantic == TextureSemantic::Normal;
+            const bool srgb = !normal &&
+                settings.viewColorSpace == TextureViewColorSpace::sRGB;
+            const bool weighted = alphaWeighted(settings);
+            for (uint32_t x = 0; x < base.width; ++x) {
+                const float* in = source + static_cast<size_t>(x) * 4;
+                float* out = working + static_cast<size_t>(x) * 4;
+                if (normal) {
+                    out[0] = in[0] * 2.0f - 1.0f;
+                    out[1] = in[1] * 2.0f - 1.0f;
+                    out[2] = in[2] * 2.0f - 1.0f;
+                } else if (srgb) {
+                    out[0] = srgbToLinearFast(table, in[0]);
+                    out[1] = srgbToLinearFast(table, in[1]);
+                    out[2] = srgbToLinearFast(table, in[2]);
+                } else {
+                    out[0] = in[0];
+                    out[1] = in[1];
+                    out[2] = in[2];
+                }
+                out[3] = in[3];
+                if (weighted) {
+                    const float weight = std::max(out[3], 0.0f) + kAlphaWeightBias;
+                    out[0] *= weight;
+                    out[1] *= weight;
+                    out[2] *= weight;
+                }
+            }
+        }
+
+        void workingToOutput(const float* working, float* output,
+            const TextureImportSettings& settings) noexcept {
+            if (settings.semantic == TextureSemantic::Normal) {
+                float nx = working[0];
+                float ny = working[1];
+                float nz = working[2];
+                const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+                if (length > 1e-8f) {
+                    nx /= length;
+                    ny /= length;
+                    nz /= length;
+                } else {
+                    nx = 0.0f;
+                    ny = 0.0f;
+                    nz = 1.0f;
+                }
+                output[0] = nx * 0.5f + 0.5f;
+                output[1] = ny * 0.5f + 0.5f;
+                output[2] = nz * 0.5f + 0.5f;
+                output[3] = working[3];
+                return;
+            }
+            float rgb[3] = { working[0], working[1], working[2] };
+            if (alphaWeighted(settings)) {
+                const float weight = std::max(working[3], 0.0f) + kAlphaWeightBias;
+                for (float& channel : rgb) channel /= weight;
+            }
+            const bool srgb = settings.viewColorSpace == TextureViewColorSpace::sRGB;
+            for (uint32_t channel = 0; channel < 3; ++channel) {
+                output[channel] = srgb ? linearToSrgb(rgb[channel]) : rgb[channel];
+            }
+            output[3] = working[3];
+        }
+
+        // Alpha-weighted color: the per-channel clamp bounds the weighted
+        // color and the alpha separately, so their ratio can still leave the
+        // colors under the output texel where the alpha has a hard edge.
+        // Clamp the straight color to the straight colors of the visible
+        // footprint texels as well (when any are visible).
+        struct VisibleColorRange {
+            float low[3] = { 0.0f, 0.0f, 0.0f };
+            float high[3] = { 0.0f, 0.0f, 0.0f };
+            bool any = false;
+
+            void add(const float* texel) noexcept {
+                if (!(texel[3] > kVisibleAlpha)) return;
+                const float weight = texel[3] + kAlphaWeightBias;
+                for (uint32_t c = 0; c < 3; ++c) {
+                    const float color = texel[c] / weight;
+                    low[c] = any ? std::min(low[c], color) : color;
+                    high[c] = any ? std::max(high[c], color) : color;
+                }
+                any = true;
+            }
+
+            void clamp(float* value) const noexcept {
+                if (!any) return;
+                const float weight = std::max(value[3], 0.0f) + kAlphaWeightBias;
+                for (uint32_t c = 0; c < 3; ++c) {
+                    value[c] = std::clamp(value[c] / weight, low[c], high[c]) * weight;
+                }
+            }
+        };
+
+        // Filters one source row horizontally into `out` (output width x 4),
+        // clamped to the source range under each output texel.
+        void filterRow(const float* row, const AxisTaps& taps, uint32_t width,
+            bool weighted, float* out) noexcept {
+            for (uint32_t x = 0; x < width; ++x) {
+                float sum[4] = {};
+                const size_t offset = taps.offset[x];
+                for (uint32_t t = 0; t < taps.count[x]; ++t) {
+                    const float weight = taps.weight[offset + t];
+                    const float* texel = row + static_cast<size_t>(taps.source[offset + t]) * 4;
+                    sum[0] += weight * texel[0];
+                    sum[1] += weight * texel[1];
+                    sum[2] += weight * texel[2];
+                    sum[3] += weight * texel[3];
+                }
+                const float* lowTexel = row + static_cast<size_t>(taps.low[x]) * 4;
+                float low[4] = { lowTexel[0], lowTexel[1], lowTexel[2], lowTexel[3] };
+                float high[4] = { low[0], low[1], low[2], low[3] };
+                VisibleColorRange visible;
+                if (weighted) visible.add(lowTexel);
+                for (uint32_t s = taps.low[x] + 1; s <= taps.high[x]; ++s) {
+                    const float* texel = row + static_cast<size_t>(s) * 4;
+                    for (uint32_t c = 0; c < 4; ++c) {
+                        low[c] = std::min(low[c], texel[c]);
+                        high[c] = std::max(high[c], texel[c]);
                     }
-                    const size_t offset =
-                        (static_cast<size_t>(y) * output.width + x) * 4;
-                    std::copy(value.begin(), value.end(), output.rgba.begin() + offset);
+                    if (weighted) visible.add(texel);
+                }
+                float* target = out + static_cast<size_t>(x) * 4;
+                for (uint32_t c = 0; c < 4; ++c) {
+                    target[c] = std::clamp(sum[c], low[c], high[c]);
+                }
+                visible.clamp(target);
+            }
+        }
+
+        // Output rows [firstRow, lastRow) of the next level. `source` is the
+        // previous level's working image, or null for the base level (read
+        // from `base` and converted row by row). Writes the working texels
+        // (unless the working image is the output) and the output texels.
+        void filterLevelRows(const FloatRgbaImage* source, const FloatRgbaImage& base,
+            const AxisTaps& horizontal, const AxisTaps& vertical,
+            FloatRgbaImage* working, FloatRgbaImage& output,
+            const TextureImportSettings& settings, size_t firstRow, size_t lastRow) {
+            const uint32_t inWidth = source != nullptr ? source->width : base.width;
+            const uint32_t outWidth = output.width;
+            const int64_t rowBegin = vertical.first[firstRow];
+            int64_t rowEnd = rowBegin;
+            for (size_t y = firstRow; y < lastRow; ++y) {
+                rowEnd = std::max(rowEnd, vertical.first[y] + vertical.count[y]);
+            }
+            const size_t rowStride = static_cast<size_t>(outWidth) * 4;
+            const bool weighted = alphaWeighted(settings);
+            std::vector<float> filtered(static_cast<size_t>(rowEnd - rowBegin) * rowStride);
+            std::vector<float> converted;
+            if (source == nullptr) converted.resize(static_cast<size_t>(inWidth) * 4);
+            for (int64_t j = rowBegin; j < rowEnd; ++j) {
+                const uint32_t row = mirrorIndex(j, source != nullptr ? source->height : base.height);
+                const float* rowData;
+                if (source != nullptr) {
+                    rowData = source->rgba.data() + static_cast<size_t>(row) * inWidth * 4;
+                } else {
+                    baseRowToWorking(base, row, settings, converted.data());
+                    rowData = converted.data();
+                }
+                filterRow(rowData, horizontal, outWidth, weighted,
+                    filtered.data() + static_cast<size_t>(j - rowBegin) * rowStride);
+            }
+            for (size_t y = firstRow; y < lastRow; ++y) {
+                const size_t offset = vertical.offset[y];
+                const float* lowRow = filtered.data() +
+                    static_cast<size_t>(vertical.low[y] - rowBegin) * rowStride;
+                for (uint32_t x = 0; x < outWidth; ++x) {
+                    float sum[4] = {};
+                    for (uint32_t t = 0; t < vertical.count[y]; ++t) {
+                        const float weight = vertical.weight[offset + t];
+                        const float* texel = filtered.data() +
+                            static_cast<size_t>(vertical.first[y] + t - rowBegin) * rowStride +
+                            static_cast<size_t>(x) * 4;
+                        sum[0] += weight * texel[0];
+                        sum[1] += weight * texel[1];
+                        sum[2] += weight * texel[2];
+                        sum[3] += weight * texel[3];
+                    }
+                    float low[4];
+                    float high[4];
+                    const float* lowTexel = lowRow + static_cast<size_t>(x) * 4;
+                    for (uint32_t c = 0; c < 4; ++c) {
+                        low[c] = high[c] = lowTexel[c];
+                    }
+                    VisibleColorRange visible;
+                    if (weighted) visible.add(lowTexel);
+                    for (uint32_t r = vertical.low[y] + 1; r <= vertical.high[y]; ++r) {
+                        const float* texel = filtered.data() +
+                            static_cast<size_t>(r - rowBegin) * rowStride +
+                            static_cast<size_t>(x) * 4;
+                        for (uint32_t c = 0; c < 4; ++c) {
+                            low[c] = std::min(low[c], texel[c]);
+                            high[c] = std::max(high[c], texel[c]);
+                        }
+                        if (weighted) visible.add(texel);
+                    }
+                    float value[4];
+                    for (uint32_t c = 0; c < 4; ++c) {
+                        value[c] = std::clamp(sum[c], low[c], high[c]);
+                    }
+                    visible.clamp(value);
+                    const size_t texel = (y * outWidth + x) * 4;
+                    if (working != nullptr) {
+                        std::copy(value, value + 4, working->rgba.begin() + texel);
+                        workingToOutput(value, output.rgba.data() + texel, settings);
+                    } else {
+                        std::copy(value, value + 4, output.rgba.begin() + texel);
+                    }
                 }
             }
         }
@@ -265,20 +552,53 @@ namespace Iridium {
 
         const double sourceCoverage = settings.alphaMode == TextureAlphaMode::Coverage
             ? alphaCoverage(result.front(), settings.alphaCoverageThreshold) : 0.0;
+        const bool separateWorking = !workingIsOutput(settings);
+        // The previous level's working image; empty while filtering the base.
+        FloatRgbaImage previous;
+        bool fromBase = true;
         while (result.back().width > 1 || result.back().height > 1) {
+            const uint32_t inWidth = result.back().width;
+            const uint32_t inHeight = result.back().height;
             FloatRgbaImage output;
-            output.width = std::max(1u, result.back().width / 2);
-            output.height = std::max(1u, result.back().height / 2);
+            output.width = std::max(1u, inWidth / 2);
+            output.height = std::max(1u, inHeight / 2);
             output.rgba.resize(static_cast<size_t>(output.width) * output.height * 4);
-            const FloatRgbaImage& input = result.back();
-            runCookBands(output.height, bandRows(output.width),
-                [&](size_t first, size_t last) {
-                    downsampleRows(input, output, settings, first, last);
-                }, "asset.texture.mips.level");
+            const bool last = output.width == 1 && output.height == 1;
+            FloatRgbaImage working;
+            if (separateWorking && !last) {
+                working.width = output.width;
+                working.height = output.height;
+                working.rgba.resize(output.rgba.size());
+            }
+            const AxisTaps horizontal = buildAxisTaps(inWidth, output.width);
+            const AxisTaps vertical = buildAxisTaps(inHeight, output.height);
+            // A separate working chain starts from the base (converted row by
+            // row); otherwise the previous output level is the source.
+            const FloatRgbaImage* source = separateWorking
+                ? (fromBase ? nullptr : &previous)
+                : &result.back();
+            FloatRgbaImage scratch;
+            FloatRgbaImage* workingTarget = separateWorking
+                ? (last ? &scratch : &working) : nullptr;
+            if (workingTarget == &scratch) {
+                scratch.width = output.width;
+                scratch.height = output.height;
+                scratch.rgba.resize(output.rgba.size());
+            }
+            const size_t rows = (std::max<size_t>)(
+                1, kFilterBandPixels / (std::max)(output.width, 1u));
+            runCookBands(output.height, rows, [&](size_t first, size_t lastRow) {
+                filterLevelRows(source, result.front(), horizontal, vertical,
+                    workingTarget, output, settings, first, lastRow);
+            }, "asset.texture.mips.level");
             if (settings.alphaMode == TextureAlphaMode::Coverage) {
                 preserveCoverage(output, settings.alphaCoverageThreshold, sourceCoverage);
             }
             result.push_back(std::move(output));
+            if (separateWorking) {
+                previous = std::move(working);
+                fromBase = false;
+            }
         }
         return result;
     }

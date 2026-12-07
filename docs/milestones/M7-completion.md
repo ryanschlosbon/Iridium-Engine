@@ -2311,6 +2311,78 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - Child-artifact store 1.2 s and geometry 0.5 s.
       - Next: C1 rewrites the mip chain and can run each level for all views
         of a wave as one band list. The store/geometry tail is separate.
+  - **M7.9.2e result (2026-12-06), C1 mip filter with B2 (feature tier for
+    content; no runtime cost change):**
+    - **Behaviour** (`TextureMipGenerator.cpp`):
+      - Each level is a separable Kaiser-windowed sinc reduction of the
+        previous one: radius 3 output texels, alpha 4 (the NVTT default),
+        weights normalized per output texel. It replaces the 2×2 box.
+      - Odd and non-power-of-two sizes resample the whole source extent
+        (scale = in/out per axis); the box dropped the last row or column.
+        Edges mirror.
+      - Ringing clamp: each pass clamps to the range of the source texels
+        under the output texel, so a hard step stays exact and nothing
+        overshoots (no halos, no negative values).
+      - The chain filters a working copy: sRGB color in linear light, encoded
+        once per level (B2); normals as unnormalized vectors, normalized only
+        in the output; straight and coverage alpha color weighted by
+        alpha + 1/255, so transparent texels stop bleeding into visible ones,
+        with the straight color also clamped to the visible footprint
+        colors; coverage rescaling on the output only, so it no longer
+        compounds down the chain.
+      - Level 0 is unchanged. Row bands as in M7.9.2d; each band filters the
+        source rows its taps reach, so the bytes never depend on the split.
+    - **Cache identity fix:** a glTF model's CookKey did not include
+      `kTextureCodecVersion` (only its embedded views did), so the first
+      re-cook served the old models with the old textures. New pinned tool
+      identity `iridium.texture.processing` (SHA-256 of
+      `iridium.texture.processing;version=<kTextureCodecVersion>`), declared
+      by both glTF descriptors and emitted by glTF parses with images. A
+      `TextureProductTests` case fails unless it matches the version.
+      `kTextureCodecVersion` 20261206.
+    - **Tests:** odd 3→1 sees the last texel; a hard step stays exact; all
+      levels stay in range; straight alpha does not bleed a transparent
+      neighbour and keeps a fully transparent area's own average;
+      non-power-of-two chains reach 1×1; the identity check. glTF dependency
+      count 3 → 4. Debug and Release 126/126.
+    - **Frozen set:** re-cooked (`out/m7r/ddc/artifacts.json`; the previous
+      map is kept as `artifacts.pre-792e.json`). The four textured car models
+      have new keys; the image-free M5/M6 fixtures and Belfast keep theirs.
+    - **Captures** `m7c-792e` / `m7c-792e-owner` against `m7c-792e-base` /
+      `m7c-792e-base-owner` (same engine build, old textures), final SDR:
+
+      | Fixture | Changed pixels | Mean in changed | Max |
+      |---|---|---|---|
+      | F1-all / F2-one | 0.03–0.04% | 0.5–0.7 | 5 |
+      | F3-stress / F7-lod | 0.02% | 0.4 | 1 |
+      | F6-probe | 0.18% | 2.0 | 131 |
+      | F6-probecap | 0.71% | 1.4 | 113 |
+      | PC1 911 ×1 / ×16 | 0.54% / 1.06% | 0.9 / 1.5 | 42 / 49 |
+      | PC1 Alfa ×16 | 0.20% | 1.3 | 23 |
+      | PC2 glass far | 3.11% | 0.6 | 45 |
+      | PC3 nolight | 5.55% | 0.6 | 76 |
+
+      - Changes sit on high-frequency texture detail at distance: plate
+        lettering, tread, grille script, the ground decal text. The maxima
+        are single pixels on letter edges. No validation messages.
+      - Same formats and sizes, so no VRAM or GPU-time change; no timing pair.
+      - Mip-level check on the 930 textures (preview-quality cooks, RGBA8
+        levels ≤ 512): sticker text and edges are visibly crisper at 128 and
+        64 px. At 32 px the box turned dark sticker edges near-white (the
+        transparent white bled in, 178/255 against an alpha-weighted
+        reference of 32); C1 gives 75–100 there with a faint teal tint
+        (per-channel sharpening next to red print). Tire color and normal
+        maps change slightly.
+      - Owner eye check pending.
+    - **Cook cost** (Release, same machine, interleaved): Porsche 930
+      5.0–5.2 → 5.4–5.5 s (42 → 45–46 CPU-s), same 1.9 GB peak; 4K color
+      texture +0.04 s, 4K normal +0.04 s.
+    - **C2 decision (owner, 2026-12-06):** normal-variance → roughness on by
+      default for every material, with a per-material (or per-texture)
+      opt-out and a strength setting. It follows C1's acceptance, with
+      before/after captures of the 930 at distance.
+    - **Deferred:** wrap-aware edges from the material's sampler (mips mirror
+      at edges today); a level-synchronous builder across a wave's views.
 
 - **2026-12-05 — Directional shadow narrow-penumbra filter and slope-bounded
   receiver plane (owner report, feature tier).**
