@@ -44,6 +44,24 @@ namespace Iridium {
         MaterialBinding binding;
     };
 
+    // M7.9.3c: per-tick limits for progressive texture levels. At least one
+    // level uploads per tick, so a level larger than the byte budget still
+    // makes progress.
+    struct TextureStreamingBudget {
+        uint64_t bytes = 64ull << 20;
+        double cpuMilliseconds = 1.0;
+    };
+
+    struct TextureStreamingTick {
+        uint64_t uploadedBytes = 0;
+        uint32_t levelsUploaded = 0;
+        uint32_t texturesCompleted = 0;
+        uint32_t failed = 0;
+        uint32_t pendingTextures = 0;
+        uint64_t pendingBytes = 0;
+        double cpuMilliseconds = 0.0;
+    };
+
     class AssetManager {
     public:
         explicit AssetManager(IRenderBackend* renderBackend,
@@ -51,6 +69,24 @@ namespace Iridium {
                 TransparencyExecutionMode::Classified,
             uint32_t minimumResidentLodLevel = 0);
         ~AssetManager();
+
+        // M7.9.3c progressive texture publication. When enabled, a model's
+        // first publication uploads each texture's mip tail (levels no larger
+        // than tailMaxDimension) with the model and leaves finer levels to
+        // streamTextureLevels, coarse to fine across textures. A replacement of
+        // a resident model uploads its new textures in full, so a parent
+        // revision never shows with streaming children of its own (staged
+        // revisions are M7.9.3d). Off by default: tools without a streaming
+        // tick load in full.
+        void setProgressiveTexturePublication(bool enabled,
+            uint32_t tailMaxDimension = 128) noexcept {
+            progressiveTextures_ = enabled;
+            progressiveTailMaxDimension_ = tailMaxDimension;
+        }
+        TextureStreamingTick streamTextureLevels(const TextureStreamingBudget& budget);
+        [[nodiscard]] size_t pendingTextureStreams() const noexcept {
+            return textureStreams_.size();
+        }
 
         // Editor texture ids (material previews and thumbnails) come from the
         // editor bridge (M7R R3c.10); null without one, e.g. in tools.
@@ -183,7 +219,19 @@ namespace Iridium {
         std::map<TextureHandle, SharedTexture> sharedTextures_;
         std::multimap<std::string, TextureHandle> sharedTexturesByView_;
         [[nodiscard]] MaterialTextureBinding acquireSharedTexture(
-            const CookedModelTextureView& view, const SamplerDesc& sampler);
+            const CookedModelTextureView& view, const SamplerDesc& sampler,
+            bool progressive);
+        // A progressive texture's levels not yet uploaded: the payload prefix
+        // [0, firstUploadedLevel) in upload order, dropped as levels upload.
+        struct TextureStream {
+            TextureHandle texture;
+            TextureDesc desc;
+            std::vector<std::byte> levels;
+            uint32_t firstUploadedLevel = 0;
+        };
+        std::vector<TextureStream> textureStreams_;
+        bool progressiveTextures_ = false;
+        uint32_t progressiveTailMaxDimension_ = 128;
         // Releases a model's textures: shared ones lose a reference, others
         // (its fallbacks) are freed.
         void releaseModelTextures(std::span<const TextureHandle> textures);
@@ -228,10 +276,12 @@ namespace Iridium {
                     textureViews,
                 const RuntimeMaterialFallbacks& fallbacks,
                 bool notifyLoaded);
+        // progressive: a first publication may stream its textures.
         std::shared_ptr<ModelAsset>
             loadSelfContainedModelFromCookedProduct(
                 const CookedArtifact& artifact,
-                const CookedModelProductData& product);
+                const CookedModelProductData& product,
+                bool progressive = true);
 
         // All texture creation functions now return the RHI tickets
         TextureHandle createDefaultTexture();

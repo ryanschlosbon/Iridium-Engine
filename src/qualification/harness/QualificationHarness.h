@@ -219,6 +219,12 @@ namespace Iridium {
             benchmarkSourceModels_;
         uint32_t generatedLightCount_ = 0;
 
+        // M7.9.3c --progressive-publication: the first frame that rendered
+        // with every texture stream drained, and the captures taken before.
+        AssetManager* assets_ = nullptr;
+        std::optional<uint64_t> textureStreamsDrainedFrame_;
+        uint64_t capturesWithPendingTextureStreams_ = 0;
+
         // Backend facts retained for the run report.
         RenderBackendCapabilities capabilities_{};
         RenderBackendRuntimeInfo runtimeInfo_{};

@@ -39,6 +39,11 @@ namespace Iridium {
                 .weightedOitOrderSeed = options.weightedOitOrderSeed,
                 .gpuLodMinimumResidentLevel = options.gpuLodMinimumResidentLevel,
                 .verifyGpuSceneObservations = options.extractionVerifier,
+                .progressiveTexturePublication = options.progressivePublication,
+                .textureStreamBudgetBytes = options.textureStreamBudgetMib << 20,
+                .textureStreamBudgetMilliseconds =
+                    static_cast<double>(options.textureStreamBudgetMicroseconds) /
+                    1000.0,
             },
         };
     }
@@ -89,6 +94,7 @@ namespace Iridium {
             return;
         case StartupPhase::BackendReady:
             capabilities_ = context.capabilities;
+            assets_ = context.assets;
             std::cout << "IRIDIUM_TRANSPARENCY_EXECUTION {\"mode\":\""
                 << transparencyExecutionModeName(
                     context.transparencyExecutionMode)
@@ -511,6 +517,15 @@ namespace Iridium {
                     captureSelectsFrame(options_, measured)
                 ? std::optional<uint64_t>(measured)
                 : std::nullopt;
+            // After this frame's streaming step; its uploads are applied
+            // when the backend frame opens, before any of its draws.
+            if (options_.progressivePublication && assets_ != nullptr) {
+                const bool pending = assets_->pendingTextureStreams() != 0;
+                if (!pending && !textureStreamsDrainedFrame_)
+                    textureStreamsDrainedFrame_ = context.applicationFrameIndex;
+                if (pending && frame_.captureId)
+                    ++capturesWithPendingTextureStreams_;
+            }
             frame_.ordinary2Validation = isMeasuredFrame &&
                 ((options_.validateOrdinary2Capture && measured == 0u) ||
                     (options_.validateOrdinary2Resize && measured == 5u));
@@ -640,6 +655,14 @@ namespace Iridium {
         AppShutdownContext& context) {
         switch (phase) {
         case ShutdownPhase::RunComplete:
+            if (options_.progressivePublication) {
+                std::cout << "IRIDIUM_TEXTURE_STREAMING {\"drained_frame\":"
+                    << (textureStreamsDrainedFrame_
+                        ? std::to_string(*textureStreamsDrainedFrame_)
+                        : std::string("null"))
+                    << ",\"captures_with_pending\":"
+                    << capturesWithPendingTextureStreams_ << "}\n";
+            }
             if (allocationTrace_) {
                 std::cout << "IRIDIUM_ALLOCATION_TRACE "
                     << allocationTrace_->finishJson() << '\n';

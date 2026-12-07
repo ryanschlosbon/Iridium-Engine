@@ -32,6 +32,7 @@ namespace IridiumTest {
             ArmOrdinary2Validation,
             ArmDeepLayeredValidation,
             ArmDepthPyramidValidation,
+            UploadTextureLevels,
         };
         Kind kind{};
         uint64_t value = 0;     // handle index, capture or validation id
@@ -45,6 +46,8 @@ namespace IridiumTest {
         std::string marker;
         std::vector<BackendCall> calls;
         RenderBackendRuntimeInfo runtimeInfo{};
+        // Texture bytes received by allocations and level uploads.
+        uint64_t textureBytes = 0;
 
         [[nodiscard]] size_t count(BackendCall::Kind kind) const {
             size_t total = 0;
@@ -135,9 +138,10 @@ namespace IridiumTest {
         void freeGeometryArena(std::span<const GeometryHandle>) override {}
 
         TextureHandle allocateTexture(const TextureDesc&,
-            std::span<const std::byte>) override {
+            std::span<const std::byte> bytes) override {
             const TextureHandle handle = TextureHandle::fromParts(nextTexture_++, 1u);
             record(BackendCall::Kind::AllocateTexture, handle.getIndex());
+            textureBytes += bytes.size();
             return handle;
         }
         void freeTexture(TextureHandle handle) override {
@@ -147,8 +151,12 @@ namespace IridiumTest {
             std::span<const std::byte> levelBytes) override {
             return allocateTexture(desc, levelBytes);
         }
-        void uploadTextureLevels(TextureHandle, uint32_t,
-            std::span<const std::byte>) override {}
+        // detail is the level.
+        void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes) override {
+            record(BackendCall::Kind::UploadTextureLevels, handle.getIndex(), firstLevel);
+            textureBytes += levelBytes.size();
+        }
         MaterialBinding allocateCanonicalMaterial(
             const CanonicalMaterialAsset&) override {
             const MaterialHandle handle =

@@ -203,11 +203,16 @@ namespace Iridium {
     AssetManager& AssetIntegration::createAssetManager(IRenderBackend& backend,
         IEditorRenderBridge* editorBridge,
         TransparencyExecutionMode transparencyExecutionMode,
-        uint32_t gpuLodMinimumResidentLevel) {
+        uint32_t gpuLodMinimumResidentLevel,
+        bool progressiveTexturePublication,
+        const TextureStreamingBudget& textureStreamBudget) {
         renderBackend = &backend;
         assetManager_ = std::make_unique<AssetManager>(renderBackend,
             transparencyExecutionMode,
             gpuLodMinimumResidentLevel);
+        assetManager_->setProgressiveTexturePublication(
+            progressiveTexturePublication);
+        textureStreamBudget_ = textureStreamBudget;
         assetManager_->setEditorRenderBridge(editorBridge);
         assetManager_->setTaskSystem(&tasks_);
         return *assetManager_;
@@ -422,6 +427,25 @@ namespace Iridium {
         cpuProfiler_.recordCounter(
             "asset.retirements",
             assetStats.publisher.retired);
+
+        // M7.9.3c: after this tick's publications, so a model published now
+        // starts streaming in the same frame.
+        if (assetManager_->pendingTextureStreams() == 0) return;
+        CpuScope streamScope(cpuProfiler_, "cpu.asset_runtime.texture_stream");
+        const TextureStreamingTick stream =
+            assetManager_->streamTextureLevels(textureStreamBudget_);
+        cpuProfiler_.recordCounter("asset.texture_stream.bytes",
+            stream.uploadedBytes);
+        cpuProfiler_.recordCounter("asset.texture_stream.levels",
+            stream.levelsUploaded);
+        cpuProfiler_.recordCounter("asset.texture_stream.completed",
+            stream.texturesCompleted);
+        cpuProfiler_.recordCounter("asset.texture_stream.failed",
+            stream.failed);
+        cpuProfiler_.recordCounter("asset.texture_stream.pending",
+            stream.pendingTextures);
+        cpuProfiler_.recordCounter("asset.texture_stream.pending_bytes",
+            stream.pendingBytes);
     }
 
     void AssetIntegration::publishCaptureCompletion(

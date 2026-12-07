@@ -2825,6 +2825,94 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     - **Still whole-model:** the preparation service's upload estimate (used
       for budget admission) still counts every texture. 3c/3d replace it with
       the bytes actually uploaded.
+  - **3c result (2026-12-07), progressive first publication:**
+    - **AssetManager:**
+      - `setProgressiveTexturePublication(enabled, tailMaxDimension = 128)`.
+        When enabled, a model's first publication allocates each
+        progressive-topology texture with `allocateTextureLevels`, uploading
+        only its tail (the finest level no larger than 128 px, and every
+        coarser one). A copy of the finer levels' bytes goes into a stream.
+      - `streamTextureLevels(budget)` uploads one level at a time, always the
+        coarsest pending level across all streams (oldest first among
+        equals), until the byte or CPU-time budget is reached. At least one
+        level goes per call, so a level larger than the byte budget still
+        progresses. Each stream's copy shrinks as levels go.
+      - A failed level upload drops that stream; the texture keeps its
+        resident levels.
+      - Releasing the last reference to a texture drops its stream.
+      - Shared textures (3b) are shared while streaming, too.
+      - `replaceSelfContainedModelFromCookedProduct` still uploads a new
+        revision's new textures in full: a revision is never shown with its
+        own children streaming. Staged revisions are 3d. An unchanged child
+        that is still streaming from its first publication keeps streaming.
+    - **App:**
+      - `AppRenderRouting` gains `progressiveTexturePublication` (default on),
+        `textureStreamBudgetBytes` (64 MiB) and
+        `textureStreamBudgetMilliseconds` (1 ms). The editor and runtime use
+        progressive publication; tools without a streaming tick do not
+        enable it.
+      - `AssetIntegration::tickRuntime` streams after the runtime tick, so a
+        model published this frame starts streaming in the same frame. It
+        records `cpu.asset_runtime.texture_stream` and the
+        `asset.texture_stream.{bytes,levels,completed,failed,pending,pending_bytes}`
+        counters.
+      - Uploads recorded during the tick are sealed and applied at this
+        frame's `beginFrame` (3a), before any of its draws.
+    - **Qualification:**
+      - The harness keeps the full load unless `--progressive-publication` is
+        given. `--texture-stream-budget-mib` and `--texture-stream-budget-us`
+        set the budgets, and the run report's quality settings record them
+        (only when on, so full-load metadata is unchanged).
+      - With `--progressive-publication`, the harness prints
+        `IRIDIUM_TEXTURE_STREAMING {"drained_frame", "captures_with_pending"}`.
+        An identity capture is valid only with `captures_with_pending` 0.
+    - **Tests:**
+      - `AssetManagerTextureSharingTests` "Progressive publication streams
+        every level":
+        - The fixture's views are 1×1, so the test re-encodes them as 64×32
+          chains.
+        - With a 1-texel tail and a 1-byte budget, each tick uploads exactly
+          one level, coarse to fine across textures.
+        - The total bytes equal a full load's, and no texture is
+          reallocated.
+        - A manager destroyed mid-stream frees every texture.
+      - `ApplicationCliParityTests`: the three options (112 total, 53
+        qualification).
+      - Debug and Release 127/127. The TaskSystemTests flake appeared once in
+        Debug and passed on rerun.
+    - **Identity:**
+      - `m7c-793c-prog` (`--progressive-publication`, validation on): 12 of
+        12 frozen captures byte-identical against `m7c-792f-off`, zero
+        validation messages.
+      - Streams drained by application frame 2 (F1, F2, F3, F6, F7) or 0
+        (F4, F5, nothing to stream); the capture is at frame 16.
+      - `m7c-793c-prog-owner`: the five owner-case hashes are unchanged
+        (66addd46, 3ed10b5f, f7bb7019, 55b2a119, a6107ea6), with zero
+        validation messages.
+        - PC3-nolight drained at frame 15 under the 1 ms budget, just ahead
+          of the capture. The time budget, not bytes, sets how fast the two
+          cars stream.
+    - **Mid-stream eye check:** `m7c-793c-starved`
+      (`--texture-stream-budget-mib 1 --texture-stream-budget-us 1`, one
+      level per frame):
+      - **PC3-nolight:** 3.25% of pixels differ from the drained image. The
+        taillight interior and the floor signature are visibly softer: a
+        coarser level of the same texture. No flat colour, black or wrong
+        texture appears.
+      - **PC1-911-n1-all:** byte-identical despite a pending stream; at that
+        distance the missing levels are not sampled.
+      - Zero validation messages.
+      - Owner eye check pending.
+    - **Deferred:**
+      - Demand order (visible primitives' required levels first) is not in
+        3c; streaming is coarse to fine only.
+      - The preparation service's upload estimate still counts whole models
+        (3d).
+      - No timing run yet. The timing routes run with the harness default
+        (full load), where the only new per-frame work is an empty
+        `pendingTextureStreams()` check. The streaming tick's own CPU cost,
+        and the budget defaults, are to be measured with 3d's edit-case run;
+        admitting the defaults is the owner's call.
 
 ## Completion report
 

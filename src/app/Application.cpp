@@ -250,7 +250,12 @@ namespace Iridium {
         AssetManager& assetManager = assets_.createAssetManager(
             *renderBackend, editorBridge_.get(),
             runtimeTransparencyExecutionMode,
-            policy_.routing.gpuLodMinimumResidentLevel);
+            policy_.routing.gpuLodMinimumResidentLevel,
+            routing.progressiveTexturePublication,
+            TextureStreamingBudget{
+                .bytes = routing.textureStreamBudgetBytes,
+                .cpuMilliseconds = routing.textureStreamBudgetMilliseconds,
+            });
         extractor_.attachAssets(assetManager);
         // Qualification probe allocations made here shift texture and material
         // indices, so they precede every asset service.

@@ -60,7 +60,9 @@ namespace Iridium {
         AssetManager& createAssetManager(IRenderBackend& backend,
             IEditorRenderBridge* editorBridge,
             TransparencyExecutionMode transparencyExecutionMode,
-            uint32_t gpuLodMinimumResidentLevel);
+            uint32_t gpuLodMinimumResidentLevel,
+            bool progressiveTexturePublication,
+            const TextureStreamingBudget& textureStreamBudget);
         // The runtime service, and outside deterministic runs the catalog and
         // the preparation/thumbnail services over the editor DDC.
         void startServices(bool deterministicContent);
@@ -79,7 +81,8 @@ namespace Iridium {
         // requests. Failed requests are reported once and cleared; callers
         // must explicitly retry.
         void processMeshSwaps();
-        // AssetRuntimeService::tick and the asset.* counters.
+        // AssetRuntimeService::tick, the M7.9.3c texture level streaming
+        // step and the asset.* counters.
         void tickRuntime();
         // A finalized runtime capture: the probe component's diagnostic, and the
         // baked product when the capture was a bake.
@@ -166,6 +169,7 @@ namespace Iridium {
         // Declared before the services: they report into it until shutdown.
         AssetActivityTracker assetActivity_;
         std::unique_ptr<AssetManager> assetManager_;
+        TextureStreamingBudget textureStreamBudget_{};
         std::unique_ptr<AssetCatalog> assetCatalog_;
         std::unique_ptr<AssetCatalogService> assetCatalogService_;
         std::shared_ptr<LocalDerivedDataCache> editorModelDdc_;

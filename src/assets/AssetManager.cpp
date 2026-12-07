@@ -6,6 +6,7 @@
 #include "material/MaterialAuthoringPatch.h"
 #include "assets/model/MaterialPreviewPolicy.h"
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -964,7 +965,9 @@ namespace Iridium {
     std::shared_ptr<ModelAsset>
         AssetManager::loadSelfContainedModelFromCookedProduct(
             const CookedArtifact& artifact,
-            const CookedModelProductData& product) {
+            const CookedModelProductData& product,
+            bool progressive) {
+        progressive = progressive && progressiveTextures_;
         std::vector<TextureHandle> allocatedTextures;
         const auto remember = [&allocatedTextures](
             TextureHandle texture) {
@@ -1020,7 +1023,7 @@ namespace Iridium {
                     if (existing != allocatedViews.end()) {
                         binding = existing->binding;
                     } else {
-                        binding = acquireSharedTexture(view, plan.sampler);
+                        binding = acquireSharedTexture(view, plan.sampler, progressive);
                         allocatedTextures.push_back(binding.texture);
                         allocatedViews.push_back({
                             .textureViewIndex =
@@ -1058,7 +1061,8 @@ namespace Iridium {
     }
 
     MaterialTextureBinding AssetManager::acquireSharedTexture(
-        const CookedModelTextureView& view, const SamplerDesc& sampler) {
+        const CookedModelTextureView& view, const SamplerDesc& sampler,
+        bool progressive) {
         const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
         for (auto entry = first; entry != last; ++entry) {
             SharedTexture& shared = sharedTextures_.at(entry->second);
@@ -1073,7 +1077,33 @@ namespace Iridium {
             .mipLevels = static_cast<uint32_t>(view.manifest.mips.size()),
             .sampler = sampler,
         };
-        const TextureHandle texture = renderBackend->allocateTexture(desc, view.payload);
+        // The tail: the finest level no larger than the tail dimension.
+        uint32_t tailLevel = 0;
+        if (progressive && progressiveTextureTopology(desc)) {
+            while (tailLevel + 1 < desc.mipLevels &&
+                std::max(desc.width >> tailLevel, desc.height >> tailLevel) >
+                    progressiveTailMaxDimension_) {
+                ++tailLevel;
+            }
+        }
+        TextureHandle texture;
+        if (tailLevel == 0) {
+            texture = renderBackend->allocateTexture(desc, view.payload);
+        } else {
+            const size_t streamed = static_cast<size_t>(
+                textureLevelRangeDataSize(desc, 0, tailLevel));
+            texture = renderBackend->allocateTextureLevels(desc, tailLevel,
+                std::span(view.payload).subspan(streamed));
+            try {
+                textureStreams_.push_back({ .texture = texture, .desc = desc,
+                    .levels = std::vector<std::byte>(view.payload.begin(),
+                        view.payload.begin() + static_cast<std::ptrdiff_t>(streamed)),
+                    .firstUploadedLevel = tailLevel });
+            } catch (...) {
+                renderBackend->freeTexture(texture);
+                throw;
+            }
+        }
         MaterialTextureBinding binding{
             texture,
             SamplerHandle::fromParts(texture.getIndex(), texture.getGeneration()),
@@ -1113,8 +1143,56 @@ namespace Iridium {
                 }
             }
             sharedTextures_.erase(shared);
+            std::erase_if(textureStreams_,
+                [texture](const TextureStream& stream) { return stream.texture == texture; });
             renderBackend->freeTexture(texture);
         }
+    }
+
+    TextureStreamingTick AssetManager::streamTextureLevels(
+        const TextureStreamingBudget& budget) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto elapsedMilliseconds = [start] {
+            return std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - start).count();
+        };
+        TextureStreamingTick tick;
+        while (!textureStreams_.empty()) {
+            // Coarsest next level first; among equals, the oldest stream.
+            const auto next = std::ranges::max_element(textureStreams_, {},
+                &TextureStream::firstUploadedLevel);
+            const uint32_t level = next->firstUploadedLevel - 1;
+            const uint64_t offset = textureLevelRangeDataSize(next->desc, 0, level);
+            const uint64_t size = textureLevelRangeDataSize(next->desc, level, 1);
+            if (tick.levelsUploaded != 0 &&
+                (tick.uploadedBytes + size > budget.bytes ||
+                    elapsedMilliseconds() >= budget.cpuMilliseconds)) {
+                break;
+            }
+            try {
+                renderBackend->uploadTextureLevels(next->texture, level,
+                    std::span(next->levels).subspan(static_cast<size_t>(offset),
+                        static_cast<size_t>(size)));
+            } catch (...) {
+                // The texture keeps its resident levels.
+                ++tick.failed;
+                textureStreams_.erase(next);
+                continue;
+            }
+            tick.uploadedBytes += size;
+            ++tick.levelsUploaded;
+            next->firstUploadedLevel = level;
+            next->levels.resize(static_cast<size_t>(offset));
+            if (level == 0) {
+                ++tick.texturesCompleted;
+                textureStreams_.erase(next);
+            }
+        }
+        tick.pendingTextures = static_cast<uint32_t>(textureStreams_.size());
+        for (const TextureStream& stream : textureStreams_)
+            tick.pendingBytes += stream.levels.size();
+        tick.cpuMilliseconds = elapsedMilliseconds();
+        return tick;
     }
 
     std::shared_ptr<ModelAsset>
@@ -1170,7 +1248,7 @@ namespace Iridium {
         try {
             replacement =
                 loadSelfContainedModelFromCookedProduct(
-                    artifact, product);
+                    artifact, product, false);
         } catch (...) {
             onModelLoadedCallback =
                 std::move(loadedCallback);

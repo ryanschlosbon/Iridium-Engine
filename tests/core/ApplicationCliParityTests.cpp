@@ -146,6 +146,9 @@ namespace {
         flag("validateDepthPyramidCapture", c.validateDepthPyramidCapture);
         flag("validateDepthPyramidResize", c.validateDepthPyramidResize);
         field("gpuLodMinimumResidentLevel", exact(c.gpuLodMinimumResidentLevel));
+        flag("progressivePublication", c.progressivePublication);
+        field("textureStreamBudgetMib", exact(c.textureStreamBudgetMib));
+        field("textureStreamBudgetMicroseconds", exact(c.textureStreamBudgetMicroseconds));
         flag("forceWireframe", c.forceWireframe);
         flag("validateTextureResidencyChurn", c.validateTextureResidencyChurn);
         flag("validateReflectionProbes", c.validateReflectionProbes);
@@ -719,6 +722,19 @@ namespace {
                 c.gpuLodMinimumResidentLevel = 2; },
                 "--gpu-lod-minimum-resident-level requires 0..15",
                 { { "16", "--gpu-lod-minimum-resident-level requires 0..15" } } },
+            // M7.9.3c.
+            { "--progressive-publication", Q, {}, {}, [](C& c) {
+                c.progressivePublication = true; }, {}, {} },
+            { "--texture-stream-budget-mib", Q, "8", {}, [](C& c) {
+                c.textureStreamBudgetMib = 8; },
+                "--texture-stream-budget-mib requires a positive integer",
+                { { "0", "--texture-stream-budget-mib requires 1..65536" },
+                  { "x", "--texture-stream-budget-mib requires an unsigned integer" } } },
+            { "--texture-stream-budget-us", Q, "250", {}, [](C& c) {
+                c.textureStreamBudgetMicroseconds = 250; },
+                "--texture-stream-budget-us requires a positive integer",
+                { { "0", "--texture-stream-budget-us requires a positive integer" },
+                  { "x", "--texture-stream-budget-us requires an unsigned integer" } } },
             { "--capture-frame", Q, "7", { "--capture-directory", "out/cap" }, [](C& c) {
                 c.captureFrameIndex = 7; c.captureDirectory = "out/cap"; },
                 "--capture-frame requires a measured-frame index",
@@ -778,8 +794,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 109);
-        CHECK(registry.options().size() == 109);
+        CHECK(table.size() == 112);
+        CHECK(registry.options().size() == 112);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -875,7 +891,7 @@ namespace {
         CHECK(ownerCounts[R] == 14);
         CHECK(ownerCounts[E] == 4);
         CHECK(ownerCounts[G] == 41);
-        CHECK(ownerCounts[Q] == 50);
+        CHECK(ownerCounts[Q] == 53);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -926,7 +942,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 109);
+        CHECK(optionLines(usage).size() == 112);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");

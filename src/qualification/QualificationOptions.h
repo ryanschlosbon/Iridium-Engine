@@ -75,6 +75,11 @@ namespace Iridium {
         bool forceDirectShadowReference = false;
         bool forceDirectProbeCaptureReference = false;
         uint32_t gpuLodMinimumResidentLevel = 0;
+        // M7.9.3c: off loads every texture in full (the byte-identity
+        // reference); on streams finer mip levels within the budgets.
+        bool progressivePublication = false;
+        uint64_t textureStreamBudgetMib = 64;
+        uint64_t textureStreamBudgetMicroseconds = 1000;
 
         // Oracles.
         bool shadowIndirectQualificationOracle = false;

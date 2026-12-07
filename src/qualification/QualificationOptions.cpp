@@ -342,6 +342,32 @@ namespace Iridium {
                 }
                 q.gpuLodMinimumResidentLevel = static_cast<uint32_t>(level);
             });
+        addSwitch(registry, owner, "--progressive-publication",
+            "Stream texture mip levels after a model's first publication",
+            [&q] { q.progressivePublication = true; });
+        addValueOption(registry, owner, "--texture-stream-budget-mib", "N",
+            "Texture level streaming bytes per frame (MiB, >= 1)",
+            "--texture-stream-budget-mib requires a positive integer",
+            [&q](std::string_view value) {
+                q.textureStreamBudgetMib =
+                    parseUnsigned(value, "--texture-stream-budget-mib");
+                if (q.textureStreamBudgetMib == 0u ||
+                    q.textureStreamBudgetMib > 65536u) {
+                    throw std::invalid_argument(
+                        "--texture-stream-budget-mib requires 1..65536");
+                }
+            });
+        addValueOption(registry, owner, "--texture-stream-budget-us", "N",
+            "Texture level streaming CPU time per frame (microseconds)",
+            "--texture-stream-budget-us requires a positive integer",
+            [&q](std::string_view value) {
+                q.textureStreamBudgetMicroseconds =
+                    parseUnsigned(value, "--texture-stream-budget-us");
+                if (q.textureStreamBudgetMicroseconds == 0u) {
+                    throw std::invalid_argument(
+                        "--texture-stream-budget-us requires a positive integer");
+                }
+            });
 
         const std::string ownerName(owner);
         registry.addValidator(ownerName, [&q] {
