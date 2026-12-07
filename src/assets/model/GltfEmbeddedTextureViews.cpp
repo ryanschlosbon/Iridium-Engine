@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -188,18 +189,19 @@ namespace Iridium::gltf_import {
         // the error, or nothing. M7.9.2d: the decoded images go straight to
         // the prepare; the parsed document (a serialized copy of the same
         // floats) is never built. A pre-parsed payload decodes to nothing and
-        // prepares from its document.
-        std::optional<std::string> decodeEmbeddedTextureView(
-            const EmbeddedTextureViewJob& job,
+        // prepares from its document. M7.9.2f: a paired-normal roughness view
+        // also decodes its normal image, appended as the last image.
+        std::optional<std::string> decodeEmbeddedImage(
+            const ParsedSourceAsset::SubassetPayload& payload,
+            const NormalizedImportSettings& settings,
             std::stop_token stopToken,
             std::vector<FloatRgbaImage>& images) {
-            if (!job.imagePayload->parsedBytes.empty()) return std::nullopt;
             DecodedTextureSource decoded = decodeTextureSource({
-                .relativePath = job.imagePayload->suggestedPath,
+                .relativePath = payload.suggestedPath,
                 .resolvedPath = {},
-                .bytes = job.imagePayload->bytes,
+                .bytes = payload.bytes,
                 .stopToken = stopToken,
-            }, job.settings);
+            }, settings);
             if (hasCookErrors(decoded.diagnostics)) {
                 std::string detail;
                 for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
@@ -218,6 +220,26 @@ namespace Iridium::gltf_import {
             return std::nullopt;
         }
 
+        std::optional<std::string> decodeEmbeddedTextureView(
+            const EmbeddedTextureViewJob& job,
+            std::stop_token stopToken,
+            std::vector<FloatRgbaImage>& images) {
+            if (!job.imagePayload->parsedBytes.empty()) return std::nullopt;
+            if (std::optional<std::string> error = decodeEmbeddedImage(
+                    *job.imagePayload, job.settings, stopToken, images)) {
+                return error;
+            }
+            if (job.pairedNormalPayload) {
+                std::vector<FloatRgbaImage> normal;
+                if (std::optional<std::string> error = decodeEmbeddedImage(
+                        *job.pairedNormalPayload, job.settings, stopToken, normal)) {
+                    return "Paired normal image: " + *error;
+                }
+                images.push_back(std::move(normal.front()));
+            }
+            return std::nullopt;
+        }
+
         std::optional<std::string> prepareDecodedEmbeddedTextureView(
             const EmbeddedTextureViewJob& job,
             std::stop_token stopToken,
@@ -227,6 +249,15 @@ namespace Iridium::gltf_import {
                 ParsedSourceAsset parsedTexture;
                 parsedTexture.documentBytes = job.imagePayload->parsedBytes;
                 prepared = prepareTextureEncode(parsedTexture, job.settings, stopToken);
+            }
+            else if (job.pairedNormalPayload) {
+                if (images.size() < 2) {
+                    return std::string("Paired normal image was not decoded.");
+                }
+                const FloatRgbaImage normal = std::move(images.back());
+                images.pop_back();
+                prepared = prepareTextureEncode(std::move(images),
+                    job.settings, stopToken, &normal);
             }
             else {
                 prepared = prepareTextureEncode(std::move(images),
@@ -317,6 +348,16 @@ namespace Iridium::gltf_import {
             }
             else {
                 return kTextureViewWaveBudgetBytes;
+            }
+            // M7.9.2f: a paired normal adds its float image and the unit
+            // normals and averages built from it (about 1.6x its floats).
+            if (job.pairedNormalPayload) {
+                const std::optional<TextureSourceExtent> normal =
+                    probeTextureSourceExtent(job.pairedNormalPayload->suggestedPath,
+                        job.pairedNormalPayload->bytes);
+                if (!normal) return kTextureViewWaveBudgetBytes;
+                floatBytes += static_cast<uint64_t>(normal->width) *
+                    normal->height * 16u;
             }
             return floatBytes / kTextureViewPeakDenominator *
                 kTextureViewPeakNumerator;
@@ -646,6 +687,34 @@ namespace Iridium::gltf_import {
             if (emitChildren) {
                 children[job.outputIndex] = std::move(*result.child);
             }
+        }
+        // M7.9.2f: distinct recipes can cook to the same view (a roughness
+        // map that is zero everywhere bakes every factor to zero, for one).
+        // A view's identity is its key, so keep the first and point the
+        // bindings of the others at it.
+        if (!hasCookErrors(diagnostics)) {
+            std::map<std::string, uint32_t> firstByKey;
+            std::vector<uint32_t> remap(data.textureViews.size());
+            std::vector<CookedModelTextureView> unique;
+            std::vector<CookChildArtifact> uniqueChildren;
+            for (size_t index = 0; index < data.textureViews.size(); ++index) {
+                const auto [found, inserted] = firstByKey.emplace(
+                    data.textureViews[index].viewKey,
+                    static_cast<uint32_t>(unique.size()));
+                remap[index] = found->second;
+                if (!inserted) continue;
+                unique.push_back(std::move(data.textureViews[index]));
+                if (emitChildren) uniqueChildren.push_back(std::move(children[index]));
+            }
+            if (unique.size() != data.textureViews.size()) {
+                for (CookedModelMaterial& material : data.materials) {
+                    for (CookedModelTextureBinding& binding : material.textureBindings) {
+                        binding.textureViewIndex = remap[binding.textureViewIndex];
+                    }
+                }
+            }
+            data.textureViews = std::move(unique);
+            if (emitChildren) children = std::move(uniqueChildren);
         }
         reportCookProgress(context, "textures", blocksTotal, blocksTotal,
             "Embedded texture views complete (" +

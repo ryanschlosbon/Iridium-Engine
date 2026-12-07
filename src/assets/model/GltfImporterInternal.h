@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -67,10 +68,47 @@ namespace Iridium::gltf_import {
         AssetGuid textureGuid;
         uint32_t sourceImageIndex = 0;
         const ParsedSourceAsset::SubassetPayload* imagePayload = nullptr;
+        // M7.9.2f: the normal image a roughness view takes its variance
+        // from (paired-normal views only; its hash is in the settings).
+        const ParsedSourceAsset::SubassetPayload* pairedNormalPayload = nullptr;
         NormalizedImportSettings settings;
         std::string derivedCookKey;
         std::string imageKey;
     };
+
+    // M7.9.2f (C2): specular anti-aliasing from normal-map variance
+    // (GltfRoughnessVariance.cpp). A lobe with a normal map (base:
+    // metallic-roughness and normal; clearcoat: clearcoat roughness and
+    // clearcoat normal) gets a roughness view whose mips add the normals'
+    // variance. The lobe's roughness factor is baked into that view and set
+    // to one. A lobe without a roughness texture gets a generated one: a new
+    // texture operation on the normal image, with the normal map's UVs.
+    struct RoughnessVarianceUse {
+        // The roughness operation, in the rewritten material.
+        uint32_t operationIndex = 0;
+        // The normal map's source image.
+        uint32_t normalImageIndex = 0;
+        bool generated = false;
+        float roughnessFactor = 1.0f;
+        float normalScale = 1.0f;
+        float strength = 1.0f;
+    };
+
+    // Model-level and per-material settings (`specular_antialiasing`).
+    // Absent settings mean enabled at strength one.
+    [[nodiscard]] float specularAntialiasingStrength(
+        const NormalizedImportSettings& settings, const AssetGuid& materialGuid);
+    // Validated copy of the `specular_antialiasing` setting, or nothing (with
+    // warnings) when it is unusable.
+    [[nodiscard]] std::optional<nlohmann::json> normalizeSpecularAntialiasing(
+        const nlohmann::json& value, std::vector<CookDiagnostic>& diagnostics);
+    // Rewrites `material` (factors, generated operations, content hash) and
+    // returns its roughness views. Lobes whose roughness and normal maps use
+    // different UVs are skipped with a warning.
+    [[nodiscard]] std::vector<RoughnessVarianceUse> planRoughnessVariance(
+        CompiledMaterial& material, float strength,
+        const std::string& materialKey,
+        std::vector<CookDiagnostic>& diagnostics);
 
     [[nodiscard]] std::string embeddedTextureCookKey(
         const TextureImporter& importer,

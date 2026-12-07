@@ -2385,6 +2385,73 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       before/after captures of the 930 at distance.
     - **Deferred:** wrap-aware edges from the material's sampler (mips mirror
       at edges today); a level-synchronous builder across a wave's views.
+  - **M7.9.2f result (2026-12-06), C2 normal variance → roughness (feature
+    tier; failed the ground-truth check, landed off by default):**
+    - **Behaviour** (`TextureRoughnessVariance.cpp`, `GltfRoughnessVariance.cpp`):
+      - Each roughness mip level k ≥ 1 gets α'² = min(1, α² + strength · 2/κ),
+        with κ = (3r − r³)/(1 − r²) the vMF fit. r is the length of the mean
+        unit normal (scaled by the material's normalScale) over the texel's
+        UV extent, from an area-weighted resample chain at the roughness
+        level sizes. A 1-2-1 tent smooths the added variance per level. Level
+        0 is unchanged.
+      - Per lobe (base: MetallicRoughness + Normal; clearcoat:
+        ClearcoatRoughness + ClearcoatNormal), MetallicRoughness workflow only.
+        With a roughness map the view pairs it with the normal image
+        (`paired_normal`); without one a roughness view is generated from the
+        normal (`generated_from_normal`, R = B = A = 1). The lobe's roughness
+        factor is baked into the view (quantized to 1/255) and set to 1, and
+        the material content hash is recomputed. Differing UVs skip the lobe
+        (`GLTF_SPECULAR_AA_UV_MISMATCH`).
+      - Texture settings gain a `roughness_from_normal` block (data, full
+        chain, opaque views only). It enters the canonical JSON only when used,
+        so other views keep their keys. Identical views after the cook are
+        merged (factors that quantize alike).
+      - Model setting `specular_antialiasing`: `enabled`, `strength` (0–4) and
+        per-material `materials: {guid: {enabled, strength}}` overrides. The
+        asset browser's model settings show it, with the selected material's
+        override (`SpecularAntialiasingEditor.cpp`). Apply and reimport needed.
+      - `kTextureCodecVersion` 20261208.
+    - **Ground-truth check.** The C1 textures were rendered at 15360×8640 and
+      averaged to 4K in linear light, so the sampler reads two levels finer.
+      That reference was compared with C1 and C2 at 4K on 8×8-pixel block
+      means where C2 changes the image (linear error):
+
+      | Scene | C1 | C2 (strength 1) | C2 closer | C2 (strength 0.25) |
+      |---|---|---|---|---|
+      | 930 hood, 6 m | 0.00081 | 0.00120 | 15% | 0.00101 (C1 0.00069) |
+      | PC1 Alfa ×16 | 0.00370 | 0.00417 | 33% | 0.00504 (C1 0.00464) |
+      | PC1 911 ×16 | 0.00128 | 0.00150 | 20% | 0.00071 (C1 0.00070) |
+      | PC3 nolight | 0.00034 | 0.00097 | 25% | 0.00078 (C1 0.00037) |
+
+      (The strength-0.25 run covers fewer changed blocks, so it has its own C1
+      column.)
+      - C2 is further from the truth on every scene, at both strengths. On
+        the 930 the clearcoat normal map is sparse specks (median tilt 0.3°,
+        99th percentile 21°). C2 turns them into rough dots that read as
+        blotches on the hood. The supersampled reference shows a smooth hood,
+        as C1 does. A single widened lobe misrepresents a sparse, heavy-tailed
+        normal distribution under this mostly smooth lighting.
+      - Not measured: temporal shimmer under camera motion, C2's other
+        purpose. Revisit with M9's TAA and a motion test.
+    - **Owner decision (2026-12-06):** land it off by default, turned on per
+      model or material. With it off the cook is byte-identical in the image:
+      `m7c-792f-off` / `-owner` / `-930` match the C1 captures on all 14 views,
+      with zero validation messages.
+    - **Cost when enabled:** generated views add memory. With the Alfa
+      enabled: 76 → 141 views, texture payload 20.7 → 34.7 MB. Cook time
+      changes are within noise.
+    - **Tests:** `TextureProductTests` "roughness variance follows normal
+      spread" (settings validation, generated flat/checker, strength and
+      scale 0, paired 4×4 against an 8×8 normal, missing paired normal).
+      `GltfModelImporterTests`: default off, model and per-material
+      enablement, opt-out and opt-in, strength, identical-view merge, and the
+      UV-mismatch and clearcoat plans. Debug and Release 126/126.
+    - **Risks if enabled:** runtime `MaterialInstance::setRoughness` multiplies
+      the baked texture, which has a factor of 1. `MaterialDiagnosticsPanel`
+      shows the compiled factor (1.0). Specular-glossiness is not handled.
+      Sparse normal detail gives blotches (above).
+    - **Not taken:** C3 (roughness in α² space); it is not pursued without
+      a ground-truth gain to show.
 
 - **2026-12-05 — Directional shadow narrow-penumbra filter and slope-bounded
   receiver plane (owner report, feature tier).**

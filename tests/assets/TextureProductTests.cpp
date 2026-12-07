@@ -20,6 +20,7 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -288,6 +289,169 @@ namespace {
             ";version=" + std::to_string(kTextureCodecVersion);
         CHECK(sha256(std::as_bytes(std::span(identity))) ==
             kTextureProcessingContentHash);
+        return true;
+    }
+
+    // M7.9.2f (C2): roughness variance from normal maps.
+    FloatRgbaImage solidImage(uint32_t width, uint32_t height,
+        std::array<float, 4> value) {
+        FloatRgbaImage image{ width, height, {} };
+        for (size_t texel = 0; texel < size_t{ width } * height; ++texel) {
+            image.rgba.insert(image.rgba.end(), value.begin(), value.end());
+        }
+        return image;
+    }
+
+    // Normals tilted +/- `angle` about Y in a texel checkerboard, encoded.
+    FloatRgbaImage tiltedCheckerNormals(uint32_t size, float angle) {
+        FloatRgbaImage image{ size, size, {} };
+        for (uint32_t y = 0; y < size; ++y) {
+            for (uint32_t x = 0; x < size; ++x) {
+                const float sign = ((x + y) & 1u) ? -1.0f : 1.0f;
+                image.rgba.insert(image.rgba.end(), {
+                    sign * std::sin(angle) * 0.5f + 0.5f, 0.5f,
+                    std::cos(angle) * 0.5f + 0.5f, 1.0f });
+            }
+        }
+        return image;
+    }
+
+    // alpha'^2 = alpha^2 + strength * 2 / kappa for mean normal length r.
+    float expectedRoughness(float perceptual, float r, float strength) {
+        const float kappa = (3.0f * r - r * r * r) / (1.0f - r * r);
+        const float alpha = perceptual * perceptual;
+        return std::pow((std::min)(1.0f,
+            alpha * alpha + strength * 2.0f / kappa), 0.25f);
+    }
+
+    std::optional<NormalizedImportSettings> varianceSettings(
+        const nlohmann::json& block) {
+        const NormalizedImportSettings settings = TextureImporter().normalizeSettings(1, {
+            { "semantic", "data" },
+            { "view_color_space", "linear" },
+            { "quality", "preview" },
+            { "roughness_from_normal", block },
+        }, true);
+        if (!settings.valid()) return std::nullopt;
+        return settings;
+    }
+
+    bool roughnessVarianceFollowsNormalSpread() {
+        const std::string hash(64, 'a');
+        // Settings: the block is canonical and only present when used.
+        const auto plain = canonicalizeTextureSettings({
+            { "semantic", "data" }, { "view_color_space", "linear" } });
+        CHECK(plain.valid());
+        const std::string plainText(
+            reinterpret_cast<const char*>(plain.canonicalBytes.data()),
+            plain.canonicalBytes.size());
+        CHECK(plainText.find("roughness") == std::string::npos);
+        CHECK(!varianceSettings({ { "mode", "paired_normal" },
+            { "roughness_factor", 0.5 }, { "normal_scale", 1.0 },
+            { "strength", 1.0 } }));
+        CHECK(!varianceSettings({ { "mode", "generated_from_normal" },
+            { "roughness_factor", 1.5 }, { "normal_scale", 1.0 },
+            { "strength", 1.0 } }));
+        CHECK(!canonicalizeTextureSettings({ { "semantic", "normal" },
+            { "view_color_space", "linear" },
+            { "roughness_from_normal", { { "mode", "generated_from_normal" },
+                { "roughness_factor", 0.5 }, { "normal_scale", 1.0 },
+                { "strength", 1.0 } } } }).valid());
+
+#if defined(_WIN32)
+        const float angle = 0.4f;
+        const float r = std::cos(angle);
+        // Generated: a flat normal map gives the factor at every level.
+        {
+            const auto settings = varianceSettings({
+                { "mode", "generated_from_normal" }, { "roughness_factor", 0.25 },
+                { "normal_scale", 1.0 }, { "strength", 1.0 } });
+            CHECK(settings);
+            std::vector<FloatRgbaImage> images;
+            images.push_back(solidImage(8, 8, { 0.5f, 0.5f, 1.0f, 1.0f }));
+            const PreparedTextureEncode prepared =
+                prepareTextureEncode(std::move(images), *settings);
+            CHECK(!hasCookErrors(prepared.diagnostics));
+            CHECK(prepared.mips.size() == 4);
+            for (const FloatRgbaImage& mip : prepared.mips) {
+                for (size_t texel = 0; texel < mip.rgba.size() / 4; ++texel) {
+                    CHECK(mip.rgba[texel * 4] == 1.0f);
+                    CHECK(mip.rgba[texel * 4 + 1] == 0.25f);
+                    CHECK(mip.rgba[texel * 4 + 2] == 1.0f);
+                }
+            }
+        }
+        // Generated: a checkerboard of tilted normals keeps the base and
+        // widens every level below it by the spread (mean length cos(angle)).
+        {
+            const auto settings = varianceSettings({
+                { "mode", "generated_from_normal" }, { "roughness_factor", 0.25 },
+                { "normal_scale", 1.0 }, { "strength", 1.0 } });
+            std::vector<FloatRgbaImage> images;
+            images.push_back(tiltedCheckerNormals(8, angle));
+            const PreparedTextureEncode prepared =
+                prepareTextureEncode(std::move(images), *settings);
+            CHECK(!hasCookErrors(prepared.diagnostics));
+            CHECK(prepared.mips[0].rgba[1] == 0.25f);
+            const float expected = expectedRoughness(0.25f, r, 1.0f);
+            CHECK(expected > 0.5f);
+            for (size_t level = 1; level < prepared.mips.size(); ++level) {
+                for (size_t texel = 0;
+                    texel < prepared.mips[level].rgba.size() / 4; ++texel) {
+                    CHECK(std::abs(prepared.mips[level].rgba[texel * 4 + 1] -
+                        expected) < 1e-4f);
+                }
+            }
+        }
+        // Strength scales the added variance; zero normal scale flattens it.
+        {
+            const auto half = varianceSettings({
+                { "mode", "generated_from_normal" }, { "roughness_factor", 0.25 },
+                { "normal_scale", 1.0 }, { "strength", 0.5 } });
+            const auto flat = varianceSettings({
+                { "mode", "generated_from_normal" }, { "roughness_factor", 0.25 },
+                { "normal_scale", 0.0 }, { "strength", 1.0 } });
+            std::vector<FloatRgbaImage> first;
+            first.push_back(tiltedCheckerNormals(8, angle));
+            std::vector<FloatRgbaImage> second;
+            second.push_back(tiltedCheckerNormals(8, angle));
+            const PreparedTextureEncode halved =
+                prepareTextureEncode(std::move(first), *half);
+            const PreparedTextureEncode flattened =
+                prepareTextureEncode(std::move(second), *flat);
+            CHECK(std::abs(halved.mips[1].rgba[1] -
+                expectedRoughness(0.25f, r, 0.5f)) < 1e-4f);
+            CHECK(flattened.mips[1].rgba[1] == 0.25f);
+        }
+        // Paired: the roughness keeps its other channels, bakes the factor
+        // into the base, and takes the variance of a larger normal map over
+        // each texel's extent (a 4x4 roughness map, an 8x8 normal map: level
+        // 1 averages 4x4 normals, still mean length cos(angle)).
+        {
+            const auto settings = varianceSettings({
+                { "mode", "paired_normal" }, { "roughness_factor", 0.5 },
+                { "normal_scale", 1.0 }, { "strength", 1.0 },
+                { "normal_source_sha256", hash } });
+            CHECK(settings);
+            std::vector<FloatRgbaImage> images;
+            images.push_back(solidImage(4, 4, { 0.2f, 0.6f, 0.7f, 1.0f }));
+            std::vector<FloatRgbaImage> missing;
+            missing.push_back(solidImage(4, 4, { 0.2f, 0.6f, 0.7f, 1.0f }));
+            CHECK(hasCookErrors(prepareTextureEncode(
+                std::move(missing), *settings).diagnostics));
+            const FloatRgbaImage normal = tiltedCheckerNormals(8, angle);
+            const PreparedTextureEncode prepared =
+                prepareTextureEncode(std::move(images), *settings, {}, &normal);
+            CHECK(!hasCookErrors(prepared.diagnostics));
+            CHECK(prepared.mips.size() == 3);
+            CHECK(std::abs(prepared.mips[0].rgba[1] - 0.3f) < 1e-6f);
+            CHECK(prepared.mips[0].rgba[0] == 0.2f);
+            CHECK(prepared.mips[0].rgba[2] == 0.7f);
+            CHECK(std::abs(prepared.mips[1].rgba[1] -
+                expectedRoughness(0.3f, r, 1.0f)) < 1e-4f);
+            CHECK(std::abs(prepared.mips[1].rgba[2] - 0.7f) < 1e-5f);
+        }
+#endif
         return true;
     }
 
@@ -1268,6 +1432,7 @@ int main() {
         { "block layouts are exact", blockLayoutsAreExact },
         { "mips respect color normal and coverage", mipGenerationRespectsColorNormalAndCoverage },
         { "texture processing identity tracks codec version", textureProcessingIdentityTracksCodecVersion },
+        { "roughness variance follows normal spread", roughnessVarianceFollowsNormalSpread },
         { "manifest round trips and validates layout", manifestRoundTripsAndRejectsWrongLayout },
         { "residency fallback growth and retirement", residencyUsesFallbackGrowthAndDelayedReuse },
         { "samplers deduplicate", samplersDeduplicateByFullSemantics },

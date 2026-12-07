@@ -426,6 +426,7 @@ namespace Iridium {
             "recalculate_normals",
             "recalculate_tangents",
             "reverse_winding",
+            "specular_antialiasing",
             "transparency_execution_mode",
             "transparency_policies",
             "material_overrides",
@@ -462,6 +463,17 @@ namespace Iridium {
                     if (!value.empty()) result.values[key] = value;
                 } catch (const std::exception& error) {
                     addError(result.diagnostics, "GLTF_MATERIAL_OVERRIDE_INVALID", "/" + key, error.what());
+                }
+                continue;
+            }
+            if (key == "specular_antialiasing") {
+                // M7.9.2f: absent means enabled at strength one; an absent
+                // or empty setting keeps the model's cook key.
+                if (std::optional<nlohmann::json> normalized =
+                        gltf_import::normalizeSpecularAntialiasing(
+                            value, result.diagnostics);
+                    normalized && !normalized->empty()) {
+                    result.values[key] = std::move(*normalized);
                 }
                 continue;
             }
@@ -899,6 +911,15 @@ namespace Iridium {
                     compiledMaterial = *applied.material;
                 }
 
+                // M7.9.2f (C2): specular anti-aliasing. Rewrites the
+                // material's roughness factors and adds generated roughness
+                // operations before its texture views are planned. Both
+                // revisions: version 7 is the current cook without LODs.
+                const std::vector<RoughnessVarianceUse> varianceUses =
+                    planRoughnessVariance(compiledMaterial,
+                        specularAntialiasingStrength(settings, *materialGuid),
+                        materialKey, failed.diagnostics);
+
                 CookedModelMaterial material{
                     .materialGuid = *materialGuid,
                     .sourceKey = materialKey,
@@ -968,7 +989,7 @@ namespace Iridium {
                             SourceAlphaMode::Blend) {
                         alphaMode = "straight";
                     }
-                    const Json textureSettings{
+                    Json textureSettings{
                         { "alpha_coverage_threshold",
                             material.compiled.standard.alphaCutoff },
                         { "alpha_mode", alphaMode },
@@ -992,6 +1013,42 @@ namespace Iridium {
                                 SourceTextureTransfer::Srgb
                                 ? "srgb" : "linear" },
                     };
+                    const auto variance = std::ranges::find_if(varianceUses,
+                        [operationIndex](const RoughnessVarianceUse& use) {
+                            return use.operationIndex == operationIndex;
+                        });
+                    const ParsedSourceAsset::SubassetPayload*
+                        pairedNormalPayload = nullptr;
+                    if (variance != varianceUses.end()) {
+                        Json block{
+                            { "mode", variance->generated
+                                ? "generated_from_normal" : "paired_normal" },
+                            { "normal_scale", variance->normalScale },
+                            { "roughness_factor", variance->roughnessFactor },
+                            { "strength", variance->strength },
+                        };
+                        if (!variance->generated) {
+                            const std::string normalKey = "images/" +
+                                std::to_string(variance->normalImageIndex);
+                            const auto normalPayload = std::ranges::find_if(
+                                source.subassetPayloads,
+                                [&normalKey](const ParsedSourceAsset::
+                                        SubassetPayload& payload) {
+                                    return payload.sourceKey == normalKey;
+                                });
+                            if (normalPayload == source.subassetPayloads.end() ||
+                                normalPayload->bytes.empty()) {
+                                addError(failed.diagnostics,
+                                    "GLTF_IMAGE_PAYLOAD_MISSING", normalKey,
+                                    "The normal image paired with a roughness texture is unavailable.");
+                                continue;
+                            }
+                            block["normal_source_sha256"] =
+                                sha256(normalPayload->bytes);
+                            pairedNormalPayload = &*normalPayload;
+                        }
+                        textureSettings["roughness_from_normal"] = std::move(block);
+                    }
                     const NormalizedImportSettings normalized =
                         textureImporter.normalizeSettings(
                             1, textureSettings, true);
@@ -1027,6 +1084,7 @@ namespace Iridium {
                             .sourceImageIndex =
                                 *operation.sourceImageIndex,
                             .imagePayload = &*imagePayload,
+                            .pairedNormalPayload = pairedNormalPayload,
                             .settings = normalized,
                             .derivedCookKey = derivedCookKey,
                             .imageKey = imageKey,

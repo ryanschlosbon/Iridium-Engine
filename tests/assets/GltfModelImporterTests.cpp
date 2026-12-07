@@ -5,6 +5,7 @@
 #include "assets/cooker/CookedArtifactResolver.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/GltfModelImporter.h"
+#include "assets/model/GltfImporterInternal.h"
 #include "assets/model/AssetModelPreparationService.h"
 #include "assets/model/GltfParsedIntermediate.h"
 #include "assets/model/ModelProduct.h"
@@ -14,10 +15,12 @@
 #include "core/tasks/TaskSystem.h"
 #include "utils/Sha256.h"
 #include "material/MaterialAuthoringPatch.h"
+#include "material/MaterialCompiler.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +32,7 @@
 #include <string>
 #include <stop_token>
 #include <thread>
+#include <variant>
 #include <future>
 #include <vector>
 
@@ -336,6 +340,266 @@ namespace {
         invalidPatch["values"]["/pbrMetallicRoughness/metallicFactor"] = -1;
         CHECK(!prepared->importer->normalizeSettings(2,
             {{"material_overrides", {{guid, invalidPatch}}}}, true).valid());
+        return true;
+    }
+
+    // M7.9.2f (C2): normal-variance roughness. Material 0 gains a normal map
+    // (a generated roughness view), material 1 a normal map and a
+    // metallic-roughness texture on the same UVs (a paired view).
+    bool testSpecularAntialiasingPairsAndGeneratesRoughness() {
+        using Json = nlohmann::json;
+        TemporaryDirectory directory;
+        const std::vector<std::byte> fixtureBytes = readFile(fixtureRoot() /
+            "gltf_model_cooker_fixture.gltf");
+        Json gltf = Json::parse(std::string(
+            reinterpret_cast<const char*>(fixtureBytes.data()), fixtureBytes.size()));
+        // An 8x8 checkerboard of normals tilted +/-0.4 rad, so the views
+        // have mips whose roughness the variance raises.
+        gltf["images"][0]["uri"] = "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAIElEQVR42mPc2PB1LgNDMgMD"
+            "GsmEVTSZgYEJq+hA6wAABAUh03P/HQ4AAAAASUVORK5CYII=";
+        gltf["materials"][0]["normalTexture"] = { { "index", 0 }, { "scale", 0.5 } };
+        gltf["materials"][1]["normalTexture"] = { { "index", 0 } };
+        gltf["materials"][1]["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
+            { { "index", 0 } };
+        {
+            std::ofstream output(directory.path / "fixture.gltf", std::ios::binary);
+            output << gltf.dump();
+        }
+        const auto metadata = readAssetMetadata(
+            fixtureRoot() / "gltf_model_cooker_fixture.gltf.iridium.meta");
+        CHECK(metadata.metadata);
+        ImporterRegistry registry;
+        registry.registerImporter(std::make_shared<GltfModelImporter>());
+        const auto prepared = prepareAssetCook(registry, directory.path,
+            "fixture.gltf", *metadata.metadata, {
+                .platform = "windows-x64",
+                .profile = "release",
+                .qualityPolicy = "reference",
+            }, "m3.4-model-v1");
+        CHECK(prepared.valid());
+        const auto guidOf = [&](std::string_view key) {
+            const auto found = std::ranges::find_if(prepared.context.subassets,
+                [key](const auto& asset) { return asset.sourceKey == key; });
+            return found == prepared.context.subassets.end()
+                ? AssetGuid{} : found->guid;
+        };
+        const AssetGuid generatedGuid = guidOf("materials/0");
+        const AssetGuid pairedGuid = guidOf("materials/1");
+        CHECK(!generatedGuid.isNil() && !pairedGuid.isNil());
+
+        const auto cookWith = [&](const Json& values) {
+            const NormalizedImportSettings settings =
+                prepared.importer->normalizeSettings(2, values, true);
+            std::optional<CookedModelProductData> data;
+            if (!settings.valid()) return data;
+            const CookProduct product = prepared.importer->cook(prepared.source,
+                settings, prepared.target, prepared.context);
+            if (hasCookErrors(product.diagnostics)) {
+                for (const CookDiagnostic& diagnostic : product.diagnostics) {
+                    std::cerr << diagnostic.code << ": " << diagnostic.message << '\n';
+                }
+                return data;
+            }
+            const CookedArtifactBlob blob = serializeCookedArtifact({
+                .assetGuid = prepared.assetGuid,
+                .artifactType = product.artifactType,
+                .artifactSchemaVersion = product.artifactSchemaVersion,
+                .target = prepared.target,
+                .cookKey = std::string(64, 'c'),
+                .sections = product.sections,
+            });
+            const CookedArtifactReadResult artifact =
+                readCookedArtifact(blob.bytes, blob.artifactHash);
+            if (!artifact.valid()) return data;
+            std::vector<CookDiagnostic> diagnostics;
+            data = decodeModel(*artifact.artifact, diagnostics);
+            if (hasCookErrors(diagnostics)) data.reset();
+            return data;
+        };
+        const auto material = [](const CookedModelProductData& data,
+            const AssetGuid& guid) -> const CookedModelMaterial* {
+            const auto found = std::ranges::find_if(data.materials,
+                [&guid](const auto& value) { return value.materialGuid == guid; });
+            if (found == data.materials.end()) {
+                std::cerr << "  material " << guid.toString() << " missing" << std::endl;
+                std::abort();
+            }
+            return &*found;
+        };
+        const auto roughnessView = [](const CookedModelProductData& data,
+            const CookedModelMaterial& material) -> const CookedModelTextureView* {
+            for (const CookedModelTextureBinding& binding : material.textureBindings) {
+                if (material.compiled.textureOperations[binding.operationIndex].semantic ==
+                    SourceTextureSemantic::MetallicRoughness) {
+                    return &data.textureViews[binding.textureViewIndex];
+                }
+            }
+            return nullptr;
+        };
+        constexpr uint32_t mrBit =
+            1u << static_cast<uint32_t>(SourceTextureSemantic::MetallicRoughness);
+
+        // Default: off; every material stays as authored.
+        const auto standard = cookWith(Json::object());
+        CHECK(standard);
+        CHECK(standard->textureViews.size() == 3);
+        CHECK(material(*standard, generatedGuid)->compiled.standard.roughnessFactor == 0.4f);
+        CHECK(material(*standard, generatedGuid)->compiled.textureOperations.size() == 2);
+
+        // Enabled for the model at strength one.
+        const Json enabledSettings = { { "specular_antialiasing", { { "enabled", true } } } };
+        const auto enabled = cookWith(enabledSettings);
+        CHECK(enabled);
+        const CookedModelMaterial* generated = material(*enabled, generatedGuid);
+        const CookedModelMaterial* paired = material(*enabled, pairedGuid);
+        CHECK(generated->compiled.standard.roughnessFactor == 1.0f);
+        CHECK((generated->compiled.standard.textureMask & mrBit) != 0);
+        CHECK(generated->compiled.textureOperations.size() == 3);
+        CHECK(paired->compiled.standard.roughnessFactor == 1.0f);
+        CHECK(paired->compiled.textureOperations.size() == 2);
+        const CookedModelTextureView* generatedView = roughnessView(*enabled, *generated);
+        const CookedModelTextureView* pairedView = roughnessView(*enabled, *paired);
+        CHECK(generatedView && pairedView && generatedView != pairedView);
+        CHECK(generatedView->manifest.semantic == TextureSemantic::Data);
+        CHECK(generatedView->manifest.mips.size() > 1);
+        // Color, normal (shared by both materials), generated and paired.
+        CHECK(enabled->textureViews.size() == 4);
+
+        // Per-material opt-out keeps that material as authored.
+        const auto optedOut = cookWith({ { "specular_antialiasing", { { "enabled", true },
+            { "materials", { { generatedGuid.toString(), { { "enabled", false } } } } } } } });
+        CHECK(optedOut);
+        CHECK(material(*optedOut, generatedGuid)->compiled.standard.roughnessFactor ==
+            0.4f);
+        CHECK(material(*optedOut, generatedGuid)->compiled.textureOperations.size() == 2);
+        CHECK(material(*optedOut, pairedGuid)->compiled.standard.roughnessFactor == 1.0f);
+
+        // Per-material opt-in with the model off changes only that material.
+        const auto optedIn = cookWith({ { "specular_antialiasing", {
+            { "materials", { { pairedGuid.toString(), { { "enabled", true } } } } } } } });
+        CHECK(optedIn);
+        CHECK(optedIn->textureViews.size() == 3);
+        CHECK(material(*optedIn, generatedGuid)->compiled.standard.roughnessFactor == 0.4f);
+        CHECK(material(*optedIn, pairedGuid)->compiled.standard.roughnessFactor == 1.0f);
+        CHECK(roughnessView(*optedIn, *material(*optedIn, pairedGuid))->payload ==
+            pairedView->payload);
+
+        // Strength without enabling stays off; the strength changes views.
+        const auto strengthOnly = cookWith({ { "specular_antialiasing",
+            { { "strength", 2.0 } } } });
+        CHECK(strengthOnly);
+        CHECK(strengthOnly->textureViews.size() == 3);
+        const auto stronger = cookWith({ { "specular_antialiasing",
+            { { "enabled", true }, { "strength", 2.0 } } } });
+        CHECK(stronger);
+        CHECK(roughnessView(*stronger, *material(*stronger, pairedGuid))->payload !=
+            pairedView->payload);
+
+        // Distinct recipes that cook to the same view share it: material 1
+        // generates from the mirrored normal scale, which has the same spread.
+        {
+            gltf["materials"][1]["normalTexture"]["scale"] = -0.5;
+            gltf["materials"][1]["pbrMetallicRoughness"].erase("metallicRoughnessTexture");
+            gltf["materials"][1]["pbrMetallicRoughness"]["roughnessFactor"] = 0.4;
+            {
+                std::ofstream output(directory.path / "mirrored.gltf", std::ios::binary);
+                output << gltf.dump();
+            }
+            const auto mirrored = prepareAssetCook(registry, directory.path,
+                "mirrored.gltf", *metadata.metadata, prepared.target, "m3.4-model-v1");
+            CHECK(mirrored.valid());
+            const NormalizedImportSettings mirroredSettings =
+                mirrored.importer->normalizeSettings(2, enabledSettings, true);
+            CHECK(mirroredSettings.valid());
+            const CookProduct product = mirrored.importer->cook(mirrored.source,
+                mirroredSettings, mirrored.target, mirrored.context);
+            CHECK(!hasCookErrors(product.diagnostics));
+            const auto section = std::ranges::find_if(product.sections,
+                [](const auto& value) { return value.id == kCookedModelMaterialSection; });
+            CHECK(section != product.sections.end());
+            std::vector<CookDiagnostic> diagnostics;
+            const auto materials = readModelMaterials(section->bytes, diagnostics);
+            CHECK(materials && materials->size() == 2);
+            const auto roughnessViewIndex = [](const CookedModelMaterial& value) {
+                for (const CookedModelTextureBinding& binding : value.textureBindings) {
+                    if (value.compiled.textureOperations[binding.operationIndex].semantic ==
+                        SourceTextureSemantic::MetallicRoughness) {
+                        return static_cast<int64_t>(binding.textureViewIndex);
+                    }
+                }
+                return int64_t{ -1 };
+            };
+            CHECK(roughnessViewIndex((*materials)[0]) >= 0);
+            CHECK(roughnessViewIndex((*materials)[0]) == roughnessViewIndex((*materials)[1]));
+        }
+
+        // Out-of-range values warn and fall back.
+        const NormalizedImportSettings outOfRange =
+            prepared.importer->normalizeSettings(2, { { "specular_antialiasing",
+                { { "strength", 9.0 } } } }, true);
+        CHECK(outOfRange.valid());
+        CHECK(std::ranges::any_of(outOfRange.diagnostics, [](const auto& diagnostic) {
+            return diagnostic.code == "GLTF_SPECULAR_AA_FIELD";
+        }));
+        return true;
+    }
+
+    // A base lobe whose roughness map uses other UVs keeps its roughness; a
+    // clearcoat normal without a clearcoat roughness map generates one.
+    bool testSpecularAntialiasingPlanSkipsMismatchedUvs() {
+        using Json = nlohmann::json;
+        const auto document = importGltfSourceMaterialsJson(Json{
+            { "asset", { { "version", "2.0" } } },
+            { "extensionsUsed", { "KHR_materials_clearcoat" } },
+            { "images", { { { "uri", "normal.png" } }, { { "uri", "orm.png" } } } },
+            { "textures", { { { "source", 0 } }, { { "source", 1 } } } },
+            { "materials", { {
+                { "pbrMetallicRoughness", { { "roughnessFactor", 0.3 },
+                    { "metallicRoughnessTexture", { { "index", 1 }, { "texCoord", 1 } } } } },
+                { "normalTexture", { { "index", 0 } } },
+                { "extensions", { { "KHR_materials_clearcoat", {
+                    { "clearcoatFactor", 1.0 }, { "clearcoatRoughnessFactor", 0.2 },
+                    { "clearcoatNormalTexture", { { "index", 0 }, { "scale", 0.7 } } } } } } },
+            } } },
+        }.dump());
+        CHECK(!document.hasErrors());
+        const MaterialCompileResult compiled =
+            compileSourceMaterial(document.materials().front());
+        CHECK(compiled.succeeded());
+        CompiledMaterial material = *compiled.material;
+        std::vector<CookDiagnostic> diagnostics;
+        const std::vector<gltf_import::RoughnessVarianceUse> uses =
+            gltf_import::planRoughnessVariance(material, 1.5f, "materials/0", diagnostics);
+        CHECK(uses.size() == 1);
+        CHECK(uses[0].generated);
+        CHECK(uses[0].normalImageIndex == 0);
+        CHECK(uses[0].roughnessFactor == std::round(0.2f * 255.0f) / 255.0f);
+        CHECK(uses[0].normalScale == 0.7f);
+        CHECK(uses[0].strength == 1.5f);
+        const CompiledTextureOperation& generated =
+            material.textureOperations[uses[0].operationIndex];
+        CHECK(generated.semantic == SourceTextureSemantic::ClearcoatRoughness);
+        CHECK(generated.sourceImageIndex == 0u);
+        CHECK(std::ranges::is_sorted(material.textureOperations, {},
+            [](const CompiledTextureOperation& operation) {
+                return static_cast<uint32_t>(operation.semantic);
+            }));
+        CHECK(material.standard.roughnessFactor == 0.3f);
+        const ClearcoatLobe* clearcoat = nullptr;
+        for (const ComplexLobeRecord& record : material.complexLobes) {
+            if (const auto* lobe = std::get_if<ClearcoatLobe>(&record.data)) clearcoat = lobe;
+        }
+        CHECK(clearcoat && clearcoat->roughnessFactor == 1.0f);
+        CHECK(material.contentHash == calculateCompiledMaterialHash(material));
+        CHECK(material.contentHash != compiled.material->contentHash);
+        CHECK(std::ranges::any_of(diagnostics, [](const CookDiagnostic& diagnostic) {
+            return diagnostic.code == "GLTF_SPECULAR_AA_UV_MISMATCH";
+        }));
+        // Strength zero changes nothing.
+        CompiledMaterial untouched = *compiled.material;
+        CHECK(gltf_import::planRoughnessVariance(untouched, 0.0f, "m", diagnostics).empty());
+        CHECK(untouched.contentHash == compiled.material->contentHash);
         return true;
     }
 
@@ -2140,6 +2404,10 @@ int main() {
             testChildArtifactCookStoresChildrenAndRecovers },
         { "explicit version-7/schema-6 compatibility",
             testExplicitVersion7Compatibility },
+        { "specular anti-aliasing pairs and generates roughness",
+            testSpecularAntialiasingPairsAndGeneratesRoughness },
+        { "specular anti-aliasing plan skips mismatched UVs",
+            testSpecularAntialiasingPlanSkipsMismatchedUvs },
         { "policy recook reuses embedded texture products",
             testPolicyRecookReusesEmbeddedTextureProducts },
         { "primitive material bounds RT parity",

@@ -1,5 +1,6 @@
 #include "editor/panels/windows/AssetBrowserPanel.h"
 #include "editor/panels/windows/AssetActivityStatusBar.h"
+#include "editor/panels/windows/SpecularAntialiasingEditor.h"
 #include "editor/TransparencyAuthoringPresentation.h"
 #include "editor/MaterialParameterEditor.h"
 #include "material/TransparencyDiagnostics.h"
@@ -2222,6 +2223,7 @@ void AssetBrowserPanel::drawSettingsEditor(
             ImGui::TextDisabled(
                 "Material policies are inherited by primitives; primitive policies are precise overrides.");
         }
+        changed |= SpecularAntialiasingEditor::draw(settingsDraft_, &selected.record);
     }
     else if (selected.record.importerId ==
         "iridium.texture.directxtex") {

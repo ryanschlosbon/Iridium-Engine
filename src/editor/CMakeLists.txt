@@ -33,6 +33,7 @@ add_library(iridium_editor STATIC
         panels/windows/PreferencesPanel.cpp
         panels/windows/ProfilerPanel.cpp
         panels/windows/ProjectSettingsPanel.cpp
+        panels/windows/SpecularAntialiasingEditor.cpp
 )
 target_link_libraries(iridium_editor PUBLIC
         iridium_scene_authoring

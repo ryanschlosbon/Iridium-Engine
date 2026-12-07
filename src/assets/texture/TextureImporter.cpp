@@ -1,5 +1,7 @@
 #include "assets/texture/TextureImporter.h"
 
+#include "assets/texture/TextureRoughnessVariance.h"
+
 #include "assets/AssetSourceValidation.h"
 #include "assets/texture/TextureMipGenerator.h"
 #include "assets/texture/TextureProduct.h"
@@ -445,8 +447,8 @@ namespace Iridium {
         if (strict && settings.is_object()) {
             static const std::set<std::string> known{
                 "alpha_coverage_threshold", "alpha_mode", "flip_green",
-                "mip_policy", "quality", "reconstruct_normal_z", "semantic",
-                "view_color_space",
+                "mip_policy", "quality", "reconstruct_normal_z",
+                "roughness_from_normal", "semantic", "view_color_space",
             };
             for (const auto& [key, ignored] : settings.items()) {
                 (void)ignored;
@@ -707,7 +709,8 @@ namespace Iridium {
     PreparedTextureEncode prepareTextureEncode(
         std::vector<FloatRgbaImage>&& parsed,
         const NormalizedImportSettings& settings,
-        std::stop_token stopToken) {
+        std::stop_token stopToken,
+        const FloatRgbaImage* pairedNormal) {
         PreparedTextureEncode prepared;
         const TextureSettingsResult canonical =
             canonicalizeTextureSettings(settings.values);
@@ -729,9 +732,27 @@ namespace Iridium {
                 throw std::runtime_error("Texture source has no images.");
             }
             std::vector<FloatRgbaImage> mips;
-            if (canonical.settings->mipPolicy == TextureMipPolicy::FullChain) {
+            const TextureRoughnessVarianceSettings& variance =
+                canonical.settings->roughnessVariance;
+            if (variance.source ==
+                TextureRoughnessVarianceSource::GeneratedFromNormal) {
+                // The source is the normal image; the view is the constant
+                // roughness factor plus the normals' variance.
+                const FloatRgbaImage& normal = parsed.front();
+                mips = constantRoughnessChain(normal.width, normal.height);
+                applyRoughnessVariance(mips, normal, variance);
+            } else if (canonical.settings->mipPolicy == TextureMipPolicy::FullChain) {
                 mips = generateTextureMipChain(std::move(parsed.front()),
                     *canonical.settings);
+                if (variance.source ==
+                    TextureRoughnessVarianceSource::PairedNormal) {
+                    if (!pairedNormal) {
+                        throw std::runtime_error(
+                            "Roughness variance needs its paired normal image.");
+                    }
+                    cancelled();
+                    applyRoughnessVariance(mips, *pairedNormal, variance);
+                }
             } else if (canonical.settings->mipPolicy ==
                 TextureMipPolicy::PreserveSource) {
                 TextureImportSettings perMip = *canonical.settings;

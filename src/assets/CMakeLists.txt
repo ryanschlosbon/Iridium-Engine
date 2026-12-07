@@ -39,6 +39,7 @@ add_library(iridium_assets STATIC
         model/GltfTriangleTopology.cpp
         model/GltfModelLodCache.cpp
         model/GltfParsedIntermediate.cpp
+        model/GltfRoughnessVariance.cpp
         model/ModelLodGenerator.cpp
         model/ModelProduct.cpp
         model/ModelTextureChildren.cpp
@@ -51,6 +52,7 @@ add_library(iridium_assets STATIC
         runtime/SourceFileWatcher.cpp
         texture/TextureImporter.cpp
         texture/TextureMipGenerator.cpp
+        texture/TextureRoughnessVariance.cpp
         texture/TextureProduct.cpp
         thumbnail/AssetThumbnail.cpp
         thumbnail/AssetThumbnailService.cpp
