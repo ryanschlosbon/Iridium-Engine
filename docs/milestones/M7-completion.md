@@ -2790,8 +2790,17 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - `m7c-793a-owner`: the five owner cases have the same hashes, with
         validation on and zero messages.
       - (Includes the `AssetBrowserPanel` split, 344c210.)
-    - **Timing pair:** pending owner approval. The per-frame change is two
-      calls on empty vectors.
+    - **Timing pair (with 3b, owner-approved 2026-12-07):** `m7c-793ab`,
+      f308479 against d1f86fa, A,B,B,A, 10,000 frames:
+
+      | Route | GPU median | Non-wait CPU median |
+      |---|---|---|
+      | T-F1-all | 0.6658 → 0.6661 ms | 0.3649 → 0.3626 ms |
+      | T-PC3-nolight | 1.1830 → 1.1796 ms | 0.6721 → 0.6646 ms |
+
+      Neutral. In the PC3 pair the full CPU median moved from 3.3 to 1.2 ms
+      between runs 1 and 2 on both sides: a machine-state shift in present
+      wait, not the change. Runs 3 and 4 match at 1.141 and 1.143 ms GPU.
   - **3b result (2026-12-07), texture child cache (refactor tier):**
     - `AssetManager` keeps cooked-model textures by (texture view key,
       sampler), with reference counts. The view key hashes the texture GUID,
