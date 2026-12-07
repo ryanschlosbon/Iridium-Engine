@@ -79,6 +79,12 @@ namespace Iridium {
             ResourceState finalState);
         void enqueueImageUpload(VulkanImageResource& destination, std::span<const std::byte> data,
             ResourceState finalState);
+        // M7.9.3: uploads mip levels [firstLevel, firstLevel + levelCount) of a
+        // one-layer image whose levels in that range have never been written
+        // (data in upload ABI order, finest first). Barriers and the queue-family
+        // release cover only that range, so other levels can be sampled meanwhile.
+        void enqueueImageLevelUpload(VulkanImageResource& destination, uint32_t firstLevel,
+            uint32_t levelCount, std::span<const std::byte> data, ResourceState finalState);
         void enqueueTransition(VulkanImageResource& destination, ResourceState state);
         // Bounded and blocking: every upload enqueued so far has completed on
         // return (pending acquires are recorded in a graphics-lane batch).
@@ -202,6 +208,8 @@ namespace Iridium {
             ResourceState finalState, bool release);
         void publish(VkCommandBuffer commands, VulkanImageResource& destination,
             ResourceState finalState, bool release);
+        void publish(VkCommandBuffer commands, VulkanImageResource& destination,
+            const VkImageSubresourceRange& range, ResourceState finalState, bool release);
         void refreshCompleted() noexcept;
         void waitLaneValue(Lane& lane, uint64_t value);
         void reclaim() noexcept;

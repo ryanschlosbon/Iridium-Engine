@@ -422,6 +422,10 @@ namespace Iridium {
         void freeGeometryArena(
             std::span<const GeometryHandle> primitiveGeometry) override;
 
+        TextureHandle allocateTextureLevels(const TextureDesc& desc,
+            uint32_t firstResidentLevel, std::span<const std::byte> levelBytes) override;
+        void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes) override;
         TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes) override;
         void freeTexture(TextureHandle handle) override;

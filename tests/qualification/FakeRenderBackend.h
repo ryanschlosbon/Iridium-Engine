@@ -138,6 +138,12 @@ namespace IridiumTest {
         void freeTexture(TextureHandle handle) override {
             record(BackendCall::Kind::FreeTexture, handle.getIndex());
         }
+        TextureHandle allocateTextureLevels(const TextureDesc& desc, uint32_t,
+            std::span<const std::byte> levelBytes) override {
+            return allocateTexture(desc, levelBytes);
+        }
+        void uploadTextureLevels(TextureHandle, uint32_t,
+            std::span<const std::byte>) override {}
         MaterialBinding allocateCanonicalMaterial(
             const CanonicalMaterialAsset&) override {
             const MaterialHandle handle =

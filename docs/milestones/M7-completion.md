@@ -2669,6 +2669,130 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       remain an M10 option.
     - The debug views stay as the tool for judging VSM page resolution.
 
+- **2026-12-06 — M7.9.3 design: progressive, budgeted texture publication (lead).**
+  - **Today** (audit of `f308479`):
+    - A model publishes in one call (`AssetManager::replaceSelfContainedModelFromCookedProduct`):
+      geometry arena, every texture and every material. Large models go as the only
+      upload of a tick, capped at 1 GiB. There is no time budget.
+    - Last-known-good is the whole previous `ModelAsset`. Child keys (MTR1) exist in
+      the cooked parent, but preparation decodes every child, and no texture handle
+      is shared across revisions. A texture-only edit re-uploads every texture.
+    - No scene demand signal reaches publication: `touch` is called only by the asset
+      viewer. CPU frustum visibility per GPU-scene primitive exists
+      (`GpuSceneVisibility.cpp`), as does LOD error projection.
+    - Materials bind textures by bindless slot (`textureIndices` = `TextureHandle`
+      index). A slot's descriptor can be rewritten in place (`freeTexture` already
+      does this), and velocity history is per instance (`GpuScenePublisher.cpp`,
+      `PreviousTransformCache`).
+  - **Decisions:**
+    - **Textures first; geometry stays atomic for now.** Textures are about two
+      thirds of the car models' upload bytes. Geometry needs a culler rule change
+      (resident LOD levels must share buffers inside a bin) before a coarser-LOD or
+      bounds-proxy fallback can work. That is decided in 3e with measurements.
+    - **Mip-progressive textures replace semantic fallbacks.**
+      - A texture's image is allocated at full size.
+      - Its mip tail (levels of 128 px and below, a few KiB in BC7) uploads with
+        the model's atomic step.
+      - Finer levels upload coarse to fine within the tick budget. Each arrival
+        rewrites the slot's descriptor to a view whose base level is the finest
+        resident level.
+      - Material records, slot indices and shaders do not change. A missing level
+        shows a blurrier version of the right texture, not a flat colour; a white
+        "fallback" would light an emissive-factor-1 material.
+      - The existing semantic fallbacks stay for unused slots and failed children.
+    - **Per-child last-known-good; a parent revision is never mixed.**
+      - Resident textures are cached by (child CookKey, sampler) with reference
+        counts, so a new revision reuses every unchanged child without upload.
+      - The new revision's other children stage in the background, fully uploaded
+        but not displayed, while the previous revision stays on screen.
+      - The swap (geometry, materials, references) happens when they are ready.
+      - A first publication has no previous revision. It appears at once with mip
+        tails and streams the rest.
+    - **Budgets:** bytes and CPU recording time per tick. Defaults are set from
+      measurement: start at 64 MiB and 1 ms, with telemetry.
+      - Uploads stay on the async transfer lane.
+      - The atomic geometry step and the oversized path keep their current rule.
+    - **Demand order:**
+      1. Levels needed by visible primitives (CPU frustum visibility). A
+         primitive's required level is estimated from its projected size and the
+         texture size.
+      2. Then the remaining levels of visible textures.
+      3. Then everything else.
+      - No eviction in M7.9.3: VRAM is committed at allocation. Memory savings
+        need eviction plus feedback and are a later item.
+    - **Identity:** the frozen fixtures keep the synchronous full load.
+      - A qualification option, `--progressive-publication`, routes them through
+        the new path and drains it before capturing. Those captures must be
+        byte-identical, since slots and final views are the same.
+      - Mid-stream captures are for eye checks only.
+  - **Slices:**
+    - **3a, RHI/Vulkan level uploads (refactor tier):**
+      - A texture can be created with only its coarser levels uploaded, then
+        receive further level ranges.
+      - The slot follows the finest resident level, with per-subresource layouts,
+        queue-family ownership per level range, and deferred view retirement.
+      - Backend tests; the full-upload path is unchanged.
+    - **3b, texture child cache (refactor tier):** AssetManager keeps resident
+      textures by (child CookKey, sampler) with reference counts. Revisions reuse
+      unchanged children. Byte-identical captures, plus a test that a
+      texture-only revision uploads one texture.
+    - **3c, progressive first publication:** tails in the atomic step, level
+      streaming under the byte and time budget, demand order, telemetry, and the
+      `--progressive-publication` identity route. Editor and hot reload use it.
+    - **3d, staged revisions:** new children upload hidden, then the atomic swap.
+      Edit-case upload bytes are measured for M7.9.4. M9 contract 3: a test that
+      a revision swap keeps `previousWorld`, and TF-teleport and TF-disocclude
+      unchanged.
+    - **3e, geometry decision:** measure geometry bytes and time per model, then
+      choose: keep it atomic, split by LOD level with coarse levels first (needs
+      the shared-buffer rule changed), or a bounds proxy for unpublished models.
+  - **3a result (2026-12-07), RHI/Vulkan level uploads (refactor tier):**
+    - **RHI** (`IRenderBackend.h`):
+      - `allocateTextureLevels(desc, firstResidentLevel, bytes)` uploads levels
+        [first, mipLevels) of a full-size image.
+      - `uploadTextureLevels(handle, firstLevel, bytes)` adds the finer range
+        [firstLevel, current first).
+      - Both apply to 2D, single-layer images with more than one level
+        (`progressiveTextureTopology`); the byte count comes from
+        `textureLevelRangeDataSize`.
+    - **Vulkan:**
+      - `VulkanUploadContext::enqueueImageLevelUpload` transitions, copies and
+        releases only that level range. The range has never been written, so
+        the transfer lane may take it while coarser levels are sampled. The
+        legacy blocking mode is covered.
+      - The registry keeps a `residentView` over the resident levels, and
+        material slots and editor previews sample `sampledView()`.
+      - A level upload records a pending switch:
+        - `beginFrame` seals pending switches before `submitAsync`;
+        - after `recordFrameAcquires`, the frame moves the slot to the new
+          view, retires the old view, and releases a stale editor descriptor.
+        - A mid-frame switch would let that frame sample levels it has not
+          acquired.
+      - `freeTexture` drops pending switches.
+      - `allocateTexture` is factored into `createTexturePayload` and
+        `registerTexture` with the same calls in the same order.
+    - **Tests:** `VulkanBackendFrameTests` "Progressive texture levels":
+      - range sizes;
+      - an allocation at level 4, then levels 2–3 and 0–1;
+      - the editor preview, drawn each frame, keeps its descriptor until the
+        acquiring frame, then gets a new one;
+      - invalid ranges are rejected;
+      - a texture freed with levels pending;
+      - a full range;
+      - zero validation messages, with synchronization validation on.
+      - Negative control: sampling the full view gives
+        `VUID-vkCmdDraw-None-09600`, so the test catches sampling of levels
+        that are not resident.
+      - Debug and Release 126/126.
+    - **Identity:**
+      - `m7c-793a` against `m7c-792f-off`: 12 of 12 frozen captures
+        byte-identical.
+      - `m7c-793a-owner`: the five owner cases have the same hashes, with
+        validation on and zero messages.
+      - (Includes the `AssetBrowserPanel` split, 344c210.)
+    - **Timing pair:** pending owner approval. The per-frame change is two
+      calls on empty vectors.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

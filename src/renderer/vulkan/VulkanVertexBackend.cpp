@@ -1191,6 +1191,16 @@ namespace Iridium {
         resources_.freeTexture(handle);
     }
 
+    TextureHandle VulkanVertexBackend::allocateTextureLevels(const TextureDesc& desc,
+        uint32_t firstResidentLevel, std::span<const std::byte> levelBytes) {
+        return resources_.allocateTextureLevels(desc, firstResidentLevel, levelBytes);
+    }
+
+    void VulkanVertexBackend::uploadTextureLevels(TextureHandle handle,
+        uint32_t firstLevel, std::span<const std::byte> levelBytes) {
+        resources_.uploadTextureLevels(handle, firstLevel, levelBytes);
+    }
+
     MaterialBinding VulkanVertexBackend::allocateCanonicalMaterial(
         const CanonicalMaterialAsset& asset) {
         return resources_.allocateCanonicalMaterial(asset);
@@ -1279,6 +1289,7 @@ namespace Iridium {
         CpuScope beginFrameScope(cpuProfiler_, "cpu.renderer.begin_frame");
         // M7R R4d.3: submitted without a CPU wait; this frame's submission
         // waits on the upload timelines instead (legacy-blocking flushes).
+        resources_.sealTextureResidency();
         uploadContext.submitAsync();
         layered_.applyTopologyChange(sceneExtent_);
         const uint32_t completedFrameIndex = scheduler.currentFrameIndex();
@@ -1327,6 +1338,8 @@ namespace Iridium {
             scheduler.addFrameWait(uploadWaits.graphicsTimeline,
                 uploadWaits.graphicsValue);
         }
+        // M7.9.3: texture levels this frame has acquired become sampleable.
+        resources_.applyTextureResidency();
 
         if (resources_.textureTable().active()) {
             resources_.textureTable().ensureFrameCapacity(

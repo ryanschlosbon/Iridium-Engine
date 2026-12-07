@@ -214,6 +214,17 @@ namespace Iridium {
         virtual TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes) = 0;
         virtual void freeTexture(TextureHandle handle) = 0;
+        // M7.9.3 progressive textures (progressiveTextureTopology): allocates
+        // the full image but uploads only levels [firstResidentLevel,
+        // mipLevels) (upload ABI order); uploadTextureLevels adds finer ranges
+        // [firstLevel, current first resident level). The texture samples only
+        // resident levels: its slot follows the finest one from the first
+        // frame that has acquired the upload. Once every level is resident the
+        // texture is the same as one from allocateTexture.
+        virtual TextureHandle allocateTextureLevels(const TextureDesc& desc,
+            uint32_t firstResidentLevel, std::span<const std::byte> levelBytes) = 0;
+        virtual void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes) = 0;
 
         // --- MATERIALS ---
         // The backend consumes only compiled canonical material records.

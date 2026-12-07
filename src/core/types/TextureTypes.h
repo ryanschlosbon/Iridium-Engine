@@ -148,6 +148,23 @@ namespace Iridium {
         return total * desc.arrayLayers;
     }
 
+    // Bytes of levels [firstLevel, firstLevel + levelCount) of one layer, in the
+    // upload ABI order (finest first). M7.9.3 progressive textures upload such
+    // ranges coarse to fine.
+    constexpr uint64_t textureLevelRangeDataSize(const TextureDesc& desc,
+        uint32_t firstLevel, uint32_t levelCount) noexcept {
+        uint64_t total = 0;
+        uint32_t width = desc.width;
+        uint32_t height = desc.height;
+        for (uint32_t level = 0; level < firstLevel + levelCount && level < desc.mipLevels;
+            ++level) {
+            if (level >= firstLevel) total += textureMipDataSize(desc.format, width, height);
+            width = width > 1 ? width / 2 : 1;
+            height = height > 1 ? height / 2 : 1;
+        }
+        return total;
+    }
+
     constexpr bool validTextureTopology(const TextureDesc& desc) noexcept {
         if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 ||
             desc.arrayLayers == 0) {
@@ -162,6 +179,13 @@ namespace Iridium {
             return desc.width == desc.height && desc.arrayLayers == 6;
         }
         return false;
+    }
+
+    // A texture that can be published level range by level range: one 2D layer
+    // with more than one level.
+    constexpr bool progressiveTextureTopology(const TextureDesc& desc) noexcept {
+        return validTextureTopology(desc) &&
+            desc.topology == TextureTopology::Texture2D && desc.mipLevels > 1;
     }
 
     static_assert(std::is_trivially_copyable_v<SamplerDesc>);
