@@ -164,6 +164,12 @@ if(TARGET iridium_qualification)
             SOURCES qualification/BenchmarkModelMatchingTests.cpp
             LIBS iridium_qualification
             NO_PCH)
+
+    # M7.9.3b: model revisions share unchanged textures (device-free backend).
+    iridium_add_test(AssetManagerTextureSharingTests
+            SOURCES assets/AssetManagerTextureSharingTests.cpp
+            LIBS iridium_qualification
+            NO_PCH)
 endif()
 
 # Compiler code-generation canary: crashes with MSVC 14.52 in Release (see

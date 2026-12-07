@@ -170,6 +170,23 @@ namespace Iridium {
             std::vector<CanonicalMaterialAsset> canonicalAssets;
         };
         std::map<AssetGuid, PreviewInputs> previewInputs_;
+        // M7.9.3b: cooked-model textures by content (texture view key, which
+        // hashes the texture GUID, manifest and payload) and sampler, shared by
+        // every loaded revision that binds them. A revision that keeps a view
+        // reuses it instead of uploading it again; the last release frees it.
+        struct SharedTexture {
+            std::string viewKey;
+            SamplerDesc sampler;
+            MaterialTextureBinding binding;
+            uint32_t references = 0;
+        };
+        std::map<TextureHandle, SharedTexture> sharedTextures_;
+        std::multimap<std::string, TextureHandle> sharedTexturesByView_;
+        [[nodiscard]] MaterialTextureBinding acquireSharedTexture(
+            const CookedModelTextureView& view, const SamplerDesc& sampler);
+        // Releases a model's textures: shared ones lose a reference, others
+        // (its fallbacks) are freed.
+        void releaseModelTextures(std::span<const TextureHandle> textures);
         std::map<AssetGuid, MaterialPreview> materialPreviews_;
         MaterialPreviewCompileQueue previewCompiler_;
         uint64_t previewRequestSerial_ = 0;

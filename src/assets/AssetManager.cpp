@@ -1020,24 +1020,8 @@ namespace Iridium {
                     if (existing != allocatedViews.end()) {
                         binding = existing->binding;
                     } else {
-                        TextureDesc desc{
-                            .width = view.manifest.width,
-                            .height = view.manifest.height,
-                            .format =
-                                view.manifest.storageFormat,
-                            .mipLevels =
-                                static_cast<uint32_t>(
-                                    view.manifest.mips.size()),
-                            .sampler = plan.sampler,
-                        };
-                        binding = remember(
-                            renderBackend->allocateTexture(
-                                desc, view.payload));
-                        binding.reconstructNormalZ =
-                            view.manifest.semantic ==
-                                TextureSemantic::Normal &&
-                            view.manifest.storageFormat ==
-                                TextureFormat::BC5_UNorm;
+                        binding = acquireSharedTexture(view, plan.sampler);
+                        allocatedTextures.push_back(binding.texture);
                         allocatedViews.push_back({
                             .textureViewIndex =
                                 cooked.textureViewIndex,
@@ -1068,13 +1052,68 @@ namespace Iridium {
             }
             return model;
         } catch (...) {
-            for (TextureHandle texture :
-                allocatedTextures) {
-                if (texture.isValid()) {
-                    renderBackend->freeTexture(texture);
+            releaseModelTextures(allocatedTextures);
+            throw;
+        }
+    }
+
+    MaterialTextureBinding AssetManager::acquireSharedTexture(
+        const CookedModelTextureView& view, const SamplerDesc& sampler) {
+        const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
+        for (auto entry = first; entry != last; ++entry) {
+            SharedTexture& shared = sharedTextures_.at(entry->second);
+            if (shared.sampler != sampler) continue;
+            ++shared.references;
+            return shared.binding;
+        }
+        const TextureDesc desc{
+            .width = view.manifest.width,
+            .height = view.manifest.height,
+            .format = view.manifest.storageFormat,
+            .mipLevels = static_cast<uint32_t>(view.manifest.mips.size()),
+            .sampler = sampler,
+        };
+        const TextureHandle texture = renderBackend->allocateTexture(desc, view.payload);
+        MaterialTextureBinding binding{
+            texture,
+            SamplerHandle::fromParts(texture.getIndex(), texture.getGeneration()),
+        };
+        binding.reconstructNormalZ =
+            view.manifest.semantic == TextureSemantic::Normal &&
+            view.manifest.storageFormat == TextureFormat::BC5_UNorm;
+        try {
+            sharedTexturesByView_.emplace(view.viewKey, texture);
+            sharedTextures_.emplace(texture, SharedTexture{
+                .viewKey = view.viewKey, .sampler = sampler, .binding = binding,
+                .references = 1 });
+        } catch (...) {
+            std::erase_if(sharedTexturesByView_,
+                [texture](const auto& entry) { return entry.second == texture; });
+            renderBackend->freeTexture(texture);
+            throw;
+        }
+        return binding;
+    }
+
+    void AssetManager::releaseModelTextures(std::span<const TextureHandle> textures) {
+        for (const TextureHandle texture : textures) {
+            if (!texture.isValid()) continue;
+            const auto shared = sharedTextures_.find(texture);
+            if (shared == sharedTextures_.end()) {
+                renderBackend->freeTexture(texture);
+                continue;
+            }
+            if (--shared->second.references != 0) continue;
+            const auto [first, last] =
+                sharedTexturesByView_.equal_range(shared->second.viewKey);
+            for (auto entry = first; entry != last; ++entry) {
+                if (entry->second == texture) {
+                    sharedTexturesByView_.erase(entry);
+                    break;
                 }
             }
-            throw;
+            sharedTextures_.erase(shared);
+            renderBackend->freeTexture(texture);
         }
     }
 
@@ -1158,12 +1197,7 @@ namespace Iridium {
             replacement->ownsMaterials = false;
         }
         if (replacement->ownsTextures) {
-            for (TextureHandle texture :
-                replacement->ownedTextures) {
-                if (texture.isValid()) {
-                    renderBackend->freeTexture(texture);
-                }
-            }
+            releaseModelTextures(replacement->ownedTextures);
             replacement->ownsTextures = false;
         }
         if (replacement->ownsGeometry &&

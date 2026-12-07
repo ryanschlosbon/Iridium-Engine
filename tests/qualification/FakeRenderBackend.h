@@ -123,9 +123,14 @@ namespace IridiumTest {
             return {};
         }
         void freeGeometry(GeometryHandle) override {}
+        // One live handle per primitive range, so models load against it.
         GeometryArenaAllocation allocateGeometryArena(uint32_t,
-            std::span<const std::byte>, const GeometryArenaData&) override {
-            return {};
+            std::span<const std::byte>, const GeometryArenaData& arena) override {
+            GeometryArenaAllocation allocation;
+            for (size_t index = 0; index < arena.primitives.size(); ++index)
+                allocation.primitiveGeometry.push_back(
+                    GeometryHandle::fromParts(nextGeometry_++, 1u));
+            return allocation;
         }
         void freeGeometryArena(std::span<const GeometryHandle>) override {}
 
@@ -168,6 +173,7 @@ namespace IridiumTest {
 
     private:
         uint32_t nextTexture_ = 1u;
+        uint32_t nextGeometry_ = 1u;
         uint32_t nextMaterial_ = 1u;
     };
 

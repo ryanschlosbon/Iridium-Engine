@@ -2792,6 +2792,30 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - (Includes the `AssetBrowserPanel` split, 344c210.)
     - **Timing pair:** pending owner approval. The per-frame change is two
       calls on empty vectors.
+  - **3b result (2026-12-07), texture child cache (refactor tier):**
+    - `AssetManager` keeps cooked-model textures by (texture view key,
+      sampler), with reference counts. The view key hashes the texture GUID,
+      manifest and payload, so it identifies content.
+      - A model load takes a reference per distinct (view, sampler) it binds.
+      - `replaceSelfContainedModelFromCookedProduct` loads the new revision
+        first, then releases the old one. Unchanged views therefore survive
+        the swap without an upload.
+      - The per-model 1×1 fallbacks stay per model.
+      - Allocation order within a load is unchanged.
+    - **Test:** `AssetManagerTextureSharingTests`, with the device-free backend.
+      That backend's geometry arena now returns one handle per range, so
+      models load against it.
+      - Same content under a new cook key: only the 3 fallbacks are
+        allocated.
+      - One view's payload changed: 3 fallbacks plus 1 view are allocated,
+        and the old view is freed.
+      - Teardown frees everything exactly once.
+    - **Identity:** `m7c-793b` is 12 of 12 byte-identical against
+      `m7c-792f-off`; the owner-case hashes are unchanged, with zero
+      validation messages. Debug and Release 127/127.
+    - **Still whole-model:** the preparation service's upload estimate (used
+      for budget admission) still counts every texture. 3c/3d replace it with
+      the bytes actually uploaded.
 
 ## Completion report
 
