@@ -2373,7 +2373,9 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
         reference of 32); C1 gives 75–100 there with a faint teal tint
         (per-channel sharpening next to red print). Tire color and normal
         maps change slightly.
-      - Owner eye check pending.
+      - **Owner eye check (2026-12-06): accepted.** Raw captures pruned to
+        summaries; the frozen artifact map (`out/m7r/ddc/artifacts.json`) is
+        the C1 map.
     - **Cook cost** (Release, same machine, interleaved): Porsche 930
       5.0–5.2 → 5.4–5.5 s (42 → 45–46 CPU-s), same 1.9 GB peak; 4K color
       texture +0.04 s, 4K normal +0.04 s.
