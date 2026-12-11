@@ -3180,6 +3180,22 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
         parts over more ticks.
       - What remains in the swap tick (1.0 ms: materials, fallbacks, the
         model record) is the next candidate if a frame needs it.
+    - Accepted by the owner 2026-12-11; pushed as `8e1e55a`.
+  - **Timing pair for 3c to 3e (owner-approved 2026-12-11):** `m7c-793ce`,
+    e375ee2 (before 3c) against 8e1e55a, A,B,B,A, 10,000 frames, harness
+    default (full load):
+
+    | Route | GPU median | Non-wait CPU median |
+    |---|---|---|
+    | T-F1-all | 0.8206 → 0.8218 ms | 0.3630 → 0.3676 ms |
+    | T-PC3-nolight (`m7c-793ce-pc3-swapped`) | 1.3735 → 1.3731 ms | 0.6317 → 0.6296 ms |
+
+    - Neutral. `cpu.asset_runtime.tick` is about 1 µs on both sides.
+    - The first PC3 pair was confounded: both baseline runs were
+      present-bound and both candidate runs fence-bound (0.632 against
+      0.713 ms non-wait; forward recording and submit higher under the
+      fence wait). The rerun with the sides swapped had all four runs in
+      the same wait mode; its result is the one in the table.
 
 ## Completion report
 
