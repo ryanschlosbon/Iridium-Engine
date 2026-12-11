@@ -239,7 +239,8 @@ namespace Iridium::AppCli {
             "material-id, material-flags, closure-class, cluster-occupancy, cluster-overflow, "
             "direct-lighting, shadow-cascade, shadow-visibility, transparency-class, "
             "transparency-fallback, transparency-interval, transparency-pyramid-mip, "
-            "transparency-layers, or transparency-overflow",
+            "transparency-layers, transparency-overflow, motion-vectors, "
+            "shadow-penumbra, or shadow-texel-density",
             "--debug-view requires a view name",
             [&c](std::string_view value) {
                 const auto view = parseRenderDebugView(value);
@@ -469,6 +470,15 @@ namespace Iridium::AppCli {
                     c.uploadQueue = UploadQueueMode::LegacyBlocking;
                 else throw std::invalid_argument(
                     "--upload-queue requires auto, graphics or legacy-blocking");
+            });
+
+        addValueOption(registry, owner, "--gpu-crash-checkpoints", "on|off",
+            "Per-pass GPU breadcrumbs for device-loss reports (default on)",
+            "--gpu-crash-checkpoints requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.gpuCrashCheckpoints = true;
+                else if (value == "off") c.gpuCrashCheckpoints = false;
+                else throw std::invalid_argument("--gpu-crash-checkpoints requires on or off");
             });
 
         registry.addValidator(std::string(owner), [&c] {

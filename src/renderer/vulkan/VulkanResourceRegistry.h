@@ -47,6 +47,18 @@ namespace Iridium {
         uint32_t width = 0;
         uint32_t height = 0;
         bool retired = false;
+        // M7.9.3 progressive textures: the view over the resident levels while
+        // the finest level is not resident (null once every level is), the
+        // finest level that view starts at, and the finest level uploaded so
+        // far (ahead of the view until the next frame acquires the upload).
+        VkImageView residentView = VK_NULL_HANDLE;
+        uint32_t firstResidentLevel = 0;
+        uint32_t firstUploadedLevel = 0;
+
+        // The view material slots and editor previews sample.
+        [[nodiscard]] VkImageView sampledView() const noexcept {
+            return residentView != VK_NULL_HANDLE ? residentView : image.view;
+        }
     };
 
     struct VulkanMaterialPayload {
@@ -110,10 +122,26 @@ namespace Iridium {
             std::span<const std::byte> vertexBytes,
             const GeometryArenaData& arena);
         void freeGeometryArena(std::span<const GeometryHandle> primitiveGeometry);
+        GeometryArenaAllocation reserveGeometryArena(uint32_t vertexStride,
+            const GeometryArenaData& arena);
+        void uploadGeometryArenaBytes(std::span<const GeometryHandle> primitiveGeometry,
+            GeometryArenaStream stream, uint64_t byteOffset,
+            std::span<const std::byte> bytes);
 
         TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes);
+        TextureHandle allocateTextureLevels(const TextureDesc& desc,
+            uint32_t firstResidentLevel, std::span<const std::byte> levelBytes);
+        void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes);
         void freeTexture(TextureHandle handle);
+        // M7.9.3, around VulkanUploadContext::submitAsync and recordFrameAcquires
+        // in beginFrame: level uploads enqueued before the submit are sealed,
+        // and once the frame has recorded their acquires their textures' slots
+        // move to the new levels (a mid-frame switch could sample levels the
+        // frame has not acquired).
+        void sealTextureResidency();
+        void applyTextureResidency();
 
         MaterialBinding allocateCanonicalMaterial(const CanonicalMaterialAsset& asset);
         void updateCanonicalMaterial(MaterialHandle handle,
@@ -174,10 +202,25 @@ namespace Iridium {
             uint32_t referenceCount = 0;
         };
 
+        // A failed allocation: frees its handles and buffers at once (nothing
+        // has drawn them).
+        void destroyGeometryArenaNow(const GeometryArenaAllocation& allocation) noexcept;
         void cleanupSamplerCache() noexcept;
         // Deletion-queue callback of freeTexture (R4c.1).
         static void releaseRetiredTexture(void* user,
             const VulkanDeletionArguments& arguments);
+        static void releaseEditorDescriptor(void* user,
+            const VulkanDeletionArguments& arguments);
+        struct TextureResidencySwitch {
+            TextureHandle handle;
+            VkImageView view = VK_NULL_HANDLE;
+            uint32_t firstLevel = 0;
+        };
+        [[nodiscard]] VulkanTexturePayload createTexturePayload(const TextureDesc& desc);
+        [[nodiscard]] TextureHandle registerTexture(VulkanTexturePayload& payload);
+        [[nodiscard]] VkImageView createLevelView(const VulkanImageResource& image,
+            uint32_t firstLevel) const;
+        void writeTextureSlot(TextureHandle handle, const VulkanTexturePayload& payload);
         [[nodiscard]] bool frameOpen() const noexcept {
             return frameOpen_ != nullptr && *frameOpen_;
         }
@@ -197,6 +240,8 @@ namespace Iridium {
         MaterialVault materialVault_;
         std::vector<CachedSampler> samplerCache_;
         uint64_t retiredTextureCount_ = 0;
+        std::vector<TextureResidencySwitch> pendingResidency_;
+        std::vector<TextureResidencySwitch> sealedResidency_;
         VulkanIndexedTextureTable indexedTextureTable_;
         std::array<VulkanBufferResource, VulkanFrameScheduler::FramesInFlight>
             canonicalMaterialBuffers_{};

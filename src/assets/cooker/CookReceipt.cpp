@@ -35,7 +35,7 @@ namespace Iridium {
             const CookTarget& target,
             std::string_view cookerFeatureVersion,
             const std::filesystem::path& sourceRelativePath) {
-            return {
+            Json identity{
                 { "asset_guid", metadata.assetGuid.toString() },
                 { "container_version", target.artifactContainerVersion },
                 { "cooker_feature_version", cookerFeatureVersion },
@@ -50,6 +50,19 @@ namespace Iridium {
                     importer.currentSettingsSchemaVersion },
                 { "source", sourceRelativePath.generic_string() },
             };
+            // Absent for importers without pinned tools, so their receipt
+            // identities (and existing receipts) are unchanged.
+            if (!importer.pinnedTools.empty()) {
+                Json tools = Json::array();
+                for (const PinnedToolIdentity& tool : importer.pinnedTools) {
+                    tools.push_back({
+                        { "location", tool.location },
+                        { "content_hash", tool.contentHash },
+                    });
+                }
+                identity["pinned_tools"] = std::move(tools);
+            }
+            return identity;
         }
 
         std::string identityHash(const Json& identity) {
@@ -198,6 +211,8 @@ namespace Iridium {
             .context = {
                 .assetGuid = metadata.assetGuid,
                 .subassets = metadata.subassets,
+                .childArtifacts =
+                    requestsChildArtifacts(cookerFeatureVersion),
             },
             .importer = selection.importer,
             .settings = std::move(settings),

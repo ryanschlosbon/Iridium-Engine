@@ -2,6 +2,7 @@
 #include "core/tasks/TaskSystem.h"
 #include "assets/cooker/AssetCooker.h"
 #include "assets/cooker/CanonicalSettings.h"
+#include "assets/cooker/CookReceipt.h"
 #include "assets/cooker/DependencyGraph.h"
 #include "assets/cooker/TextFixtureImporter.h"
 #include "assets/texture/TextureImporter.h"
@@ -190,6 +191,54 @@ namespace {
         ImporterDescriptor m_descriptor;
         bool m_accepts = false;
         TextFixtureImporter m_delegate;
+    };
+
+    // The fixture importer, emitting one pinned Tool dependency. `declared` is
+    // the identity its descriptor declares; `emitted` the one parse() reports.
+    class PinnedToolFixtureImporter final : public AssetImporter {
+    public:
+        PinnedToolFixtureImporter(std::string declared, std::string emitted)
+            : m_descriptor(m_delegate.descriptor()),
+              m_emitted(std::move(emitted)) {
+            m_descriptor.pinnedTools = {
+                { "fixture-codec", std::move(declared) },
+            };
+        }
+
+        const ImporterDescriptor& descriptor() const noexcept override {
+            return m_descriptor;
+        }
+        ImportProbeResult probe(const std::filesystem::path& path,
+            std::span<const std::byte> bytes) const override {
+            return m_delegate.probe(path, bytes);
+        }
+        NormalizedImportSettings normalizeSettings(uint32_t version,
+            const nlohmann::json& settings, bool strict) const override {
+            return m_delegate.normalizeSettings(version, settings, strict);
+        }
+        ParsedSourceAsset parse(const ImportSource& source,
+            const NormalizedImportSettings& settings) const override {
+            ParsedSourceAsset parsed = m_delegate.parse(source, settings);
+            parsed.dependencies.push_back({
+                .type = AssetDependencyType::Tool,
+                .location = "fixture-codec",
+                .contentHash = m_emitted,
+            });
+            return parsed;
+        }
+        CookProduct cook(const ParsedSourceAsset& source,
+            const NormalizedImportSettings& settings,
+            const CookTarget& target,
+            const AssetCookContext& context,
+            std::stop_token stopToken) const override {
+            return m_delegate.cook(
+                source, settings, target, context, stopToken);
+        }
+
+    private:
+        TextFixtureImporter m_delegate;
+        ImporterDescriptor m_descriptor;
+        std::string m_emitted;
     };
 
     bool testCanonicalSettingsAndMigration() {
@@ -437,6 +486,68 @@ namespace {
         return true;
     }
 
+    // A pinned tool identity change (e.g. a texture codec rebuilt with other
+    // flags) must change the CookKey and must not be answered by a receipt
+    // written under the old identity (M7.9.1d).
+    bool testPinnedToolIdentityInvalidatesReceipts() {
+        const std::filesystem::path root =
+            std::filesystem::path(PROJECT_ROOT_DIR) / "tests" / "assets";
+        const auto metadataRead = readAssetMetadata(
+            root / "cooker_fixture.irtest.iridium.meta");
+        CHECK(metadataRead.metadata.has_value());
+        const AssetMetadata& metadata = *metadataRead.metadata;
+        const CookTarget target{
+            .platform = "windows-x64",
+            .profile = "release",
+            .qualityPolicy = "reference",
+        };
+        const std::string oldHash = sha256(bytes("codec build one"));
+        const std::string newHash = sha256(bytes("codec build two"));
+        const auto registryFor = [](std::string declared, std::string emitted) {
+            ImporterRegistry registry;
+            registry.registerImporter(std::make_shared<PinnedToolFixtureImporter>(
+                std::move(declared), std::move(emitted)));
+            return registry;
+        };
+
+        TemporaryDirectory temporary;
+        LocalDerivedDataCache cache(temporary.path / "ddc", *testTasks);
+        const ImporterRegistry oldRegistry = registryFor(oldHash, oldHash);
+        const PreparedAssetCook cold = prepareAssetCook(oldRegistry, root,
+            "cooker_fixture.irtest", metadata, target, "m3.2-framework-v1");
+        CHECK(cold.valid());
+        CHECK(storePreparedCookReceipt(cache, "cooker_fixture.irtest", cold).empty());
+        CHECK(cache.storeAtomic(cold.cookKey, buildPreparedArtifact(cold)).empty());
+
+        std::vector<CookDiagnostic> diagnostics;
+        const auto warm = tryPrepareAssetCookFromReceipt(oldRegistry, cache, root,
+            "cooker_fixture.irtest", metadata, target, "m3.2-framework-v1",
+            diagnostics);
+        CHECK(warm.has_value());
+        CHECK(warm->cookKey == cold.cookKey);
+
+        const ImporterRegistry newRegistry = registryFor(newHash, newHash);
+        diagnostics.clear();
+        CHECK(!tryPrepareAssetCookFromReceipt(newRegistry, cache, root,
+            "cooker_fixture.irtest", metadata, target, "m3.2-framework-v1",
+            diagnostics).has_value());
+        const PreparedAssetCook rebuilt = prepareAssetCook(newRegistry, root,
+            "cooker_fixture.irtest", metadata, target, "m3.2-framework-v1");
+        CHECK(rebuilt.valid());
+        CHECK(rebuilt.cookKey != cold.cookKey);
+
+        // Emitting an identity the descriptor does not declare is an error.
+        const ImporterRegistry drifted = registryFor(oldHash, newHash);
+        const PreparedAssetCook undeclared = prepareAssetCook(drifted, root,
+            "cooker_fixture.irtest", metadata, target, "m3.2-framework-v1");
+        CHECK(!undeclared.valid());
+        CHECK(std::ranges::any_of(undeclared.diagnostics,
+            [](const CookDiagnostic& diagnostic) {
+                return diagnostic.code == "COOK_TOOL_IDENTITY_UNDECLARED";
+            }));
+        return true;
+    }
+
     bool testDdcCoalescingCorruptionAndCancellation() {
         TemporaryDirectory temporary;
         LocalDerivedDataCache cache(temporary.path / "ddc", *testTasks);
@@ -540,7 +651,7 @@ namespace {
             .assetGuid = guid(1'900'000'000'000ull, 11),
             .assetType = "iridium.texture",
             .importerId = "iridium.texture.directxtex",
-            .importerVersion = kDirectXTexCodecVersion,
+            .importerVersion = kTextureCodecVersion,
             .settingsSchemaVersion = 1,
             .settings = {
                 { "semantic", "color" },
@@ -559,7 +670,8 @@ namespace {
                 .qualityPolicy = "reference",
             }, "m3.3-texture-v1");
         CHECK(prepared.valid());
-        CHECK(prepared.resolvedDependencies.size() == 1);
+        // DirectXTex and bc7e (M7.9.2c).
+        CHECK(prepared.resolvedDependencies.size() == 2);
         CHECK(prepared.resolvedDependencies.front().type ==
             AssetDependencyType::Tool);
         CHECK(!prepared.resolvedDependencies.front().contentHash.empty());
@@ -668,6 +780,7 @@ int main(int argc, char** argv) {
         { "cook key invalidation", testCookKeyInvalidationAndOrdering },
         { "artifact validation and threads", testArtifactValidationAndThreadDeterminism },
         { "tracked importer and dependency", testTrackedImporterCookAndDependencyInvalidation },
+        { "pinned tool identity invalidates receipts", testPinnedToolIdentityInvalidatesReceipts },
         { "DDC coalescing/corruption/cancellation", testDdcCoalescingCorruptionAndCancellation },
         { "clean-cache rebuild equality", testCleanCacheRebuildEquality },
         { "production texture cook and DDC", testProductionTextureCookAndDdc },

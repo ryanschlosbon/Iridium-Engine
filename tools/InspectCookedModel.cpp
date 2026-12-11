@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -101,12 +104,150 @@ namespace {
         return "invalid";
     }
 
+    // M7.9.3e: what one model's publication uploads, split the ways a geometry
+    // split could take it (by LOD level, coarsest first), and what the CPU
+    // conversion costs. Measurement only; nothing here feeds production.
+    Json uploadProfile(const CookedModelProductData& product) {
+        using Clock = std::chrono::steady_clock;
+        std::vector<double> convertMs;
+        std::optional<RuntimeModelCpuData> runtime;
+        for (int run = 0; run < 7; ++run) {
+            const auto start = Clock::now();
+            RuntimeModelCpuResult result = makeRuntimeModelCpuData(product, false);
+            convertMs.push_back(std::chrono::duration<double, std::milli>(
+                Clock::now() - start).count());
+            if (!result.valid())
+                throw std::runtime_error("Runtime geometry conversion failed.");
+            runtime = std::move(result.data);
+        }
+        std::ranges::sort(convertMs);
+        const GeometryArenaData& arena = runtime->geometryArena;
+
+        const auto rangeOf = [&](const SubMesh& primitive)
+            -> const GeometryArenaPrimitiveRange& {
+            const GeometryArenaPrimitiveIdentity identity{
+                primitive.sourcePrimitiveGuid, primitive.primitiveGuid };
+            const auto found = std::ranges::find(arena.primitives, identity,
+                &GeometryArenaPrimitiveRange::identity);
+            if (found == arena.primitives.end())
+                throw std::runtime_error("Primitive absent from its arena.");
+            return *found;
+        };
+        const auto indexBytes = [](const GeometryArenaPrimitiveRange& range) {
+            return uint64_t(range.indexCount) *
+                (range.indexStream == GeometryArenaIndexStream::UInt16 ? 2u : 4u);
+        };
+        const auto addVertices = [&](const GeometryArenaPrimitiveRange& range,
+            std::unordered_set<uint64_t>& vertices) {
+            for (uint32_t i = 0; i < range.indexCount; ++i) {
+                const uint64_t local = range.indexStream ==
+                        GeometryArenaIndexStream::UInt16
+                    ? arena.uint16Indices[range.firstIndex + i]
+                    : arena.uint32Indices[range.firstIndex + i];
+                vertices.insert(uint64_t(range.vertexOffset) + local);
+            }
+        };
+
+        // Ranges by role: level k of a chain, or a primitive with no chain.
+        std::unordered_set<const GeometryArenaPrimitiveRange*> inChain;
+        std::vector<uint64_t> levelIndexBytes;
+        std::vector<uint64_t> levelRanges;
+        std::unordered_set<uint64_t> coarsestVertices;
+        uint64_t coarsestIndexBytes = 0;
+        uint32_t maxLevels = 0;
+        for (const ModelLodChain& chain : runtime->lodChains) {
+            maxLevels = std::max<uint32_t>(maxLevels,
+                static_cast<uint32_t>(chain.levels.size()));
+            for (size_t level = 0; level < chain.levels.size(); ++level) {
+                const GeometryArenaPrimitiveRange& range =
+                    rangeOf(chain.levels[level].subMesh);
+                inChain.insert(&range);
+                if (levelIndexBytes.size() <= level) {
+                    levelIndexBytes.resize(level + 1);
+                    levelRanges.resize(level + 1);
+                }
+                levelIndexBytes[level] += indexBytes(range);
+                ++levelRanges[level];
+            }
+            if (!chain.levels.empty()) {
+                const GeometryArenaPrimitiveRange& coarsest =
+                    rangeOf(chain.levels.back().subMesh);
+                coarsestIndexBytes += indexBytes(coarsest);
+                addVertices(coarsest, coarsestVertices);
+            }
+        }
+        uint64_t unchainedIndexBytes = 0;
+        uint64_t unchainedRanges = 0;
+        for (const GeometryArenaPrimitiveRange& range : arena.primitives) {
+            if (inChain.contains(&range)) continue;
+            unchainedIndexBytes += indexBytes(range);
+            ++unchainedRanges;
+            addVertices(range, coarsestVertices);
+        }
+        Json levels = Json::array();
+        for (size_t level = 0; level < levelIndexBytes.size(); ++level) {
+            levels.push_back({ { "level", level },
+                { "ranges", levelRanges[level] },
+                { "indexBytes", levelIndexBytes[level] } });
+        }
+
+        uint64_t textureBytes = 0;
+        uint64_t tailBytes = 0;
+        uint64_t largestTexture = 0;
+        for (const CookedModelTextureView& view : product.textureViews) {
+            textureBytes += view.payload.size();
+            largestTexture = std::max<uint64_t>(largestTexture, view.payload.size());
+            const auto& mips = view.manifest.mips;
+            if (mips.size() <= 1) {
+                tailBytes += view.payload.size();
+                continue;
+            }
+            for (const CookedTextureMip& mip : mips) {
+                if (std::max(mip.width, mip.height) <= 128u)
+                    tailBytes += mip.byteSize;
+            }
+        }
+
+        const uint64_t vertexBytes = runtime->vertices.size() * sizeof(Vertex);
+        return {
+            { "vertices", runtime->vertices.size() },
+            { "vertexStride", sizeof(Vertex) },
+            { "vertexBytes", vertexBytes },
+            { "arenaIndexBytes", arena.stats.arenaIndexBytes },
+            { "arenaBytes", vertexBytes + arena.stats.arenaIndexBytes },
+            { "arenaRanges", arena.primitives.size() },
+            { "lodChains", runtime->lodChains.size() },
+            { "maxLodLevels", maxLevels },
+            { "chainLevels", std::move(levels) },
+            { "unchainedRanges", unchainedRanges },
+            { "unchainedIndexBytes", unchainedIndexBytes },
+            { "coarsestFirst", {
+                { "indexBytes", coarsestIndexBytes + unchainedIndexBytes },
+                { "referencedVertices", coarsestVertices.size() },
+                { "referencedVertexBytes",
+                    coarsestVertices.size() * sizeof(Vertex) },
+            } },
+            { "materialBytes",
+                product.materials.size() * sizeof(PackedGpuMaterial) },
+            { "textureViews", product.textureViews.size() },
+            { "textureBytes", textureBytes },
+            { "textureTailBytes128", tailBytes },
+            { "largestTextureBytes", largestTexture },
+            { "convertMs", { { "min", convertMs.front() },
+                { "median", convertMs[convertMs.size() / 2] },
+                { "max", convertMs.back() } } },
+        };
+    }
+
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 4) {
+    const bool profileUpload = argc == 3 &&
+        std::string_view(argv[2]) == "--upload-profile";
+    if (argc != 2 && argc != 4 && !profileUpload) {
         std::cerr << "Usage: IridiumInspectCookedModel "
-            "<artifact> [--material-index N | --verify-source gltf | "
+            "<artifact> [--upload-profile | --material-index N | "
+            "--verify-source gltf | "
             "--lod-generation-analysis locked|boundary|boundary-fans|"
             "transactional|topology-transactional]\n";
         return 1;
@@ -147,11 +288,19 @@ int main(int argc, char** argv) {
             throw std::runtime_error(
                 "Cooked artifact container validation failed.");
         }
+        // M7.9.1c: schema 8 texture children live in the DDC holding the file.
+        const std::optional<DirectoryArtifactResolver> children =
+            siblingArtifactResolver(argv[1], artifact.artifact->cookKey);
         const CookedModelReadResult model =
-            readCookedModelProduct(*artifact.artifact);
+            readCookedModelProduct(*artifact.artifact,
+                children ? &*children : nullptr);
         if (!model.valid()) {
             throw std::runtime_error(
                 "Typed cooked model validation failed.");
+        }
+        if (profileUpload) {
+            std::cout << uploadProfile(*model.data).dump(2) << '\n';
+            return 0;
         }
         const RuntimeModelCpuResult runtime =
             makeRuntimeModelCpuData(*model.data, false);

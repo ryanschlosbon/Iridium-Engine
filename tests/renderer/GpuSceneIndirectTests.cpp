@@ -167,6 +167,33 @@ int main() {
         policy.maxDrawIndirectCount = 3u;
         CHECK(same(policy, 0u));
         CHECK(same(policy, 1u));
+
+        // M7.10.8b: the queue verdict, then InvalidPacket for any invalid
+        // entry, is the record plan's verdict.
+        const auto splits = [&](const GpuSceneIndirectPolicy& checked,
+                size_t directs, std::span<const GpuSceneGeometryRecord> records) {
+            GpuSceneIndirectPlan plan;
+            buildGpuSceneIndirectPlan(order, directs, checked, plan, primitives, records);
+            GpuSceneIndirectFallbackReason reason =
+                gpuSceneIndirectQueueFallback(order.size(), directs, checked);
+            if (reason == GpuSceneIndirectFallbackReason::None)
+                for (const uint32_t primitive : order)
+                    if (!gpuSceneIndirectEntryValid(primitive, primitives, records))
+                        reason = GpuSceneIndirectFallbackReason::InvalidPacket;
+            return plan.fallbackReason == reason;
+        };
+        std::vector<GpuSceneGeometryRecord> broken = geometries;
+        broken[1].draw.y = 0u;
+        for (const auto* records : { &geometries, &broken }) {
+            CHECK(splits(supported(), 0u, *records));
+            CHECK(splits(supported(), 1u, *records));
+            CHECK(splits(supported(4u), 0u, *records));
+            CHECK(splits(policy, 0u, *records));
+        }
+        CHECK(!gpuSceneIndirectEntryValid(9u, primitives, geometries));
+        CHECK(!gpuSceneIndirectEntryValid(1u, primitives, broken));
+        CHECK(gpuSceneIndirectQueueFallback(0u, 0u, supported()) ==
+            GpuSceneIndirectFallbackReason::None);
     }
     if (failures == 0) std::cout << "GpuSceneIndirectTests passed\n";
     return failures == 0 ? 0 : 1;

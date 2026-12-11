@@ -156,6 +156,12 @@ namespace Iridium {
             std::to_string(config.gpuLodHysteresisFraction) + "_oracle_" +
             std::to_string(options_.gpuLodQualificationOracle) + "_resident_floor_" +
             std::to_string(options_.gpuLodMinimumResidentLevel);
+        if (options_.progressivePublication) {
+            // Appended only when on, so full-load metadata stays unchanged.
+            captureMetadata.qualitySettings += "_progressive_textures_mib_" +
+                std::to_string(options_.textureStreamBudgetMib) + "_us_" +
+                std::to_string(options_.textureStreamBudgetMicroseconds);
+        }
         captureMetadata.qualitySettings += "_probe_lod_px_" +
             std::to_string(config.experimentalProbeLodErrorPixels) +
             "_max_" + std::to_string(config.probeLodMaximumLevel) +
@@ -420,6 +426,12 @@ namespace Iridium {
             std::to_string(config.gpuLodHysteresisFraction) + "_oracle_" +
             std::to_string(options_.gpuLodQualificationOracle) + "_resident_floor_" +
             std::to_string(options_.gpuLodMinimumResidentLevel);
+        if (options_.progressivePublication) {
+            // Appended only when on, so full-load metadata stays unchanged.
+            metadata.qualitySettings += "_progressive_textures_mib_" +
+                std::to_string(options_.textureStreamBudgetMib) + "_us_" +
+                std::to_string(options_.textureStreamBudgetMicroseconds);
+        }
         metadata.qualitySettings += "_probe_lod_px_" +
             std::to_string(config.experimentalProbeLodErrorPixels) +
             "_max_" + std::to_string(config.probeLodMaximumLevel) +
@@ -530,6 +542,8 @@ namespace Iridium {
         metadata.uploadDedicatedStagingUploads =
             runtimeInfo_.uploads.dedicatedStagingUploads;
         metadata.uploadAsyncSubmits = runtimeInfo_.uploads.asyncSubmits;
+        metadata.gpuDeviceFault = runtimeInfo_.gpuDeviceFault;
+        metadata.gpuCrashCheckpoints = runtimeInfo_.gpuCrashCheckpoints;
         metadata.refractionPyramidsResident =
             runtimeInfo_.refractionPyramidsResident;
         metadata.modelLoadMode =

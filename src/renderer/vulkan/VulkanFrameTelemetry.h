@@ -181,6 +181,14 @@ namespace Iridium {
         void recordMaterialBind(MaterialHandle material);
         void recordPipelineBind(uint64_t pipelineIdentity);
         void recordDraw(uint64_t& drawCounter, uint64_t submittedTriangles);
+        // M7.10.8: `draws` draws of `submittedTriangles` triangles in total
+        // (the sum of as many recordDraw calls).
+        void recordDraws(uint64_t& drawCounter, uint64_t draws,
+            uint64_t submittedTriangles) noexcept {
+            if (!collecting_) return;
+            drawCounter += draws;
+            counters_.trianglesSubmitted += submittedTriangles;
+        }
 
         // Records the frame's counters into the profiler (no-op unless
         // collecting with a profiler).

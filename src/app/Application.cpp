@@ -187,6 +187,8 @@ namespace Iridium {
                 config_.experimentalDepthOcclusionRejection,
             .renderGraphAliasing = config_.renderGraphAliasing,
             .uploadQueue = config_.uploadQueue,
+            .gpuCrashCheckpoints = config_.gpuCrashCheckpoints,
+            .deviceLostReportDirectory = userCacheDirectory("DeviceLost"),
             .antiAliasing = config_.antiAliasing,
             .taaTuning = config_.taaTuning.value_or(TemporalAntiAliasingTuning{}),
             .exposureMode = config_.exposureMode,
@@ -248,7 +250,12 @@ namespace Iridium {
         AssetManager& assetManager = assets_.createAssetManager(
             *renderBackend, editorBridge_.get(),
             runtimeTransparencyExecutionMode,
-            policy_.routing.gpuLodMinimumResidentLevel);
+            policy_.routing.gpuLodMinimumResidentLevel,
+            routing.progressiveTexturePublication,
+            TextureStreamingBudget{
+                .bytes = routing.textureStreamBudgetBytes,
+                .cpuMilliseconds = routing.textureStreamBudgetMilliseconds,
+            });
         extractor_.attachAssets(assetManager);
         // Qualification probe allocations made here shift texture and material
         // indices, so they precede every asset service.
@@ -279,6 +286,7 @@ namespace Iridium {
                 .modelPreparation = assets_.modelPreparation(),
                 .environmentPreparation = assets_.environmentPreparation(),
                 .thumbnails = assets_.thumbnails(),
+                .activity = assets_.activity(),
                 .runtime = assets_.runtime(),
                 .mainModel = &assets_.mainModel(),
                 .loadedEnvironments = &assets_.loadedEnvironments(),

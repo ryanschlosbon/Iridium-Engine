@@ -1,6 +1,7 @@
-# iridium_platform: native file dialogs, system profile queries and the
-# per-user cache directory.
+# iridium_platform: native file dialogs, system profile queries, the
+# per-user cache directory and precise waits (frame-rate limit).
 add_library(iridium_platform STATIC
+        PreciseWait.cpp
         SystemProfile.cpp
         UserCacheDirectory.cpp
 )

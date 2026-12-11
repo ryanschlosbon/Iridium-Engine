@@ -24,12 +24,14 @@ namespace Iridium {
             ScriptedChangeAction action;
             std::string_view name;
             // Which payload key the action requires.
+            // Edits: a count that may be 0 (M7.9.3e: a revision with no new
+            // content, only a new cook key).
             enum class Payload : uint8_t {
-                None, Count, Resolution, Color, CountResolution
+                None, Count, Resolution, Color, CountResolution, Edits
             } payload;
         };
 
-        constexpr std::array<ActionInfo, 12> kActions{ {
+        constexpr std::array<ActionInfo, 16> kActions{ {
             { ScriptedChangeAction::AddInstances, "add_instances",
                 ActionInfo::Payload::Count },
             { ScriptedChangeAction::RemoveInstances, "remove_instances",
@@ -54,6 +56,14 @@ namespace Iridium {
                 "publish_constant_environment", ActionInfo::Payload::Color },
             { ScriptedChangeAction::AddTextures, "add_textures",
                 ActionInfo::Payload::CountResolution },
+            { ScriptedChangeAction::ReviseModel, "revise_model",
+                ActionInfo::Payload::Edits },
+            { ScriptedChangeAction::ReviseModelSynchronous,
+                "revise_model_synchronous", ActionInfo::Payload::Edits },
+            { ScriptedChangeAction::PublishModel, "publish_model",
+                ActionInfo::Payload::Edits },
+            { ScriptedChangeAction::PublishModelSynchronous,
+                "publish_model_synchronous", ActionInfo::Payload::Edits },
         } };
 
         // Bounds keep a malformed scenario from asking for absurd work.
@@ -96,12 +106,15 @@ namespace Iridium {
             switch (info->payload) {
             case ActionInfo::Payload::None:
                 break;
-            case ActionInfo::Payload::Count: {
+            case ActionInfo::Payload::Count:
+            case ActionInfo::Payload::Edits: {
                 allowed.insert("count");
                 const uint64_t count = requireUnsigned(value, "count", where);
-                if (count == 0 || count > kMaximumCount)
-                    fail(where + " \"count\" must be 1.." +
-                        std::to_string(kMaximumCount));
+                const uint64_t minimum =
+                    info->payload == ActionInfo::Payload::Edits ? 0u : 1u;
+                if (count < minimum || count > kMaximumCount)
+                    fail(where + " \"count\" must be " + std::to_string(minimum) +
+                        ".." + std::to_string(kMaximumCount));
                 event.count = static_cast<uint32_t>(count);
                 break;
             }
@@ -304,7 +317,7 @@ namespace Iridium {
             object["count"] = event.count;
             object["resolution"] = event.resolution;
         }
-        else if (event.count != 0)
+        else if (event.count != 0 || isModelPublicationAction(event.action))
             object["count"] = event.count;
         object["applied_measured_frame"] = applied.measuredFrame;
         object["application_frame"] = applied.applicationFrame;

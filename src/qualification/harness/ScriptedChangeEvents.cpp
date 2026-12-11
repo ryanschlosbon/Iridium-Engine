@@ -26,6 +26,8 @@
 
 #include "assets/AssetManager.h"
 #include "assets/cooker/CookTypes.h"
+#include "assets/cooker/CookedArtifactResolver.h"
+#include "assets/model/ModelProduct.h"
 #include "assets/environment/EnvironmentConvolution.h"
 #include "profiling/CpuProfiler.h"
 #include "renderer/rhi/Mesh.h"
@@ -67,6 +69,12 @@ namespace Iridium {
         // at Ready, and the textures added so far.
         std::vector<std::pair<uint32_t, std::vector<std::byte>>> texturePixels;
         std::vector<TextureHandle> textures;
+        // Revise/PublishModel(Synchronous): one prebuilt revision (or copy
+        // under a new GUID) of the startup model per event, in event order,
+        // and the next to publish.
+        std::vector<std::pair<std::shared_ptr<const CookedArtifact>,
+            std::shared_ptr<const CookedModelProductData>>> revisions;
+        size_t publishedRevisions = 0;
     };
 
     void ScriptedChangeRunDeleter::operator()(
@@ -82,6 +90,7 @@ namespace Iridium {
         constexpr uint64_t kScriptedProbeMilliseconds = 1'775'000'800'000ull;
         constexpr uint64_t kScriptedEnvironmentMilliseconds =
             1'775'000'900'000ull;
+        constexpr uint64_t kScriptedModelMilliseconds = 1'775'001'000'000ull;
 
         std::array<uint8_t, 10> ordinalBytes(uint32_t ordinal, uint8_t tag) {
             std::array<uint8_t, 10> bytes{};
@@ -196,6 +205,10 @@ namespace Iridium {
                 context.assets == nullptr)
                 throw std::logic_error(
                     "scripted changes: no AssetManager for environment events");
+            if (isModelPublicationAction(event.action) &&
+                (context.assets == nullptr || config.cookedModelArtifact.empty()))
+                throw std::invalid_argument(
+                    "scripted changes: model revisions require a cooked startup model");
         }
         run.assets = context.assets;
         run.startupModelGuid = context.startupModelGuid;
@@ -233,6 +246,53 @@ namespace Iridium {
                     .cookKey = sha256(std::as_bytes(std::span(recipe))),
                     .sections = product.sections,
                 }));
+        }
+        // Model revisions are built now; the event only publishes them. Event
+        // k changes views [0, count) with its own salt, so it uploads exactly
+        // those views whatever the resident revision is.
+        std::shared_ptr<const CookedArtifact> baseArtifact;
+        std::shared_ptr<const CookedModelProductData> baseProduct;
+        for (const ScriptedChangeEvent& event : run.scenario.events) {
+            if (!isModelPublicationAction(event.action)) continue;
+            if (!baseArtifact) {
+                const std::filesystem::path path = config.cookedModelArtifact;
+                const CookedArtifactBlob blob = readCookedArtifactBlobFile(path);
+                CookedArtifactReadResult read =
+                    readCookedArtifact(blob.bytes, blob.artifactHash);
+                if (!read.valid())
+                    throw std::runtime_error(
+                        "scripted changes: the startup model artifact is invalid");
+                auto artifact = std::make_shared<CookedArtifact>(std::move(*read.artifact));
+                const std::optional<DirectoryArtifactResolver> children =
+                    siblingArtifactResolver(path, artifact->cookKey);
+                CookedModelReadResult decoded = readCookedModelProduct(
+                    *artifact, children ? &*children : nullptr);
+                if (!decoded.valid() || artifact->assetGuid != context.startupModelGuid)
+                    throw std::runtime_error(
+                        "scripted changes: the startup model artifact cannot be revised");
+                baseArtifact = std::move(artifact);
+                baseProduct = std::make_shared<const CookedModelProductData>(
+                    std::move(*decoded.data));
+            }
+            const uint32_t ordinal = static_cast<uint32_t>(run.revisions.size()) + 1u;
+            auto artifact = std::make_shared<CookedArtifact>(*baseArtifact);
+            const std::string recipe = "iridium.qualification.scripted_model_revision.v1/" +
+                baseArtifact->cookKey + "/" + std::to_string(ordinal);
+            artifact->cookKey = sha256(std::as_bytes(std::span(recipe)));
+            if (event.action == ScriptedChangeAction::PublishModel ||
+                event.action == ScriptedChangeAction::PublishModelSynchronous) {
+                artifact->assetGuid = AssetGuid::fromUuidV7Fields(
+                    kScriptedModelMilliseconds + ordinal, ordinalBytes(ordinal, 0x4d));
+            }
+            auto product = std::make_shared<CookedModelProductData>(*baseProduct);
+            const size_t edits = std::min<size_t>(event.count, product->textureViews.size());
+            for (size_t index = 0; index < edits; ++index) {
+                CookedModelTextureView& view = product->textureViews[index];
+                if (view.payload.empty()) continue;
+                view.payload.front() ^= static_cast<std::byte>(ordinal & 0xffu);
+                view.viewKey = calculateModelTextureViewKey(view);
+            }
+            run.revisions.emplace_back(std::move(artifact), std::move(product));
         }
         // Texture pixels are built now; the event only allocates and uploads.
         for (const ScriptedChangeEvent& event : run.scenario.events) {
@@ -523,6 +583,27 @@ namespace Iridium {
             for (uint32_t added = 0; added < event.count; ++added)
                 run.textures.push_back(backend.allocateTexture(desc, pixels->second));
             return run.textures.size();
+        }
+        case ScriptedChangeAction::ReviseModel:
+        case ScriptedChangeAction::ReviseModelSynchronous:
+        case ScriptedChangeAction::PublishModel:
+        case ScriptedChangeAction::PublishModelSynchronous: {
+            if (run.publishedRevisions >= run.revisions.size())
+                throw std::logic_error("scripted changes: no prebuilt model revision");
+            auto& [artifact, product] = run.revisions[run.publishedRevisions++];
+            // The result: the texture views this revision changed.
+            const uint64_t edits = std::min<uint64_t>(event.count,
+                product->textureViews.size());
+            if (event.action == ScriptedChangeAction::ReviseModel ||
+                event.action == ScriptedChangeAction::PublishModel)
+                (void)run.assets->stageSelfContainedModelRevision(artifact, product);
+            else
+                (void)run.assets->replaceSelfContainedModelFromCookedProduct(
+                    *artifact, *product);
+            // The product is the publisher's now (staged) or done with.
+            artifact.reset();
+            product.reset();
+            return edits;
         }
         }
         throw std::logic_error("scripted changes: unknown action");

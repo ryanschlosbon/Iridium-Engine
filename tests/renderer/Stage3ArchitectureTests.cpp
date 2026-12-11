@@ -1611,6 +1611,18 @@ namespace {
         return true;
     }
 
+    bool testShadowFilterDebugViewContract() {
+        CHECK(parseRenderDebugView("shadow-penumbra") ==
+            RenderDebugView::ShadowPenumbra);
+        CHECK(parseRenderDebugView("shadow-texel-density") ==
+            RenderDebugView::ShadowTexelDensity);
+        CHECK(static_cast<uint32_t>(RenderDebugView::ShadowPenumbra) == 25u);
+        CHECK(static_cast<uint32_t>(RenderDebugView::ShadowTexelDensity) == 26u);
+        CHECK(renderDebugViewName(RenderDebugView::ShadowTexelDensity) ==
+            "shadow-texel-density");
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -1650,6 +1662,8 @@ int main() {
             testClassifiedTransparencyIsTheDefaultPolicy },
         { "transparency deep debug-view contract",
             testTransparencyDeepDebugViewContract },
+        { "shadow filter debug-view contract",
+            testShadowFilterDebugViewContract },
     };
 
     size_t failures = 0;

@@ -6,6 +6,7 @@
 #include "editor/EditorUIState.h"
 #include "editor/EditorAssetSettingsTransactionService.h"
 #include "editor/EditorMaterialDraftHistory.h"
+#include "editor/panels/windows/AssetDrawerView.h"
 
 #include <array>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 namespace Iridium {
+    class AssetActivityTracker;
     class AssetCatalogService;
     class AssetModelPreparationService;
     class AssetThumbnailService;
@@ -33,7 +35,8 @@ public:
         Iridium::AssetThumbnailService*
             thumbnailService,
         Iridium::AssetRuntimeService* runtimeService,
-        Iridium::EditorAssetDocumentService* assetDocuments);
+        Iridium::EditorAssetDocumentService* assetDocuments,
+        Iridium::AssetActivityTracker* activity = nullptr);
 
     void OnImGuiRender(Registry& registry,
         Iridium::AssetManager* assetManager) override;
@@ -98,10 +101,6 @@ private:
         Iridium::AssetGuid rootGuid,
         Iridium::AssetManager* assetManager);
     void invalidateDrawerCache();
-    void drawDrawerRecord(
-        const Iridium::AssetCatalogRecord& record,
-        Iridium::AssetManager* assetManager,
-        Iridium::AssetBrowserDrawerSection section);
     void openContentDialog(
         ContentDialogMode mode,
         std::filesystem::path path = {},
@@ -165,6 +164,7 @@ private:
         thumbnailService_ = nullptr;
     Iridium::AssetRuntimeService* runtimeService_ = nullptr;
     Iridium::EditorAssetDocumentService* assetDocuments_ = nullptr;
+    Iridium::AssetActivityTracker* activity_ = nullptr;
     Iridium::EditorAssetSettingsTransactionService
         settingsTransactions_;
     std::array<char, 256> search_{};
@@ -210,14 +210,9 @@ private:
         inspectedItem_;
     std::optional<Iridium::AssetBrowserItem>
         drawerItem_;
-    struct DrawerCachedRecord {
-        Iridium::AssetCatalogRecord record;
-        Iridium::AssetBrowserDrawerSection section =
-            Iridium::AssetBrowserDrawerSection::Unsupported;
-    };
     std::optional<Iridium::AssetGuid> drawerCacheRoot_;
     std::vector<Iridium::AssetCatalogRecord> drawerCacheRecords_;
-    std::vector<DrawerCachedRecord> drawerCacheContents_;
+    std::vector<AssetDrawerView::Entry> drawerCacheContents_;
     Iridium::AssetThumbnailSourceDetail drawerCacheDetail_;
     std::vector<Iridium::AssetGuid> drawerVisibleDemandGuids_;
     bool drawerCacheClassified_ = false;

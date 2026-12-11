@@ -31,6 +31,15 @@ namespace {
             .profile = "release",
             .qualityPolicy = "reference",
         };
+        // M7.9.1c: --child-artifacts on cooks schema 8 model parents whose
+        // texture views are separate DDC children (a different CookKey).
+        bool childArtifacts = false;
+
+        [[nodiscard]] std::string featureVersion() const {
+            return childArtifacts
+                ? withChildArtifacts("m3.2-framework-v3")
+                : std::string("m3.2-framework-v3");
+        }
     };
 
     std::optional<Options> parseOptions(int argc, char** argv) {
@@ -46,6 +55,8 @@ namespace {
             else if (argument == "--platform") result.target.platform = value;
             else if (argument == "--profile") result.target.profile = value;
             else if (argument == "--quality") result.target.qualityPolicy = value;
+            else if (argument == "--child-artifacts" && (value == "on" || value == "off"))
+                result.childArtifacts = value == "on";
             else return std::nullopt;
         }
         if (result.source.empty() || result.ddc.empty()) return std::nullopt;
@@ -102,7 +113,7 @@ int main(int argc, char** argv) {
         std::cerr
             << "Usage: IridiumCookAsset --source path --ddc directory "
                "[--metadata path] [--asset-root path] [--platform name] "
-               "[--profile name] [--quality name]\n";
+               "[--profile name] [--quality name] [--child-artifacts on|off]\n";
         return 1;
     }
 
@@ -168,14 +179,14 @@ int main(int argc, char** argv) {
             tryPrepareAssetCookFromReceipt(
                 registry, cache, options->assetRoot, relativeSource,
                 *metadata.metadata, options->target,
-                "m3.2-framework-v3", receiptDiagnostics);
+                options->featureVersion(), receiptDiagnostics);
         const bool usedReceipt = receipt.has_value();
         auto prepared = std::make_shared<PreparedAssetCook>(usedReceipt
             ? std::move(*receipt)
             : prepareAssetCook(
                 registry, options->assetRoot, relativeSource,
                 *metadata.metadata, options->target,
-                "m3.2-framework-v3"));
+                options->featureVersion()));
         prepared->diagnostics.insert(prepared->diagnostics.end(),
             receiptDiagnostics.begin(), receiptDiagnostics.end());
         if (!prepared->valid()) {
@@ -224,6 +235,7 @@ int main(int argc, char** argv) {
             { "settingsHash", prepared->settingsHash },
             { "sourceHash", prepared->sourceContentHash },
             { "cookKey", prepared->cookKey },
+            { "childArtifacts", options->childArtifacts },
             { "artifactHash", result.blob
                 ? nlohmann::json(result.blob->artifactHash) : nlohmann::json(nullptr) },
             { "dependencies", nlohmann::ordered_json::array() },

@@ -54,6 +54,7 @@ namespace Iridium {
             assets_.catalogService,
             assets_.modelPreparation,
             assets_.thumbnails,
+            assets_.activity,
             assets_.runtime,
             init.log, init.sceneDocuments, init.transactions, init.tasks);
     }
@@ -77,6 +78,10 @@ namespace Iridium {
     void EditorHost::setExposureStatus(ExposureMode mode,
         const AutoExposureSettings& settings, std::string diagnostic) {
         editor_->setExposureStatus(mode, settings, std::move(diagnostic));
+    }
+
+    void EditorHost::setEditorPreferences(const EditorPreferences& preferences) {
+        editor_->setPreferences(preferences);
     }
 
     void EditorHost::setBloomStatus(const BloomSettings& active, std::string diagnostic) {
@@ -192,7 +197,12 @@ namespace Iridium {
         }
 
         if (!assetModelPreparationService || !assetCatalog) return {};
-        if (assetModelPreparationService->pending(presentationGuid)) return {};
+        if (assetModelPreparationService->pending(presentationGuid)) {
+            // M7.9.2: the asset being viewed is prepared before other queued
+            // model preparations (scene references, recooks).
+            (void)assetModelPreparationService->prioritize(presentationGuid);
+            return {};
+        }
         if (assetRuntimeService) {
             const auto snapshot = assetRuntimeService->snapshot(presentationGuid);
             if (snapshot &&
@@ -381,6 +391,9 @@ namespace Iridium {
             ProjectReflectionProbeSettings probeSettings{};
             if (editor.consumeReflectionProbeSettings(probeSettings))
                 requests.probes = probeSettings;
+            EditorPreferences preferences{};
+            if (editor.consumePreferences(preferences))
+                requests.preferences = preferences;
             requests.requestedSceneExtent =
                 editor.requestedRenderExtent();
             requests.view = viewState(aspect, inputs.renderExtent,

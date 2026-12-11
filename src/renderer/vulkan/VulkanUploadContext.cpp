@@ -1,6 +1,7 @@
 #include "VulkanUploadContext.h"
 
 #include "VulkanCommandList.h"
+#include "VulkanDeviceLossDiagnostics.h"
 #include "VulkanResourceState.h"
 #include "profiling/CpuProfiler.h"
 
@@ -27,6 +28,8 @@ namespace Iridium {
         }
 
         [[noreturn]] void throwVkError(const char* operation, VkResult result) {
+            // M7.10.D: a device loss is reported before the throw.
+            noteVulkanDeviceLoss(result, operation);
             throw std::runtime_error(std::string(operation) + " failed with VkResult " +
                 std::to_string(static_cast<int>(result)) + ".");
         }
@@ -306,6 +309,9 @@ namespace Iridium {
         VkCommandBufferBeginInfo beginInfo{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check(vkBeginCommandBuffer(commands, &beginInfo), "vkBeginCommandBuffer(upload lane)");
+        if (deviceLoss_ != nullptr)
+            deviceLoss_->markUpload(commands, static_cast<uint32_t>(&lane - lanes_.data()),
+                lane.lastSignaled + 1, false);
         lane.open = index;
         lane.nextCommand = (index + 1) % LaneCommandBufferCount;
         return commands;
@@ -317,8 +323,11 @@ namespace Iridium {
         VkCommandBuffer commands = lane.commands[lane.open];
         const uint32_t index = lane.open;
         lane.open = UINT32_MAX;
-        check(vkEndCommandBuffer(commands), "vkEndCommandBuffer(upload lane)");
         const uint64_t value = lane.lastSignaled + 1;
+        if (deviceLoss_ != nullptr)
+            deviceLoss_->markUpload(commands, static_cast<uint32_t>(&lane - lanes_.data()),
+                value, true);
+        check(vkEndCommandBuffer(commands), "vkEndCommandBuffer(upload lane)");
         if (synchronization2_) {
             VkCommandBufferSubmitInfo commandInfo{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
             commandInfo.commandBuffer = commands;
@@ -590,6 +599,12 @@ namespace Iridium {
 
     void VulkanUploadContext::publish(VkCommandBuffer commands,
         VulkanBufferResource& destination, ResourceState finalState, bool release) {
+        publish(commands, destination, 0, VK_WHOLE_SIZE, finalState, release);
+    }
+
+    void VulkanUploadContext::publish(VkCommandBuffer commands,
+        VulkanBufferResource& destination, VkDeviceSize offset, VkDeviceSize size,
+        ResourceState finalState, bool release) {
         // After the copy: every later access on the graphics queue (no CPU
         // wait separates them any more) sees the data.
         VkBufferMemoryBarrier barrier{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
@@ -598,8 +613,8 @@ namespace Iridium {
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.buffer = destination.buffer;
-        barrier.offset = 0;
-        barrier.size = VK_WHOLE_SIZE;
+        barrier.offset = offset;
+        barrier.size = size;
         if (release) {
             barrier.srcQueueFamilyIndex = lanes_[TransferLane].family;
             barrier.dstQueueFamilyIndex = lanes_[GraphicsLane].family;
@@ -621,6 +636,13 @@ namespace Iridium {
 
     void VulkanUploadContext::publish(VkCommandBuffer commands,
         VulkanImageResource& destination, ResourceState finalState, bool release) {
+        publish(commands, destination, { destination.aspect, 0, destination.mipLevels, 0,
+            destination.arrayLayers }, finalState, release);
+    }
+
+    void VulkanUploadContext::publish(VkCommandBuffer commands,
+        VulkanImageResource& destination, const VkImageSubresourceRange& range,
+        ResourceState finalState, bool release) {
         VkImageMemoryBarrier barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
@@ -629,8 +651,7 @@ namespace Iridium {
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.image = destination.image;
-        barrier.subresourceRange = { destination.aspect, 0, destination.mipLevels, 0,
-            destination.arrayLayers };
+        barrier.subresourceRange = range;
         if (release) {
             // The release carries the final layout; the acquire repeats it.
             barrier.srcQueueFamilyIndex = lanes_[TransferLane].family;
@@ -684,6 +705,52 @@ namespace Iridium {
         pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
     }
 
+    void VulkanUploadContext::enqueueBufferRangeUpload(VulkanBufferResource& destination,
+        VkDeviceSize byteOffset, std::span<const std::byte> data, ResourceState finalState) {
+        requireInitialized(device_, graphicsQueue_, allocator_);
+        if (!destination.isValid()) {
+            throw std::invalid_argument("Buffer range upload destination is invalid.");
+        }
+        if (data.empty() || byteOffset > destination.size ||
+            data.size_bytes() > destination.size - byteOffset) {
+            throw std::out_of_range("Buffer range upload lies outside its destination.");
+        }
+        const VkDeviceSize size = static_cast<VkDeviceSize>(data.size_bytes());
+        if (mode_ == UploadQueueMode::LegacyBlocking) {
+            VkCommandBuffer commands = legacyCommands();
+            VulkanBufferResource staging{};
+            try {
+                staging = allocator_->createBuffer(data.size_bytes(),
+                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                    true, ProfileMemoryCategory::UploadStaging);
+                allocator_->write(staging, 0, data);
+                VulkanCommandList(commands).transition(staging, ResourceState::CopySource);
+                const VkBufferCopy region{ 0, byteOffset, size };
+                vkCmdCopyBuffer(commands, staging.buffer, destination.buffer, 1, &region);
+                publish(commands, destination, byteOffset, size, finalState, false);
+                stagingBuffers_.push_back(staging);
+                pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
+                staging = {};
+            } catch (...) {
+                allocator_->destroy(staging);
+                throw;
+            }
+            return;
+        }
+
+        // The range has never been written: no queue family owns it, so the
+        // transfer lane may take it while other ranges are in flight.
+        const StagingSpan source = stage(data, StagingAlignment);
+        const bool release = lanes_[TransferLane].active();
+        Lane& lane = lanes_[release ? TransferLane : GraphicsLane];
+        VkCommandBuffer commands = beginLane(lane);
+        const VkBufferCopy region{ source.offset, byteOffset, size };
+        vkCmdCopyBuffer(commands, source.buffer, destination.buffer, 1, &region);
+        publish(commands, destination, byteOffset, size, finalState, release);
+        pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
+    }
+
     void VulkanUploadContext::enqueueImageUpload(VulkanImageResource& destination,
         std::span<const std::byte> data, ResourceState finalState) {
         requireInitialized(device_, graphicsQueue_, allocator_);
@@ -715,6 +782,87 @@ namespace Iridium {
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             static_cast<uint32_t>(imageRegions_.size()), imageRegions_.data());
         publish(commands.native(), destination, finalState, release);
+        pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
+    }
+
+    void VulkanUploadContext::enqueueImageLevelUpload(VulkanImageResource& destination,
+        uint32_t firstLevel, uint32_t levelCount, std::span<const std::byte> data,
+        ResourceState finalState) {
+        requireInitialized(device_, graphicsQueue_, allocator_);
+        if (data.empty()) {
+            throw std::invalid_argument("Image level upload data must not be empty.");
+        }
+        if (!destination.isValid() || destination.arrayLayers != 1 || levelCount == 0 ||
+            firstLevel >= destination.mipLevels ||
+            levelCount > destination.mipLevels - firstLevel) {
+            throw std::invalid_argument("Image level upload range is invalid.");
+        }
+        std::vector<VkBufferImageCopy> regions;
+        regions.reserve(levelCount);
+        VkDeviceSize byteCount = 0;
+        forEachImageRegion(destination, 0, [&](VkBufferImageCopy region) {
+            const uint32_t level = region.imageSubresource.mipLevel;
+            if (level < firstLevel || level - firstLevel >= levelCount) return;
+            region.bufferOffset = byteCount;
+            byteCount += mipByteSize(destination.format, region.imageExtent.width,
+                region.imageExtent.height);
+            regions.push_back(region);
+        });
+        if (byteCount != data.size_bytes())
+            throw std::invalid_argument("Image level upload byte count does not match mip extents");
+
+        const VkImageSubresourceRange range{ destination.aspect, firstLevel, levelCount, 0, 1 };
+        // The range has never been written: its old contents are discarded, so
+        // no queue family owns them yet and the transfer lane may take them.
+        const auto toCopyDestination = [&](VkCommandBuffer commands) {
+            VkImageMemoryBarrier barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+            barrier.srcAccessMask = 0;
+            barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = destination.image;
+            barrier.subresourceRange = range;
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+        };
+
+        if (mode_ == UploadQueueMode::LegacyBlocking) {
+            VkCommandBuffer commands = legacyCommands();
+            VulkanBufferResource staging{};
+            try {
+                staging = allocator_->createBuffer(data.size_bytes(),
+                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                    true, ProfileMemoryCategory::UploadStaging);
+                allocator_->write(staging, 0, data);
+                VulkanCommandList(commands).transition(staging, ResourceState::CopySource);
+                toCopyDestination(commands);
+                vkCmdCopyBufferToImage(commands, staging.buffer, destination.image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    static_cast<uint32_t>(regions.size()), regions.data());
+                publish(commands, destination, range, finalState, false);
+                stagingBuffers_.push_back(staging);
+                pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
+                staging = {};
+            } catch (...) {
+                allocator_->destroy(staging);
+                throw;
+            }
+            return;
+        }
+
+        const StagingSpan source = stage(data, StagingAlignment);
+        for (VkBufferImageCopy& region : regions) region.bufferOffset += source.offset;
+        const bool release = lanes_[TransferLane].active();
+        Lane& lane = lanes_[release ? TransferLane : GraphicsLane];
+        VkCommandBuffer commands = beginLane(lane);
+        toCopyDestination(commands);
+        vkCmdCopyBufferToImage(commands, source.buffer, destination.image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            static_cast<uint32_t>(regions.size()), regions.data());
+        publish(commands, destination, range, finalState, release);
         pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
     }
 
@@ -784,6 +932,7 @@ namespace Iridium {
             submitInfo.pCommandBuffers = &commandBuffer_;
             result = vkQueueSubmit(graphicsQueue_, 1, &submitInfo, fence_);
             if (result != VK_SUCCESS) {
+                noteVulkanDeviceLoss(result, "vkQueueSubmit(upload)");
                 discardPending();
                 const VkResult resetResult = resetCommandPoolAfterFailure();
                 if (resetResult != VK_SUCCESS) {
@@ -794,6 +943,7 @@ namespace Iridium {
 
             result = vkWaitForFences(device_, 1, &fence_, VK_TRUE, std::numeric_limits<uint64_t>::max());
             if (result != VK_SUCCESS) {
+                noteVulkanDeviceLoss(result, "vkWaitForFences(upload)");
                 discardPending();
                 const VkResult resetResult = resetCommandPoolAfterFailure();
                 if (resetResult != VK_SUCCESS) {

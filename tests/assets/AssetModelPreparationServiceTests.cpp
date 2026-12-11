@@ -95,9 +95,11 @@ namespace {
                 "fixture.gltf.iridium.meta",
             .status = AssetCatalogStatus::Ready,
         };
+        AssetActivityTracker activity;
         AssetModelPreparationService service(*testTasks, temporary.path,
             temporary.path / "ddc",
             editorTarget());
+        service.setActivityTracker(&activity);
         CHECK(service.request(record));
         CHECK(!service.request(record));
         CHECK(service.pending(record.guid));
@@ -123,6 +125,21 @@ namespace {
         CHECK(results[0].cpuResidentBytes > 0);
         CHECK(results[0].gpuResidentBytes > 0);
         CHECK(!service.pending(record.guid));
+        // M7.9.2b: only a queued request can be prioritized.
+        CHECK(!service.prioritize(record.guid));
+        CHECK(!service.prioritize(createAssetGuidV7()));
+        // Editor status bar: one cook, queued once, finished after the
+        // validate stage (a coalesced second request adds nothing).
+        {
+            const AssetActivitySnapshot snapshot = activity.snapshot();
+            CHECK(snapshot.running.empty() && snapshot.queued.empty());
+            CHECK(snapshot.recent.size() == 1);
+            CHECK(snapshot.recent[0].kind == AssetActivityKind::ModelCook);
+            CHECK(snapshot.recent[0].state == AssetActivityState::Succeeded);
+            CHECK(snapshot.recent[0].label == "fixture.gltf");
+            CHECK(snapshot.recent[0].stage == "validate");
+            CHECK(snapshot.recent[0].step == snapshot.recent[0].stepCount);
+        }
 
         const AssetThumbnailPixels modelThumbnail =
             makeAssetThumbnail(
@@ -179,7 +196,7 @@ namespace {
         CHECK(sha256(materialThumbnail.rgba8) ==
             "a52bbff3b2816ae1f6d5c22a1e9fa4d9733312ad8397907f18544b57f809b56f");
         CHECK(sha256(textureThumbnail.rgba8) ==
-            "80e4abf28564eef01917a5427f5ecd1b71905e2fc2726f4b109a9675c208f7c7");
+            "00b78d40ec46db5692efdf3bd664e94ee506b582a750ed0d7fb7b5f587925e3c");
 
         const std::string firstCookKey =
             results[0].artifact->cookKey;
@@ -189,6 +206,39 @@ namespace {
         CHECK(results[0].succeeded);
         CHECK(results[0].artifact->cookKey ==
             firstCookKey);
+
+        // M7.9.1c: the editor cooks schema 8 parents whose texture views are
+        // DDC children; losing them is recovered by cooking again.
+        CHECK(results[0].artifact->artifactSchemaVersion ==
+            kReferencedCookedModelSchemaVersion);
+        const auto referenceSection = std::ranges::find_if(
+            results[0].artifact->sections, [](const CookSection& section) {
+                return section.id == kCookedModelTextureReferenceSection;
+            });
+        CHECK(referenceSection != results[0].artifact->sections.end());
+        std::vector<CookDiagnostic> referenceDiagnostics;
+        const auto references = readModelTextureReferences(
+            referenceSection->bytes, referenceDiagnostics);
+        CHECK(references && !references->empty());
+        const auto childPath = [&](const std::string& key) {
+            return temporary.path / "ddc" / key.substr(0, 2) /
+                (key.substr(2) + ".irartifact");
+        };
+        const CookedModelProductData firstProduct = *results[0].product;
+        for (const CookedModelTextureReference& reference : *references) {
+            CHECK(std::filesystem::remove(childPath(reference.child.cookKey)));
+        }
+        CHECK(service.request(record));
+        results = waitForResults(service);
+        CHECK(results.size() == 1);
+        if (!results[0].succeeded) std::cerr << results[0].diagnostic << std::endl;
+        CHECK(results[0].succeeded);
+        CHECK(results[0].artifact->cookKey == firstCookKey);
+        CHECK(*results[0].product == firstProduct);
+        for (const CookedModelTextureReference& reference : *references) {
+            CHECK(std::filesystem::is_regular_file(
+                childPath(reference.child.cookKey)));
+        }
         return true;
     }
 

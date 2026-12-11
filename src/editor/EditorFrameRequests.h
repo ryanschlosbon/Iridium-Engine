@@ -3,7 +3,7 @@
 // M7R R5a (design section 3.3): what the editor hands the frame, produced once
 // per frame by EditorHost::build. The editor never writes runtime
 // configuration, the backend or extraction state: the application applies the
-// three settings requests (FrameOrchestrator::apply), extraction reads the
+// settings requests (FrameOrchestrator::apply), extraction reads the
 // view, and the requested scene extent is applied after endFrame.
 
 #include <optional>
@@ -23,6 +23,8 @@ namespace Iridium {
         std::optional<ProjectShadowSettings> shadows;
         // Also reconfigures the capture scheduler and the backend.
         std::optional<ProjectReflectionProbeSettings> probes;
+        // Edit > Preferences (per machine), when edited this frame.
+        std::optional<EditorPreferences> preferences;
         // The editor state after this frame's build.
         EditorViewState view;
         // The editor-requested scene extent, applied after endFrame.

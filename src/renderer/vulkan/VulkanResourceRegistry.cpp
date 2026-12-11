@@ -92,10 +92,41 @@ namespace Iridium {
         uint32_t vertexStride,
         std::span<const std::byte> vertexBytes,
         const GeometryArenaData& arena) {
-        if (arena.abiVersion != GeometryArenaAbiVersion || vertexStride == 0 ||
-            arena.primitives.empty() ||
+        if (vertexStride == 0 ||
             arena.vertexCount != vertexBytes.size_bytes() / vertexStride ||
             arena.vertexCount * vertexStride != vertexBytes.size_bytes()) {
+            throw std::invalid_argument(
+                "Geometry arena has an unsupported ABI or vertex layout");
+        }
+        GeometryArenaAllocation allocation =
+            reserveGeometryArena(vertexStride, arena);
+        VulkanGeometryPayload& buffers =
+            *geometryVault_.get(allocation.primitiveGeometry.front());
+        try {
+            uploads_->enqueueBufferUpload(buffers.vertexBuffer, vertexBytes,
+                ResourceState::VertexBuffer);
+            if (!arena.uint16Indices.empty()) {
+                uploads_->enqueueBufferUpload(buffers.arenaUInt16IndexBuffer,
+                    std::as_bytes(std::span(arena.uint16Indices)),
+                    ResourceState::IndexBuffer);
+            }
+            if (!arena.uint32Indices.empty()) {
+                uploads_->enqueueBufferUpload(buffers.arenaUInt32IndexBuffer,
+                    std::as_bytes(std::span(arena.uint32Indices)),
+                    ResourceState::IndexBuffer);
+            }
+        }
+        catch (...) {
+            destroyGeometryArenaNow(allocation);
+            throw;
+        }
+        return allocation;
+    }
+
+    GeometryArenaAllocation VulkanResourceRegistry::reserveGeometryArena(
+        uint32_t vertexStride, const GeometryArenaData& arena) {
+        if (arena.abiVersion != GeometryArenaAbiVersion || vertexStride == 0 ||
+            arena.primitives.empty() || arena.vertexCount == 0) {
             throw std::invalid_argument(
                 "Geometry arena has an unsupported ABI or vertex layout");
         }
@@ -118,7 +149,8 @@ namespace Iridium {
         GeometryArenaAllocation allocation;
         allocation.primitiveGeometry.reserve(arena.primitives.size());
         try {
-            vertexBuffer = allocator_->createBuffer(vertexBytes.size_bytes(),
+            vertexBuffer = allocator_->createBuffer(
+                geometryArenaStreamBytes(arena, vertexStride, GeometryArenaStream::Vertex),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
@@ -162,19 +194,6 @@ namespace Iridium {
                 allocation.primitiveGeometry.push_back(
                     geometryVault_.allocate(std::move(payload)));
             }
-
-            uploads_->enqueueBufferUpload(vertexBuffer, vertexBytes,
-                ResourceState::VertexBuffer);
-            if (!arena.uint16Indices.empty()) {
-                uploads_->enqueueBufferUpload(uint16Buffer,
-                    std::as_bytes(std::span(arena.uint16Indices)),
-                    ResourceState::IndexBuffer);
-            }
-            if (!arena.uint32Indices.empty()) {
-                uploads_->enqueueBufferUpload(uint32Buffer,
-                    std::as_bytes(std::span(arena.uint32Indices)),
-                    ResourceState::IndexBuffer);
-            }
         }
         catch (...) {
             for (GeometryHandle handle : allocation.primitiveGeometry)
@@ -185,6 +204,53 @@ namespace Iridium {
             throw;
         }
         return allocation;
+    }
+
+    void VulkanResourceRegistry::uploadGeometryArenaBytes(
+        std::span<const GeometryHandle> primitiveGeometry,
+        GeometryArenaStream stream, uint64_t byteOffset,
+        std::span<const std::byte> bytes) {
+        VulkanGeometryPayload* const buffers = primitiveGeometry.empty()
+            ? nullptr : geometryVault_.get(primitiveGeometry.front());
+        if (!buffers || !buffers->arenaAllocation || !buffers->ownsArenaBuffers) {
+            throw std::invalid_argument(
+                "Geometry arena upload requires the arena's live handles");
+        }
+        VulkanBufferResource* destination = nullptr;
+        ResourceState state = ResourceState::IndexBuffer;
+        switch (stream) {
+        case GeometryArenaStream::Vertex:
+            destination = &buffers->vertexBuffer;
+            state = ResourceState::VertexBuffer;
+            break;
+        case GeometryArenaStream::UInt16Index:
+            destination = &buffers->arenaUInt16IndexBuffer;
+            break;
+        case GeometryArenaStream::UInt32Index:
+            destination = &buffers->arenaUInt32IndexBuffer;
+            break;
+        }
+        if (destination == nullptr || !destination->isValid()) {
+            throw std::invalid_argument(
+                "Geometry arena upload names a stream the arena does not have");
+        }
+        uploads_->enqueueBufferRangeUpload(*destination,
+            static_cast<VkDeviceSize>(byteOffset), bytes, state);
+    }
+
+    void VulkanResourceRegistry::destroyGeometryArenaNow(
+        const GeometryArenaAllocation& allocation) noexcept {
+        VulkanGeometryPayload* const buffers = allocation.primitiveGeometry.empty()
+            ? nullptr : geometryVault_.get(allocation.primitiveGeometry.front());
+        if (buffers == nullptr) return;
+        VulkanBufferResource vertexBuffer = buffers->vertexBuffer;
+        VulkanBufferResource uint16Buffer = buffers->arenaUInt16IndexBuffer;
+        VulkanBufferResource uint32Buffer = buffers->arenaUInt32IndexBuffer;
+        for (GeometryHandle handle : allocation.primitiveGeometry)
+            geometryVault_.free(handle);
+        allocator_->destroy(uint32Buffer);
+        allocator_->destroy(uint16Buffer);
+        allocator_->destroy(vertexBuffer);
     }
 
     void VulkanResourceRegistry::freeGeometryArena(
@@ -215,21 +281,8 @@ namespace Iridium {
             geometryVault_.free(handle);
     }
 
-    TextureHandle VulkanResourceRegistry::allocateTexture(const TextureDesc& desc,
-        std::span<const std::byte> pixelBytes) {
-        if (!validTextureTopology(desc)) {
-            throw std::invalid_argument(
-                "Texture dimensions, layers, mips, or topology are invalid");
-        }
-        if (pixelBytes.empty()) {
-            throw std::invalid_argument("Texture pixel data must be nonempty");
-        }
-
-        const size_t expectedBytes = static_cast<size_t>(textureDataSize(desc));
-        if (bytesPerBlock(desc.format) == 0 || pixelBytes.size() != expectedBytes) {
-            throw std::invalid_argument("Texture pixel data size does not match the descriptor");
-        }
-
+    VulkanTexturePayload VulkanResourceRegistry::createTexturePayload(
+        const TextureDesc& desc) {
         VulkanTexturePayload payload{};
         payload.format = desc.format;
         payload.width = desc.width;
@@ -290,23 +343,19 @@ namespace Iridium {
             throw;
         }
 
-        try {
-            CpuScope uploadScheduleScope(
-                profiler_, "cpu.texture.upload_schedule");
-            uploads_->enqueueImageUpload(
-                payload.image, pixelBytes, ResourceState::ShaderResource);
-        } catch (...) {
-            releaseSampler(payload.samplerCacheIndex);
-            allocator_->destroy(payload.image);
-            throw;
-        }
+        return payload;
+    }
 
+    TextureHandle VulkanResourceRegistry::registerTexture(
+        VulkanTexturePayload& payload) {
         const TextureHandle handle = textureVault_.allocate(payload);
         if (indexedTextureTable_.active()) {
             if (handle.getIndex() >= indexedTextureTable_.maximumCapacity()) {
                 uploads_->flush();
                 textureVault_.free(handle);
                 releaseSampler(payload.samplerCacheIndex);
+                if (payload.residentView != VK_NULL_HANDLE)
+                    vkDestroyImageView(device_, payload.residentView, nullptr);
                 allocator_->destroy(payload.image);
                 throw std::runtime_error(
                     "Indexed material texture table capacity was exhausted");
@@ -318,6 +367,8 @@ namespace Iridium {
                 uploads_->flush();
                 textureVault_.free(handle);
                 releaseSampler(payload.samplerCacheIndex);
+                if (payload.residentView != VK_NULL_HANDLE)
+                    vkDestroyImageView(device_, payload.residentView, nullptr);
                 allocator_->destroy(payload.image);
                 throw std::runtime_error(
                     "Indexed material texture-table growth must occur at a "
@@ -331,8 +382,7 @@ namespace Iridium {
             if (!scheduler_->slotInFlight(frameIndex))
                 indexedTextureTable_.ensureFrameCapacity(
                     frameIndex, handle.getIndex() + 1);
-            indexedTextureTable_.write(handle.getIndex(), payload.image.view,
-                handle.getIndex(), payload.sampler);
+            writeTextureSlot(handle, payload);
             // Pre-frame publication can batch descriptor synchronization into
             // beginFrame. Mid-frame publication must make the current
             // fence-owned set visible before draw submission.
@@ -344,7 +394,153 @@ namespace Iridium {
         return handle;
     }
 
+    TextureHandle VulkanResourceRegistry::allocateTexture(const TextureDesc& desc,
+        std::span<const std::byte> pixelBytes) {
+        if (!validTextureTopology(desc)) {
+            throw std::invalid_argument(
+                "Texture dimensions, layers, mips, or topology are invalid");
+        }
+        if (pixelBytes.empty()) {
+            throw std::invalid_argument("Texture pixel data must be nonempty");
+        }
 
+        const size_t expectedBytes = static_cast<size_t>(textureDataSize(desc));
+        if (bytesPerBlock(desc.format) == 0 || pixelBytes.size() != expectedBytes) {
+            throw std::invalid_argument("Texture pixel data size does not match the descriptor");
+        }
+
+        VulkanTexturePayload payload = createTexturePayload(desc);
+
+        try {
+            CpuScope uploadScheduleScope(
+                profiler_, "cpu.texture.upload_schedule");
+            uploads_->enqueueImageUpload(
+                payload.image, pixelBytes, ResourceState::ShaderResource);
+        } catch (...) {
+            releaseSampler(payload.samplerCacheIndex);
+            allocator_->destroy(payload.image);
+            throw;
+        }
+
+        return registerTexture(payload);
+    }
+
+    VkImageView VulkanResourceRegistry::createLevelView(const VulkanImageResource& image,
+        uint32_t firstLevel) const {
+        VkImageViewCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+        info.image = image.image;
+        info.viewType = image.viewType;
+        info.format = image.format;
+        info.subresourceRange = { image.aspect, firstLevel, image.mipLevels - firstLevel, 0,
+            image.arrayLayers };
+        VkImageView view = VK_NULL_HANDLE;
+        const VkResult result = vkCreateImageView(device_, &info, nullptr, &view);
+        if (result != VK_SUCCESS)
+            throw std::runtime_error("vkCreateImageView(texture resident levels) failed");
+        return view;
+    }
+
+    void VulkanResourceRegistry::writeTextureSlot(TextureHandle handle,
+        const VulkanTexturePayload& payload) {
+        indexedTextureTable_.write(handle.getIndex(), payload.sampledView(),
+            handle.getIndex(), payload.sampler);
+    }
+
+    TextureHandle VulkanResourceRegistry::allocateTextureLevels(const TextureDesc& desc,
+        uint32_t firstResidentLevel, std::span<const std::byte> levelBytes) {
+        if (!progressiveTextureTopology(desc) || firstResidentLevel >= desc.mipLevels) {
+            throw std::invalid_argument(
+                "Progressive textures need one 2D layer and a resident level range");
+        }
+        if (firstResidentLevel == 0) return allocateTexture(desc, levelBytes);
+        if (bytesPerBlock(desc.format) == 0 || levelBytes.size() != textureLevelRangeDataSize(
+                desc, firstResidentLevel, desc.mipLevels - firstResidentLevel)) {
+            throw std::invalid_argument("Texture level data size does not match the descriptor");
+        }
+
+        VulkanTexturePayload payload = createTexturePayload(desc);
+        try {
+            CpuScope uploadScheduleScope(profiler_, "cpu.texture.upload_schedule");
+            uploads_->enqueueImageLevelUpload(payload.image, firstResidentLevel,
+                desc.mipLevels - firstResidentLevel, levelBytes, ResourceState::ShaderResource);
+            payload.residentView = createLevelView(payload.image, firstResidentLevel);
+        } catch (...) {
+            uploads_->flush();
+            releaseSampler(payload.samplerCacheIndex);
+            allocator_->destroy(payload.image);
+            throw;
+        }
+        payload.firstResidentLevel = firstResidentLevel;
+        payload.firstUploadedLevel = firstResidentLevel;
+        return registerTexture(payload);
+    }
+
+    void VulkanResourceRegistry::uploadTextureLevels(TextureHandle handle,
+        uint32_t firstLevel, std::span<const std::byte> levelBytes) {
+        VulkanTexturePayload* payload = textureVault_.get(handle);
+        if (payload == nullptr || payload->retired ||
+            firstLevel >= payload->firstUploadedLevel) {
+            throw std::invalid_argument(
+                "Texture level upload needs a live texture and levels finer than its resident ones");
+        }
+        const TextureDesc desc{ .width = payload->width, .height = payload->height,
+            .format = payload->format, .mipLevels = payload->image.mipLevels };
+        const uint32_t levelCount = payload->firstUploadedLevel - firstLevel;
+        if (levelBytes.size() != textureLevelRangeDataSize(desc, firstLevel, levelCount)) {
+            throw std::invalid_argument("Texture level data size does not match the range");
+        }
+        VkImageView view = VK_NULL_HANDLE;
+        {
+            CpuScope uploadScheduleScope(profiler_, "cpu.texture.upload_schedule");
+            if (firstLevel != 0) view = createLevelView(payload->image, firstLevel);
+            try {
+                uploads_->enqueueImageLevelUpload(payload->image, firstLevel, levelCount,
+                    levelBytes, ResourceState::ShaderResource);
+            } catch (...) {
+                if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
+                throw;
+            }
+        }
+        payload->firstUploadedLevel = firstLevel;
+        pendingResidency_.push_back({ handle, view, firstLevel });
+    }
+
+    void VulkanResourceRegistry::sealTextureResidency() {
+        sealedResidency_.insert(sealedResidency_.end(), pendingResidency_.begin(),
+            pendingResidency_.end());
+        pendingResidency_.clear();
+    }
+
+    void VulkanResourceRegistry::applyTextureResidency() {
+        for (const TextureResidencySwitch& change : sealedResidency_) {
+            VulkanTexturePayload* payload = textureVault_.get(change.handle);
+            if (payload == nullptr || payload->retired) {
+                if (change.view != VK_NULL_HANDLE) scheduler_->retireImageView(change.view);
+                continue;
+            }
+            if (payload->residentView != VK_NULL_HANDLE)
+                scheduler_->retireImageView(payload->residentView);
+            payload->residentView = change.view;
+            payload->firstResidentLevel = change.firstLevel;
+            if (indexedTextureTable_.active()) writeTextureSlot(change.handle, *payload);
+            // The editor preview samples the old view: release it once the
+            // frames that drew it complete; the bridge makes a new one.
+            if (payload->editorDescriptor != VK_NULL_HANDLE) {
+                scheduler_->retireCallback({ &VulkanResourceRegistry::releaseEditorDescriptor,
+                    this, { reinterpret_cast<uint64_t>(payload->editorDescriptor), 0, 0, 0 } });
+                payload->editorDescriptor = VK_NULL_HANDLE;
+            }
+        }
+        sealedResidency_.clear();
+    }
+
+    void VulkanResourceRegistry::releaseEditorDescriptor(void* user,
+        const VulkanDeletionArguments& arguments) {
+        auto& self = *static_cast<VulkanResourceRegistry*>(user);
+        const auto descriptor = reinterpret_cast<VkDescriptorSet>(arguments[0]);
+        if (descriptor != VK_NULL_HANDLE && self.editorRelease_ != nullptr)
+            self.editorRelease_(self.editorReleaseOwner_, descriptor);
+    }
 
     void VulkanResourceRegistry::freeTexture(TextureHandle handle) {
         auto* payload = textureVault_.get(handle);
@@ -361,6 +557,17 @@ namespace Iridium {
             VulkanImageResource image = payload->image;
             payload->retired = true;
             ++retiredTextureCount_;
+            if (payload->residentView != VK_NULL_HANDLE) {
+                scheduler_->retireImageView(payload->residentView);
+                payload->residentView = VK_NULL_HANDLE;
+            }
+            for (auto* switches : { &pendingResidency_, &sealedResidency_ }) {
+                std::erase_if(*switches, [&](const TextureResidencySwitch& change) {
+                    if (change.handle != handle) return false;
+                    if (change.view != VK_NULL_HANDLE) scheduler_->retireImageView(change.view);
+                    return true;
+                });
+            }
 
             // R4c.1: once the texture's last frame has completed, the editor
             // descriptor and the vault slot are released and the image is
@@ -718,8 +925,17 @@ namespace Iridium {
             });
 
         textureVault_.forEach([this](VulkanTexturePayload& payload) {
-            if (!payload.retired) allocator_->destroy(payload.image);
+            if (payload.retired) return;
+            if (payload.residentView != VK_NULL_HANDLE)
+                vkDestroyImageView(device_, payload.residentView, nullptr);
+            allocator_->destroy(payload.image);
             });
+        for (auto* switches : { &pendingResidency_, &sealedResidency_ }) {
+            for (const TextureResidencySwitch& change : *switches)
+                if (change.view != VK_NULL_HANDLE)
+                    vkDestroyImageView(device_, change.view, nullptr);
+            switches->clear();
+        }
         cleanupSamplerCache();
         for (VulkanBufferResource& buffer : canonicalMaterialBuffers_)
             allocator_->destroy(buffer);

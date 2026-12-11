@@ -14,6 +14,7 @@
 namespace Iridium {
 
     class CpuProfiler;
+    class VulkanDeviceLossDiagnostics;
 
     // Resource uploads (M7R R4d).
     //
@@ -78,6 +79,19 @@ namespace Iridium {
             ResourceState finalState);
         void enqueueImageUpload(VulkanImageResource& destination, std::span<const std::byte> data,
             ResourceState finalState);
+        // M7.9.3e: uploads bytes [byteOffset, byteOffset + data.size()) of a
+        // buffer whose range has never been written. Barriers and the
+        // queue-family release cover only that range, so a buffer can fill in
+        // parts across frames; the caller reads none of it until every part is
+        // acquired.
+        void enqueueBufferRangeUpload(VulkanBufferResource& destination,
+            VkDeviceSize byteOffset, std::span<const std::byte> data, ResourceState finalState);
+        // M7.9.3: uploads mip levels [firstLevel, firstLevel + levelCount) of a
+        // one-layer image whose levels in that range have never been written
+        // (data in upload ABI order, finest first). Barriers and the queue-family
+        // release cover only that range, so other levels can be sampled meanwhile.
+        void enqueueImageLevelUpload(VulkanImageResource& destination, uint32_t firstLevel,
+            uint32_t levelCount, std::span<const std::byte> data, ResourceState finalState);
         void enqueueTransition(VulkanImageResource& destination, ResourceState state);
         // Bounded and blocking: every upload enqueued so far has completed on
         // return (pending acquires are recorded in a graphics-lane batch).
@@ -147,7 +161,14 @@ namespace Iridium {
         }
         [[nodiscard]] uint64_t asyncSubmitCount() const noexcept { return asyncSubmits_; }
 
+        // M7.10.D: upload-lane batches carry GPU crash breadcrumbs (start and
+        // end of each lane command buffer). Null records none.
+        void setDeviceLossDiagnostics(VulkanDeviceLossDiagnostics* diagnostics) noexcept {
+            deviceLoss_ = diagnostics;
+        }
+
     private:
+        VulkanDeviceLossDiagnostics* deviceLoss_ = nullptr;
         enum LaneIndex : uint32_t { TransferLane = 0, GraphicsLane = 1, LaneCount = 2 };
 
         struct Lane {
@@ -192,8 +213,12 @@ namespace Iridium {
         void recordAcquires(VkCommandBuffer commands);
         void publish(VkCommandBuffer commands, VulkanBufferResource& destination,
             ResourceState finalState, bool release);
+        void publish(VkCommandBuffer commands, VulkanBufferResource& destination,
+            VkDeviceSize offset, VkDeviceSize size, ResourceState finalState, bool release);
         void publish(VkCommandBuffer commands, VulkanImageResource& destination,
             ResourceState finalState, bool release);
+        void publish(VkCommandBuffer commands, VulkanImageResource& destination,
+            const VkImageSubresourceRange& range, ResourceState finalState, bool release);
         void refreshCompleted() noexcept;
         void waitLaneValue(Lane& lane, uint64_t value);
         void reclaim() noexcept;

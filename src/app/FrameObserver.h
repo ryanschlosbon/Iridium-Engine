@@ -83,6 +83,11 @@ namespace Iridium {
         // M7R R5c.5 ExtractionVerifier: the full-walk GPU-scene observation
         // beside the change-driven one, compared every frame.
         bool verifyGpuSceneObservations = false;
+        // M7.9.3c: first publications upload each texture's mip tail and
+        // stream finer levels within a per-frame budget.
+        bool progressiveTexturePublication = true;
+        uint64_t textureStreamBudgetBytes = 64ull << 20;
+        double textureStreamBudgetMilliseconds = 1.0;
     };
 
     // How the Application runs when an observer owns the run. Defaults are the

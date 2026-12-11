@@ -891,6 +891,28 @@ namespace {
         context.scene.primitives[3].binding.w = 2u;
         CHECK(!culler.plan({ .submission = &submission, .scene = context.scene.view(),
             .sceneBuffersMapped = true, .assets = fakeAssets(), .view = &view }, 0u));
+        // M7.10.8b: entries are checked inside the bin loop, with the record
+        // plan's outcome: a resolver failure alone keeps reason None and the
+        // bins before it; an invalid entry anywhere (here p5's g3, after the
+        // failing p3) is InvalidPacket with no bins.
+        CHECK(culler.indirectPlan().fallbackReason ==
+            GpuSceneIndirectFallbackReason::None);
+        CHECK(culler.bins().size() == 2u); // [p0 p1] [p2] before p3
+        const uint32_t g3Count = context.scene.geometries[3].draw.y;
+        context.scene.geometries[3].draw.y = 0u;
+        CHECK(!culler.plan({ .submission = &submission, .scene = context.scene.view(),
+            .sceneBuffersMapped = true, .assets = fakeAssets(), .view = &view }, 0u));
+        CHECK(culler.indirectPlan().fallbackReason ==
+            GpuSceneIndirectFallbackReason::InvalidPacket);
+        CHECK(culler.bins().empty());
+        context.scene.primitives[3].binding.w = 1u;
+        CHECK(!culler.plan({ .submission = &submission, .scene = context.scene.view(),
+            .sceneBuffersMapped = true, .assets = fakeAssets(), .view = &view }, 0u));
+        CHECK(culler.indirectPlan().fallbackReason ==
+            GpuSceneIndirectFallbackReason::InvalidPacket);
+        CHECK(culler.bins().empty());
+        context.scene.geometries[3].draw.y = g3Count;
+        context.scene.primitives[3].binding.w = 2u;
         CHECK(!culler.plan({ .submission = &submission, .scene = context.scene.view(),
             .sceneBuffersMapped = false, .assets = fakeAssets(), .view = &view }, 0u));
         CHECK(culler.indirectPlan().fallbackReason ==
@@ -920,6 +942,59 @@ namespace {
         return true;
     }
 
+    // M7.10.8b: the opaque plan walks each geometry record's resident LOD
+    // chain once and caps it per instance; every candidate's maximumLod must
+    // equal residentLodPrefix for its primitive, including a lowered cap.
+    bool testOpaqueLodPrefix() {
+        FakeServicesContext context;
+        VulkanOpaqueIndirectCuller culler;
+        culler.init(fakeServices(context), { .lodErrorPixels = 1.0f }, {
+            .setLayout = fake<VkDescriptorSetLayout>(0x40),
+            .layout = fake<VkPipelineLayout>(0x41),
+            .cull = fake<VkPipeline>(0x42),
+            .compactBins = fake<VkPipeline>(0x43) });
+        culler.resize(64u, false);
+        culler.allocateSet(0u);
+        culler.allocateSet(1u);
+        culler.bindBuffers();
+        // p3 (g0) and p8 (g0) keep different caps: content maximum 0 and 1.
+        context.scene.instances[3].state.z =
+            packGpuSceneInstanceFlags(GpuSceneInstanceEnabled, 0u);
+        context.scene.instances[8].state.z =
+            packGpuSceneInstanceFlags(GpuSceneInstanceEnabled, 1u);
+        std::vector<uint32_t> order(PrimitiveCount);
+        for (uint32_t index = 0; index < PrimitiveCount; ++index) order[index] = index;
+        const std::vector<uint8_t> visibility(order.size(), 1u);
+        const OpaqueSubmission submission{ .order = order,
+            .gpuScenePrimitiveCount = PrimitiveCount, .cpuVisibility = visibility };
+        const ViewTransportRecord view{};
+        const VulkanIndirectAssetResolver assets = fakeAssets();
+        CHECK(culler.plan({ .submission = &submission, .scene = context.scene.view(),
+            .sceneBuffersMapped = true, .assets = assets, .view = &view }, 0u));
+        std::vector<GpuSceneIndirectCandidate> candidates(PrimitiveCount);
+        std::memcpy(candidates.data(), culler.buffers().candidates[0].mapped,
+            candidates.size() * sizeof(GpuSceneIndirectCandidate));
+        const VulkanIndirectScene scene = context.scene.view();
+        uint32_t lodded = 0;
+        for (const GpuSceneIndirectCandidate& candidate : candidates) {
+            const GpuScenePrimitiveRecord& primitive = scene.primitives[candidate.primitiveIndex];
+            VulkanIndirectGeometry base{};
+            (void)assets.geometry(assets.owner,
+                GeometryHandle{ scene.geometries[primitive.binding.y].storage.x }, base);
+            const uint32_t direct = residentLodPrefix(scene.geometries, scene.instances,
+                primitive, 15u, base, assets);
+            CHECK(candidate.maximumLod == direct);
+            const bool chainHasChild = Primitives[candidate.primitiveIndex][0] == 0u;
+            CHECK(candidate.maximumLod ==
+                (chainHasChild && candidate.primitiveIndex != 3u ? 1u : 0u));
+            lodded += candidate.maximumLod;
+        }
+        CHECK(lodded == 2u); // p0 and p8 (p3 is capped at 0)
+        culler.collect(0u);
+        culler.destroy(VK_NULL_HANDLE);
+        return true;
+    }
+
     struct TestCase {
         const char* name;
         bool (*run)();
@@ -936,6 +1011,7 @@ int main() {
         { "Probe per-face work items", testProbePerWorkItem },
         { "Single expectation emission", testExpectationEmission },
         { "Opaque cull stream", testOpaqueStream },
+        { "Opaque resident LOD prefix per instance cap", testOpaqueLodPrefix },
     };
     size_t failures = 0;
     for (const TestCase& test : tests) {

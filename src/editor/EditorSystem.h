@@ -17,6 +17,7 @@
 
 // Forward declarations to keep the header clean and API-agnostic
 namespace Iridium {
+    class AssetActivityTracker;
     class AssetCatalog;
     class AssetCatalogService;
     class AssetModelPreparationService;
@@ -50,6 +51,7 @@ public:
             assetModelPreparationService,
         Iridium::AssetThumbnailService*
             assetThumbnailService,
+        Iridium::AssetActivityTracker* assetActivity,
         Iridium::AssetRuntimeService* assetRuntimeService,
         Iridium::EngineLog* engineLog,
         Iridium::EditorSceneDocumentService* sceneDocumentService,
@@ -99,6 +101,9 @@ public:
     [[nodiscard]] Iridium::RenderDebugView getDebugView() const;
     void drawColorValidationOverlay() const;
     [[nodiscard]] bool consumeOutputSettings(EditorOutputSettings& settings);
+    // Edit > Preferences: the edited preferences, once per edit.
+    [[nodiscard]] bool consumePreferences(Iridium::EditorPreferences& preferences);
+    void setPreferences(const Iridium::EditorPreferences& preferences);
     [[nodiscard]] int layeredInterfaceOverride() const noexcept { return uiState.layeredInterfaceOverride; }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,

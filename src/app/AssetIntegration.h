@@ -16,10 +16,13 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
+#include "assets/AssetActivityTracker.h"
 #include "assets/AssetCatalog.h"
 #include "assets/AssetCatalogService.h"
 #include "assets/AssetManager.h"
@@ -59,7 +62,9 @@ namespace Iridium {
         AssetManager& createAssetManager(IRenderBackend& backend,
             IEditorRenderBridge* editorBridge,
             TransparencyExecutionMode transparencyExecutionMode,
-            uint32_t gpuLodMinimumResidentLevel);
+            uint32_t gpuLodMinimumResidentLevel,
+            bool progressiveTexturePublication,
+            const TextureStreamingBudget& textureStreamBudget);
         // The runtime service, and outside deterministic runs the catalog and
         // the preparation/thumbnail services over the editor DDC.
         void startServices(bool deterministicContent);
@@ -78,7 +83,8 @@ namespace Iridium {
         // requests. Failed requests are reported once and cleared; callers
         // must explicitly retry.
         void processMeshSwaps();
-        // AssetRuntimeService::tick and the asset.* counters.
+        // AssetRuntimeService::tick, the M7.9.3c texture level streaming
+        // step and the asset.* counters.
         void tickRuntime();
         // A finalized runtime capture: the probe component's diagnostic, and the
         // baked product when the capture was a bake.
@@ -109,6 +115,9 @@ namespace Iridium {
         [[nodiscard]] AssetEnvironmentPreparationService*
             environmentPreparation() const noexcept {
             return assetEnvironmentPreparationService_.get();
+        }
+        [[nodiscard]] AssetActivityTracker* activity() noexcept {
+            return &assetActivity_;
         }
         [[nodiscard]] AssetThumbnailService* thumbnails() const noexcept {
             return assetThumbnailService_.get();
@@ -159,7 +168,10 @@ namespace Iridium {
         EditorSceneDocumentService& sceneDocumentService_;
         IRenderBackend* renderBackend = nullptr;
 
+        // Declared before the services: they report into it until shutdown.
+        AssetActivityTracker assetActivity_;
         std::unique_ptr<AssetManager> assetManager_;
+        TextureStreamingBudget textureStreamBudget_{};
         std::unique_ptr<AssetCatalog> assetCatalog_;
         std::unique_ptr<AssetCatalogService> assetCatalogService_;
         std::shared_ptr<LocalDerivedDataCache> editorModelDdc_;
@@ -174,6 +186,16 @@ namespace Iridium {
         uint64_t thumbnailUploadBytesTotal_ = 0;
 
         std::shared_ptr<ModelAsset> mainModel_;
+        // M7.9.3d: hot reloads whose revision is staging; each finishes at
+        // its swap, its failure, or when a newer revision supersedes it.
+        struct StagedReloadActivity {
+            AssetGuid assetGuid;
+            std::string cookKey;
+            std::shared_ptr<AssetActivityScope> activity;
+        };
+        std::vector<StagedReloadActivity> stagedReloadActivities_;
+        void finishStagedReloadActivities(
+            std::span<const StagedRevisionFailure> failures);
         std::filesystem::path activeCookedModelArtifact_;
         std::filesystem::path activeCookedEnvironmentArtifact_;
         AssetGuid activeEnvironmentAssetGuid_;

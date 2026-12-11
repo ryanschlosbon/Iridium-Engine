@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "id": "m7_directional_shadow_closeup_v1",
+      "revision": 1,
+      "required": true,
+      "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.02, 0.02, 0.02]
+      },
+      "camera": {
+        "id": "contact_closeup_v1",
+        "position": [-0.98, 0.0, -0.6],
+        "target": [-0.98, 0.0, -1.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.1,
+        "far": 100.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [1, 1, 1],
+        "instance_spacing": [0.0, 0.0, 0.0]
+      },
+      "output_label": "m7_directional_shadow_closeup",
+      "warmup_frames": 64,
+      "measured_frames": 64,
+      "content_files": [
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        }
+      ],
+      "expected_behavior": [
+        "The camera sits 0.4 m from the receiver on the M5 contact shadow's left edge, so cascade 0 shadow texels span several screen pixels.",
+        "Penumbrae below about two shadow texels (a small --shadow-directional-source-diameter) reconstruct smoothly, without steps on the shadow-texel grid.",
+        "The lit receiver reports no blockers in the shadow-penumbra debug view."
+      ],
+      "unavailable_capabilities": [
+        "transparent shadows"
+      ]
+    },
+    {
+      "id": "m7_spot_shadow_closeup_v1",
+      "revision": 1,
+      "required": true,
+      "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.02, 0.02, 0.02]
+      },
+      "camera": {
+        "id": "m7_spot_shadow_closeup_v1_camera",
+        "position": [-0.5, 0.0, -0.6],
+        "target": [-0.5, 0.0, -1.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.1,
+        "far": 100.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [1, 1, 1],
+        "instance_spacing": [0.0, 0.0, 0.0]
+      },
+      "output_label": "m7_spot_shadow_closeup",
+      "warmup_frames": 64,
+      "measured_frames": 64,
+      "content_files": [
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        }
+      ],
+      "expected_behavior": [
+        "A spot light 5 m from the receiver casts the contact caster's left edge onto the wall 0.4 m from the camera, so its atlas texels span several screen pixels.",
+        "Narrow penumbrae reconstruct smoothly, without steps on the shadow-texel grid."
+      ],
+      "unavailable_capabilities": [
+        "transparent shadows"
+      ],
+      "lights": [
+        {
+          "type": "spot",
+          "position": [0.0, 0.0, 4.0],
+          "rotation_degrees": [0.0, 180.0, 0.0],
+          "color_linear_rec709": [1.0, 1.0, 1.0],
+          "luminous_intensity_candela": 10000,
+          "range_meters": 10,
+          "source_radius_meters": 0.01,
+          "inner_cone_degrees": 20,
+          "outer_cone_degrees": 30,
+          "casts_shadows": true,
+          "shadow_quality": "high"
+        }
+      ]
+    },
+    {
+      "id": "m7_point_shadow_closeup_v1",
+      "revision": 1,
+      "required": true,
+      "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.02, 0.02, 0.02]
+      },
+      "camera": {
+        "id": "m7_point_shadow_closeup_v1_camera",
+        "position": [-0.5, 0.0, -0.6],
+        "target": [-0.5, 0.0, -1.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.1,
+        "far": 100.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [1, 1, 1],
+        "instance_spacing": [0.0, 0.0, 0.0]
+      },
+      "output_label": "m7_point_shadow_closeup",
+      "warmup_frames": 64,
+      "measured_frames": 64,
+      "content_files": [
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        }
+      ],
+      "expected_behavior": [
+        "A point light 5 m from the receiver casts the contact caster's left edge onto the wall 0.4 m from the camera, so its cube-face texels span several screen pixels.",
+        "Narrow penumbrae reconstruct smoothly, without steps on the shadow-texel grid."
+      ],
+      "unavailable_capabilities": [
+        "transparent shadows"
+      ],
+      "lights": [
+        {
+          "type": "point",
+          "position": [0.0, 0.0, 4.0],
+          "rotation_degrees": [0.0, 0.0, 0.0],
+          "color_linear_rec709": [1.0, 1.0, 1.0],
+          "luminous_intensity_candela": 10000,
+          "range_meters": 10,
+          "source_radius_meters": 0.01,
+          "casts_shadows": true,
+          "shadow_quality": "high"
+        }
+      ]
+    }
+  ]
+}

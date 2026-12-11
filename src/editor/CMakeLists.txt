@@ -25,12 +25,21 @@ add_library(iridium_editor STATIC
         panels/core/SceneHierarchyPanel.cpp
         panels/core/ViewPortPanel.cpp
         panels/menus/MenuBarPanel.cpp
+        panels/windows/AssetActivityStatusBar.cpp
         panels/windows/AssetBrowserPanel.cpp
+        panels/windows/AssetDetailsView.cpp
+        panels/windows/AssetDrawerView.cpp
+        panels/windows/AssetFolderOrder.cpp
+        panels/windows/AssetImportSettingsEditor.cpp
+        panels/windows/AssetSettingsControls.cpp
         panels/windows/AssetViewerPanel.cpp
         panels/windows/ConsolePanel.cpp
         panels/windows/MaterialDiagnosticsPanel.cpp
+        panels/windows/PreferencesPanel.cpp
         panels/windows/ProfilerPanel.cpp
         panels/windows/ProjectSettingsPanel.cpp
+        panels/windows/SpecularAntialiasingEditor.cpp
+        panels/windows/TransparencyPolicyEditor.cpp
 )
 target_link_libraries(iridium_editor PUBLIC
         iridium_scene_authoring

@@ -73,6 +73,17 @@ namespace Iridium {
         // Depth-occlusion queries run (enabled and the history is eligible).
         bool queryOcclusion = false;
         const ViewTransportRecord* view = nullptr;
+        // M7.10.8: frame telemetry is collecting; plan() then totals the
+        // oracle-visible commands' triangles (visibleTotals()).
+        bool collectCounters = false;
+    };
+
+    // M7.10.8: the CPU-visible (oracle) commands of the last plan() and their
+    // base-geometry triangles. Triangles are summed only when the plan's
+    // inputs collect counters.
+    struct OpaqueIndirectVisibleTotals {
+        uint64_t commands = 0;
+        uint64_t triangles = 0;
     };
 
     struct OpaqueCompactionContext {
@@ -142,6 +153,9 @@ namespace Iridium {
         }
         [[nodiscard]] const GpuSceneIndirectPlan& indirectPlan() const noexcept {
             return indirectPlan_;
+        }
+        [[nodiscard]] const OpaqueIndirectVisibleTotals& visibleTotals() const noexcept {
+            return visibleTotals_;
         }
         [[nodiscard]] GpuSceneLodHistory& lodHistory() noexcept { return lodHistory_; }
         [[nodiscard]] VkDeviceSize lodHistoryBufferBytes() const noexcept {
@@ -214,9 +228,13 @@ namespace Iridium {
         std::vector<uint8_t> gpuOrderBreak_;
         std::vector<GpuSceneIndirectCandidate> candidates_;
         std::vector<uint8_t> seenHistory_;
+        // M7.10.8b: per geometry record, its resident LOD chain prefix this
+        // plan (InvalidGpuSceneIndex until walked).
+        std::vector<uint32_t> lodPrefixByGeometry_;
         std::vector<DepthPyramidDeviceQuery> occlusionQueries_;
         // This frame's plan, consumed by recordCompaction.
         GpuSceneCapacityRequirements published_{};
+        OpaqueIndirectVisibleTotals visibleTotals_{};
 
         std::array<PendingValidation, kIndirectCullerFramesInFlight> pending_{};
     };
