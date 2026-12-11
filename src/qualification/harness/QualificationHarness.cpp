@@ -520,7 +520,8 @@ namespace Iridium {
             // After this frame's streaming step; its uploads are applied
             // when the backend frame opens, before any of its draws.
             if (options_.progressivePublication && assets_ != nullptr) {
-                const bool pending = assets_->pendingTextureStreams() != 0;
+                const bool pending = assets_->pendingTextureStreams() != 0 ||
+                    assets_->pendingStagedRevisions() != 0;
                 if (!pending && !textureStreamsDrainedFrame_)
                     textureStreamsDrainedFrame_ = context.applicationFrameIndex;
                 if (pending && frame_.captureId)

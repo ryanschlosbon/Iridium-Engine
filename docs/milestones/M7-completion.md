@@ -2913,6 +2913,87 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
         `pendingTextureStreams()` check. The streaming tick's own CPU cost,
         and the budget defaults, are to be measured with 3d's edit-case run;
         admitting the defaults is the owner's call.
+    - Accepted by the owner 2026-12-11 after the mid-stream eye check; pushed
+      as `62e4410`.
+  - **3d.1 result (2026-12-11), staged revisions:**
+    - **AssetManager** (`AssetManagerStreaming.cpp`, new):
+      - `stageSelfContainedModelRevision(artifact, product)` (shared
+        pointers, kept until the swap):
+        - A model that is not resident loads now (first publication, 3c).
+        - Otherwise any staging revision of the model is cancelled. A
+          revision equal to the resident one stops there.
+        - Each distinct (texture view, sampler) the revision binds is either
+          already shared (a reference is taken now, no upload) or pending.
+        - With nothing pending, the model swaps now.
+      - `streamTextures(budget)` (was `streamTextureLevels`) runs staged
+        revisions first, oldest first:
+        - a revision whose textures all went in an earlier tick swaps
+          (`replaceResidentModel`: geometry, materials and fallbacks upload in
+          that frame, all textures are shared hits), then drops its staging
+          references;
+        - otherwise its pending textures upload in full while the budget
+          lasts.
+        - Progressive levels follow, under the same byte and time budget.
+          The first upload of a tick always goes.
+      - `replaceSelfContainedModelFromCookedProduct` stays synchronous and
+        cancels a staging revision of the same model.
+      - Failures (an upload or a swap that throws) keep the resident revision,
+        release the staging references, and are returned by
+        `takeStagedRevisionFailures`.
+      - The destructor releases staging references first.
+      - `progressiveTextureTailLevel` (`TextureTypes.h`) is shared by the
+        tail allocation and the estimate.
+    - **Upload estimate:** `estimateModelUpload(product, tailMaxDimension)`
+      gives geometry (vertices, indices, material records), texture and tail
+      bytes.
+      - Catalog publications enqueue the bytes their publishing tick
+        uploads: geometry for a resident model, geometry plus tails (or all
+        textures) for a first publication.
+      - The editor's 1 GiB atomic cap and its oversized warning now apply to
+        those bytes. `gpuResidentBytes` still counts everything.
+      - The cooked-artifact hot reload is always a resident replacement, so
+        its estimate and cap are its geometry.
+    - **App:**
+      - Both editor model publications (catalog preparation and the
+        cooked-artifact hot reload) stage. The runtime publisher records the
+        revision when it is staged; the scene sees it at the swap, through the
+        cook-key change checks it already runs.
+      - `tickRuntime` reports staging failures to the runtime service
+        (ReadyWithError, last-known-good kept) and the log. It records
+        `asset.revision_stage.{bytes,textures,swapped,failed,pending}`.
+      - The harness drain check counts staging revisions.
+    - **Tests:** `AssetManagerTextureSharingTests`:
+      - "Staged revisions swap after their textures":
+        - staging uploads nothing; one tick uploads the new views with the
+          old revision resident; the next tick swaps and allocates only the
+          3 fallbacks; old fallbacks and views are freed;
+        - staged textures take the budget before progressive levels; a swap
+          frees the old view's stream;
+        - a newer revision frees a superseded one's uploaded texture;
+        - staging the resident cook key cancels;
+        - a re-keyed revision with the same content swaps at once;
+        - a revision left staging is freed at teardown.
+      - "Model upload estimate": a progressive load uploads exactly the
+        estimated tails plus the fallbacks.
+      - Debug and Release 127/127.
+    - **Identity** (no frozen fixture publishes a revision):
+      - `m7c-793d1` (`--progressive-publication`): 12 of 12 byte-identical
+        against `m7c-792f-off`, zero validation messages.
+      - `m7c-793d1-owner`: four owner hashes unchanged.
+        - PC3-nolight was captured with streams pending
+          (`captures_with_pending` 1) on a busier machine. The 1 ms budget
+          had drained it by frame 15 in 3c, but not by frame 16 here.
+        - Rerun with `--texture-stream-budget-us 1000000`, it drained at
+          frame 3 and matched `a6107ea6`.
+        - Identity routes therefore lift the time budget; the default
+          budget's drain time depends on machine load.
+    - **Remaining in 3d:**
+      - an edit-case harness action and measurement (upload bytes and frame
+        cost of a revision, staged against synchronous);
+      - M9 contract 3 (a swap keeps `previousWorld`);
+      - TF-teleport and TF-disocclude unchanged.
+      - The hot reload's activity reports success when the revision is
+        staged, not at the swap.
 
 ## Completion report
 

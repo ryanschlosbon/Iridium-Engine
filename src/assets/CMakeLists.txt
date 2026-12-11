@@ -10,6 +10,7 @@ add_library(iridium_assets STATIC
         AssetDiscovery.cpp
         AssetImport.cpp
         AssetManager.cpp
+        AssetManagerStreaming.cpp
         AssetMetadata.cpp
         MaterialProvenance.cpp
         SqliteAssetCatalog.cpp

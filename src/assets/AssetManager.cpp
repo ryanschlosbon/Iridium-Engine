@@ -262,6 +262,10 @@ namespace Iridium {
 
     AssetManager::~AssetManager() {
         processMaterialPreviews({});
+        // M7.9.3d: staged revisions hold shared-texture references of their
+        // own; textures only they hold are freed here.
+        for (StagedRevision& staged : std::exchange(stagedRevisions_, {}))
+            releaseModelTextures(staged.references);
         std::set<MaterialHandle> freedMaterials;
         std::set<TextureHandle> freedTextures;
         std::set<GeometryHandle> freedGeometry;
@@ -1077,15 +1081,9 @@ namespace Iridium {
             .mipLevels = static_cast<uint32_t>(view.manifest.mips.size()),
             .sampler = sampler,
         };
-        // The tail: the finest level no larger than the tail dimension.
-        uint32_t tailLevel = 0;
-        if (progressive && progressiveTextureTopology(desc)) {
-            while (tailLevel + 1 < desc.mipLevels &&
-                std::max(desc.width >> tailLevel, desc.height >> tailLevel) >
-                    progressiveTailMaxDimension_) {
-                ++tailLevel;
-            }
-        }
+        const uint32_t tailLevel = progressive
+            ? progressiveTextureTailLevel(desc, progressiveTailMaxDimension_)
+            : 0u;
         TextureHandle texture;
         if (tailLevel == 0) {
             texture = renderBackend->allocateTexture(desc, view.payload);
@@ -1149,52 +1147,6 @@ namespace Iridium {
         }
     }
 
-    TextureStreamingTick AssetManager::streamTextureLevels(
-        const TextureStreamingBudget& budget) {
-        const auto start = std::chrono::steady_clock::now();
-        const auto elapsedMilliseconds = [start] {
-            return std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - start).count();
-        };
-        TextureStreamingTick tick;
-        while (!textureStreams_.empty()) {
-            // Coarsest next level first; among equals, the oldest stream.
-            const auto next = std::ranges::max_element(textureStreams_, {},
-                &TextureStream::firstUploadedLevel);
-            const uint32_t level = next->firstUploadedLevel - 1;
-            const uint64_t offset = textureLevelRangeDataSize(next->desc, 0, level);
-            const uint64_t size = textureLevelRangeDataSize(next->desc, level, 1);
-            if (tick.levelsUploaded != 0 &&
-                (tick.uploadedBytes + size > budget.bytes ||
-                    elapsedMilliseconds() >= budget.cpuMilliseconds)) {
-                break;
-            }
-            try {
-                renderBackend->uploadTextureLevels(next->texture, level,
-                    std::span(next->levels).subspan(static_cast<size_t>(offset),
-                        static_cast<size_t>(size)));
-            } catch (...) {
-                // The texture keeps its resident levels.
-                ++tick.failed;
-                textureStreams_.erase(next);
-                continue;
-            }
-            tick.uploadedBytes += size;
-            ++tick.levelsUploaded;
-            next->firstUploadedLevel = level;
-            next->levels.resize(static_cast<size_t>(offset));
-            if (level == 0) {
-                ++tick.texturesCompleted;
-                textureStreams_.erase(next);
-            }
-        }
-        tick.pendingTextures = static_cast<uint32_t>(textureStreams_.size());
-        for (const TextureStream& stream : textureStreams_)
-            tick.pendingBytes += stream.levels.size();
-        tick.cpuMilliseconds = elapsedMilliseconds();
-        return tick;
-    }
-
     std::shared_ptr<ModelAsset>
         AssetManager::loadSelfContainedModelFromCookedArtifactFile(
             const std::filesystem::path& path) {
@@ -1226,6 +1178,15 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset>
         AssetManager::replaceSelfContainedModelFromCookedProduct(
+            const CookedArtifact& artifact,
+            const CookedModelProductData& product) {
+        // A synchronous replacement supersedes a staged one.
+        cancelStagedRevision(artifact.assetGuid);
+        return replaceResidentModel(artifact, product);
+    }
+
+    std::shared_ptr<ModelAsset>
+        AssetManager::replaceResidentModel(
             const CookedArtifact& artifact,
             const CookedModelProductData& product) {
         const auto found =

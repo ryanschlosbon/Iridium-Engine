@@ -428,12 +428,30 @@ namespace Iridium {
             "asset.retirements",
             assetStats.publisher.retired);
 
-        // M7.9.3c: after this tick's publications, so a model published now
-        // starts streaming in the same frame.
-        if (assetManager_->pendingTextureStreams() == 0) return;
+        // M7.9.3c/d: after this tick's publications, so a model published
+        // now starts streaming, or a revision staging, in the same frame.
+        if (assetManager_->pendingTextureStreams() == 0 &&
+            assetManager_->pendingStagedRevisions() == 0) return;
         CpuScope streamScope(cpuProfiler_, "cpu.asset_runtime.texture_stream");
         const TextureStreamingTick stream =
-            assetManager_->streamTextureLevels(textureStreamBudget_);
+            assetManager_->streamTextures(textureStreamBudget_);
+        for (StagedRevisionFailure& failure :
+            assetManager_->takeStagedRevisionFailures()) {
+            const std::string diagnostic = "Staged model revision " +
+                failure.cookKey.substr(0, 12) + " failed: " + failure.diagnostic;
+            engineLog_.error("Asset Runtime", diagnostic);
+            assetRuntimeService_->reportFailure(failure.assetGuid, diagnostic);
+        }
+        cpuProfiler_.recordCounter("asset.revision_stage.bytes",
+            stream.stagedBytes);
+        cpuProfiler_.recordCounter("asset.revision_stage.textures",
+            stream.stagedTextures);
+        cpuProfiler_.recordCounter("asset.revision_stage.swapped",
+            stream.revisionsSwapped);
+        cpuProfiler_.recordCounter("asset.revision_stage.failed",
+            stream.revisionsFailed);
+        cpuProfiler_.recordCounter("asset.revision_stage.pending",
+            stream.pendingRevisions);
         cpuProfiler_.recordCounter("asset.texture_stream.bytes",
             stream.uploadedBytes);
         cpuProfiler_.recordCounter("asset.texture_stream.levels",
@@ -742,14 +760,24 @@ namespace Iridium {
                     result.cpuResidentBytes;
                 const uint64_t gpuBytes =
                     result.gpuResidentBytes;
-                if (gpuBytes >
+                // M7.9.3d: the bytes the publishing tick uploads. A resident
+                // model's new textures stage ahead of the swap; a first
+                // publication uploads its texture tails (or every texture).
+                const ModelUploadEstimate estimate = estimateModelUpload(
+                    *result.product, assetManager_->progressiveTailMaxDimension());
+                const uint64_t atomicBytes =
+                    assetManager_->findCookedModel(assetGuid)
+                    ? estimate.geometryBytes
+                    : estimate.firstPublicationBytes(
+                        assetManager_->progressiveTexturePublication());
+                if (atomicBytes >
                     EditorModelPublicationLimitBytes) {
                     const std::string diagnostic =
                         "Prepared model requires " +
                         std::to_string(
-                            gpuBytes / (1024ull *
+                            atomicBytes / (1024ull *
                                 1024ull)) +
-                        " MiB of GPU upload data, exceeding the editor's 1 GiB atomic model-publication safety cap.";
+                        " MiB of GPU upload data in one frame, exceeding the editor's 1 GiB atomic model-publication safety cap.";
                     assetRuntimeService_->
                         reportFailure(
                             assetGuid,
@@ -759,23 +787,23 @@ namespace Iridium {
                         diagnostic);
                     continue;
                 }
-                if (gpuBytes > EditorRuntimeUploadBudgetBytes) {
+                if (atomicBytes > EditorRuntimeUploadBudgetBytes) {
                     engineLog_.warning("Asset Runtime",
                         "Prepared model requires " + std::to_string(
-                            gpuBytes / (1024ull * 1024ull)) +
+                            atomicBytes / (1024ull * 1024ull)) +
                         " MiB of GPU upload data. It will publish atomically as the only asset upload this frame; the 128 MiB value is a scheduling budget, not a model-size limit.");
                 }
-                std::shared_ptr<CookedArtifact> artifact =
+                std::shared_ptr<const CookedArtifact> artifact =
                     std::move(result.artifact);
-                std::shared_ptr<CookedModelProductData> product =
+                std::shared_ptr<const CookedModelProductData> product =
                     std::move(result.product);
                 (void)assetRuntimeService_->enqueuePrepared(
                     assetGuid,
                     PreparedRuntimeAsset{
                         .cookKey = artifact->cookKey,
-                        .estimatedUploadBytes = gpuBytes,
+                        .estimatedUploadBytes = atomicBytes,
                         .allowSingleOversizedUpload =
-                            gpuBytes > EditorRuntimeUploadBudgetBytes,
+                            atomicBytes > EditorRuntimeUploadBudgetBytes,
                         .publish =
                             [this,
                                 artifact = std::move(artifact),
@@ -784,8 +812,8 @@ namespace Iridium {
                                 gpuBytes] {
                                 try {
                                     (void)assetManager_->
-                                        replaceSelfContainedModelFromCookedProduct(
-                                            *artifact, *product);
+                                        stageSelfContainedModelRevision(
+                                            artifact, product);
                                     return RuntimeAssetPublishOutcome{
                                         .succeeded = true,
                                         .cpuResidentBytes =
@@ -1727,7 +1755,11 @@ namespace Iridium {
                     }
                     const auto [cpuBytes, gpuBytes] =
                         residentBytes(*model.data);
-                    if (gpuBytes > EditorModelPublicationLimitBytes) {
+                    // M7.9.3d: a replacement's new textures stage ahead of
+                    // the swap; the swap uploads geometry and materials.
+                    const uint64_t atomicBytes =
+                        estimateModelUpload(*model.data).geometryBytes;
+                    if (atomicBytes > EditorModelPublicationLimitBytes) {
                         throw std::runtime_error(
                             "Cooked model replacement exceeds the 1 GiB atomic model-publication safety cap.");
                     }
@@ -1744,9 +1776,9 @@ namespace Iridium {
                     return PreparedRuntimeAsset{
                         .cookKey = cookKey,
                         .estimatedUploadBytes =
-                            gpuBytes,
+                            atomicBytes,
                         .allowSingleOversizedUpload =
-                            gpuBytes > EditorRuntimeUploadBudgetBytes,
+                            atomicBytes > EditorRuntimeUploadBudgetBytes,
                         .publish =
                             [this,
                                 artifact =
@@ -1759,9 +1791,11 @@ namespace Iridium {
                                 try {
                                     mainModel_ =
                                         assetManager_->
-                                            replaceSelfContainedModelFromCookedProduct(
-                                                artifact,
-                                                product);
+                                            stageSelfContainedModelRevision(
+                                                std::make_shared<const CookedArtifact>(
+                                                    std::move(artifact)),
+                                                std::make_shared<const CookedModelProductData>(
+                                                    std::move(product)));
                                     if (reloadActivity) reloadActivity->succeed();
                                     return RuntimeAssetPublishOutcome{
                                         .succeeded = true,

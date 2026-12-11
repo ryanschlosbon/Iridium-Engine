@@ -188,6 +188,19 @@ namespace Iridium {
             desc.topology == TextureTopology::Texture2D && desc.mipLevels > 1;
     }
 
+    // M7.9.3c: the first level of a progressive texture's tail, the finest
+    // level no larger than maxDimension; 0 (the whole texture) otherwise.
+    constexpr uint32_t progressiveTextureTailLevel(const TextureDesc& desc,
+        uint32_t maxDimension) noexcept {
+        if (!progressiveTextureTopology(desc)) return 0;
+        uint32_t level = 0;
+        while (level + 1 < desc.mipLevels &&
+            (desc.width >> level > maxDimension || desc.height >> level > maxDimension)) {
+            ++level;
+        }
+        return level;
+    }
+
     static_assert(std::is_trivially_copyable_v<SamplerDesc>);
     static_assert(std::is_trivially_copyable_v<TextureStorageDesc>);
     static_assert(std::is_trivially_copyable_v<TextureViewDesc>);

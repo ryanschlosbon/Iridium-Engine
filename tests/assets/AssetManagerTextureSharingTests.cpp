@@ -191,7 +191,7 @@ namespace {
             while (manager.pendingTextureStreams() != 0) {
                 CHECK(++ticks < 1024u);
                 const TextureStreamingTick tick =
-                    manager.streamTextureLevels({ .bytes = 1, .cpuMilliseconds = 1000.0 });
+                    manager.streamTextures({ .bytes = 1, .cpuMilliseconds = 1000.0 });
                 CHECK(tick.levelsUploaded == 1);
                 CHECK(tick.failed == 0);
                 CHECK(tick.pendingTextures == manager.pendingTextureStreams());
@@ -207,7 +207,7 @@ namespace {
             CHECK(backend.count(BackendCall::Kind::UploadTextureLevels) == ticks);
             CHECK(backend.textureBytes == fullBytes);
             CHECK(backend.count(BackendCall::Kind::AllocateTexture) == allocations);
-            const TextureStreamingTick idle = manager.streamTextureLevels({});
+            const TextureStreamingTick idle = manager.streamTextures({});
             CHECK(idle.levelsUploaded == 0 && idle.pendingTextures == 0);
 
             // A manager released mid-stream frees its streaming textures.
@@ -218,6 +218,179 @@ namespace {
         }
         CHECK(backend.count(BackendCall::Kind::AllocateTexture) ==
             backend.count(BackendCall::Kind::FreeTexture));
+        return true;
+    }
+
+    // A revision of the fixture under `cookKey` whose first `edits` views
+    // have new content.
+    std::pair<std::shared_ptr<const CookedArtifact>, std::shared_ptr<const CookedModelProductData>>
+        revision(const CookedFixture& fixture, char cookKey, size_t edits, unsigned char salt) {
+        auto artifact = std::make_shared<CookedArtifact>(fixture.artifact);
+        artifact->cookKey = std::string(64, cookKey);
+        auto product = std::make_shared<CookedModelProductData>(fixture.product);
+        for (size_t index = 0; index < edits; ++index) {
+            CookedModelTextureView& view = product->textureViews.at(index);
+            view.payload.front() = static_cast<std::byte>(
+                static_cast<unsigned char>(view.payload.front()) ^ salt);
+            view.viewKey = calculateModelTextureViewKey(view);
+        }
+        return { artifact, product };
+    }
+
+    // M7.9.3d: a resident model shows its previous revision until every new
+    // texture of the next one is resident, then swaps in a later tick.
+    bool testStagedRevisionsSwapAfterTheirTextures() {
+        std::optional<CookedFixture> fixture = cookFixture(64);
+        CHECK(fixture);
+        const size_t views = fixture->product.textureViews.size();
+        CHECK(views >= 1);
+        FakeRenderBackend backend;
+        const auto allocations = [&] { return backend.count(BackendCall::Kind::AllocateTexture); };
+        const auto frees = [&] { return backend.count(BackendCall::Kind::FreeTexture); };
+        constexpr size_t kFallbacks = 3;
+        constexpr TextureStreamingBudget kUnlimited{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
+        {
+            AssetManager manager(&backend);
+            const std::shared_ptr<ModelAsset> model =
+                manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact);
+            CHECK(model);
+            const std::string residentKey = model->artifactCookKey;
+
+            // Every view changed: nothing uploads when staged; one tick
+            // uploads them with the old revision still resident; the next
+            // tick swaps.
+            {
+                const auto [artifact, product] = revision(*fixture, 'c', views, 0x5au);
+                const size_t before = allocations();
+                CHECK(manager.stageSelfContainedModelRevision(artifact, product) == model);
+                CHECK(manager.pendingStagedRevisions() == 1);
+                CHECK(allocations() == before);
+                const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
+                CHECK(upload.stagedTextures == views);
+                CHECK(upload.revisionsSwapped == 0);
+                CHECK(upload.pendingRevisions == 1);
+                CHECK(model->artifactCookKey == residentKey);
+                CHECK(allocations() == before + views);
+                const size_t freesBefore = frees();
+                const TextureStreamingTick swap = manager.streamTextures(kUnlimited);
+                CHECK(swap.revisionsSwapped == 1);
+                CHECK(swap.stagedTextures == 0);
+                CHECK(swap.pendingRevisions == 0);
+                CHECK(model->artifactCookKey == artifact->cookKey);
+                // The swap allocates only the per-model fallbacks; the old
+                // fallbacks and views go.
+                CHECK(allocations() == before + views + kFallbacks);
+                CHECK(frees() == freesBefore + kFallbacks + views);
+            }
+
+            // One budget: staged textures go before progressive levels.
+            {
+                FakeRenderBackend streaming;
+                AssetManager progressive(&streaming);
+                progressive.setProgressiveTexturePublication(true, 1u);
+                const std::shared_ptr<ModelAsset> streamed =
+                    progressive.loadSelfContainedModelFromCookedArtifact(fixture->artifact);
+                CHECK(progressive.pendingTextureStreams() == views);
+                const auto [artifact, product] = revision(*fixture, 'd', views, 0x33u);
+                (void)progressive.stageSelfContainedModelRevision(artifact, product);
+                const TextureStreamingTick staged = progressive.streamTextures({ .bytes = 1 });
+                CHECK(staged.stagedTextures == 1 && staged.levelsUploaded == 0);
+                const TextureStreamingTick second = progressive.streamTextures({ .bytes = 1 });
+                if (views == 1) {
+                    // The swap releases the old view and its stream.
+                    CHECK(second.revisionsSwapped == 1);
+                    CHECK(streamed->artifactCookKey == artifact->cookKey);
+                    CHECK(progressive.pendingTextureStreams() == 0);
+                    CHECK(second.levelsUploaded == 0);
+                } else {
+                    CHECK(second.stagedTextures == 1 && second.levelsUploaded == 0);
+                }
+            }
+
+            // A newer revision supersedes a staging one, whose uploaded
+            // textures are freed.
+            {
+                const auto [older, olderProduct] = revision(*fixture, 'e', 1, 0x11u);
+                const auto [newer, newerProduct] = revision(*fixture, 'f', 1, 0x22u);
+                (void)manager.stageSelfContainedModelRevision(older, olderProduct);
+                CHECK(manager.streamTextures(kUnlimited).stagedTextures == 1);
+                const size_t freesBefore = frees();
+                (void)manager.stageSelfContainedModelRevision(newer, newerProduct);
+                CHECK(frees() == freesBefore + 1);
+                CHECK(manager.pendingStagedRevisions() == 1);
+                CHECK(manager.streamTextures(kUnlimited).stagedTextures == 1);
+                CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
+                CHECK(model->artifactCookKey == newer->cookKey);
+            }
+
+            // Staging the resident revision again cancels a staging one.
+            {
+                const std::string resident = model->artifactCookKey;
+                const auto [artifact, product] = revision(*fixture, 'g', 1, 0x44u);
+                (void)manager.stageSelfContainedModelRevision(artifact, product);
+                CHECK(manager.streamTextures(kUnlimited).stagedTextures == 1);
+                auto same = std::make_shared<CookedArtifact>(fixture->artifact);
+                same->cookKey = resident;
+                const size_t freesBefore = frees();
+                (void)manager.stageSelfContainedModelRevision(same,
+                    std::make_shared<const CookedModelProductData>(fixture->product));
+                CHECK(manager.pendingStagedRevisions() == 0);
+                CHECK(frees() == freesBefore + 1);
+                CHECK(model->artifactCookKey == resident);
+            }
+
+            // A revision with no new textures swaps at once.
+            {
+                const std::string resident = model->artifactCookKey;
+                const auto [current, currentProduct] = revision(*fixture, 'f', 1, 0x22u);
+                CHECK(resident == current->cookKey);
+                auto rekeyed = std::make_shared<CookedArtifact>(*current);
+                rekeyed->cookKey = std::string(64, 'h');
+                const size_t before = allocations();
+                (void)manager.stageSelfContainedModelRevision(rekeyed, currentProduct);
+                CHECK(manager.pendingStagedRevisions() == 0);
+                CHECK(model->artifactCookKey == rekeyed->cookKey);
+                CHECK(allocations() == before + kFallbacks);
+            }
+
+            // Left staging at teardown.
+            const auto [artifact, product] = revision(*fixture, 'i', 1, 0x66u);
+            (void)manager.stageSelfContainedModelRevision(artifact, product);
+            CHECK(manager.streamTextures(kUnlimited).stagedTextures == 1);
+            CHECK(manager.takeStagedRevisionFailures().empty());
+        }
+        CHECK(allocations() == frees());
+        return true;
+    }
+
+    // M7.9.3d: the bytes a publication uploads in its own tick.
+    bool testModelUploadEstimate() {
+        std::optional<CookedFixture> fixture = cookFixture(64);
+        CHECK(fixture);
+        const ModelUploadEstimate estimate = estimateModelUpload(fixture->product, 1u);
+        uint64_t textures = 0;
+        for (const CookedModelTextureView& view : fixture->product.textureViews)
+            textures += view.payload.size();
+        CHECK(estimate.textureBytes == textures);
+        CHECK(estimate.geometryBytes > 0);
+        // A 1-texel tail is each 64x32 chain's last level.
+        CHECK(estimate.textureTailBytes > 0 && estimate.textureTailBytes < textures);
+        CHECK(estimate.firstPublicationBytes(false) == estimate.geometryBytes + textures);
+        CHECK(estimate.firstPublicationBytes(true) ==
+            estimate.geometryBytes + estimate.textureTailBytes);
+        // Loaded progressively, the publishing upload is the tails plus the
+        // per-model fallbacks a full load also uploads.
+        FakeRenderBackend full;
+        {
+            AssetManager manager(&full);
+            CHECK(manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact));
+        }
+        const uint64_t fallbackBytes = full.textureBytes - textures;
+        FakeRenderBackend backend;
+        AssetManager manager(&backend);
+        manager.setProgressiveTexturePublication(true, 1u);
+        CHECK(manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact));
+        CHECK(backend.textureBytes == estimate.textureTailBytes + fallbackBytes);
         return true;
     }
 
@@ -232,5 +405,8 @@ int main() {
     run(testRevisionsShareUnchangedTextures(), "Revisions share unchanged textures");
     run(testProgressivePublicationStreamsEveryLevel(),
         "Progressive publication streams every level");
+    run(testStagedRevisionsSwapAfterTheirTextures(),
+        "Staged revisions swap after their textures");
+    run(testModelUploadEstimate(), "Model upload estimate");
     return passed ? 0 : 1;
 }
