@@ -122,6 +122,11 @@ namespace Iridium {
             std::span<const std::byte> vertexBytes,
             const GeometryArenaData& arena);
         void freeGeometryArena(std::span<const GeometryHandle> primitiveGeometry);
+        GeometryArenaAllocation reserveGeometryArena(uint32_t vertexStride,
+            const GeometryArenaData& arena);
+        void uploadGeometryArenaBytes(std::span<const GeometryHandle> primitiveGeometry,
+            GeometryArenaStream stream, uint64_t byteOffset,
+            std::span<const std::byte> bytes);
 
         TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes);
@@ -197,6 +202,9 @@ namespace Iridium {
             uint32_t referenceCount = 0;
         };
 
+        // A failed allocation: frees its handles and buffers at once (nothing
+        // has drawn them).
+        void destroyGeometryArenaNow(const GeometryArenaAllocation& allocation) noexcept;
         void cleanupSamplerCache() noexcept;
         // Deletion-queue callback of freeTexture (R4c.1).
         static void releaseRetiredTexture(void* user,

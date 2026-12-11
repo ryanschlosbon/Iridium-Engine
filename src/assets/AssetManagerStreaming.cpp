@@ -59,12 +59,14 @@ namespace Iridium {
         ModelUploadEstimate estimate;
         estimate.geometryBytes =
             product.vertices.size() * sizeof(Vertex) +
-            product.indices.size() * sizeof(uint32_t) +
+            product.indices.size() * sizeof(uint32_t);
+        estimate.materialBytes =
             product.materials.size() * sizeof(PackedGpuMaterial);
         for (const CookedModelTextureView& view : product.textureViews) {
             const TextureDesc desc = cookedViewDesc(view);
             const uint64_t size = view.payload.size();
             estimate.textureBytes += size;
+            estimate.largestTextureBytes = std::max(estimate.largestTextureBytes, size);
             estimate.textureTailBytes += size -
                 textureLevelRangeDataSize(desc, 0,
                     progressiveTextureTailLevel(desc, tailMaxDimension));
@@ -133,17 +135,19 @@ namespace Iridium {
             throw std::invalid_argument("A staged model revision needs its artifact and product.");
         }
         const AssetGuid assetGuid = artifact->assetGuid;
-        const auto resident = cookedModelCache.find(assetGuid);
-        if (resident == cookedModelCache.end()) {
-            // A first publication: nothing to keep on screen.
-            return loadSelfContainedModelFromCookedProduct(*artifact, *product);
-        }
         cancelStagedRevision(assetGuid);
-        std::shared_ptr<ModelAsset> model = resident->second;
-        if (model->artifactCookKey == artifact->cookKey) return model;
+        const auto resident = cookedModelCache.find(assetGuid);
+        std::shared_ptr<ModelAsset> model;
+        if (resident != cookedModelCache.end()) {
+            model = resident->second;
+            if (model->artifactCookKey == artifact->cookKey) return model;
+        }
 
-        // Reuse every texture already resident; the rest upload staged. The
-        // geometry converts on a worker meanwhile.
+        // Reuse every texture already resident; the rest upload staged. A
+        // progressive first publication stages none: its tails upload with
+        // it and the rest stream (M7.9.3c). The geometry converts on a worker
+        // meanwhile.
+        const bool stageTextures = model != nullptr || !progressiveTextures_;
         StagedRevision staged{
             .assetGuid = assetGuid,
             .artifact = artifact,
@@ -152,7 +156,7 @@ namespace Iridium {
         try {
             staged.geometryJob = std::make_unique<StagedGeometryJob>(product,
                 runtimeTransparencyExecutionMode_);
-            for (const auto& request : textureRequests(*product)) {
+            if (stageTextures) for (const auto& request : textureRequests(*product)) {
                 const CookedModelTextureView& view =
                     product->textureViews.at(request.first);
                 const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
@@ -202,6 +206,21 @@ namespace Iridium {
             try { std::rethrow_exception(error); }
             catch (const std::exception& exception) { return exception.what(); }
             catch (...) { return "Staged model revision failed without a diagnostic."; }
+        };
+
+        // The bytes of a staged arena's stream, in allocateGeometryArena's
+        // upload layout.
+        const auto arenaStreamBytes = [](const PreparedModelGeometry& geometry)
+            -> std::span<const std::byte> {
+            switch (geometry.uploadStream) {
+            case GeometryArenaStream::Vertex:
+                return std::as_bytes(std::span(geometry.data.vertices));
+            case GeometryArenaStream::UInt16Index:
+                return std::as_bytes(std::span(geometry.data.geometryArena.uint16Indices));
+            case GeometryArenaStream::UInt32Index:
+                return std::as_bytes(std::span(geometry.data.geometryArena.uint32Indices));
+            }
+            return {};
         };
 
         // Background jobs go once they have run.
@@ -255,7 +274,7 @@ namespace Iridium {
                 ++uploads;
             }
             // The geometry follows the textures, once converted: the LOD
-            // residency floor, then the arena upload.
+            // residency floor, the arena reserved, then its bytes in parts.
             if (!failed && !budgetSpent && staged.pending.empty() && !staged.geometry &&
                 staged.geometryJob->isComplete()) {
                 StagedGeometryJob& job = *staged.geometryJob;
@@ -266,35 +285,63 @@ namespace Iridium {
                             : job.diagnostic);
                     }
                     RuntimeModelCpuData& data = *job.result.data;
-                    const uint64_t size = data.vertices.size() * sizeof(Vertex) +
-                        data.geometryArena.stats.arenaIndexBytes;
-                    if (!withinBudget(size)) {
-                        budgetSpent = true;
-                    } else {
-                        const RuntimeModelLodResidencyStats lodResidency =
-                            applyRuntimeModelLodResidencyFloor(data, minimumResidentLodLevel_);
-                        GeometryArenaAllocation arena = allocateModelArena(data);
-                        staged.geometry.emplace(PreparedModelGeometry{
-                            .data = std::move(data),
-                            .lodResidency = lodResidency,
-                            .arena = std::move(arena),
-                        });
-                        tick.uploadedBytes += size;
-                        tick.stagedBytes += size;
-                        ++tick.stagedGeometries;
-                        ++uploads;
-                    }
+                    const RuntimeModelLodResidencyStats lodResidency =
+                        applyRuntimeModelLodResidencyFloor(data, minimumResidentLodLevel_);
+                    GeometryArenaAllocation arena = reserveModelArena(data);
+                    staged.geometry.emplace(PreparedModelGeometry{
+                        .data = std::move(data),
+                        .lodResidency = lodResidency,
+                        .arena = std::move(arena),
+                    });
                 } catch (...) {
                     fail(staged, diagnosticOf(std::current_exception()));
                     failed = true;
                 }
+            }
+            while (!failed && !budgetSpent && staged.geometry && !staged.geometry->uploaded) {
+                PreparedModelGeometry& geometry = *staged.geometry;
+                const std::span<const std::byte> stream = arenaStreamBytes(geometry);
+                if (geometry.uploadOffset == stream.size()) {
+                    if (geometry.uploadStream == GeometryArenaStream::UInt32Index) {
+                        geometry.uploaded = true;
+                        ++tick.stagedGeometries;
+                    } else {
+                        geometry.uploadStream = static_cast<GeometryArenaStream>(
+                            static_cast<uint32_t>(geometry.uploadStream) + 1u);
+                        geometry.uploadOffset = 0;
+                    }
+                    continue;
+                }
+                const uint64_t size = std::min<uint64_t>(
+                    std::max<uint64_t>(budget.geometryPartBytes, 1u),
+                    stream.size() - geometry.uploadOffset);
+                if (!withinBudget(size)) {
+                    budgetSpent = true;
+                    break;
+                }
+                try {
+                    renderBackend->uploadGeometryArenaBytes(geometry.arena.primitiveGeometry,
+                        geometry.uploadStream, geometry.uploadOffset,
+                        stream.subspan(static_cast<size_t>(geometry.uploadOffset),
+                            static_cast<size_t>(size)));
+                } catch (...) {
+                    fail(staged, diagnosticOf(std::current_exception()));
+                    failed = true;
+                    break;
+                }
+                geometry.uploadOffset += size;
+                tick.uploadedBytes += size;
+                tick.stagedBytes += size;
+                ++tick.stagedGeometryParts;
+                ++uploads;
             }
             if (failed) {
                 stagedRevisions_.erase(stagedRevisions_.begin() +
                     static_cast<std::ptrdiff_t>(index));
                 continue;
             }
-            staged.ready = staged.pending.empty() && staged.geometry.has_value();
+            staged.ready = staged.pending.empty() && staged.geometry &&
+                staged.geometry->uploaded;
             ++index;
         }
 

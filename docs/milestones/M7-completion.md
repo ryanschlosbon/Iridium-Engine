@@ -3071,6 +3071,115 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       - TF-teleport (measured 180, 188, 196) and TF-disocclude (79, 109)
         final-sdr: byte-identical with progressive publication off and on;
         both drained at frame 0.
+  - **3e result (2026-12-11), geometry decision:**
+    - **Measurement** (`IridiumInspectCookedModel <artifact> --upload-profile`,
+      new; Release, conversion median of 7):
+
+      | model | vertices | vertex MB | index MB | LOD chains | texture MB | conversion ms |
+      |---|---|---|---|---|---|---|
+      | alfa | 283,359 | 19.5 | 1.7 | 0 | 19.8 | 9.2 |
+      | alfa-lod | 641,330 | 44.0 | 3.8 | 70 (4 levels) | 19.8 | 19.1 |
+      | porsche911 | 372,038 | 25.5 | 3.7 | 0 | 22.7 | 15.2 |
+      | porsche930 | 165,736 | 11.4 | 1.4 | 0 | 215.5 | 5.6 |
+
+      - Vertices are 87 to 92% of geometry bytes (72-byte `Vertex`).
+      - Default cooks have no LOD chains. In alfa-lod the coarsest level
+        of every chain, plus unchained primitives, needs 1.1 MB of indices
+        but references 14.0 MB of vertices, and LOD levels share one vertex
+        stream: a coarse-first split would need a cooker vertex reorder and
+        the culler's shared-buffer rule changed, for at most a third of
+        the arena and only for LOD cooks.
+      - A first publication (catalog preparation, the editor's model
+        drop) still converted its geometry (5.6 to 19.1 ms) and uploaded
+        its arena in the publishing frame.
+    - **Decision:** geometry stays whole-model for visibility (no LOD
+      split, no bounds proxy); its preparation and upload leave the frame.
+      - A staged arena uploads in parts. The RHI gains
+        `reserveGeometryArena` (buffers and handles, no upload) and
+        `uploadGeometryArenaBytes(arena, stream, offset, bytes)`. Each part
+        is one upload under the tick budget, at most
+        `TextureStreamingBudget::geometryPartBytes` (4 MiB).
+      - First publications stage too: geometry converts on a worker and
+        uploads in parts, and with a full load the textures stage whole;
+        then the model publishes in one tick, with its tails when
+        progressive. `findCookedModel` finds it from then on; a mesh
+        waiting on a Ready asset already retries each frame.
+      - Rejected: the LOD split (above). Also rejected: a bounds proxy for
+        the few frames before publication, a visible placeholder worse
+        than a short delay.
+      - Not pursued now: a compressed vertex format (72 bytes to about 32)
+        would cut VRAM and upload by more than half for every model. That
+        changes the vertex ABI and precision, so it needs its own ADR
+        (M8 mesh-shader or visibility-buffer era).
+    - **Vulkan:** `VulkanUploadContext::enqueueBufferRangeUpload` copies a
+      never-written range on the transfer lane. The release and acquire
+      cover that range only, so parts from different frames do not
+      overlap. `allocateGeometryArena` is now `reserveGeometryArena` plus
+      the same three whole-buffer uploads, in the same order.
+    - **App:** the editor's single-frame estimate and 1 GiB cap are
+      `ModelUploadEstimate::stagedAtomicBytes`, the larger of the
+      publishing tick (materials, plus tails for a progressive first
+      publication) and the largest whole texture.
+      - Counter `asset.revision_stage.geometry_parts`.
+      - A failed staged first publication reports ReadyWithError (the
+        runtime service saw its publish succeed), not Failed. Mesh
+        resolution treats both alike.
+    - **Harness:** revise actions accept `count` 0 (same content, new cook
+      key). New actions `publish_model` and `publish_model_synchronous`
+      publish a copy of the startup model under a new asset GUID (not
+      instanced). New route H-publish (`hitch-publish.v1.json`).
+    - **Tests:**
+      - `AssetManagerTextureSharingTests`:
+        - arena parts add up to a synchronous load's bytes;
+        - with a 1-byte budget, one part per tick;
+        - a 64-byte part size spreads the arena over that many ticks and
+          swaps after the last;
+        - new "Staged first publication": full load and progressive, a
+          superseding first publication, and a synchronous load that
+          cancels one, all freeing everything.
+      - `VulkanBackendFrameTests` "Geometry arena in parts": three vertex
+        parts over three frames, the index streams, an out-of-range and a
+        missing-stream rejection, an arena freed with parts pending, a
+        whole arena alongside. Dedicated transfer queue, synchronization
+        validation, zero messages.
+      - `ScriptedChangesTests`: 16 actions; count 0 for revisions.
+      - Debug and Release 127/127. The TaskSystemTests flake appeared once
+        in Debug and passed on rerun.
+    - **Identity:**
+      - `m7c-793e` (default full load, validation): 22 of 24 frozen
+        captures byte-identical to `m7c-793d2`. F4-woit is within its
+        woit-order envelope (against `m7c-792c`).
+      - `m7c-793e-owner`: all 33 owner-case hashes match `m7c-793d2-owner`,
+        with zero validation messages.
+      - `m7c-793e-revise-id`: F1-all with a staged zero-edit revision at
+        measured frame 0 and a 4 MiB byte budget. The arena went as six
+        4 MiB parts plus one index part on consecutive frames, swapped, and
+        the capture at frame 50 is byte-identical to the same run without
+        the event (scene and final-sdr). Synchronization validation, zero
+        messages.
+    - **Edit-case measurement** (Release, F1-all, one process each,
+      indicative; median frame 0.73 ms in this machine state, against 2.99
+      ms in the 3d.2 run):
+
+      | event | event apply ms | worst frame within 80 frames |
+      |---|---|---|
+      | revision, 1 view, synchronous | 11.60 | 12.43 (event + 3) |
+      | revision, 1 view, staged | 0.10 | 1.62 |
+      | revision, 76 views, synchronous | 12.77 | 13.61 (event + 3) |
+      | revision, 76 views, staged | 0.08 | 1.80 |
+      | first publication, 76 views, synchronous | 12.44 | 18.40 (event + 3) |
+      | first publication, 76 views, staged | 0.07 | 1.64 |
+      | first publication, geometry only, synchronous | 11.26 | 12.02 (event + 3) |
+      | first publication, geometry only, staged | 0.09 | 1.57 |
+
+      - Staged frames: textures (9.4 and 11.3 MB, about 1 ms each), the
+        22.2 MB arena (6 parts, 1.08 ms, here in one tick), then the swap
+        or first publication (1.0 ms).
+      - The arena tick and the swap tick now each fit the 1 ms budget's
+        envelope. In a slower machine state the time budget spreads the
+        parts over more ticks.
+      - What remains in the swap tick (1.0 ms: materials, fallbacks, the
+        model record) is the next candidate if a frame needs it.
 
 ## Completion report
 

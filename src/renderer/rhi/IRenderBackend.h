@@ -209,6 +209,20 @@ namespace Iridium {
             const GeometryArenaData& arena) = 0;
         virtual void freeGeometryArena(
             std::span<const GeometryHandle> primitiveGeometry) = 0;
+        // M7.9.3e: an arena uploaded in parts. reserveGeometryArena creates
+        // the buffers and handles of allocateGeometryArena without uploading
+        // (arena gives the layout; its indices are only validated).
+        // uploadGeometryArenaBytes writes bytes [byteOffset, byteOffset +
+        // size) of one stream (upload layout as allocateGeometryArena takes
+        // it). Each byte is written once, and no handle is drawn before every
+        // byte has been uploaded; then the arena is the same as one from
+        // allocateGeometryArena.
+        virtual GeometryArenaAllocation reserveGeometryArena(
+            uint32_t vertexStride, const GeometryArenaData& arena) = 0;
+        virtual void uploadGeometryArenaBytes(
+            std::span<const GeometryHandle> primitiveGeometry,
+            GeometryArenaStream stream, uint64_t byteOffset,
+            std::span<const std::byte> bytes) = 0;
 
         // --- TEXTURES ---
         virtual TextureHandle allocateTexture(const TextureDesc& desc,

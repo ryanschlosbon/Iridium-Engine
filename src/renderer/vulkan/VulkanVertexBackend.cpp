@@ -1182,6 +1182,18 @@ namespace Iridium {
         resources_.freeGeometryArena(primitiveGeometry);
     }
 
+    GeometryArenaAllocation VulkanVertexBackend::reserveGeometryArena(
+        uint32_t vertexStride, const GeometryArenaData& arena) {
+        return resources_.reserveGeometryArena(vertexStride, arena);
+    }
+
+    void VulkanVertexBackend::uploadGeometryArenaBytes(
+        std::span<const GeometryHandle> primitiveGeometry,
+        GeometryArenaStream stream, uint64_t byteOffset,
+        std::span<const std::byte> bytes) {
+        resources_.uploadGeometryArenaBytes(primitiveGeometry, stream, byteOffset, bytes);
+    }
+
     TextureHandle VulkanVertexBackend::allocateTexture(const TextureDesc& desc,
         std::span<const std::byte> pixelBytes) {
         return resources_.allocateTexture(desc, pixelBytes);

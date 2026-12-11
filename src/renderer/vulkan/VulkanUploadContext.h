@@ -79,6 +79,13 @@ namespace Iridium {
             ResourceState finalState);
         void enqueueImageUpload(VulkanImageResource& destination, std::span<const std::byte> data,
             ResourceState finalState);
+        // M7.9.3e: uploads bytes [byteOffset, byteOffset + data.size()) of a
+        // buffer whose range has never been written. Barriers and the
+        // queue-family release cover only that range, so a buffer can fill in
+        // parts across frames; the caller reads none of it until every part is
+        // acquired.
+        void enqueueBufferRangeUpload(VulkanBufferResource& destination,
+            VkDeviceSize byteOffset, std::span<const std::byte> data, ResourceState finalState);
         // M7.9.3: uploads mip levels [firstLevel, firstLevel + levelCount) of a
         // one-layer image whose levels in that range have never been written
         // (data in upload ABI order, finest first). Barriers and the queue-family
@@ -206,6 +213,8 @@ namespace Iridium {
         void recordAcquires(VkCommandBuffer commands);
         void publish(VkCommandBuffer commands, VulkanBufferResource& destination,
             ResourceState finalState, bool release);
+        void publish(VkCommandBuffer commands, VulkanBufferResource& destination,
+            VkDeviceSize offset, VkDeviceSize size, ResourceState finalState, bool release);
         void publish(VkCommandBuffer commands, VulkanImageResource& destination,
             ResourceState finalState, bool release);
         void publish(VkCommandBuffer commands, VulkanImageResource& destination,

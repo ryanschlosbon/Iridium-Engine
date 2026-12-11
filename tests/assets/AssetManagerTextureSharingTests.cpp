@@ -254,9 +254,12 @@ namespace {
         constexpr TextureStreamingBudget kUnlimited{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
         {
             AssetManager manager(&backend);
+            const uint64_t geometryBytesBefore = backend.geometryBytes;
             const std::shared_ptr<ModelAsset> model =
                 manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact);
             CHECK(model);
+            const uint64_t fullGeometryBytes = backend.geometryBytes - geometryBytesBefore;
+            CHECK(fullGeometryBytes > 0);
             const std::string residentKey = model->artifactCookKey;
 
             // Every view changed: nothing uploads when staged; one tick
@@ -271,10 +274,14 @@ namespace {
                 CHECK(manager.pendingStagedRevisions() == 1);
                 CHECK(allocations() == before);
                 CHECK(arenas() == arenasBefore);
+                const uint64_t geometryBytesBefore = backend.geometryBytes;
                 const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
                 CHECK(upload.stagedTextures == views);
                 CHECK(upload.stagedGeometries == 1);
+                CHECK(upload.stagedGeometryParts >= 1);
                 CHECK(arenas() == arenasBefore + 1);
+                // The parts add up to the arena a synchronous load uploads.
+                CHECK(backend.geometryBytes - geometryBytesBefore == fullGeometryBytes);
                 CHECK(upload.revisionsSwapped == 0);
                 CHECK(upload.pendingRevisions == 1);
                 CHECK(model->artifactCookKey == residentKey);
@@ -294,8 +301,8 @@ namespace {
                 CHECK(frees() == freesBefore + kFallbacks + views);
             }
 
-            // One budget: staged textures, then the staged geometry, go
-            // before progressive levels.
+            // One budget: staged textures, then the staged geometry (one
+            // part per tick here), go before progressive levels.
             {
                 FakeRenderBackend streaming;
                 AssetManager progressive(&streaming);
@@ -309,16 +316,50 @@ namespace {
                 CHECK(staged.stagedTextures == 1 && staged.levelsUploaded == 0);
                 const TextureStreamingTick second = progressive.streamTextures({ .bytes = 1 });
                 if (views == 1) {
-                    CHECK(second.stagedGeometries == 1 && second.levelsUploaded == 0);
+                    CHECK(second.stagedGeometryParts == 1 && second.levelsUploaded == 0);
+                    uint32_t ticks = 1;
+                    for (TextureStreamingTick part = second; part.stagedGeometries == 0; ++ticks) {
+                        CHECK(ticks < 8);
+                        part = progressive.streamTextures({ .bytes = 1 });
+                        CHECK(part.stagedGeometryParts == 1 && part.levelsUploaded == 0);
+                        CHECK(part.revisionsSwapped == 0);
+                    }
+                    CHECK(streamed->artifactCookKey != artifact->cookKey);
                     // The swap releases the old view and its stream.
-                    const TextureStreamingTick third = progressive.streamTextures({ .bytes = 1 });
-                    CHECK(third.revisionsSwapped == 1);
+                    const TextureStreamingTick swap = progressive.streamTextures({ .bytes = 1 });
+                    CHECK(swap.revisionsSwapped == 1);
                     CHECK(streamed->artifactCookKey == artifact->cookKey);
                     CHECK(progressive.pendingTextureStreams() == 0);
-                    CHECK(third.levelsUploaded == 0);
+                    CHECK(swap.levelsUploaded == 0);
                 } else {
                     CHECK(second.stagedTextures == 1 && second.levelsUploaded == 0);
                 }
+            }
+
+            // M7.9.3e: an arena larger than a part uploads over several
+            // ticks, a part each, and the model swaps after the last.
+            {
+                // The resident revision's content under a new key: no texture
+                // to stage.
+                const auto [artifact, product] = revision(*fixture, 'p', views, 0x5au);
+                (void)manager.stageSelfContainedModelRevision(artifact, product);
+                constexpr TextureStreamingBudget kPart{ .bytes = 1, .cpuMilliseconds = 1.0e9,
+                    .geometryPartBytes = 64 };
+                const uint64_t geometryBytesBefore = backend.geometryBytes;
+                const size_t partsBefore = backend.count(BackendCall::Kind::UploadGeometryArenaBytes);
+                uint32_t ticks = 0;
+                for (bool uploaded = false; !uploaded; ++ticks) {
+                    CHECK(ticks < 100000);
+                    const TextureStreamingTick part = manager.streamTextures(kPart);
+                    CHECK(part.stagedGeometryParts == 1 && part.revisionsSwapped == 0);
+                    CHECK(model->artifactCookKey != artifact->cookKey);
+                    uploaded = part.stagedGeometries == 1;
+                }
+                CHECK(ticks >= fullGeometryBytes / 64);
+                CHECK(backend.count(BackendCall::Kind::UploadGeometryArenaBytes) - partsBefore == ticks);
+                CHECK(backend.geometryBytes - geometryBytesBefore == fullGeometryBytes);
+                CHECK(manager.streamTextures(kPart).revisionsSwapped == 1);
+                CHECK(model->artifactCookKey == artifact->cookKey);
             }
 
             // A newer revision supersedes a staging one, whose uploaded
@@ -384,6 +425,94 @@ namespace {
         return true;
     }
 
+    // M7.9.3e: a model that is not resident stages too: nothing is
+    // published until its geometry (and, loading in full, its textures) has
+    // uploaded; then it appears in one tick.
+    bool testStagedFirstPublication() {
+        std::optional<CookedFixture> fixture = cookFixture(64);
+        CHECK(fixture);
+        const size_t views = fixture->product.textureViews.size();
+        constexpr size_t kFallbacks = 3;
+        constexpr TextureStreamingBudget kUnlimited{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
+        const auto artifact = std::make_shared<const CookedArtifact>(fixture->artifact);
+        const auto product = std::make_shared<const CookedModelProductData>(fixture->product);
+        const AssetGuid guid = artifact->assetGuid;
+
+        // Full load: textures and geometry stage, then the model publishes
+        // with only its fallbacks to allocate.
+        FakeRenderBackend synchronous;
+        {
+            AssetManager manager(&synchronous);
+            CHECK(manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact));
+        }
+        FakeRenderBackend backend;
+        const auto allocations = [&] { return backend.count(BackendCall::Kind::AllocateTexture); };
+        {
+            AssetManager manager(&backend);
+            CHECK(manager.stageSelfContainedModelRevision(artifact, product) == nullptr);
+            CHECK(manager.findCookedModel(guid) == nullptr);
+            CHECK(manager.isRevisionStaged(guid, artifact->cookKey));
+            CHECK(allocations() == 0);
+            const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
+            CHECK(upload.stagedTextures == views && upload.stagedGeometries == 1);
+            CHECK(manager.findCookedModel(guid) == nullptr);
+            const TextureStreamingTick publish = manager.streamTextures(kUnlimited);
+            CHECK(publish.revisionsSwapped == 1 && publish.pendingRevisions == 0);
+            const std::shared_ptr<ModelAsset> model = manager.findCookedModel(guid);
+            CHECK(model && model->artifactCookKey == artifact->cookKey);
+            CHECK(allocations() == views + kFallbacks);
+            // The same bytes as a synchronous load, in a different order.
+            CHECK(backend.textureBytes == synchronous.textureBytes);
+            CHECK(backend.geometryBytes == synchronous.geometryBytes);
+            CHECK(manager.takeStagedRevisionFailures().empty());
+        }
+        CHECK(backend.count(BackendCall::Kind::FreeTexture) == allocations());
+
+        // Progressive: only the geometry stages; the textures' tails publish
+        // with the model and the rest streams.
+        {
+            FakeRenderBackend streaming;
+            AssetManager manager(&streaming);
+            manager.setProgressiveTexturePublication(true, 1u);
+            CHECK(manager.stageSelfContainedModelRevision(artifact, product) == nullptr);
+            const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
+            CHECK(upload.stagedTextures == 0 && upload.stagedGeometries == 1);
+            CHECK(streaming.count(BackendCall::Kind::AllocateTexture) == 0);
+            CHECK(manager.streamTextures({ .bytes = 1 }).revisionsSwapped == 1);
+            CHECK(manager.findCookedModel(guid));
+            CHECK(manager.pendingTextureStreams() == views);
+        }
+
+        // A newer revision of a staging first publication replaces it, and a
+        // synchronous load cancels it; neither leaks the staged arena.
+        {
+            FakeRenderBackend replaced;
+            {
+                AssetManager manager(&replaced);
+                const auto [newer, newerProduct] = revision(*fixture, 'q', 1, 0x5au);
+                (void)manager.stageSelfContainedModelRevision(artifact, product);
+                CHECK(manager.streamTextures(kUnlimited).stagedGeometries == 1);
+                CHECK(manager.stageSelfContainedModelRevision(newer, newerProduct) == nullptr);
+                CHECK(replaced.count(BackendCall::Kind::FreeGeometryArena) == 1);
+                CHECK(manager.pendingStagedRevisions() == 1);
+                CHECK(manager.streamTextures(kUnlimited).stagedGeometries == 1);
+                CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
+                CHECK(manager.findCookedModel(guid)->artifactCookKey == newer->cookKey);
+
+                const auto [later, laterProduct] = revision(*fixture, 'r', 1, 0x6bu);
+                (void)manager.stageSelfContainedModelRevision(later, laterProduct);
+                CHECK(manager.replaceSelfContainedModelFromCookedProduct(*artifact, *product));
+                CHECK(manager.pendingStagedRevisions() == 0);
+                CHECK(manager.findCookedModel(guid)->artifactCookKey == artifact->cookKey);
+            }
+            CHECK(replaced.count(BackendCall::Kind::AllocateGeometryArena) ==
+                replaced.count(BackendCall::Kind::FreeGeometryArena));
+            CHECK(replaced.count(BackendCall::Kind::AllocateTexture) ==
+                replaced.count(BackendCall::Kind::FreeTexture));
+        }
+        return true;
+    }
+
     // M7.9.3d: the bytes a publication uploads in its own tick.
     bool testModelUploadEstimate() {
         std::optional<CookedFixture> fixture = cookFixture(64);
@@ -392,13 +521,22 @@ namespace {
         uint64_t textures = 0;
         for (const CookedModelTextureView& view : fixture->product.textureViews)
             textures += view.payload.size();
+        uint64_t largest = 0;
+        for (const CookedModelTextureView& view : fixture->product.textureViews)
+            largest = std::max<uint64_t>(largest, view.payload.size());
         CHECK(estimate.textureBytes == textures);
-        CHECK(estimate.geometryBytes > 0);
+        CHECK(estimate.largestTextureBytes == largest);
+        CHECK(estimate.geometryBytes > 0 && estimate.materialBytes > 0);
         // A 1-texel tail is each 64x32 chain's last level.
         CHECK(estimate.textureTailBytes > 0 && estimate.textureTailBytes < textures);
-        CHECK(estimate.firstPublicationBytes(false) == estimate.geometryBytes + textures);
-        CHECK(estimate.firstPublicationBytes(true) ==
-            estimate.geometryBytes + estimate.textureTailBytes);
+        // A staged publication's largest frame: its publishing tick or one
+        // whole texture.
+        CHECK(estimate.stagedAtomicBytes(false, true) ==
+            std::max(estimate.materialBytes, largest));
+        CHECK(estimate.stagedAtomicBytes(true, false) ==
+            std::max(estimate.materialBytes, largest));
+        CHECK(estimate.stagedAtomicBytes(true, true) ==
+            std::max(estimate.materialBytes + estimate.textureTailBytes, largest));
         // Loaded progressively, the publishing upload is the tails plus the
         // per-model fallbacks a full load also uploads.
         FakeRenderBackend full;
@@ -428,6 +566,7 @@ int main() {
         "Progressive publication streams every level");
     run(testStagedRevisionsSwapAfterTheirTextures(),
         "Staged revisions swap after their textures");
+    run(testStagedFirstPublication(), "Staged first publication");
     run(testModelUploadEstimate(), "Model upload estimate");
     return passed ? 0 : 1;
 }

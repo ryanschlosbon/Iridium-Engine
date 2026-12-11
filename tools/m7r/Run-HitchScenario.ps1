@@ -60,6 +60,7 @@ $M7RHitchRoutes = @(
     @{ Key = 'H-probe';  Fixture = 'F6-probecap'; Scenario = 'assets/benchmarks/m7r/hitch-probe.v1.json' }
     @{ Key = 'H-upload'; Fixture = 'F1-all';      Scenario = 'assets/benchmarks/m7r/hitch-upload.v1.json' }
     @{ Key = 'H-revise'; Fixture = 'F1-all';      Scenario = 'assets/benchmarks/m7r/hitch-revise.v1.json' }
+    @{ Key = 'H-publish'; Fixture = 'F1-all';     Scenario = 'assets/benchmarks/m7r/hitch-publish.v1.json' }
 )
 
 $outDir = Join-Path $OutRoot $Label

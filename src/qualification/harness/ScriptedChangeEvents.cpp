@@ -69,8 +69,9 @@ namespace Iridium {
         // at Ready, and the textures added so far.
         std::vector<std::pair<uint32_t, std::vector<std::byte>>> texturePixels;
         std::vector<TextureHandle> textures;
-        // ReviseModel(Synchronous): one prebuilt revision of the startup
-        // model per event, in event order, and the next to publish.
+        // Revise/PublishModel(Synchronous): one prebuilt revision (or copy
+        // under a new GUID) of the startup model per event, in event order,
+        // and the next to publish.
         std::vector<std::pair<std::shared_ptr<const CookedArtifact>,
             std::shared_ptr<const CookedModelProductData>>> revisions;
         size_t publishedRevisions = 0;
@@ -89,6 +90,7 @@ namespace Iridium {
         constexpr uint64_t kScriptedProbeMilliseconds = 1'775'000'800'000ull;
         constexpr uint64_t kScriptedEnvironmentMilliseconds =
             1'775'000'900'000ull;
+        constexpr uint64_t kScriptedModelMilliseconds = 1'775'001'000'000ull;
 
         std::array<uint8_t, 10> ordinalBytes(uint32_t ordinal, uint8_t tag) {
             std::array<uint8_t, 10> bytes{};
@@ -203,8 +205,7 @@ namespace Iridium {
                 context.assets == nullptr)
                 throw std::logic_error(
                     "scripted changes: no AssetManager for environment events");
-            if ((event.action == ScriptedChangeAction::ReviseModel ||
-                    event.action == ScriptedChangeAction::ReviseModelSynchronous) &&
+            if (isModelPublicationAction(event.action) &&
                 (context.assets == nullptr || config.cookedModelArtifact.empty()))
                 throw std::invalid_argument(
                     "scripted changes: model revisions require a cooked startup model");
@@ -252,9 +253,7 @@ namespace Iridium {
         std::shared_ptr<const CookedArtifact> baseArtifact;
         std::shared_ptr<const CookedModelProductData> baseProduct;
         for (const ScriptedChangeEvent& event : run.scenario.events) {
-            if (event.action != ScriptedChangeAction::ReviseModel &&
-                event.action != ScriptedChangeAction::ReviseModelSynchronous)
-                continue;
+            if (!isModelPublicationAction(event.action)) continue;
             if (!baseArtifact) {
                 const std::filesystem::path path = config.cookedModelArtifact;
                 const CookedArtifactBlob blob = readCookedArtifactBlobFile(path);
@@ -280,6 +279,11 @@ namespace Iridium {
             const std::string recipe = "iridium.qualification.scripted_model_revision.v1/" +
                 baseArtifact->cookKey + "/" + std::to_string(ordinal);
             artifact->cookKey = sha256(std::as_bytes(std::span(recipe)));
+            if (event.action == ScriptedChangeAction::PublishModel ||
+                event.action == ScriptedChangeAction::PublishModelSynchronous) {
+                artifact->assetGuid = AssetGuid::fromUuidV7Fields(
+                    kScriptedModelMilliseconds + ordinal, ordinalBytes(ordinal, 0x4d));
+            }
             auto product = std::make_shared<CookedModelProductData>(*baseProduct);
             const size_t edits = std::min<size_t>(event.count, product->textureViews.size());
             for (size_t index = 0; index < edits; ++index) {
@@ -581,14 +585,17 @@ namespace Iridium {
             return run.textures.size();
         }
         case ScriptedChangeAction::ReviseModel:
-        case ScriptedChangeAction::ReviseModelSynchronous: {
+        case ScriptedChangeAction::ReviseModelSynchronous:
+        case ScriptedChangeAction::PublishModel:
+        case ScriptedChangeAction::PublishModelSynchronous: {
             if (run.publishedRevisions >= run.revisions.size())
                 throw std::logic_error("scripted changes: no prebuilt model revision");
             auto& [artifact, product] = run.revisions[run.publishedRevisions++];
             // The result: the texture views this revision changed.
             const uint64_t edits = std::min<uint64_t>(event.count,
                 product->textureViews.size());
-            if (event.action == ScriptedChangeAction::ReviseModel)
+            if (event.action == ScriptedChangeAction::ReviseModel ||
+                event.action == ScriptedChangeAction::PublishModel)
                 (void)run.assets->stageSelfContainedModelRevision(artifact, product);
             else
                 (void)run.assets->replaceSelfContainedModelFromCookedProduct(

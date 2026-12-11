@@ -92,10 +92,41 @@ namespace Iridium {
         uint32_t vertexStride,
         std::span<const std::byte> vertexBytes,
         const GeometryArenaData& arena) {
-        if (arena.abiVersion != GeometryArenaAbiVersion || vertexStride == 0 ||
-            arena.primitives.empty() ||
+        if (vertexStride == 0 ||
             arena.vertexCount != vertexBytes.size_bytes() / vertexStride ||
             arena.vertexCount * vertexStride != vertexBytes.size_bytes()) {
+            throw std::invalid_argument(
+                "Geometry arena has an unsupported ABI or vertex layout");
+        }
+        GeometryArenaAllocation allocation =
+            reserveGeometryArena(vertexStride, arena);
+        VulkanGeometryPayload& buffers =
+            *geometryVault_.get(allocation.primitiveGeometry.front());
+        try {
+            uploads_->enqueueBufferUpload(buffers.vertexBuffer, vertexBytes,
+                ResourceState::VertexBuffer);
+            if (!arena.uint16Indices.empty()) {
+                uploads_->enqueueBufferUpload(buffers.arenaUInt16IndexBuffer,
+                    std::as_bytes(std::span(arena.uint16Indices)),
+                    ResourceState::IndexBuffer);
+            }
+            if (!arena.uint32Indices.empty()) {
+                uploads_->enqueueBufferUpload(buffers.arenaUInt32IndexBuffer,
+                    std::as_bytes(std::span(arena.uint32Indices)),
+                    ResourceState::IndexBuffer);
+            }
+        }
+        catch (...) {
+            destroyGeometryArenaNow(allocation);
+            throw;
+        }
+        return allocation;
+    }
+
+    GeometryArenaAllocation VulkanResourceRegistry::reserveGeometryArena(
+        uint32_t vertexStride, const GeometryArenaData& arena) {
+        if (arena.abiVersion != GeometryArenaAbiVersion || vertexStride == 0 ||
+            arena.primitives.empty() || arena.vertexCount == 0) {
             throw std::invalid_argument(
                 "Geometry arena has an unsupported ABI or vertex layout");
         }
@@ -118,7 +149,8 @@ namespace Iridium {
         GeometryArenaAllocation allocation;
         allocation.primitiveGeometry.reserve(arena.primitives.size());
         try {
-            vertexBuffer = allocator_->createBuffer(vertexBytes.size_bytes(),
+            vertexBuffer = allocator_->createBuffer(
+                geometryArenaStreamBytes(arena, vertexStride, GeometryArenaStream::Vertex),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
@@ -162,19 +194,6 @@ namespace Iridium {
                 allocation.primitiveGeometry.push_back(
                     geometryVault_.allocate(std::move(payload)));
             }
-
-            uploads_->enqueueBufferUpload(vertexBuffer, vertexBytes,
-                ResourceState::VertexBuffer);
-            if (!arena.uint16Indices.empty()) {
-                uploads_->enqueueBufferUpload(uint16Buffer,
-                    std::as_bytes(std::span(arena.uint16Indices)),
-                    ResourceState::IndexBuffer);
-            }
-            if (!arena.uint32Indices.empty()) {
-                uploads_->enqueueBufferUpload(uint32Buffer,
-                    std::as_bytes(std::span(arena.uint32Indices)),
-                    ResourceState::IndexBuffer);
-            }
         }
         catch (...) {
             for (GeometryHandle handle : allocation.primitiveGeometry)
@@ -185,6 +204,53 @@ namespace Iridium {
             throw;
         }
         return allocation;
+    }
+
+    void VulkanResourceRegistry::uploadGeometryArenaBytes(
+        std::span<const GeometryHandle> primitiveGeometry,
+        GeometryArenaStream stream, uint64_t byteOffset,
+        std::span<const std::byte> bytes) {
+        VulkanGeometryPayload* const buffers = primitiveGeometry.empty()
+            ? nullptr : geometryVault_.get(primitiveGeometry.front());
+        if (!buffers || !buffers->arenaAllocation || !buffers->ownsArenaBuffers) {
+            throw std::invalid_argument(
+                "Geometry arena upload requires the arena's live handles");
+        }
+        VulkanBufferResource* destination = nullptr;
+        ResourceState state = ResourceState::IndexBuffer;
+        switch (stream) {
+        case GeometryArenaStream::Vertex:
+            destination = &buffers->vertexBuffer;
+            state = ResourceState::VertexBuffer;
+            break;
+        case GeometryArenaStream::UInt16Index:
+            destination = &buffers->arenaUInt16IndexBuffer;
+            break;
+        case GeometryArenaStream::UInt32Index:
+            destination = &buffers->arenaUInt32IndexBuffer;
+            break;
+        }
+        if (destination == nullptr || !destination->isValid()) {
+            throw std::invalid_argument(
+                "Geometry arena upload names a stream the arena does not have");
+        }
+        uploads_->enqueueBufferRangeUpload(*destination,
+            static_cast<VkDeviceSize>(byteOffset), bytes, state);
+    }
+
+    void VulkanResourceRegistry::destroyGeometryArenaNow(
+        const GeometryArenaAllocation& allocation) noexcept {
+        VulkanGeometryPayload* const buffers = allocation.primitiveGeometry.empty()
+            ? nullptr : geometryVault_.get(allocation.primitiveGeometry.front());
+        if (buffers == nullptr) return;
+        VulkanBufferResource vertexBuffer = buffers->vertexBuffer;
+        VulkanBufferResource uint16Buffer = buffers->arenaUInt16IndexBuffer;
+        VulkanBufferResource uint32Buffer = buffers->arenaUInt32IndexBuffer;
+        for (GeometryHandle handle : allocation.primitiveGeometry)
+            geometryVault_.free(handle);
+        allocator_->destroy(uint32Buffer);
+        allocator_->destroy(uint16Buffer);
+        allocator_->destroy(vertexBuffer);
     }
 
     void VulkanResourceRegistry::freeGeometryArena(

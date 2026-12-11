@@ -477,6 +477,8 @@ namespace Iridium {
             stream.stagedTextures);
         cpuProfiler_.recordCounter("asset.revision_stage.geometries",
             stream.stagedGeometries);
+        cpuProfiler_.recordCounter("asset.revision_stage.geometry_parts",
+            stream.stagedGeometryParts);
         cpuProfiler_.recordCounter("asset.revision_stage.swapped",
             stream.revisionsSwapped);
         cpuProfiler_.recordCounter("asset.revision_stage.failed",
@@ -791,16 +793,15 @@ namespace Iridium {
                     result.cpuResidentBytes;
                 const uint64_t gpuBytes =
                     result.gpuResidentBytes;
-                // M7.9.3d: the bytes the publishing tick uploads. A resident
-                // model's new textures stage ahead of the swap; a first
-                // publication uploads its texture tails (or every texture).
+                // M7.9.3d/e: the largest single-frame upload. Geometry (in
+                // parts) and new textures stage ahead of the publishing
+                // tick, which uploads materials and a progressive first
+                // publication's texture tails.
                 const ModelUploadEstimate estimate = estimateModelUpload(
                     *result.product, assetManager_->progressiveTailMaxDimension());
-                const uint64_t atomicBytes =
-                    assetManager_->findCookedModel(assetGuid)
-                    ? estimate.geometryBytes
-                    : estimate.firstPublicationBytes(
-                        assetManager_->progressiveTexturePublication());
+                const uint64_t atomicBytes = estimate.stagedAtomicBytes(
+                    !assetManager_->findCookedModel(assetGuid),
+                    assetManager_->progressiveTexturePublication());
                 if (atomicBytes >
                     EditorModelPublicationLimitBytes) {
                     const std::string diagnostic =
@@ -1786,11 +1787,11 @@ namespace Iridium {
                     }
                     const auto [cpuBytes, gpuBytes] =
                         residentBytes(*model.data);
-                    // M7.9.3d: a replacement's new textures and (3d.2) its
-                    // geometry stage ahead of the swap. The cap and the
-                    // estimate stay at the geometry, its largest upload.
+                    // M7.9.3d/e: a replacement's new textures and its
+                    // geometry (in parts) stage ahead of the swap. The cap
+                    // and the estimate are its largest single-frame upload.
                     const uint64_t atomicBytes =
-                        estimateModelUpload(*model.data).geometryBytes;
+                        estimateModelUpload(*model.data).stagedAtomicBytes(false, false);
                     if (atomicBytes > EditorModelPublicationLimitBytes) {
                         throw std::runtime_error(
                             "Cooked model replacement exceeds the 1 GiB atomic model-publication safety cap.");

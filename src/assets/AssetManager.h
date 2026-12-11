@@ -53,6 +53,9 @@ namespace Iridium {
     struct TextureStreamingBudget {
         uint64_t bytes = 64ull << 20;
         double cpuMilliseconds = 1.0;
+        // M7.9.3e: a staged geometry arena uploads in parts of at most this
+        // many bytes, each part one upload under the budget.
+        uint64_t geometryPartBytes = 4ull << 20;
     };
 
     struct TextureStreamingTick {
@@ -65,27 +68,39 @@ namespace Iridium {
         uint32_t pendingTextures = 0;
         uint64_t pendingBytes = 0;
         // Staged revisions (M7.9.3d): stagedBytes counts their textures and
-        // geometry arenas (M7.9.3d.2).
+        // geometry arenas (M7.9.3d.2). stagedGeometries counts arenas whose
+        // last part went this tick; stagedGeometryParts every part (M7.9.3e).
         uint64_t stagedBytes = 0;
         uint32_t stagedTextures = 0;
         uint32_t stagedGeometries = 0;
+        uint32_t stagedGeometryParts = 0;
+        // Swapped in, or published for the first time (M7.9.3e).
         uint32_t revisionsSwapped = 0;
         uint32_t revisionsFailed = 0;
         uint32_t pendingRevisions = 0;
         double cpuMilliseconds = 0.0;
     };
 
-    // M7.9.3d: the bytes a model publication uploads, by part. Geometry and
-    // materials upload in the publishing tick; a first publication adds its
-    // texture tails there (progressive) or every texture (full load); a
-    // staged revision's new textures upload in earlier ticks.
+    // M7.9.3d/e: the bytes a model publication uploads, by part. A staged
+    // publication (stageSelfContainedModelRevision) uploads its geometry in
+    // parts and its new textures whole, each within the streaming budget,
+    // then publishes in one tick: materials, plus a first publication's
+    // texture tails when progressive. A synchronous load uploads everything
+    // at once.
     struct ModelUploadEstimate {
         uint64_t geometryBytes = 0;
+        uint64_t materialBytes = 0;
         uint64_t textureBytes = 0;
         uint64_t textureTailBytes = 0;
+        uint64_t largestTextureBytes = 0;
 
-        [[nodiscard]] uint64_t firstPublicationBytes(bool progressive) const noexcept {
-            return geometryBytes + (progressive ? textureTailBytes : textureBytes);
+        // The largest single-frame upload of a staged publication: its
+        // publishing tick or one whole texture.
+        [[nodiscard]] uint64_t stagedAtomicBytes(bool firstPublication,
+            bool progressive) const noexcept {
+            const uint64_t publication = materialBytes +
+                (firstPublication && progressive ? textureTailBytes : 0u);
+            return publication > largestTextureBytes ? publication : largestTextureBytes;
         }
     };
     [[nodiscard]] ModelUploadEstimate estimateModelUpload(
@@ -130,11 +145,15 @@ namespace Iridium {
         // after the last upload, the model swaps to the new revision in one
         // step (materials upload then). Textures the revisions share are
         // reused.
-        // - A model that is not resident loads now (a first publication).
+        // - A model that is not resident stages too (M7.9.3e): its geometry
+        //   converts and uploads, and (full load) its textures, then it is
+        //   published in one tick, with its texture tails when progressive.
+        //   findCookedModel finds it from then on.
         // - A revision equal to the resident one cancels any staging.
         // - A newer revision replaces a staging one of the same model.
-        // Returns the model, whose contents are the resident revision until
-        // the swap. Failures are reported by takeStagedRevisionFailures.
+        // Returns the resident model, whose contents are the resident
+        // revision until the swap, or null for a first publication. Failures
+        // are reported by takeStagedRevisionFailures.
         std::shared_ptr<ModelAsset> stageSelfContainedModelRevision(
             std::shared_ptr<const CookedArtifact> artifact,
             std::shared_ptr<const CookedModelProductData> product);
@@ -309,6 +328,11 @@ namespace Iridium {
             RuntimeModelCpuData data;
             RuntimeModelLodResidencyStats lodResidency;
             GeometryArenaAllocation arena;
+            // M7.9.3e: the arena is reserved, then uploaded in parts; the
+            // next part starts at uploadOffset of uploadStream.
+            GeometryArenaStream uploadStream = GeometryArenaStream::Vertex;
+            uint64_t uploadOffset = 0;
+            bool uploaded = false;
         };
         // The CPU geometry conversion (makeRuntimeModelCpuData) of a staged
         // revision, a Normal task on the engine task system (inline without
@@ -444,6 +468,10 @@ namespace Iridium {
             const RuntimeModelCpuData& geometry);
         // uploadArenaToGPU's two halves (M7.9.3d.2 stages the first).
         [[nodiscard]] GeometryArenaAllocation allocateModelArena(
+            const RuntimeModelCpuData& geometry);
+        // The arena without its bytes, which a staged revision uploads in
+        // parts (M7.9.3e).
+        [[nodiscard]] GeometryArenaAllocation reserveModelArena(
             const RuntimeModelCpuData& geometry);
         void assignModelArena(ModelAsset* asset, const RuntimeModelCpuData& geometry,
             GeometryArenaAllocation allocation);

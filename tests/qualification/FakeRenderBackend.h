@@ -35,6 +35,9 @@ namespace IridiumTest {
             UploadTextureLevels,
             AllocateGeometryArena,
             FreeGeometryArena,
+            // An arena reserved for uploads in parts also records
+            // AllocateGeometryArena; each part records this.
+            UploadGeometryArenaBytes,
         };
         Kind kind{};
         uint64_t value = 0;     // handle index, capture or validation id
@@ -50,6 +53,7 @@ namespace IridiumTest {
         RenderBackendRuntimeInfo runtimeInfo{};
         // Texture bytes received by allocations and level uploads.
         uint64_t textureBytes = 0;
+        uint64_t geometryBytes = 0;
 
         [[nodiscard]] size_t count(BackendCall::Kind kind) const {
             size_t total = 0;
@@ -130,7 +134,13 @@ namespace IridiumTest {
         void freeGeometry(GeometryHandle) override {}
         // One live handle per primitive range, so models load against it.
         GeometryArenaAllocation allocateGeometryArena(uint32_t,
-            std::span<const std::byte>, const GeometryArenaData& arena) override {
+            std::span<const std::byte> vertexBytes, const GeometryArenaData& arena) override {
+            geometryBytes += vertexBytes.size() + arena.uint16Indices.size() * 2u +
+                arena.uint32Indices.size() * 4u;
+            return reserveGeometryArena(0, arena);
+        }
+        GeometryArenaAllocation reserveGeometryArena(uint32_t,
+            const GeometryArenaData& arena) override {
             GeometryArenaAllocation allocation;
             for (size_t index = 0; index < arena.primitives.size(); ++index)
                 allocation.primitiveGeometry.push_back(
@@ -140,6 +150,12 @@ namespace IridiumTest {
         }
         void freeGeometryArena(std::span<const GeometryHandle> geometry) override {
             record(BackendCall::Kind::FreeGeometryArena, geometry.size());
+        }
+        void uploadGeometryArenaBytes(std::span<const GeometryHandle>,
+            GeometryArenaStream stream, uint64_t, std::span<const std::byte> bytes) override {
+            record(BackendCall::Kind::UploadGeometryArenaBytes, bytes.size(),
+                static_cast<uint32_t>(stream));
+            geometryBytes += bytes.size();
         }
 
         TextureHandle allocateTexture(const TextureDesc&,

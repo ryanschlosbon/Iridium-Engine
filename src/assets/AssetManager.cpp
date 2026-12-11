@@ -485,6 +485,20 @@ namespace Iridium {
         return allocation;
     }
 
+    GeometryArenaAllocation AssetManager::reserveModelArena(
+        const RuntimeModelCpuData& geometry) {
+        GeometryArenaAllocation allocation =
+            renderBackend->reserveGeometryArena(sizeof(Vertex), geometry.geometryArena);
+        if (!allocation.valid() || allocation.primitiveGeometry.size() !=
+                geometry.geometryArena.primitives.size()) {
+            if (!allocation.primitiveGeometry.empty())
+                renderBackend->freeGeometryArena(allocation.primitiveGeometry);
+            throw std::runtime_error(
+                "Backend returned an incomplete geometry arena reservation");
+        }
+        return allocation;
+    }
+
     void AssetManager::assignModelArena(ModelAsset* asset,
         const RuntimeModelCpuData& geometry, GeometryArenaAllocation allocation) {
         try {
@@ -1228,7 +1242,7 @@ namespace Iridium {
             cookedModelCache.find(artifact.assetGuid);
         if (found == cookedModelCache.end()) {
             return loadSelfContainedModelFromCookedProduct(
-                artifact, product);
+                artifact, product, true, prepared);
         }
         std::shared_ptr<ModelAsset> stable = found->second;
         if (stable->artifactCookKey == artifact.cookKey) {

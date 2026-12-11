@@ -599,6 +599,12 @@ namespace Iridium {
 
     void VulkanUploadContext::publish(VkCommandBuffer commands,
         VulkanBufferResource& destination, ResourceState finalState, bool release) {
+        publish(commands, destination, 0, VK_WHOLE_SIZE, finalState, release);
+    }
+
+    void VulkanUploadContext::publish(VkCommandBuffer commands,
+        VulkanBufferResource& destination, VkDeviceSize offset, VkDeviceSize size,
+        ResourceState finalState, bool release) {
         // After the copy: every later access on the graphics queue (no CPU
         // wait separates them any more) sees the data.
         VkBufferMemoryBarrier barrier{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
@@ -607,8 +613,8 @@ namespace Iridium {
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.buffer = destination.buffer;
-        barrier.offset = 0;
-        barrier.size = VK_WHOLE_SIZE;
+        barrier.offset = offset;
+        barrier.size = size;
         if (release) {
             barrier.srcQueueFamilyIndex = lanes_[TransferLane].family;
             barrier.dstQueueFamilyIndex = lanes_[GraphicsLane].family;
@@ -696,6 +702,52 @@ namespace Iridium {
         if (region.size != 0)
             vkCmdCopyBuffer(commands.native(), source.buffer, destination.buffer, 1, &region);
         publish(commands.native(), destination, finalState, release);
+        pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
+    }
+
+    void VulkanUploadContext::enqueueBufferRangeUpload(VulkanBufferResource& destination,
+        VkDeviceSize byteOffset, std::span<const std::byte> data, ResourceState finalState) {
+        requireInitialized(device_, graphicsQueue_, allocator_);
+        if (!destination.isValid()) {
+            throw std::invalid_argument("Buffer range upload destination is invalid.");
+        }
+        if (data.empty() || byteOffset > destination.size ||
+            data.size_bytes() > destination.size - byteOffset) {
+            throw std::out_of_range("Buffer range upload lies outside its destination.");
+        }
+        const VkDeviceSize size = static_cast<VkDeviceSize>(data.size_bytes());
+        if (mode_ == UploadQueueMode::LegacyBlocking) {
+            VkCommandBuffer commands = legacyCommands();
+            VulkanBufferResource staging{};
+            try {
+                staging = allocator_->createBuffer(data.size_bytes(),
+                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                    true, ProfileMemoryCategory::UploadStaging);
+                allocator_->write(staging, 0, data);
+                VulkanCommandList(commands).transition(staging, ResourceState::CopySource);
+                const VkBufferCopy region{ 0, byteOffset, size };
+                vkCmdCopyBuffer(commands, staging.buffer, destination.buffer, 1, &region);
+                publish(commands, destination, byteOffset, size, finalState, false);
+                stagingBuffers_.push_back(staging);
+                pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
+                staging = {};
+            } catch (...) {
+                allocator_->destroy(staging);
+                throw;
+            }
+            return;
+        }
+
+        // The range has never been written: no queue family owns it, so the
+        // transfer lane may take it while other ranges are in flight.
+        const StagingSpan source = stage(data, StagingAlignment);
+        const bool release = lanes_[TransferLane].active();
+        Lane& lane = lanes_[release ? TransferLane : GraphicsLane];
+        VkCommandBuffer commands = beginLane(lane);
+        const VkBufferCopy region{ source.offset, byteOffset, size };
+        vkCmdCopyBuffer(commands, source.buffer, destination.buffer, 1, &region);
+        publish(commands, destination, byteOffset, size, finalState, release);
         pendingBytes_ += static_cast<uint64_t>(data.size_bytes());
     }
 

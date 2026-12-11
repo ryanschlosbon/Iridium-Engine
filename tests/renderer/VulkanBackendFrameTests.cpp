@@ -11,6 +11,7 @@
 
 #include "renderer/color/AcesOutputLut.h"
 #include "renderer/rhi/EditorRenderBridge.h"
+#include "renderer/rhi/GeometryArena.h"
 #include "renderer/rhi/Mesh.h"
 #include "renderer/rhi/RenderBackendFactory.h"
 #include "renderer/vulkan_imgui/VulkanImGuiEditorBridge.h"
@@ -422,6 +423,98 @@ namespace {
         return true;
     }
 
+    // M7.9.3e: an arena reserved, then filled in parts across frames, each
+    // part released by the transfer lane and acquired for its range only.
+    bool testGeometryArenaInParts() {
+        HiddenWindow window;
+        ValidationCapture validation;
+        {
+            std::unique_ptr<IRenderBackend> backend =
+                createRenderBackend(RenderBackendCreateInfo{});
+            backend->init(window.get(), deviceConfig());
+            (void)installOutputLut(*backend);
+
+            const auto guid = [](uint8_t value) {
+                AssetGuid::Bytes bytes{};
+                bytes.fill(value);
+                return AssetGuid(bytes);
+            };
+            GeometryArenaData arena;
+            arena.vertexCount = 4096;
+            arena.uint16Indices = { 0, 1, 2, 2, 1, 3 };
+            arena.uint32Indices = { 0, 1, 2 };
+            arena.primitives = {
+                { { guid(1), guid(2) }, GeometryArenaIndexStream::UInt16, 0, 6, 0 },
+                { { guid(3), guid(4) }, GeometryArenaIndexStream::UInt32, 0, 3, 100 },
+            };
+            std::vector<Vertex> vertices(arena.vertexCount);
+            for (size_t index = 0; index < vertices.size(); ++index)
+                vertices[index].pos = glm::vec3(static_cast<float>(index), 0.0f, 0.0f);
+            const std::span<const std::byte> vertexBytes = std::as_bytes(std::span(vertices));
+            const std::span<const std::byte> u16 = std::as_bytes(std::span(arena.uint16Indices));
+            const std::span<const std::byte> u32 = std::as_bytes(std::span(arena.uint32Indices));
+            CHECK(geometryArenaStreamBytes(arena, sizeof(Vertex), GeometryArenaStream::Vertex) ==
+                vertexBytes.size());
+
+            const GeometryArenaAllocation parts = backend->reserveGeometryArena(sizeof(Vertex), arena);
+            CHECK(parts.valid() && parts.primitiveGeometry.size() == 2);
+            // Vertices in three parts over three frames, the index streams in
+            // the last.
+            const size_t third = vertexBytes.size() / 3;
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::Vertex, 0, vertexBytes.subspan(0, third));
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::Vertex, third, vertexBytes.subspan(third, third));
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::Vertex, 2 * third, vertexBytes.subspan(2 * third));
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::UInt16Index, 0, u16);
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::UInt32Index, 0, u32.subspan(0, 4));
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::UInt32Index, 4, u32.subspan(4));
+
+            // Out of range, or a stream the arena does not have, is rejected.
+            bool rejected = false;
+            try {
+                backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                    GeometryArenaStream::Vertex, vertexBytes.size() - 8, vertexBytes.subspan(0, 16));
+            } catch (const std::out_of_range&) { rejected = true; }
+            CHECK(rejected);
+            GeometryArenaData indices16 = arena;
+            indices16.uint32Indices.clear();
+            indices16.primitives.pop_back();
+            const GeometryArenaAllocation narrow = backend->reserveGeometryArena(sizeof(Vertex), indices16);
+            rejected = false;
+            try {
+                backend->uploadGeometryArenaBytes(narrow.primitiveGeometry,
+                    GeometryArenaStream::UInt32Index, 0, u32);
+            } catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            // Freed with parts still to upload.
+            backend->uploadGeometryArenaBytes(narrow.primitiveGeometry,
+                GeometryArenaStream::Vertex, 0, vertexBytes.subspan(0, third));
+            backend->freeGeometryArena(narrow.primitiveGeometry);
+
+            // A whole arena alongside, as allocateGeometryArena uploads it.
+            const GeometryArenaAllocation whole =
+                backend->allocateGeometryArena(sizeof(Vertex), vertexBytes, arena);
+            CHECK(whole.valid());
+            for (uint32_t frame = 0; frame < 4; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->freeGeometryArena(parts.primitiveGeometry);
+            backend->freeGeometryArena(whole.primitiveGeometry);
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->cleanup();
+        }
+        if (validation.messages() != 0u) std::cout << validation.text();
+        CHECK(validation.messages() == 0u);
+        return true;
+    }
+
     struct TestCase {
         const char* name;
         bool (*run)();
@@ -434,6 +527,7 @@ int main() {
         { "Headless frames without an editor bridge", testHeadlessFramesWithoutEditorBridge },
         { "Editor bridge frames", testEditorBridgeFrames },
         { "Progressive texture levels", testProgressiveTextureLevels },
+        { "Geometry arena in parts", testGeometryArenaInParts },
     };
     size_t failures = 0;
     for (const TestCase& test : tests) {
