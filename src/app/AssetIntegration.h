@@ -16,7 +16,9 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
@@ -184,6 +186,16 @@ namespace Iridium {
         uint64_t thumbnailUploadBytesTotal_ = 0;
 
         std::shared_ptr<ModelAsset> mainModel_;
+        // M7.9.3d: hot reloads whose revision is staging; each finishes at
+        // its swap, its failure, or when a newer revision supersedes it.
+        struct StagedReloadActivity {
+            AssetGuid assetGuid;
+            std::string cookKey;
+            std::shared_ptr<AssetActivityScope> activity;
+        };
+        std::vector<StagedReloadActivity> stagedReloadActivities_;
+        void finishStagedReloadActivities(
+            std::span<const StagedRevisionFailure> failures);
         std::filesystem::path activeCookedModelArtifact_;
         std::filesystem::path activeCookedEnvironmentArtifact_;
         AssetGuid activeEnvironmentAssetGuid_;

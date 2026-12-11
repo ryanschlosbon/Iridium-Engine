@@ -343,6 +343,30 @@ namespace Iridium {
         return startupModelGuid;
     }
 
+    void AssetIntegration::finishStagedReloadActivities(
+        std::span<const StagedRevisionFailure> failures) {
+        std::erase_if(stagedReloadActivities_, [&](StagedReloadActivity& entry) {
+            const auto failure = std::ranges::find_if(failures,
+                [&](const StagedRevisionFailure& candidate) {
+                    return candidate.assetGuid == entry.assetGuid &&
+                        candidate.cookKey == entry.cookKey;
+                });
+            if (failure != failures.end()) {
+                entry.activity->fail(failure->diagnostic);
+                return true;
+            }
+            if (assetManager_->isRevisionStaged(entry.assetGuid, entry.cookKey))
+                return false;
+            const std::shared_ptr<ModelAsset> model =
+                assetManager_->findCookedModel(entry.assetGuid);
+            if (model && model->artifactCookKey == entry.cookKey)
+                entry.activity->succeed();
+            else
+                entry.activity->cancel("Superseded by a newer revision.");
+            return true;
+        });
+    }
+
     void AssetIntegration::tickRuntime() {
         CpuScope assetScope(
             cpuProfiler_,
@@ -431,21 +455,28 @@ namespace Iridium {
         // M7.9.3c/d: after this tick's publications, so a model published
         // now starts streaming, or a revision staging, in the same frame.
         if (assetManager_->pendingTextureStreams() == 0 &&
-            assetManager_->pendingStagedRevisions() == 0) return;
+            assetManager_->pendingStagedRevisions() == 0) {
+            finishStagedReloadActivities({});
+            return;
+        }
         CpuScope streamScope(cpuProfiler_, "cpu.asset_runtime.texture_stream");
         const TextureStreamingTick stream =
             assetManager_->streamTextures(textureStreamBudget_);
-        for (StagedRevisionFailure& failure :
-            assetManager_->takeStagedRevisionFailures()) {
+        const std::vector<StagedRevisionFailure> failures =
+            assetManager_->takeStagedRevisionFailures();
+        for (const StagedRevisionFailure& failure : failures) {
             const std::string diagnostic = "Staged model revision " +
                 failure.cookKey.substr(0, 12) + " failed: " + failure.diagnostic;
             engineLog_.error("Asset Runtime", diagnostic);
             assetRuntimeService_->reportFailure(failure.assetGuid, diagnostic);
         }
+        finishStagedReloadActivities(failures);
         cpuProfiler_.recordCounter("asset.revision_stage.bytes",
             stream.stagedBytes);
         cpuProfiler_.recordCounter("asset.revision_stage.textures",
             stream.stagedTextures);
+        cpuProfiler_.recordCounter("asset.revision_stage.geometries",
+            stream.stagedGeometries);
         cpuProfiler_.recordCounter("asset.revision_stage.swapped",
             stream.revisionsSwapped);
         cpuProfiler_.recordCounter("asset.revision_stage.failed",
@@ -1755,8 +1786,9 @@ namespace Iridium {
                     }
                     const auto [cpuBytes, gpuBytes] =
                         residentBytes(*model.data);
-                    // M7.9.3d: a replacement's new textures stage ahead of
-                    // the swap; the swap uploads geometry and materials.
+                    // M7.9.3d: a replacement's new textures and (3d.2) its
+                    // geometry stage ahead of the swap. The cap and the
+                    // estimate stay at the geometry, its largest upload.
                     const uint64_t atomicBytes =
                         estimateModelUpload(*model.data).geometryBytes;
                     if (atomicBytes > EditorModelPublicationLimitBytes) {
@@ -1789,6 +1821,8 @@ namespace Iridium {
                                 gpuBytes,
                                 reloadActivity]() mutable {
                                 try {
+                                    const AssetGuid assetGuid = artifact.assetGuid;
+                                    const std::string cookKey = artifact.cookKey;
                                     mainModel_ =
                                         assetManager_->
                                             stageSelfContainedModelRevision(
@@ -1796,7 +1830,17 @@ namespace Iridium {
                                                     std::move(artifact)),
                                                 std::make_shared<const CookedModelProductData>(
                                                     std::move(product)));
-                                    if (reloadActivity) reloadActivity->succeed();
+                                    // A staging revision finishes the
+                                    // activity at its swap.
+                                    if (reloadActivity &&
+                                        assetManager_->isRevisionStaged(assetGuid, cookKey)) {
+                                        reloadActivity->stage("publish",
+                                            "Uploading the revision");
+                                        stagedReloadActivities_.push_back({
+                                            assetGuid, cookKey, std::move(reloadActivity) });
+                                    } else if (reloadActivity) {
+                                        reloadActivity->succeed();
+                                    }
                                     return RuntimeAssetPublishOutcome{
                                         .succeeded = true,
                                         .cpuResidentBytes =

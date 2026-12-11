@@ -238,7 +238,8 @@ namespace {
     }
 
     // M7.9.3d: a resident model shows its previous revision until every new
-    // texture of the next one is resident, then swaps in a later tick.
+    // texture of the next one is resident and (M7.9.3d.2) its geometry is
+    // converted and uploaded, then swaps in a later tick.
     bool testStagedRevisionsSwapAfterTheirTextures() {
         std::optional<CookedFixture> fixture = cookFixture(64);
         CHECK(fixture);
@@ -247,6 +248,8 @@ namespace {
         FakeRenderBackend backend;
         const auto allocations = [&] { return backend.count(BackendCall::Kind::AllocateTexture); };
         const auto frees = [&] { return backend.count(BackendCall::Kind::FreeTexture); };
+        const auto arenas = [&] { return backend.count(BackendCall::Kind::AllocateGeometryArena); };
+        const auto freedArenas = [&] { return backend.count(BackendCall::Kind::FreeGeometryArena); };
         constexpr size_t kFallbacks = 3;
         constexpr TextureStreamingBudget kUnlimited{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
         {
@@ -257,24 +260,32 @@ namespace {
             const std::string residentKey = model->artifactCookKey;
 
             // Every view changed: nothing uploads when staged; one tick
-            // uploads them with the old revision still resident; the next
-            // tick swaps.
+            // uploads them and the geometry with the old revision still
+            // resident; the next tick swaps, uploading only materials and
+            // fallbacks.
             {
                 const auto [artifact, product] = revision(*fixture, 'c', views, 0x5au);
                 const size_t before = allocations();
+                const size_t arenasBefore = arenas();
                 CHECK(manager.stageSelfContainedModelRevision(artifact, product) == model);
                 CHECK(manager.pendingStagedRevisions() == 1);
                 CHECK(allocations() == before);
+                CHECK(arenas() == arenasBefore);
                 const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
                 CHECK(upload.stagedTextures == views);
+                CHECK(upload.stagedGeometries == 1);
+                CHECK(arenas() == arenasBefore + 1);
                 CHECK(upload.revisionsSwapped == 0);
                 CHECK(upload.pendingRevisions == 1);
                 CHECK(model->artifactCookKey == residentKey);
                 CHECK(allocations() == before + views);
                 const size_t freesBefore = frees();
+                const size_t freedArenasBefore = freedArenas();
                 const TextureStreamingTick swap = manager.streamTextures(kUnlimited);
                 CHECK(swap.revisionsSwapped == 1);
-                CHECK(swap.stagedTextures == 0);
+                CHECK(swap.stagedTextures == 0 && swap.stagedGeometries == 0);
+                CHECK(arenas() == arenasBefore + 1);
+                CHECK(freedArenas() == freedArenasBefore + 1);
                 CHECK(swap.pendingRevisions == 0);
                 CHECK(model->artifactCookKey == artifact->cookKey);
                 // The swap allocates only the per-model fallbacks; the old
@@ -283,7 +294,8 @@ namespace {
                 CHECK(frees() == freesBefore + kFallbacks + views);
             }
 
-            // One budget: staged textures go before progressive levels.
+            // One budget: staged textures, then the staged geometry, go
+            // before progressive levels.
             {
                 FakeRenderBackend streaming;
                 AssetManager progressive(&streaming);
@@ -297,26 +309,30 @@ namespace {
                 CHECK(staged.stagedTextures == 1 && staged.levelsUploaded == 0);
                 const TextureStreamingTick second = progressive.streamTextures({ .bytes = 1 });
                 if (views == 1) {
+                    CHECK(second.stagedGeometries == 1 && second.levelsUploaded == 0);
                     // The swap releases the old view and its stream.
-                    CHECK(second.revisionsSwapped == 1);
+                    const TextureStreamingTick third = progressive.streamTextures({ .bytes = 1 });
+                    CHECK(third.revisionsSwapped == 1);
                     CHECK(streamed->artifactCookKey == artifact->cookKey);
                     CHECK(progressive.pendingTextureStreams() == 0);
-                    CHECK(second.levelsUploaded == 0);
+                    CHECK(third.levelsUploaded == 0);
                 } else {
                     CHECK(second.stagedTextures == 1 && second.levelsUploaded == 0);
                 }
             }
 
             // A newer revision supersedes a staging one, whose uploaded
-            // textures are freed.
+            // textures and geometry are freed.
             {
                 const auto [older, olderProduct] = revision(*fixture, 'e', 1, 0x11u);
                 const auto [newer, newerProduct] = revision(*fixture, 'f', 1, 0x22u);
                 (void)manager.stageSelfContainedModelRevision(older, olderProduct);
                 CHECK(manager.streamTextures(kUnlimited).stagedTextures == 1);
                 const size_t freesBefore = frees();
+                const size_t freedArenasBefore = freedArenas();
                 (void)manager.stageSelfContainedModelRevision(newer, newerProduct);
                 CHECK(frees() == freesBefore + 1);
+                CHECK(freedArenas() == freedArenasBefore + 1);
                 CHECK(manager.pendingStagedRevisions() == 1);
                 CHECK(manager.streamTextures(kUnlimited).stagedTextures == 1);
                 CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
@@ -339,7 +355,7 @@ namespace {
                 CHECK(model->artifactCookKey == resident);
             }
 
-            // A revision with no new textures swaps at once.
+            // A revision with no new textures stages only its geometry.
             {
                 const std::string resident = model->artifactCookKey;
                 const auto [current, currentProduct] = revision(*fixture, 'f', 1, 0x22u);
@@ -348,7 +364,11 @@ namespace {
                 rekeyed->cookKey = std::string(64, 'h');
                 const size_t before = allocations();
                 (void)manager.stageSelfContainedModelRevision(rekeyed, currentProduct);
-                CHECK(manager.pendingStagedRevisions() == 0);
+                CHECK(manager.pendingStagedRevisions() == 1);
+                const TextureStreamingTick geometry = manager.streamTextures(kUnlimited);
+                CHECK(geometry.stagedTextures == 0 && geometry.stagedGeometries == 1);
+                CHECK(model->artifactCookKey == resident);
+                CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
                 CHECK(model->artifactCookKey == rekeyed->cookKey);
                 CHECK(allocations() == before + kFallbacks);
             }
@@ -360,6 +380,7 @@ namespace {
             CHECK(manager.takeStagedRevisionFailures().empty());
         }
         CHECK(allocations() == frees());
+        CHECK(arenas() == freedArenas());
         return true;
     }
 

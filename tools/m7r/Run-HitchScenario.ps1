@@ -5,7 +5,9 @@
 # Routes: H-stress (F3-stress + assets/benchmarks/m7r/hitch-stress.v1.json),
 # H-probe (F6-probecap + hitch-probe.v1.json) and, from M7R R4d, H-upload (F1-all +
 # hitch-upload.v1.json: mid-run texture uploads; needs an executable with the
-# add_textures action, so select routes with -Only for older baselines). Warmup and
+# add_textures action, so select routes with -Only for older baselines) and, from
+# M7.9.3d, H-revise (F1-all + hitch-revise.v1.json: model revisions, synchronous
+# against staged, in one run). Warmup and
 # measured frame counts come from each scenario's "runner" block.
 #
 #   Baseline only (three runs of one build):
@@ -57,6 +59,7 @@ $M7RHitchRoutes = @(
     @{ Key = 'H-stress'; Fixture = 'F3-stress';   Scenario = 'assets/benchmarks/m7r/hitch-stress.v1.json' }
     @{ Key = 'H-probe';  Fixture = 'F6-probecap'; Scenario = 'assets/benchmarks/m7r/hitch-probe.v1.json' }
     @{ Key = 'H-upload'; Fixture = 'F1-all';      Scenario = 'assets/benchmarks/m7r/hitch-upload.v1.json' }
+    @{ Key = 'H-revise'; Fixture = 'F1-all';      Scenario = 'assets/benchmarks/m7r/hitch-revise.v1.json' }
 )
 
 $outDir = Join-Path $OutRoot $Label

@@ -29,7 +29,7 @@ namespace Iridium {
             } payload;
         };
 
-        constexpr std::array<ActionInfo, 12> kActions{ {
+        constexpr std::array<ActionInfo, 14> kActions{ {
             { ScriptedChangeAction::AddInstances, "add_instances",
                 ActionInfo::Payload::Count },
             { ScriptedChangeAction::RemoveInstances, "remove_instances",
@@ -54,6 +54,10 @@ namespace Iridium {
                 "publish_constant_environment", ActionInfo::Payload::Color },
             { ScriptedChangeAction::AddTextures, "add_textures",
                 ActionInfo::Payload::CountResolution },
+            { ScriptedChangeAction::ReviseModel, "revise_model",
+                ActionInfo::Payload::Count },
+            { ScriptedChangeAction::ReviseModelSynchronous,
+                "revise_model_synchronous", ActionInfo::Payload::Count },
         } };
 
         // Bounds keep a malformed scenario from asking for absurd work.

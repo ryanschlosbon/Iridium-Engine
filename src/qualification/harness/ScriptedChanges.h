@@ -75,6 +75,13 @@ namespace Iridium {
         // full mip chain, uploaded mid-run (the upload queue path); never
         // sampled, released at shutdown. Pixel data is built at startup.
         AddTextures,
+        // M7.9.3d: a new revision of the startup model whose first `count`
+        // texture views have new content (each event its own), published
+        // staged (the editor path: new textures upload within the streaming
+        // budget, then one swap) or synchronously (every new texture and the
+        // swap in the event's frame). Revisions are built at startup.
+        ReviseModel,
+        ReviseModelSynchronous,
     };
 
     [[nodiscard]] std::string_view scriptedChangeActionName(

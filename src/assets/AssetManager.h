@@ -2,11 +2,13 @@
 
 #include <unordered_map>
 #include <string>
+#include <string_view>
 #include <memory>
 #include <functional>
 #include <cstdint>
 #include <cstddef>
 #include <filesystem>
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <span>
@@ -62,9 +64,11 @@ namespace Iridium {
         uint32_t failed = 0;
         uint32_t pendingTextures = 0;
         uint64_t pendingBytes = 0;
-        // Staged revisions (M7.9.3d).
+        // Staged revisions (M7.9.3d): stagedBytes counts their textures and
+        // geometry arenas (M7.9.3d.2).
         uint64_t stagedBytes = 0;
         uint32_t stagedTextures = 0;
+        uint32_t stagedGeometries = 0;
         uint32_t revisionsSwapped = 0;
         uint32_t revisionsFailed = 0;
         uint32_t pendingRevisions = 0;
@@ -121,12 +125,13 @@ namespace Iridium {
         }
         // M7.9.3d staged revisions. A new revision of a resident model keeps
         // the resident revision on screen while its new textures upload in
-        // full, within streamTextures' budget; the tick after the last one,
-        // the model swaps to the new revision in one step (geometry and
-        // materials upload then). Textures the revisions share are reused.
+        // full, within streamTextures' budget, and (M7.9.3d.2) its geometry
+        // converts on a worker, then uploads in a tick of its own; the tick
+        // after the last upload, the model swaps to the new revision in one
+        // step (materials upload then). Textures the revisions share are
+        // reused.
         // - A model that is not resident loads now (a first publication).
         // - A revision equal to the resident one cancels any staging.
-        // - A revision with no new textures swaps now.
         // - A newer revision replaces a staging one of the same model.
         // Returns the model, whose contents are the resident revision until
         // the swap. Failures are reported by takeStagedRevisionFailures.
@@ -135,6 +140,12 @@ namespace Iridium {
             std::shared_ptr<const CookedModelProductData> product);
         [[nodiscard]] size_t pendingStagedRevisions() const noexcept {
             return stagedRevisions_.size();
+        }
+        [[nodiscard]] bool isRevisionStaged(AssetGuid assetGuid,
+            std::string_view cookKey) const noexcept {
+            return std::ranges::any_of(stagedRevisions_, [&](const StagedRevision& staged) {
+                return staged.assetGuid == assetGuid && staged.artifact->cookKey == cookKey;
+            });
         }
         [[nodiscard]] std::vector<StagedRevisionFailure> takeStagedRevisionFailures() {
             return std::exchange(stagedRevisionFailures_, {});
@@ -155,6 +166,7 @@ namespace Iridium {
         // compiles them inline.
         void setTaskSystem(Tasks::TaskSystem* tasks) {
             previewCompiler_.setTaskSystem(tasks);
+            tasks_ = tasks;
         }
 
         // M7.9.1c: `children` resolves the texture children of a schema 8
@@ -290,24 +302,85 @@ namespace Iridium {
         std::vector<TextureStream> textureStreams_;
         bool progressiveTextures_ = false;
         uint32_t progressiveTailMaxDimension_ = 128;
-        // M7.9.3d: a revision waiting for its new textures. `references` are
-        // the shared textures it holds (reused and uploaded); `pending` are
-        // the (texture view, sampler) pairs still to upload, in order.
+        // M7.9.3d.2: a staged revision's geometry, converted on a worker
+        // (with the LOD residency floor applied) and uploaded to its own
+        // arena before the swap.
+        struct PreparedModelGeometry {
+            RuntimeModelCpuData data;
+            RuntimeModelLodResidencyStats lodResidency;
+            GeometryArenaAllocation arena;
+        };
+        // The CPU geometry conversion (makeRuntimeModelCpuData) of a staged
+        // revision, a Normal task on the engine task system (inline without
+        // one).
+        class StagedGeometryJob final : public Tasks::TaskSet {
+        public:
+            StagedGeometryJob(std::shared_ptr<const CookedModelProductData> product,
+                TransparencyExecutionMode mode) noexcept
+                : TaskSet(Tasks::TaskPriority::Normal, 1, 1,
+                    "asset.staged_revision.geometry"),
+                  product_(std::move(product)), mode_(mode) {}
+            void runInline() { run(); }
+            RuntimeModelCpuResult result;
+            std::string diagnostic;
+
+        private:
+            void execute(Tasks::TaskRange, uint32_t) override { run(); }
+            void run() noexcept;
+            std::shared_ptr<const CookedModelProductData> product_;
+            TransparencyExecutionMode mode_;
+        };
+        // M7.9.3d: a revision waiting for its new textures and geometry.
+        // `references` are the shared textures it holds (reused and
+        // uploaded); `pending` are the (texture view, sampler) pairs still to
+        // upload, in order; `geometry` is set once the job's result is
+        // uploaded.
         struct StagedRevision {
             AssetGuid assetGuid;
             std::shared_ptr<const CookedArtifact> artifact;
             std::shared_ptr<const CookedModelProductData> product;
             std::vector<std::pair<uint32_t, SamplerDesc>> pending;
             std::vector<TextureHandle> references;
+            std::unique_ptr<StagedGeometryJob> geometryJob;
+            std::optional<PreparedModelGeometry> geometry;
             bool ready = false;
         };
+        // Drops the last references to a swapped revision's cooked data
+        // (hundreds of MiB for a dense model) on a worker, off the frame.
+        class CookedDataReleaseJob final : public Tasks::TaskSet {
+        public:
+            CookedDataReleaseJob(std::shared_ptr<const CookedArtifact> artifact,
+                std::shared_ptr<const CookedModelProductData> product) noexcept
+                : TaskSet(Tasks::TaskPriority::Background, 1, 1,
+                    "asset.staged_revision.release"),
+                  artifact_(std::move(artifact)), product_(std::move(product)) {}
+
+        private:
+            void execute(Tasks::TaskRange, uint32_t) override {
+                product_.reset();
+                artifact_.reset();
+            }
+            std::shared_ptr<const CookedArtifact> artifact_;
+            std::shared_ptr<const CookedModelProductData> product_;
+        };
+        Tasks::TaskSystem* tasks_ = nullptr;
+        // Geometry jobs of cancelled revisions and release jobs, kept until
+        // they finish running.
+        std::vector<std::unique_ptr<Tasks::TaskSet>> backgroundJobs_;
+        // Releases a swapped revision's cooked data on a worker (inline
+        // without a task system).
+        void releaseCookedData(StagedRevision& staged) noexcept;
+        // Releases a staged revision's textures and arena and retires its job.
+        void discardStagedRevision(StagedRevision& staged) noexcept;
         std::vector<StagedRevision> stagedRevisions_;
         std::vector<StagedRevisionFailure> stagedRevisionFailures_;
         void cancelStagedRevision(AssetGuid assetGuid);
         // The swap of replaceSelfContainedModelFromCookedProduct, without
-        // cancelling a staged revision.
+        // cancelling a staged revision; `prepared` (consumed) replaces the
+        // geometry conversion and upload.
         std::shared_ptr<ModelAsset> replaceResidentModel(
-            const CookedArtifact& artifact, const CookedModelProductData& product);
+            const CookedArtifact& artifact, const CookedModelProductData& product,
+            PreparedModelGeometry* prepared = nullptr);
         // Releases a model's textures: shared ones lose a reference, others
         // (its fallbacks) are freed.
         void releaseModelTextures(std::span<const TextureHandle> textures);
@@ -351,13 +424,15 @@ namespace Iridium {
                 std::span<const RuntimeTextureViewBinding>
                     textureViews,
                 const RuntimeMaterialFallbacks& fallbacks,
-                bool notifyLoaded);
+                bool notifyLoaded,
+                PreparedModelGeometry* prepared = nullptr);
         // progressive: a first publication may stream its textures.
         std::shared_ptr<ModelAsset>
             loadSelfContainedModelFromCookedProduct(
                 const CookedArtifact& artifact,
                 const CookedModelProductData& product,
-                bool progressive = true);
+                bool progressive = true,
+                PreparedModelGeometry* prepared = nullptr);
 
         // All texture creation functions now return the RHI tickets
         TextureHandle createDefaultTexture();
@@ -367,6 +442,11 @@ namespace Iridium {
         void uploadToGPU(ModelAsset* asset, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
         void uploadArenaToGPU(ModelAsset* asset,
             const RuntimeModelCpuData& geometry);
+        // uploadArenaToGPU's two halves (M7.9.3d.2 stages the first).
+        [[nodiscard]] GeometryArenaAllocation allocateModelArena(
+            const RuntimeModelCpuData& geometry);
+        void assignModelArena(ModelAsset* asset, const RuntimeModelCpuData& geometry,
+            GeometryArenaAllocation allocation);
     };
 
 } // namespace Iridium

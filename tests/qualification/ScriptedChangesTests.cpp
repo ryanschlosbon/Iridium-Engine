@@ -72,15 +72,17 @@ namespace {
             R"({"frame":8,"action":"add_capture_probe"},)"
             R"({"frame":9,"action":"set_capture_probe_resolution","resolution":512},)"
             R"({"frame":10,"action":"publish_constant_environment","color":[0.5,0,2]},)"
-            R"({"frame":11,"action":"add_textures","count":8,"resolution":1024}]})");
+            R"({"frame":11,"action":"add_textures","count":8,"resolution":1024},)"
+            R"({"frame":12,"action":"revise_model","count":3},)"
+            R"({"frame":13,"action":"revise_model_synchronous","count":1}]})");
         CHECK(parsed.id == "all");
-        CHECK(parsed.events.size() == 12u);
+        CHECK(parsed.events.size() == 14u);
         const Action expected[] = { Action::AddInstances, Action::RemoveInstances,
             Action::AddLights, Action::RemoveLights, Action::AddMaterials,
             Action::AddEnvironmentProbes, Action::RemoveEnvironmentProbes,
             Action::RemoveCaptureProbe, Action::AddCaptureProbe,
             Action::SetCaptureProbeResolution, Action::PublishConstantEnvironment,
-            Action::AddTextures };
+            Action::AddTextures, Action::ReviseModel, Action::ReviseModelSynchronous };
         for (size_t index = 0; index < parsed.events.size(); ++index) {
             CHECK(parsed.events[index].action == expected[index]);
             // Names round-trip.
@@ -98,6 +100,8 @@ namespace {
         CHECK(parsed.events[10].color[1] == 0.0f);
         CHECK(parsed.events[10].color[2] == 2.0f);
         CHECK(parsed.events[11].count == 8u);
+        CHECK(parsed.events[12].count == 3u);
+        CHECK(parsed.events[13].count == 1u);
         CHECK(parsed.events[11].resolution == 1024u);
         // add_textures needs both keys, within bounds.
         CHECK(rejected(scenario(R"({"frame":0,"action":"add_textures","count":2})"),

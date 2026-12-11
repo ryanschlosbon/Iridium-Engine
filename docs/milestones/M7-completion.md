@@ -2987,13 +2987,90 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
           frame 3 and matched `a6107ea6`.
         - Identity routes therefore lift the time budget; the default
           budget's drain time depends on machine load.
-    - **Remaining in 3d:**
-      - an edit-case harness action and measurement (upload bytes and frame
-        cost of a revision, staged against synchronous);
-      - M9 contract 3 (a swap keeps `previousWorld`);
-      - TF-teleport and TF-disocclude unchanged.
-      - The hot reload's activity reports success when the revision is
-        staged, not at the swap.
+  - **3d.2 result (2026-12-11), staged geometry and the edit-case
+    measurement:**
+    - **Harness:** scripted actions `revise_model` (staged) and
+      `revise_model_synchronous` (`replaceSelfContainedModelFromCookedProduct`).
+      - Revisions are built at prepare from the startup artifact. Event k gets
+        a cook key derived from the base key and k, and new content in its
+        first `count` texture views (first payload byte XORed, view key
+        recomputed).
+      - New hitch route H-revise (F1-all, `hitch-revise.v1.json`): one view
+        and every view (76), synchronous then staged, 1,000 frames apart.
+    - **First measurement** (3d.1 code, indicative): a staged revision moved
+      the cost to its swap tick, 18.6 ms of `cpu.asset_runtime.texture_stream`
+      for a one-view revision. Split with temporary timers:
+      - geometry conversion (`makeRuntimeModelCpuData`) 9 to 10 ms;
+      - geometry arena upload 2.8 ms (22.2 MB);
+      - freeing the revision's cooked artifact and product, whose last
+        references the swap held, 4.7 ms;
+      - materials, fallbacks and the rest of the swap 1.7 ms.
+    - **Changes:**
+      - The geometry converts on a worker: `StagedGeometryJob`, a Normal task
+        submitted when the revision is staged (inline without a task
+        system).
+      - After the textures, a tick applies the LOD residency floor and
+        uploads the arena (`allocateModelArena`, split from
+        `uploadArenaToGPU`) under the same budget (vertex plus arena index
+        bytes; the first upload of a tick always goes).
+      - The swap passes the prepared geometry through
+        `replaceResidentModel` and `loadCompleteModelFromCookedProduct`
+        (`PreparedModelGeometry`), which skip conversion and upload and take
+        the arena.
+      - A swapped or cancelled revision's artifact and product are released
+        by a Background task (`CookedDataReleaseJob`).
+      - A revision with no new textures now stages its geometry too, instead
+        of swapping at once.
+      - Discarding a revision frees its arena. Jobs still running are kept
+        until done; the destructor waits for them.
+      - `asset.revision_stage.geometries` counts geometry uploads.
+      - Hot reload: the activity finishes at the swap (success), at a staging
+        failure (failed), or when a newer revision supersedes it
+        (cancelled), not when the revision is staged. Untested by an
+        automated test: AssetIntegration has none. It needs an editor check.
+    - **Edit-case measurement** (Release, native 4K, one process, indicative;
+      median frame 2.99 ms):
+
+      | event | event apply ms | worst frame ms (event + 3) |
+      |---|---|---|
+      | synchronous, one view | 17.46 | 23.08 |
+      | staged, one view | 0.12 | 6.85 |
+      | synchronous, 76 views | 18.94 | 23.69 |
+      | staged, 76 views | 0.11 | 6.74 |
+
+      - No other hitch within 80 frames of a staged event.
+      - Bytes of a 76-view revision: 42.9 MB in the event frame when
+        synchronous (`upload.bytes`, 29.0 ms frame). Staged, over four ticks:
+        - textures 6.0 MB (1.0 ms) and 9.0 MB (1.7 ms), each starting under
+          the 1 ms budget;
+        - textures 5.6 MB plus the 22.2 MB arena (3.5 ms, 7.6 ms frame);
+        - the swap (1.6 ms, 4.7 ms frame).
+      - The arena is the largest single step, uploaded whole. That is the
+        3e question.
+    - **M9 contract 3:** GpuSceneTests "publisher keeps history across model
+      revisions":
+      - A moving instance whose model swaps revisions (new cook key, geometry
+        and material handles, revisions) keeps its instance handle, its
+        previous transform (last frame's), and a clear history-reset bit.
+      - A swap while still keeps the history too.
+    - **Tests:** `AssetManagerTextureSharingTests` revised for the geometry
+      tick:
+      - a revision's arena is allocated in its upload tick and the old one
+        freed at the swap;
+      - with a 1-byte budget: textures, then geometry, then the swap;
+      - a superseded revision frees its arena;
+      - every arena is freed at teardown.
+      - `FakeRenderBackend` records arena allocations and frees.
+      - `ScriptedChangesTests` parse the two new actions.
+      - Debug and Release 127/127.
+    - **Identity:**
+      - `m7c-793d2` (`--progressive-publication`): 12 of 12 byte-identical
+        against `m7c-792f-off`.
+      - `m7c-793d2-owner` (time budget lifted): the five owner hashes are
+        unchanged.
+      - TF-teleport (measured 180, 188, 196) and TF-disocclude (79, 109)
+        final-sdr: byte-identical with progressive publication off and on;
+        both drained at frame 0.
 
 ## Completion report
 

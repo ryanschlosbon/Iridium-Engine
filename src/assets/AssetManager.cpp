@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -262,10 +263,16 @@ namespace Iridium {
 
     AssetManager::~AssetManager() {
         processMaterialPreviews({});
-        // M7.9.3d: staged revisions hold shared-texture references of their
-        // own; textures only they hold are freed here.
-        for (StagedRevision& staged : std::exchange(stagedRevisions_, {}))
-            releaseModelTextures(staged.references);
+        // M7.9.3d: staged revisions hold shared-texture references and
+        // arenas of their own; their geometry jobs finish first.
+        for (StagedRevision& staged : stagedRevisions_)
+            discardStagedRevision(staged);
+        stagedRevisions_.clear();
+        for (const std::unique_ptr<Tasks::TaskSet>& job : backgroundJobs_) {
+            if (tasks_ != nullptr) tasks_->wait(*job);
+            else while (!job->isComplete()) std::this_thread::yield();
+        }
+        backgroundJobs_.clear();
         std::set<MaterialHandle> freedMaterials;
         std::set<TextureHandle> freedTextures;
         std::set<GeometryHandle> freedGeometry;
@@ -458,6 +465,11 @@ namespace Iridium {
 
     void AssetManager::uploadArenaToGPU(ModelAsset* asset,
         const RuntimeModelCpuData& geometry) {
+        assignModelArena(asset, geometry, allocateModelArena(geometry));
+    }
+
+    GeometryArenaAllocation AssetManager::allocateModelArena(
+        const RuntimeModelCpuData& geometry) {
         GeometryArenaAllocation allocation =
             renderBackend->allocateGeometryArena(sizeof(Vertex),
                 std::as_bytes(std::span(geometry.vertices)),
@@ -470,6 +482,11 @@ namespace Iridium {
             throw std::runtime_error(
                 "Backend returned an incomplete geometry arena allocation");
         }
+        return allocation;
+    }
+
+    void AssetManager::assignModelArena(ModelAsset* asset,
+        const RuntimeModelCpuData& geometry, GeometryArenaAllocation allocation) {
         try {
             const auto assignRange = [&](SubMesh& primitive) {
                 const GeometryArenaPrimitiveIdentity identity{
@@ -800,17 +817,28 @@ namespace Iridium {
             std::span<const RuntimeTextureViewBinding>
                 textureViews,
             const RuntimeMaterialFallbacks& fallbacks,
-            bool notifyLoaded) {
-        RuntimeModelCpuResult geometry =
-            makeRuntimeModelCpuData(product, false,
+            bool notifyLoaded,
+            PreparedModelGeometry* prepared) {
+        // M7.9.3d.2: a staged revision brings its converted geometry and its
+        // uploaded arena; the arena is freed by its owner if this throws
+        // before the model takes it.
+        RuntimeModelCpuResult geometry;
+        RuntimeModelLodResidencyStats lodResidency{};
+        RuntimeModelCpuData* geometryData = nullptr;
+        if (prepared != nullptr) {
+            lodResidency = prepared->lodResidency;
+            geometryData = &prepared->data;
+        } else {
+            geometry = makeRuntimeModelCpuData(product, false,
                 runtimeTransparencyExecutionMode_);
-        if (!geometry.valid()) {
-            throw std::runtime_error(
-                "Complete cooked model geometry conversion failed.");
-        }
-        const RuntimeModelLodResidencyStats lodResidency =
-            applyRuntimeModelLodResidencyFloor(
+            if (!geometry.valid()) {
+                throw std::runtime_error(
+                    "Complete cooked model geometry conversion failed.");
+            }
+            lodResidency = applyRuntimeModelLodResidencyFloor(
                 *geometry.data, minimumResidentLodLevel_);
+            geometryData = &*geometry.data;
+        }
         RuntimeCanonicalMaterialResult canonical =
             makeRuntimeCanonicalMaterials(product,
                 textureViews, fallbacks, false,
@@ -856,7 +884,7 @@ namespace Iridium {
 
         ResolvedRuntimeModelCpuResult resolved =
             resolveRuntimeModelMaterials(
-                std::move(*geometry.data),
+                std::move(*geometryData),
                 runtimeBindings);
         if (!resolved.valid()) {
             for (const RuntimeMaterialBinding& binding :
@@ -903,7 +931,12 @@ namespace Iridium {
             lodResidency.withheldPrimitiveRangeCount;
         model->lodWithheldIndexBytes = lodResidency.withheldIndexBytes();
         try {
-            uploadArenaToGPU(model.get(), resolved.data->geometry);
+            if (prepared != nullptr) {
+                assignModelArena(model.get(), resolved.data->geometry,
+                    std::exchange(prepared->arena, {}));
+            } else {
+                uploadArenaToGPU(model.get(), resolved.data->geometry);
+            }
         } catch (...) {
             for (const MaterialBinding& binding :
                 model->materials) {
@@ -970,7 +1003,8 @@ namespace Iridium {
         AssetManager::loadSelfContainedModelFromCookedProduct(
             const CookedArtifact& artifact,
             const CookedModelProductData& product,
-            bool progressive) {
+            bool progressive,
+            PreparedModelGeometry* prepared) {
         progressive = progressive && progressiveTextures_;
         std::vector<TextureHandle> allocatedTextures;
         const auto remember = [&allocatedTextures](
@@ -1050,7 +1084,7 @@ namespace Iridium {
             std::shared_ptr<ModelAsset> model =
                 loadCompleteModelFromCookedProduct(
                     artifact, product,
-                    runtimeViews, fallbacks, false);
+                    runtimeViews, fallbacks, false, prepared);
             model->ownedTextures =
                 std::move(allocatedTextures);
             model->ownsTextures = true;
@@ -1188,7 +1222,8 @@ namespace Iridium {
     std::shared_ptr<ModelAsset>
         AssetManager::replaceResidentModel(
             const CookedArtifact& artifact,
-            const CookedModelProductData& product) {
+            const CookedModelProductData& product,
+            PreparedModelGeometry* prepared) {
         const auto found =
             cookedModelCache.find(artifact.assetGuid);
         if (found == cookedModelCache.end()) {
@@ -1209,7 +1244,7 @@ namespace Iridium {
         try {
             replacement =
                 loadSelfContainedModelFromCookedProduct(
-                    artifact, product, false);
+                    artifact, product, false, prepared);
         } catch (...) {
             onModelLoadedCallback =
                 std::move(loadedCallback);

@@ -33,6 +33,8 @@ namespace IridiumTest {
             ArmDeepLayeredValidation,
             ArmDepthPyramidValidation,
             UploadTextureLevels,
+            AllocateGeometryArena,
+            FreeGeometryArena,
         };
         Kind kind{};
         uint64_t value = 0;     // handle index, capture or validation id
@@ -133,9 +135,12 @@ namespace IridiumTest {
             for (size_t index = 0; index < arena.primitives.size(); ++index)
                 allocation.primitiveGeometry.push_back(
                     GeometryHandle::fromParts(nextGeometry_++, 1u));
+            record(BackendCall::Kind::AllocateGeometryArena, arena.primitives.size());
             return allocation;
         }
-        void freeGeometryArena(std::span<const GeometryHandle>) override {}
+        void freeGeometryArena(std::span<const GeometryHandle> geometry) override {
+            record(BackendCall::Kind::FreeGeometryArena, geometry.size());
+        }
 
         TextureHandle allocateTexture(const TextureDesc&,
             std::span<const std::byte> bytes) override {

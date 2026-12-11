@@ -11,6 +11,7 @@
 #include <chrono>
 #include <exception>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace Iridium {
@@ -71,13 +72,58 @@ namespace Iridium {
         return estimate;
     }
 
+    void AssetManager::StagedGeometryJob::run() noexcept {
+        try {
+            result = makeRuntimeModelCpuData(*product_, false, mode_);
+            if (!result.valid())
+                diagnostic = "Staged model geometry conversion failed.";
+        } catch (const std::exception& exception) {
+            diagnostic = exception.what();
+        } catch (...) {
+            diagnostic = "Staged model geometry conversion threw.";
+        }
+    }
+
+    void AssetManager::discardStagedRevision(StagedRevision& staged) noexcept {
+        try {
+            releaseModelTextures(std::exchange(staged.references, {}));
+            if (staged.geometry && !staged.geometry->arena.primitiveGeometry.empty())
+                renderBackend->freeGeometryArena(staged.geometry->arena.primitiveGeometry);
+            staged.geometry.reset();
+        } catch (...) {
+            // Backend release failures leave the resources to teardown.
+        }
+        if (staged.geometryJob && !staged.geometryJob->isComplete()) {
+            try {
+                backgroundJobs_.push_back(std::move(staged.geometryJob));
+            } catch (...) {
+                if (tasks_ != nullptr) tasks_->wait(*staged.geometryJob);
+                else while (!staged.geometryJob->isComplete()) std::this_thread::yield();
+            }
+        }
+        staged.geometryJob.reset();
+    }
+
+    void AssetManager::releaseCookedData(StagedRevision& staged) noexcept {
+        if (tasks_ == nullptr) return;
+        try {
+            backgroundJobs_.reserve(backgroundJobs_.size() + 1);
+            auto job = std::make_unique<CookedDataReleaseJob>(
+                std::move(staged.artifact), std::move(staged.product));
+            tasks_->submit(*job);
+            backgroundJobs_.push_back(std::move(job));
+        } catch (...) {
+            // Released inline with the revision.
+        }
+    }
+
     void AssetManager::cancelStagedRevision(AssetGuid assetGuid) {
         const auto staged = std::ranges::find(stagedRevisions_, assetGuid,
             &StagedRevision::assetGuid);
         if (staged == stagedRevisions_.end()) return;
-        const std::vector<TextureHandle> references = std::move(staged->references);
+        discardStagedRevision(*staged);
+        releaseCookedData(*staged);
         stagedRevisions_.erase(staged);
-        releaseModelTextures(references);
     }
 
     std::shared_ptr<ModelAsset> AssetManager::stageSelfContainedModelRevision(
@@ -96,13 +142,16 @@ namespace Iridium {
         std::shared_ptr<ModelAsset> model = resident->second;
         if (model->artifactCookKey == artifact->cookKey) return model;
 
-        // Reuse every texture already resident; the rest upload staged.
+        // Reuse every texture already resident; the rest upload staged. The
+        // geometry converts on a worker meanwhile.
         StagedRevision staged{
             .assetGuid = assetGuid,
             .artifact = artifact,
             .product = product,
         };
         try {
+            staged.geometryJob = std::make_unique<StagedGeometryJob>(product,
+                runtimeTransparencyExecutionMode_);
             for (const auto& request : textureRequests(*product)) {
                 const CookedModelTextureView& view =
                     product->textureViews.at(request.first);
@@ -117,21 +166,13 @@ namespace Iridium {
                     staged.pending.push_back(request);
                 }
             }
+            stagedRevisions_.reserve(stagedRevisions_.size() + 1);
         } catch (...) {
             releaseModelTextures(staged.references);
             throw;
         }
-        if (staged.pending.empty()) {
-            // Nothing to upload ahead: swap now (geometry and materials only).
-            try {
-                model = replaceResidentModel(*artifact, *product);
-            } catch (...) {
-                releaseModelTextures(staged.references);
-                throw;
-            }
-            releaseModelTextures(staged.references);
-            return model;
-        }
+        if (tasks_ != nullptr) tasks_->submit(*staged.geometryJob);
+        else staged.geometryJob->runInline();
         stagedRevisions_.push_back(std::move(staged));
         return model;
     }
@@ -154,8 +195,7 @@ namespace Iridium {
         const auto fail = [this, &tick](StagedRevision& staged, std::string diagnostic) {
             stagedRevisionFailures_.push_back({ staged.assetGuid,
                 staged.artifact->cookKey, std::move(diagnostic) });
-            releaseModelTextures(staged.references);
-            staged.references.clear();
+            discardStagedRevision(staged);
             ++tick.revisionsFailed;
         };
         const auto diagnosticOf = [](std::exception_ptr error) -> std::string {
@@ -164,9 +204,13 @@ namespace Iridium {
             catch (...) { return "Staged model revision failed without a diagnostic."; }
         };
 
-        // 1. Staged revisions, oldest first. A revision whose textures all
-        // went in an earlier tick swaps now, so this frame waits on no
-        // texture of its own.
+        // Background jobs go once they have run.
+        std::erase_if(backgroundJobs_,
+            [](const std::unique_ptr<Tasks::TaskSet>& job) { return job->isComplete(); });
+
+        // 1. Staged revisions, oldest first. A revision whose textures and
+        // geometry all went in earlier ticks swaps now, so this frame waits
+        // on no upload of its own and converts no geometry.
         bool budgetSpent = false;
         for (size_t index = 0; index < stagedRevisions_.size();) {
             StagedRevision& staged = stagedRevisions_[index];
@@ -175,12 +219,15 @@ namespace Iridium {
                 stagedRevisions_.erase(stagedRevisions_.begin() +
                     static_cast<std::ptrdiff_t>(index));
                 try {
-                    (void)replaceResidentModel(*swapping.artifact, *swapping.product);
-                    releaseModelTextures(swapping.references);
+                    (void)replaceResidentModel(*swapping.artifact, *swapping.product,
+                        &*swapping.geometry);
                     ++tick.revisionsSwapped;
                 } catch (...) {
                     fail(swapping, diagnosticOf(std::current_exception()));
+                    continue;
                 }
+                discardStagedRevision(swapping);
+                releaseCookedData(swapping);
                 continue;
             }
             bool failed = false;
@@ -207,12 +254,47 @@ namespace Iridium {
                 ++tick.stagedTextures;
                 ++uploads;
             }
+            // The geometry follows the textures, once converted: the LOD
+            // residency floor, then the arena upload.
+            if (!failed && !budgetSpent && staged.pending.empty() && !staged.geometry &&
+                staged.geometryJob->isComplete()) {
+                StagedGeometryJob& job = *staged.geometryJob;
+                try {
+                    if (job.wasCancelled() || !job.result.valid()) {
+                        throw std::runtime_error(job.diagnostic.empty()
+                            ? "Staged model geometry conversion did not run."
+                            : job.diagnostic);
+                    }
+                    RuntimeModelCpuData& data = *job.result.data;
+                    const uint64_t size = data.vertices.size() * sizeof(Vertex) +
+                        data.geometryArena.stats.arenaIndexBytes;
+                    if (!withinBudget(size)) {
+                        budgetSpent = true;
+                    } else {
+                        const RuntimeModelLodResidencyStats lodResidency =
+                            applyRuntimeModelLodResidencyFloor(data, minimumResidentLodLevel_);
+                        GeometryArenaAllocation arena = allocateModelArena(data);
+                        staged.geometry.emplace(PreparedModelGeometry{
+                            .data = std::move(data),
+                            .lodResidency = lodResidency,
+                            .arena = std::move(arena),
+                        });
+                        tick.uploadedBytes += size;
+                        tick.stagedBytes += size;
+                        ++tick.stagedGeometries;
+                        ++uploads;
+                    }
+                } catch (...) {
+                    fail(staged, diagnosticOf(std::current_exception()));
+                    failed = true;
+                }
+            }
             if (failed) {
                 stagedRevisions_.erase(stagedRevisions_.begin() +
                     static_cast<std::ptrdiff_t>(index));
                 continue;
             }
-            staged.ready = staged.pending.empty();
+            staged.ready = staged.pending.empty() && staged.geometry.has_value();
             ++index;
         }
 
