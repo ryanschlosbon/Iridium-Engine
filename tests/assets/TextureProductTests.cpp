@@ -157,6 +157,25 @@ namespace {
         CHECK(std::abs(linearMips[1].rgba[0] - 0.5f) < 1e-6f);
         CHECK(linearMips[1].rgba[0] != colorMips[1].rgba[0]);
 
+        // M7.9.4: an unrequested stop token leaves the bytes alone; a
+        // requested one stops the chain with an exception.
+        std::stop_source stop;
+        CHECK(generateTextureMipChain(color, {
+            .semantic = TextureSemantic::Color,
+            .viewColorSpace = TextureViewColorSpace::sRGB,
+        }, stop.get_token()) == colorMips);
+        stop.request_stop();
+        bool stopped = false;
+        try {
+            (void)generateTextureMipChain(color, {
+                .semantic = TextureSemantic::Color,
+                .viewColorSpace = TextureViewColorSpace::sRGB,
+            }, stop.get_token());
+        } catch (const std::runtime_error&) {
+            stopped = true;
+        }
+        CHECK(stopped);
+
         FloatRgbaImage normal{
             .width = 2,
             .height = 2,

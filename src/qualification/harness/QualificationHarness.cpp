@@ -484,7 +484,13 @@ namespace Iridium {
             if (options_.captureFrameRange) {
                 streamCompletedCaptures(context.config, false);
             }
-            updateScriptedChanges(context);
+            {
+                // M7.9.4: harness time in an event frame, apart from the
+                // engine work the event causes.
+                CpuScope scriptedScope(context.profiler,
+                    "cpu.qualification.scripted_changes");
+                updateScriptedChanges(context);
+            }
             updateBenchmarkState(context);
             return;
         case FrameBeginPhase::PostSceneUpdate: {

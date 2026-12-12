@@ -743,7 +743,7 @@ namespace Iridium {
                 applyRoughnessVariance(mips, normal, variance);
             } else if (canonical.settings->mipPolicy == TextureMipPolicy::FullChain) {
                 mips = generateTextureMipChain(std::move(parsed.front()),
-                    *canonical.settings);
+                    *canonical.settings, stopToken);
                 if (variance.source ==
                     TextureRoughnessVarianceSource::PairedNormal) {
                     if (!pairedNormal) {
@@ -760,12 +760,13 @@ namespace Iridium {
                 for (FloatRgbaImage& sourceMip : parsed) {
                     cancelled();
                     mips.push_back(std::move(generateTextureMipChain(
-                        std::move(sourceMip), perMip).front()));
+                        std::move(sourceMip), perMip, stopToken).front()));
                 }
             } else {
                 TextureImportSettings baseOnly = *canonical.settings;
                 baseOnly.mipPolicy = TextureMipPolicy::None;
-                mips = generateTextureMipChain(std::move(parsed.front()), baseOnly);
+                mips = generateTextureMipChain(std::move(parsed.front()), baseOnly,
+                    stopToken);
             }
             parsed.clear();
             if (canonical.settings->quality ==

@@ -3197,6 +3197,129 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       fence wait). The rerun with the sides swapped had all four runs in
       the same wait mode; its result is the one in the table.
 
+- **2026-12-12 — M7.9.4a: edit-case matrix, tooling and the defects it found (lead).**
+  - **Tools (harness only):**
+    - `tools/m7r/Run-RecookMatrix.py`: copies a model's source folder from
+      the local library to a scratch root outside the repository and cooks
+      each edit case with `IridiumCookAsset --child-artifacts on` against
+      one DDC that starts empty.
+      - The rebuild set is measured exactly: the DDC entries each case
+        writes, by artifact type.
+      - It also records which parent sections changed against the cold
+        cook.
+      - Superseded edits are cold cooks stopped at 10–90% of the cold wall
+        time, each against its own DDC, then the newest cook against the
+        last cancelled DDC.
+    - `IridiumCookAsset --cancel-after-ms N` reports the stage the stop
+      landed in and the latency until the cook returned.
+    - `tools/m7r/Run-PublishMatrix.ps1` and `Summarize-PublishWindows.py`:
+      one engine process per publication case, with one scripted model
+      event at measured frame 100 of 400, so the last 512 profiled frames
+      hold the whole staging window.
+  - **Cook matrix** (`m7c-794b`, Release, indicative wall times; entry
+    counts, statuses and hashes exact). Written = model / texture / LOD
+    entries:
+
+    | Model | Case | Written | Parent sections changed | Wall s |
+    |---|---|---|---|---:|
+    | alfa-lod | cold | 1 / 76 / 113 | — | 2.5 |
+    | alfa-lod | unchanged | 0 / 0 / 0 (receipt hit, parent hit) | — | 0.25 |
+    | alfa-lod | material only | 1 / 0 / 0 (113 LOD reused) | MTL1 | 1.4 |
+    | alfa-lod | one primitive | 1 / 0 / 1 (112 reused) | MDV1 | 1.6 |
+    | alfa-lod | one texture | 1 / 1 / 0 (the image feeds 1 view) | MTR1 | 1.5 |
+    | alfa-lod | geometry setting | 1 / 0 / 113 | MDI1, MDL1, MDM1, MDV1 | 1.8 |
+    | alfa-lod | unchanged after restore | 0 / 0 / 0 (parent hit, same hash) | — | 0.8 |
+    | porsche930 | cold | 1 / 26 / 0 | — | 5.7 |
+    | porsche930 | unchanged | 0 / 0 / 0 | — | 0.15 |
+    | porsche930 | material only | 1 / 0 / 0 | MTL1 | 1.2 |
+    | porsche930 | policy only (glass thickness) | 1 / 0 / 0 | MDM1 | 1.2 |
+    | porsche930 | one primitive | 1 / 0 / 0 (LODs off) | MDV1 | 1.2 |
+    | porsche930 | one texture | 1 / 1 / 0 | MTR1 | 1.7 |
+    | porsche930 | unchanged after restore | 0 / 0 / 0 | — | 0.5 |
+
+    - Every case passes its expectation: material and policy edits rebuild
+      no texture and no LOD; one primitive rebuilds only its own LOD entry;
+      one texture rebuilds only the views it feeds.
+    - The parent is still rewritten for every edit, and base geometry is
+      re-converted inside it (about 0.4 s for the Alfa). Converting is
+      cheaper than a DDC read of the same bytes (reading 113 cached LOD
+      results costs 0.75 s), so geometry stays in the parent, as in 3e.
+    - **Superseded:** every stop returns `cancelled`. Latency: Alfa
+      3.6–27 ms in every stage. 930: 106–173 ms in the texture stage,
+      bounded by one uninterruptible unit (a 4K PNG decode in WIC, about
+      170 ms, or one BC7 strip job, about 90 ms); 41 ms elsewhere. The
+      newest cook reuses the children the cancelled one stored (Alfa: 74
+      of 76 views and all 113 LOD results), and its artifact hash equals
+      the cold cook's.
+  - **Defects found and fixed:**
+    - **A superseded cook reported `failed`.** Texture and LOD stages stop
+      by throwing, and `LocalDerivedDataCache::execute` turned any builder
+      exception into `Failed` with `DDC_BUILD_EXCEPTION`. A builder
+      exception under a stop request is now `Cancelled`, as
+      `rebuildPreparedCook` already did. Test in `AssetCookerTests` (stop
+      mid-build is cancelled; a throw without a stop still fails).
+    - **Mip generation ignored stop requests.** A 930 stop waited up to
+      488 ms while 4K mip chains of the next wave finished.
+      `generateTextureMipChain` takes a stop token, checked per row band
+      and per level, and throws; bytes are unchanged when no stop is
+      requested. Worst 930 latency 488 → 173 ms. Test in
+      `TextureProductTests`.
+    - **The harness inflated event frames.** The `IRIDIUM_SCRIPTED_CHANGE`
+      line was written with a flush inside the measured event frame. That
+      write took up to 4.9 ms (profiled), which earlier runs attributed to
+      the event. The lines now print at shutdown, and
+      `cpu.qualification.scripted_changes` scopes the harness's own time.
+      The M7.9.3 hitch measurements carry this artifact in some event
+      frames (it appeared in about half of the runs here).
+  - **Publication matrix** (`m7c-794-pub-b`, Release, native 4K, one
+    process per case, indicative):
+
+    | Case | Event apply ms | Median ms | Worst in window ms | Max tick ms | Max fence wait ms | Staged MB | Swap at |
+    |---|---:|---:|---:|---:|---:|---:|---:|
+    | alfa revision, 0 views, staged | 0.11 | 0.73 | 2.00 | 1.20 | 0.37 | 22.2 (arena only) | +12 |
+    | alfa revision, 0 views, sync | 11.66 | 0.73 | 12.32 | — | 0.81 | — | +1 |
+    | alfa revision, 1 view, staged | 0.10 | 0.73 | 1.94 | 1.19 | 0.39 | 22.2 | +11 |
+    | alfa revision, 76 views, staged | 0.08 | 0.73 | 1.87 | 1.22 | 0.52 | 42.9 | +9 |
+    | alfa revision, 76 views, sync | 13.36 | 0.73 | 14.10 | — | 1.72 | — | +1 |
+    | alfa superseded (76 views, then 1 view 2 frames later) | 0.08 / 0.14 | 0.73 | 3.69 | 3.26 | 0.38 | 43.0 | +12 (one swap) |
+    | alfa first publication, staged | 0.08 | 0.73 | 1.79 | 1.21 | 0.48 | 42.9 | +10 |
+    | alfa first publication, sync | 13.57 | 0.73 | 14.28 | — | 1.67 | — | +1 |
+    | 930 first publication, staged (240 MB, 3.7× the tick budget) | 0.05 | 1.29 | 5.90 | 3.08 | 3.43 | 239.4 | +12 |
+    | 930 first publication, sync | 34.23 | 1.28 | 35.28 | — | 9.54 | — | +1 |
+    | 930 revision, 26 views, staged | 0.05 | 1.29 | 5.92 | 2.85 | 3.30 | 239.4 | +12 |
+    | 930 revision, 26 views, sync | 35.05 | 1.29 | 36.32 | — | 9.31 | — | +1 |
+    | 930 revision, 1 view, staged | 0.06 | 1.29 | 2.89 | 1.20 | 2.21 | 35.8 | +5 |
+
+    - The superseded case swaps once (the newest revision); the first
+      revision's 29 MB staged before the second arrived and was freed.
+    - "Swap at" counts frames; the Alfa geometry conversion (about 6 ms)
+      runs on a worker while frames take 0.73 ms.
+  - **Open, measured (next slices):**
+    - **4b, unchanged geometry re-uploads.** A revision whose geometry is
+      unchanged (material-only, texture-only) re-converts and re-uploads
+      the whole arena: 22.2 MB for the Alfa (48 MB for alfa-lod) and twice
+      the VRAM until the swap. Runtime conversion reads only MDM1, MDV1,
+      MDI1 and MDL1 (not materials), and the container already stores a
+      SHA-256 per section that the reader verifies. Proposal: a geometry
+      identity from those four section checksums, the transparency
+      execution mode, the LOD residency floor and the arena ABI. A
+      revision with the resident identity keeps the resident arena
+      handles. No extra hashing; refactor tier (byte-identical).
+    - **4c, staged uploads stall the graphics queue.** Every frame's
+      graphics submit waits on the transfer timeline for that tick's
+      uploads, including staged (hidden) ones. The 930's 33.6 MB tick
+      shows as a 3.3–3.4 ms fence wait (GPU render time stays 1.3–1.7 ms).
+      Proposal: staged uploads are marked deferred; their acquires are
+      recorded only once their transfer has completed (the graphics wait
+      is then already satisfied), and a staged revision swaps only when
+      its uploads are acquired (an RHI query). RHI and Vulkan change.
+    - **4d, a 4K texture is one upload unit.** Staged textures upload
+      whole: 22.4 MB per 4K BC7 view, a 1.2–3.1 ms tick against the 1 ms
+      budget. Per-level parts (3a's level uploads) cut that to 16.8 MB for
+      level 0; below that needs sub-level (row-band) copies. An 8K
+      texture (67 MB at level 0) is not handled within budget; no local
+      model has one.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

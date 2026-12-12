@@ -617,6 +617,29 @@ namespace {
             }).get();
         CHECK(cancelled.status == DdcRequestStatus::Cancelled);
         CHECK(cache.probe(cancelledKey).status == DdcLookupStatus::Miss);
+
+        // M7.9.4: a builder that stops by throwing mid-build (texture and LOD
+        // stages do) is a cancellation, not a failure.
+        const std::string stoppedKey = sha256(bytes("stopped-mid-build-key"));
+        std::stop_source midBuild;
+        const auto stopped = cache.request(stoppedKey, midBuild.get_token(),
+            [&midBuild](std::stop_token token) -> CookedArtifactBlob {
+                midBuild.request_stop();
+                if (token.stop_requested())
+                    throw std::runtime_error("cooking was cancelled.");
+                return deterministicArtifact();
+            }).get();
+        CHECK(stopped.status == DdcRequestStatus::Cancelled);
+        CHECK(!hasCookErrors(stopped.diagnostics));
+        CHECK(cache.probe(stoppedKey).status == DdcLookupStatus::Miss);
+        // Without a stop, a throwing builder still fails.
+        const std::string throwingKey = sha256(bytes("throwing-builder-key"));
+        const auto thrown = cache.request(throwingKey, {},
+            [](std::stop_token) -> CookedArtifactBlob {
+                throw std::runtime_error("importer error");
+            }).get();
+        CHECK(thrown.status == DdcRequestStatus::Failed);
+        CHECK(hasCookErrors(thrown.diagnostics));
         CHECK(std::none_of(
             std::filesystem::recursive_directory_iterator(cache.root()),
             std::filesystem::recursive_directory_iterator{},

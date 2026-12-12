@@ -343,10 +343,10 @@ namespace Iridium {
                         std::chrono::steady_clock::now() - start).count()),
                 .result = result,
             };
+            // Printed at shutdown (finishScriptedChanges): a flushed write to
+            // the redirected log took up to 5 ms inside the measured event
+            // frame (M7.9.4).
             run.applied.push_back(applied);
-            std::cout << "IRIDIUM_SCRIPTED_CHANGE "
-                << scriptedChangeJson(run.scenario.events[eventIndex], applied)
-                << '\n' << std::flush;
         }
     }
 
@@ -614,6 +614,11 @@ namespace Iridium {
         if (!scripted_) return;
         // The last measured frame completed after its final PreSceneUpdate.
         (void)scripted_->timeline.observe(context.profiler);
+        for (const AppliedScriptedChange& applied : scripted_->applied)
+            std::cout << "IRIDIUM_SCRIPTED_CHANGE "
+                << scriptedChangeJson(scripted_->scenario.events[applied.eventIndex], applied)
+                << '\n';
+        std::cout << std::flush;
         if (!scripted_->schedule.finished())
             std::cerr << "IRIDIUM_SCRIPTED_CHANGES_INCOMPLETE {\"issued\":"
                 << scripted_->schedule.issuedCount() << ",\"scheduled\":"

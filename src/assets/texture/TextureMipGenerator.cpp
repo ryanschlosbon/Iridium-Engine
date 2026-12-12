@@ -529,12 +529,22 @@ namespace Iridium {
     }
 
     std::vector<FloatRgbaImage> generateTextureMipChain(
-        const FloatRgbaImage& source, const TextureImportSettings& settings) {
-        return generateTextureMipChain(FloatRgbaImage(source), settings);
+        const FloatRgbaImage& source, const TextureImportSettings& settings,
+        std::stop_token stopToken) {
+        return generateTextureMipChain(FloatRgbaImage(source), settings,
+            std::move(stopToken));
     }
 
     std::vector<FloatRgbaImage> generateTextureMipChain(
-        FloatRgbaImage&& source, const TextureImportSettings& settings) {
+        FloatRgbaImage&& source, const TextureImportSettings& settings,
+        std::stop_token stopToken) {
+        // Bands skip their work once a stop is requested; the level then
+        // throws instead of using the partial output.
+        const auto throwIfStopped = [&stopToken] {
+            if (stopToken.stop_requested())
+                throw std::runtime_error("Texture cook was cancelled.");
+        };
+        throwIfStopped();
         if (source.width == 0 || source.height == 0 ||
             source.rgba.size() != static_cast<size_t>(source.width) * source.height * 4) {
             throw std::invalid_argument("Texture source pixels do not match dimensions");
@@ -545,8 +555,10 @@ namespace Iridium {
             settings.semantic == TextureSemantic::Normal) {
             runCookBands(base.height, bandRows(base.width) * 4,
                 [&](size_t first, size_t last) {
+                    if (stopToken.stop_requested()) return;
                     prepareBaseRows(base, settings, first, last);
                 }, "asset.texture.mips.base");
+            throwIfStopped();
         }
         if (settings.mipPolicy != TextureMipPolicy::FullChain) return result;
 
@@ -588,9 +600,11 @@ namespace Iridium {
             const size_t rows = (std::max<size_t>)(
                 1, kFilterBandPixels / (std::max)(output.width, 1u));
             runCookBands(output.height, rows, [&](size_t first, size_t lastRow) {
+                if (stopToken.stop_requested()) return;
                 filterLevelRows(source, result.front(), horizontal, vertical,
                     workingTarget, output, settings, first, lastRow);
             }, "asset.texture.mips.level");
+            throwIfStopped();
             if (settings.alphaMode == TextureAlphaMode::Coverage) {
                 preserveCoverage(output, settings.alphaCoverageThreshold, sourceCoverage);
             }
