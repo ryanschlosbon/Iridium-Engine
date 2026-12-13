@@ -3320,6 +3320,77 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       texture (67 MB at level 0) is not handled within budget; no local
       model has one.
 
+- **2026-12-13 — M7.9.4b: unchanged geometry keeps the resident arena (lead).**
+  - **What it does:** a material-only or texture-only revision no longer
+    re-uploads the model's geometry or holds a second arena until the swap.
+  - **Identity:**
+    - `readCookedArtifact` keeps each section's recorded SHA-256, which it
+      already verified (`CookSection::checksum`; empty for sections built in
+      memory; the writer ignores it).
+    - `AssetManager::geometryIdentityOf` is built from:
+      - the artifact type and schema;
+      - the manager's transparency execution mode and LOD residency floor;
+      - the schema and checksum of the four sections
+        `makeRuntimeModelCpuData` reads (MDM1, MDV1, MDI1, MDL1; MDL1 may
+        be absent).
+    - Materials (MTL1) and texture references (MTR1) are not part of it.
+    - Without a recorded checksum the identity is empty and never matches.
+  - **Use:**
+    - A model loaded by `loadCompleteModelFromCookedProduct` records its
+      identity (`ModelAsset::geometryIdentity`).
+    - **Staged:** `stageSelfContainedModelRevision` marks a revision whose
+      identity matches the resident model's. Its geometry still converts on
+      the worker, because the new SubMesh records come from it, but it
+      reserves and uploads nothing.
+    - **Synchronous:** `replaceResidentModel` makes the same check.
+    - On a match, the new model takes the resident arena handles
+      (`PreparedModelGeometry::borrowedArena`). Neither a failed assignment
+      nor the swap frees them.
+    - If the resident changed before the swap, the revision uploads its own
+      arena at the swap (correct, not hitch-free). In practice this cannot
+      happen today: every replacement cancels a staged revision.
+  - **Verification:**
+    - New `AssetManagerTextureSharingTests` case "Unchanged geometry keeps
+      the resident arena", using the fake backend. It covers:
+      - staged and synchronous revisions keep the handles, with no
+        allocation, upload part or free;
+      - a differing MTL1 checksum still keeps the arena;
+      - a differing MDV1 checksum stages a new arena and frees the old one;
+      - an unknown identity never matches;
+      - a synchronous revision supersedes one staged to keep the arena;
+      - teardown frees every arena exactly once.
+    - The existing staged tests now clear the checksums to keep exercising
+      arena uploads in parts.
+    - Debug and Release 127/127. Frozen-set cooks byte-identical.
+  - **Captures (`m7c-794b-pub-a`, Release, native 4K, measured frame 300):**
+    - The 0-view revision kept the arena, staged and synchronous. Both are
+      byte-identical to a run that never revised (new matrix case
+      `unrevised`, which captures before its event; new matrix option
+      `-CaptureFrame`).
+    - The 1-view and all-view revisions capture identically staged and
+      synchronous.
+  - **Uploads:**
+
+    | Case | Staged MB before (4a) | Staged MB after | Arena parts after |
+    |---|---:|---:|---:|
+    | alfa revision, 0 views | 22.2 | 0 | 0 |
+    | alfa revision, 1 view | 22.2 | < 0.1 (one small view) | 0 |
+    | alfa revision, 76 views | 42.9 | 20.7 | 0 |
+    | alfa superseded | 43.0 | 15.1 | 0 |
+    | 930 revision, 1 view | 35.8 | 22.4 | 0 |
+    | 930 revision, 26 views | 239.4 | 226.0 | 0 |
+
+    - A synchronous 0-view revision uploads 0 bytes in its event frame
+      (22.2 MB before).
+    - Frame times are not compared. The machine ran present-bound (median
+      2.6–3.0 ms for every Alfa case, the unrevised one included, against
+      0.73 ms in `m7c-794-pub-b`), so millisecond deltas are not
+      attributable.
+  - **Deferred:** the synchronous path still converts geometry it keeps
+    (about 6 ms for the Alfa on the event frame). Reusing the resident
+    SubMesh records instead would need material re-resolution against the
+    unchanged manifest. Staged revisions do this conversion on a worker.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

@@ -16,8 +16,12 @@
 #         textures, 3.6x the 64 MiB tick budget): first publication and an all-view
 #         revision, staged and synchronous; a one-view staged revision.
 #
+#   unrevised (alfa): a 0-view revision at frame 399, after a capture at 300: the
+#         reference render for -CaptureFrame (M7.9.4b: a revision that keeps the resident
+#         geometry must capture byte-identical to it).
+#
 #   powershell -File tools/m7r/Run-PublishMatrix.ps1 -Label m7c-794-pub [-Case alfa|930]
-#       [-Only revise-0-staged,revise-1-staged]
+#       [-Only revise-0-staged,revise-1-staged] [-CaptureFrame 300]
 #   python tools/m7r/Summarize-PublishWindows.py out/m7r/publish/<label>
 #
 # Indicative: one process per case, no A/B. Ask the owner before running on a shared
@@ -28,6 +32,8 @@ param(
     # Case names within the groups (e.g. revise-0-staged), comma-separated; all if empty.
     [string] $Only = '',
     [string] $Exe = '',
+    # Captures this measured frame of every case to <out>/<case>-capture.
+    [int] $CaptureFrame = -1,
     [string[]] $Extra = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -46,6 +52,7 @@ try {
         'alfa' = @{
             Fixture = ($M7RFrozenSet | Where-Object { $_.Key -eq 'F1-all' })
             Cases = [ordered]@{
+                'unrevised'            = @(@{ frame = 399; action = 'revise_model'; count = 0 })
                 'revise-0-staged'      = @(@{ frame = 100; action = 'revise_model'; count = 0 })
                 'revise-0-sync'        = @(@{ frame = 100; action = 'revise_model_synchronous'; count = 0 })
                 'revise-1-staged'      = @(@{ frame = 100; action = 'revise_model'; count = 1 })
@@ -93,6 +100,10 @@ try {
                 '--warmup-frames', '500', '--frame-limit', '400',
                 '--qualification-scripted-changes', $scenario) +
                 @(Get-M7REngineBaseArgs $Exe 'off') + $group.Fixture.Args + $Extra
+            if ($CaptureFrame -ge 0) {
+                $arguments += @('--capture-frame', "$CaptureFrame",
+                    '--capture-directory', (Join-Path $out "$name-capture"))
+            }
             $exit = Invoke-M7REngine $Exe $arguments (Join-Path $out "$name.log")
             "$name exit $exit"
         }

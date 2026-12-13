@@ -74,6 +74,9 @@ namespace Iridium {
         uint32_t stagedTextures = 0;
         uint32_t stagedGeometries = 0;
         uint32_t stagedGeometryParts = 0;
+        // Revisions that keep the resident arena (M7.9.4b): converted
+        // this tick, nothing uploaded.
+        uint32_t reusedGeometries = 0;
         // Swapped in, or published for the first time (M7.9.3e).
         uint32_t revisionsSwapped = 0;
         uint32_t revisionsFailed = 0;
@@ -333,6 +336,9 @@ namespace Iridium {
             GeometryArenaStream uploadStream = GeometryArenaStream::Vertex;
             uint64_t uploadOffset = 0;
             bool uploaded = false;
+            // M7.9.4b: `arena` is the resident model's, which the revision
+            // keeps; it is never freed through this revision.
+            bool borrowedArena = false;
         };
         // The CPU geometry conversion (makeRuntimeModelCpuData) of a staged
         // revision, a Normal task on the engine task system (inline without
@@ -367,6 +373,10 @@ namespace Iridium {
             std::vector<TextureHandle> references;
             std::unique_ptr<StagedGeometryJob> geometryJob;
             std::optional<PreparedModelGeometry> geometry;
+            // M7.9.4b: the resident model has this revision's geometry
+            // identity; no arena is reserved or uploaded, the swap keeps the
+            // resident one (and uploads, should the resident have changed).
+            bool reuseGeometry = false;
             bool ready = false;
         };
         // Drops the last references to a swapped revision's cooked data
@@ -399,6 +409,14 @@ namespace Iridium {
         std::vector<StagedRevision> stagedRevisions_;
         std::vector<StagedRevisionFailure> stagedRevisionFailures_;
         void cancelStagedRevision(AssetGuid assetGuid);
+        // M7.9.4b: the identity of the runtime geometry an artifact converts
+        // to: the recorded checksums of the sections makeRuntimeModelCpuData
+        // reads, with this manager's conversion inputs. Empty when a
+        // section has no recorded checksum (an artifact built in memory).
+        [[nodiscard]] std::string geometryIdentityOf(const CookedArtifact& artifact) const;
+        // makeRuntimeModelCpuData with the LOD residency floor applied.
+        [[nodiscard]] PreparedModelGeometry convertModelGeometry(
+            const CookedModelProductData& product) const;
         // The swap of replaceSelfContainedModelFromCookedProduct, without
         // cancelling a staged revision; `prepared` (consumed) replaces the
         // geometry conversion and upload.
@@ -473,8 +491,10 @@ namespace Iridium {
         // parts (M7.9.3e).
         [[nodiscard]] GeometryArenaAllocation reserveModelArena(
             const RuntimeModelCpuData& geometry);
+        // ownsAllocation: free the allocation should assignment fail (not
+        // for a borrowed resident arena).
         void assignModelArena(ModelAsset* asset, const RuntimeModelCpuData& geometry,
-            GeometryArenaAllocation allocation);
+            GeometryArenaAllocation allocation, bool ownsAllocation = true);
     };
 
 } // namespace Iridium

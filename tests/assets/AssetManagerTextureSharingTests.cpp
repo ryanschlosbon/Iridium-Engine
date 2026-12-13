@@ -224,9 +224,16 @@ namespace {
     // A revision of the fixture under `cookKey` whose first `edits` views
     // have new content.
     std::pair<std::shared_ptr<const CookedArtifact>, std::shared_ptr<const CookedModelProductData>>
-        revision(const CookedFixture& fixture, char cookKey, size_t edits, unsigned char salt) {
+        revision(const CookedFixture& fixture, char cookKey, size_t edits, unsigned char salt,
+            bool keepGeometry = false) {
         auto artifact = std::make_shared<CookedArtifact>(fixture.artifact);
         artifact->cookKey = std::string(64, cookKey);
+        // M7.9.4b: without recorded checksums the revision's geometry
+        // identity is unknown, so it stages its own arena; keepGeometry
+        // keeps them (the resident geometry, unchanged).
+        if (!keepGeometry) {
+            for (CookSection& section : artifact->sections) section.checksum.clear();
+        }
         auto product = std::make_shared<CookedModelProductData>(fixture.product);
         for (size_t index = 0; index < edits; ++index) {
             CookedModelTextureView& view = product->textureViews.at(index);
@@ -553,6 +560,123 @@ namespace {
         return true;
     }
 
+    // M7.9.4b: a revision whose geometry sections carry the resident
+    // model's recorded checksums keeps the resident arena, staged or
+    // synchronous: nothing converts to the GPU, no second arena exists, and
+    // the swap frees none. Materials and texture references are not part of
+    // the identity; a geometry section is.
+    bool testUnchangedGeometryKeepsTheResidentArena() {
+        std::optional<CookedFixture> fixture = cookFixture(64);
+        CHECK(fixture);
+        const size_t views = fixture->product.textureViews.size();
+        FakeRenderBackend backend;
+        const auto arenas = [&] { return backend.count(BackendCall::Kind::AllocateGeometryArena); };
+        const auto freedArenas = [&] { return backend.count(BackendCall::Kind::FreeGeometryArena); };
+        const auto parts = [&] { return backend.count(BackendCall::Kind::UploadGeometryArenaBytes); };
+        constexpr TextureStreamingBudget kUnlimited{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
+        const auto withChecksum = [&](uint32_t sectionId, char cookKey) {
+            auto artifact = std::make_shared<CookedArtifact>(fixture->artifact);
+            artifact->cookKey = std::string(64, cookKey);
+            for (CookSection& section : artifact->sections)
+                if (section.id == sectionId) section.checksum = std::string(64, '0');
+            return artifact;
+        };
+        const auto product = std::make_shared<const CookedModelProductData>(fixture->product);
+        {
+            AssetManager manager(&backend);
+            const std::shared_ptr<ModelAsset> model =
+                manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact);
+            CHECK(model && !model->geometryIdentity.empty());
+            const std::vector<GeometryHandle> resident = model->geometryArena;
+            const std::string identity = model->geometryIdentity;
+            CHECK(arenas() == 1);
+
+            // Staged, every view changed: the textures stage, the geometry
+            // converts but uploads nothing, and the swap keeps the arena.
+            {
+                const auto [artifact, edited] = revision(*fixture, 'k', views, 0x5au, true);
+                const uint64_t geometryBytes = backend.geometryBytes;
+                (void)manager.stageSelfContainedModelRevision(artifact, edited);
+                const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
+                CHECK(upload.stagedTextures == views);
+                CHECK(upload.reusedGeometries == 1);
+                CHECK(upload.stagedGeometries == 0 && upload.stagedGeometryParts == 0);
+                CHECK(upload.revisionsSwapped == 0);
+                CHECK(arenas() == 1 && parts() == 0);
+                CHECK(backend.geometryBytes == geometryBytes);
+                const TextureStreamingTick swap = manager.streamTextures(kUnlimited);
+                CHECK(swap.revisionsSwapped == 1);
+                CHECK(model->artifactCookKey == artifact->cookKey);
+                CHECK(model->geometryArena == resident);
+                CHECK(model->geometryIdentity == identity);
+                CHECK(freedArenas() == 0);
+            }
+
+            // Synchronous: the same.
+            {
+                const auto [artifact, edited] = revision(*fixture, 'l', 1, 0x21u, true);
+                (void)manager.replaceSelfContainedModelFromCookedProduct(*artifact, *edited);
+                CHECK(model->artifactCookKey == artifact->cookKey);
+                CHECK(model->geometryArena == resident);
+                CHECK(arenas() == 1 && freedArenas() == 0);
+            }
+
+            // A material section (or texture references) differing: still
+            // the resident geometry.
+            {
+                const auto artifact = withChecksum(kCookedModelMaterialSection, 'm');
+                (void)manager.replaceSelfContainedModelFromCookedProduct(*artifact, *product);
+                CHECK(model->artifactCookKey == artifact->cookKey);
+                CHECK(model->geometryArena == resident);
+                CHECK(arenas() == 1 && freedArenas() == 0);
+            }
+
+            // A vertex section differing: a new arena, the old one freed.
+            {
+                const auto artifact = withChecksum(kCookedModelVertexSection, 'n');
+                (void)manager.stageSelfContainedModelRevision(artifact, product);
+                const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
+                CHECK(upload.reusedGeometries == 0 && upload.stagedGeometries == 1);
+                CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
+                CHECK(model->geometryArena != resident);
+                CHECK(model->geometryIdentity != identity && !model->geometryIdentity.empty());
+                CHECK(arenas() == 2 && freedArenas() == 1);
+            }
+
+            // An unknown identity (no recorded checksums) never matches.
+            {
+                const auto [artifact, edited] = revision(*fixture, 'o', 0, 0u);
+                (void)manager.replaceSelfContainedModelFromCookedProduct(*artifact, *edited);
+                CHECK(model->geometryIdentity.empty());
+                CHECK(arenas() == 3 && freedArenas() == 2);
+                const auto [next, nextProduct] = revision(*fixture, 'q', 0, 0u);
+                (void)manager.stageSelfContainedModelRevision(next, nextProduct);
+                CHECK(manager.streamTextures(kUnlimited).stagedGeometries == 1);
+                CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
+                CHECK(arenas() == 4 && freedArenas() == 3);
+            }
+
+            // Staged to keep the arena, but the resident changes before the
+            // swap (a synchronous revision cancels the staged one).
+            {
+                const auto [artifact, edited] = revision(*fixture, 'r', 1, 0x31u, true);
+                (void)manager.replaceSelfContainedModelFromCookedProduct(*artifact, *edited);
+                CHECK(!model->geometryIdentity.empty());
+                const std::vector<GeometryHandle> kept = model->geometryArena;
+                const auto [staged, stagedProduct] = revision(*fixture, 's', 1, 0x41u, true);
+                (void)manager.stageSelfContainedModelRevision(staged, stagedProduct);
+                const auto [sync, syncProduct] = revision(*fixture, 't', 1, 0x51u, true);
+                (void)manager.replaceSelfContainedModelFromCookedProduct(*sync, *syncProduct);
+                CHECK(manager.pendingStagedRevisions() == 0);
+                CHECK(model->geometryArena == kept);
+                CHECK(arenas() == 5 && freedArenas() == 4);
+            }
+        }
+        // Teardown frees the one arena left; none twice.
+        CHECK(arenas() == freedArenas());
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -567,6 +691,8 @@ int main() {
     run(testStagedRevisionsSwapAfterTheirTextures(),
         "Staged revisions swap after their textures");
     run(testStagedFirstPublication(), "Staged first publication");
+    run(testUnchangedGeometryKeepsTheResidentArena(),
+        "Unchanged geometry keeps the resident arena");
     run(testModelUploadEstimate(), "Model upload estimate");
     return passed ? 0 : 1;
 }

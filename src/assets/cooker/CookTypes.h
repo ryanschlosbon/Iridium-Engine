@@ -59,6 +59,10 @@ namespace Iridium {
         uint32_t schemaVersion = 1;
         uint32_t alignment = 1;
         std::vector<std::byte> bytes;
+        // M7.9.4b: the SHA-256 of `bytes` (hex) recorded in the container,
+        // set by readCookedArtifact, which verifies it; empty for a section
+        // built in memory. The writer computes its own.
+        std::string checksum;
 
         auto operator<=>(const CookSection&) const = default;
     };

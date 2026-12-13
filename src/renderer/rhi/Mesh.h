@@ -224,6 +224,10 @@ namespace Iridium {
         std::string filePath;
         AssetGuid assetGuid;
         std::string artifactCookKey;
+        // M7.9.4b: the identity of the cooked geometry this model's arena
+        // was built from (AssetManager); empty when unknown. A revision
+        // with the same identity keeps the arena.
+        std::string geometryIdentity;
         TransparencyExecutionMode transparencyExecutionMode =
             TransparencyExecutionMode::Classified;
 

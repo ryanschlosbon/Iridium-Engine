@@ -499,8 +499,47 @@ namespace Iridium {
         return allocation;
     }
 
+    std::string AssetManager::geometryIdentityOf(const CookedArtifact& artifact) const {
+        // makeRuntimeModelCpuData reads the manifest, vertices, indices and
+        // LOD chains only; materials and texture references do not shape
+        // the arena. The schema versions and this manager's execution mode
+        // and LOD floor are the conversion's other inputs.
+        std::string identity = artifact.artifactType + "/" +
+            std::to_string(artifact.artifactSchemaVersion) + "/" +
+            std::to_string(static_cast<uint32_t>(runtimeTransparencyExecutionMode_)) + "/" +
+            std::to_string(minimumResidentLodLevel_);
+        for (const uint32_t id : { kCookedModelManifestSection, kCookedModelVertexSection,
+                 kCookedModelIndexSection, kCookedModelLodSection }) {
+            const auto found = std::ranges::find(artifact.sections, id, &CookSection::id);
+            if (found == artifact.sections.end()) {
+                if (id != kCookedModelLodSection) return {};
+                identity += "/-";
+                continue;
+            }
+            if (found->checksum.empty()) return {};
+            identity += "/" + std::to_string(id) + ":" +
+                std::to_string(found->schemaVersion) + ":" + found->checksum;
+        }
+        return identity;
+    }
+
+    AssetManager::PreparedModelGeometry AssetManager::convertModelGeometry(
+        const CookedModelProductData& product) const {
+        RuntimeModelCpuResult geometry = makeRuntimeModelCpuData(product, false,
+            runtimeTransparencyExecutionMode_);
+        if (!geometry.valid()) {
+            throw std::runtime_error(
+                "Complete cooked model geometry conversion failed.");
+        }
+        PreparedModelGeometry prepared{ .data = std::move(*geometry.data) };
+        prepared.lodResidency = applyRuntimeModelLodResidencyFloor(
+            prepared.data, minimumResidentLodLevel_);
+        return prepared;
+    }
+
     void AssetManager::assignModelArena(ModelAsset* asset,
-        const RuntimeModelCpuData& geometry, GeometryArenaAllocation allocation) {
+        const RuntimeModelCpuData& geometry, GeometryArenaAllocation allocation,
+        bool ownsAllocation) {
         try {
             const auto assignRange = [&](SubMesh& primitive) {
                 const GeometryArenaPrimitiveIdentity identity{
@@ -530,8 +569,9 @@ namespace Iridium {
             }
         }
         catch (...) {
-            renderBackend->freeGeometryArena(
-                allocation.primitiveGeometry);
+            if (ownsAllocation)
+                renderBackend->freeGeometryArena(
+                    allocation.primitiveGeometry);
             throw;
         }
         asset->geometryArena = std::move(
@@ -835,24 +875,12 @@ namespace Iridium {
             PreparedModelGeometry* prepared) {
         // M7.9.3d.2: a staged revision brings its converted geometry and its
         // uploaded arena; the arena is freed by its owner if this throws
-        // before the model takes it.
-        RuntimeModelCpuResult geometry;
-        RuntimeModelLodResidencyStats lodResidency{};
-        RuntimeModelCpuData* geometryData = nullptr;
-        if (prepared != nullptr) {
-            lodResidency = prepared->lodResidency;
-            geometryData = &prepared->data;
-        } else {
-            geometry = makeRuntimeModelCpuData(product, false,
-                runtimeTransparencyExecutionMode_);
-            if (!geometry.valid()) {
-                throw std::runtime_error(
-                    "Complete cooked model geometry conversion failed.");
-            }
-            lodResidency = applyRuntimeModelLodResidencyFloor(
-                *geometry.data, minimumResidentLodLevel_);
-            geometryData = &*geometry.data;
-        }
+        // before the model takes it. M7.9.4b: the arena may be the resident
+        // model's (borrowed), or absent (uploaded here).
+        std::optional<PreparedModelGeometry> converted;
+        if (prepared == nullptr) prepared = &converted.emplace(convertModelGeometry(product));
+        const RuntimeModelLodResidencyStats lodResidency = prepared->lodResidency;
+        RuntimeModelCpuData* geometryData = &prepared->data;
         RuntimeCanonicalMaterialResult canonical =
             makeRuntimeCanonicalMaterials(product,
                 textureViews, fallbacks, false,
@@ -945,12 +973,13 @@ namespace Iridium {
             lodResidency.withheldPrimitiveRangeCount;
         model->lodWithheldIndexBytes = lodResidency.withheldIndexBytes();
         try {
-            if (prepared != nullptr) {
+            if (!prepared->arena.primitiveGeometry.empty()) {
                 assignModelArena(model.get(), resolved.data->geometry,
-                    std::exchange(prepared->arena, {}));
+                    std::exchange(prepared->arena, {}), !prepared->borrowedArena);
             } else {
                 uploadArenaToGPU(model.get(), resolved.data->geometry);
             }
+            model->geometryIdentity = geometryIdentityOf(artifact);
         } catch (...) {
             for (const MaterialBinding& binding :
                 model->materials) {
@@ -1249,6 +1278,21 @@ namespace Iridium {
             return stable;
         }
 
+        // M7.9.4b: a revision with the resident geometry identity keeps the
+        // resident arena: no upload and no second arena until the swap. A
+        // staged revision expecting this brings no arena; should the
+        // resident no longer match, the load below uploads one.
+        std::optional<PreparedModelGeometry> converted;
+        const bool keepArena =
+            (prepared == nullptr || prepared->arena.primitiveGeometry.empty()) &&
+            !stable->geometryIdentity.empty() && !stable->geometryArena.empty() &&
+            stable->geometryIdentity == geometryIdentityOf(artifact);
+        if (keepArena) {
+            if (prepared == nullptr) prepared = &converted.emplace(convertModelGeometry(product));
+            prepared->arena.primitiveGeometry = stable->geometryArena;
+            prepared->borrowedArena = true;
+        }
+
         auto previousNode =
             cookedModelCache.extract(found);
         auto loadedCallback =
@@ -1260,6 +1304,8 @@ namespace Iridium {
                 loadSelfContainedModelFromCookedProduct(
                     artifact, product, false, prepared);
         } catch (...) {
+            // The borrowed arena stays the resident model's.
+            if (keepArena) prepared->arena = {};
             onModelLoadedCallback =
                 std::move(loadedCallback);
             cookedModelCache.insert(
@@ -1288,6 +1334,8 @@ namespace Iridium {
             releaseModelTextures(replacement->ownedTextures);
             replacement->ownsTextures = false;
         }
+        // The kept arena is the revision's now.
+        if (keepArena) replacement->ownsGeometry = false;
         if (replacement->ownsGeometry &&
             !replacement->geometryArena.empty()) {
             renderBackend->freeGeometryArena(

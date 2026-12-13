@@ -479,6 +479,8 @@ namespace Iridium {
             stream.stagedGeometries);
         cpuProfiler_.recordCounter("asset.revision_stage.geometry_parts",
             stream.stagedGeometryParts);
+        cpuProfiler_.recordCounter("asset.revision_stage.geometries_reused",
+            stream.reusedGeometries);
         cpuProfiler_.recordCounter("asset.revision_stage.swapped",
             stream.revisionsSwapped);
         cpuProfiler_.recordCounter("asset.revision_stage.failed",

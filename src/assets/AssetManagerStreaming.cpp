@@ -152,6 +152,9 @@ namespace Iridium {
             .assetGuid = assetGuid,
             .artifact = artifact,
             .product = product,
+            // M7.9.4b: unchanged geometry keeps the resident arena.
+            .reuseGeometry = model != nullptr && !model->geometryIdentity.empty() &&
+                model->geometryIdentity == geometryIdentityOf(*artifact),
         };
         try {
             staged.geometryJob = std::make_unique<StagedGeometryJob>(product,
@@ -275,8 +278,9 @@ namespace Iridium {
             }
             // The geometry follows the textures, once converted: the LOD
             // residency floor, the arena reserved, then its bytes in parts.
-            if (!failed && !budgetSpent && staged.pending.empty() && !staged.geometry &&
-                staged.geometryJob->isComplete()) {
+            // Unchanged geometry (M7.9.4b) uploads nothing and is ready.
+            if (!failed && (!budgetSpent || staged.reuseGeometry) && staged.pending.empty() &&
+                !staged.geometry && staged.geometryJob->isComplete()) {
                 StagedGeometryJob& job = *staged.geometryJob;
                 try {
                     if (job.wasCancelled() || !job.result.valid()) {
@@ -287,12 +291,21 @@ namespace Iridium {
                     RuntimeModelCpuData& data = *job.result.data;
                     const RuntimeModelLodResidencyStats lodResidency =
                         applyRuntimeModelLodResidencyFloor(data, minimumResidentLodLevel_);
-                    GeometryArenaAllocation arena = reserveModelArena(data);
-                    staged.geometry.emplace(PreparedModelGeometry{
-                        .data = std::move(data),
-                        .lodResidency = lodResidency,
-                        .arena = std::move(arena),
-                    });
+                    if (staged.reuseGeometry) {
+                        staged.geometry.emplace(PreparedModelGeometry{
+                            .data = std::move(data),
+                            .lodResidency = lodResidency,
+                            .uploaded = true,
+                        });
+                        ++tick.reusedGeometries;
+                    } else {
+                        GeometryArenaAllocation arena = reserveModelArena(data);
+                        staged.geometry.emplace(PreparedModelGeometry{
+                            .data = std::move(data),
+                            .lodResidency = lodResidency,
+                            .arena = std::move(arena),
+                        });
+                    }
                 } catch (...) {
                     fail(staged, diagnosticOf(std::current_exception()));
                     failed = true;
