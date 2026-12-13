@@ -117,7 +117,7 @@ namespace Iridium {
         }
         resourceAllocator.init(vkContext->getInstance(), vkContext->getPhysicalDevice(),
             vkContext->getDevice(),
-            vkContext->hasMemoryBudget());
+            vkContext->hasMemoryBudget(), vkContext->hasBufferDeviceAddress());
         // The VSM depth oracle qualifies live VSM demand, so it implies the
         // resources.
         if (config.experimentalVirtualShadowResources ||
@@ -400,6 +400,11 @@ namespace Iridium {
             .limits.maxStorageBufferRange;
         gpuScene_.init(vkContext->getDevice(), resourceAllocator, scheduler,
             cpuProfiler_, frameOpen_, storageRange);
+        gpuScene_.setGeometryAddressSource(&resources_,
+            [](const void* registry, uint32_t legacyGeometryId) noexcept {
+                return static_cast<const VulkanResourceRegistry*>(registry)
+                    ->geometryAddresses(legacyGeometryId);
+            });
         gpuScene_.createBuffers({ 2u, 1u, 1u, 1u });
         opaque_.culler().resize(512u, frameOpen_);
         probes_.createInitialBuffers(sceneExtent_);

@@ -76,6 +76,8 @@ public:
 	bool hasDynamicRendering() const { return dynamicRenderingEnabled; }
 	// Vulkan 1.2 timeline semaphores; M7R R4d enables them when supported.
 	bool hasTimelineSemaphore() const { return timelineSemaphoreEnabled; }
+	// M7.11a: buffer device addresses (core in Vulkan 1.2).
+	bool hasBufferDeviceAddress() const { return bufferDeviceAddressEnabled; }
 	// M7.10.D GPU crash diagnostics (VulkanDeviceLossDiagnostics).
 	bool hasDeviceFault() const { return deviceFaultEnabled; }
 	bool hasDeviceFaultVendorBinary() const { return deviceFaultVendorBinaryEnabled; }
@@ -136,6 +138,7 @@ private:
 	bool synchronization2Enabled = false;
 	bool dynamicRenderingEnabled = false;
 	bool timelineSemaphoreEnabled = false;
+	bool bufferDeviceAddressEnabled = false;
 	bool synchronizationValidationRequested = false;
 	bool diagnosticCheckpointsRequested = false;
 	bool diagnosticCheckpointsEnabled = false;

@@ -44,7 +44,10 @@ namespace Iridium {
             materialSetLayout_ = indexedMaterialSetLayout;
             samplerSetLayout_ = indexedSamplerSetLayout;
 
-            std::array<VkDescriptorSetLayoutBinding, 4> gpuSceneBindings{};
+            // Transforms, instances, primitives, geometries and (M7.11a) the
+            // geometry address table; the visibility resolve reads them from
+            // fragment shaders.
+            std::array<VkDescriptorSetLayoutBinding, 5> gpuSceneBindings{};
             for (uint32_t binding = 0; binding < gpuSceneBindings.size();
                     ++binding) {
                 gpuSceneBindings[binding].binding = binding;
@@ -52,7 +55,8 @@ namespace Iridium {
                     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
                 gpuSceneBindings[binding].descriptorCount = 1u;
                 gpuSceneBindings[binding].stageFlags =
-                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
+                    VK_SHADER_STAGE_COMPUTE_BIT;
             }
             VkDescriptorSetLayoutCreateInfo gpuSceneLayoutInfo{
                 VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };

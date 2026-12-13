@@ -106,8 +106,18 @@ namespace Iridium {
 
         // The instance must be the one the device was created from (Vulkan 1.3);
         // memoryBudgetAvailable means VK_EXT_memory_budget is enabled on it.
+        // bufferDeviceAddress (M7.11a) means the device enabled the feature;
+        // VMA then allocates memory that device-address buffers can bind.
         void init(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device,
-            bool memoryBudgetAvailable);
+            bool memoryBudgetAvailable, bool bufferDeviceAddress = false);
+        [[nodiscard]] bool hasBufferDeviceAddress() const noexcept {
+            return bufferDeviceAddress_;
+        }
+        // The buffer's device address; 0 without the feature or for a buffer
+        // created without VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT.
+        [[nodiscard]] VkDeviceAddress deviceAddress(
+            const VulkanBufferResource& buffer,
+            VkBufferUsageFlags usage) const noexcept;
         // Every resource must have been destroyed first.
         void cleanup();
         // Advances VMA's frame index, which also refreshes its cached heap budget
@@ -188,6 +198,7 @@ namespace Iridium {
         uint32_t deviceApiVersion_ = 0;
         MemoryProfileAccumulator memoryProfile_;
         bool memoryBudgetAvailable_ = false;
+        bool bufferDeviceAddress_ = false;
     };
 
 } // namespace Iridium

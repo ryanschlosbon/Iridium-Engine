@@ -9,6 +9,7 @@
 #include "renderer/rhi/ResourcePool.h"
 
 #include "VulkanFrameScheduler.h"
+#include "VulkanGeometryAddresses.h"
 #include "VulkanIndexedTextureTable.h"
 #include "VulkanResourceAllocator.h"
 
@@ -36,6 +37,10 @@ namespace Iridium {
         IndexFormat indexFormat = IndexFormat::UInt32;
         bool arenaAllocation = false;
         bool ownsArenaBuffers = false;
+        // M7.11a: the stream addresses a geometry record's draw refers to
+        // (vertex buffer base; the index stream's base). Zero without buffer
+        // device addresses.
+        VulkanGeometryAddresses addresses{};
     };
 
     struct VulkanTexturePayload {
@@ -101,6 +106,10 @@ namespace Iridium {
             editorRelease_ = release;
         }
 
+        // M7.11a: the stream addresses of a live geometry handle (as the
+        // ADR-0014 geometry record's storage.x carries it); zero otherwise.
+        [[nodiscard]] VulkanGeometryAddresses geometryAddresses(
+            uint32_t legacyGeometryId) const noexcept;
         [[nodiscard]] GeometryVault& geometries() noexcept { return geometryVault_; }
         [[nodiscard]] const GeometryVault& geometries() const noexcept { return geometryVault_; }
         [[nodiscard]] TextureVault& textures() noexcept { return textureVault_; }
@@ -196,6 +205,9 @@ namespace Iridium {
         void reset() noexcept;
 
     private:
+        // M7.11a: storage and device-address usage for geometry buffers when
+        // the device has buffer device addresses.
+        [[nodiscard]] VkBufferUsageFlags geometryShaderReadUsage() const noexcept;
         struct CachedSampler {
             SamplerDesc desc{};
             VkSampler sampler = VK_NULL_HANDLE;

@@ -49,15 +49,22 @@ namespace Iridium {
         payload.indexCount = static_cast<uint32_t>(indexBytes.size_bytes() / indexSize);
         payload.indexFormat = desc.indexFormat;
 
+        const VkBufferUsageFlags shaderRead = geometryShaderReadUsage();
         payload.vertexBuffer = allocator_->createBuffer(vertexBytes.size_bytes(),
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                shaderRead,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
             ProfileMemoryCategory::GeometryVertex);
         try {
             payload.indexBuffer = allocator_->createBuffer(indexBytes.size_bytes(),
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                    shaderRead,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
                 ProfileMemoryCategory::GeometryIndex);
+            payload.addresses = {
+                .vertices = allocator_->deviceAddress(payload.vertexBuffer, shaderRead),
+                .indices = allocator_->deviceAddress(payload.indexBuffer, shaderRead),
+            };
 
             uploads_->enqueueBufferUpload(payload.vertexBuffer, vertexBytes,
                 ResourceState::VertexBuffer);
@@ -70,6 +77,20 @@ namespace Iridium {
         }
 
         return geometryVault_.allocate(payload);
+    }
+
+    VkBufferUsageFlags VulkanResourceRegistry::geometryShaderReadUsage() const noexcept {
+        return allocator_->hasBufferDeviceAddress()
+            ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+            : 0u;
+    }
+
+    VulkanGeometryAddresses VulkanResourceRegistry::geometryAddresses(
+        uint32_t legacyGeometryId) const noexcept {
+        const VulkanGeometryPayload* payload =
+            geometryVault_.get(GeometryHandle{ legacyGeometryId });
+        return payload ? payload->addresses : VulkanGeometryAddresses{};
     }
 
     void VulkanResourceRegistry::freeGeometry(GeometryHandle handle) {
@@ -148,18 +169,19 @@ namespace Iridium {
         VulkanBufferResource uint32Buffer;
         GeometryArenaAllocation allocation;
         allocation.primitiveGeometry.reserve(arena.primitives.size());
+        const VkBufferUsageFlags shaderRead = geometryShaderReadUsage();
         try {
             vertexBuffer = allocator_->createBuffer(
                 geometryArenaStreamBytes(arena, vertexStride, GeometryArenaStream::Vertex),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | shaderRead,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
                 ProfileMemoryCategory::GeometryVertex);
             if (!arena.uint16Indices.empty()) {
                 uint16Buffer = allocator_->createBuffer(
                     arena.uint16Indices.size() * sizeof(uint16_t),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | shaderRead,
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
                     ProfileMemoryCategory::GeometryIndex);
             }
@@ -167,10 +189,16 @@ namespace Iridium {
                 uint32Buffer = allocator_->createBuffer(
                     arena.uint32Indices.size() * sizeof(uint32_t),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | shaderRead,
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
                     ProfileMemoryCategory::GeometryIndex);
             }
+            const VkDeviceAddress vertexAddress =
+                allocator_->deviceAddress(vertexBuffer, shaderRead);
+            const VkDeviceAddress uint16Address =
+                allocator_->deviceAddress(uint16Buffer, shaderRead);
+            const VkDeviceAddress uint32Address =
+                allocator_->deviceAddress(uint32Buffer, shaderRead);
 
             for (size_t index = 0; index < arena.primitives.size(); ++index) {
                 const GeometryArenaPrimitiveRange& range =
@@ -190,6 +218,12 @@ namespace Iridium {
                         ? IndexFormat::UInt16 : IndexFormat::UInt32,
                     .arenaAllocation = true,
                     .ownsArenaBuffers = index == 0,
+                    .addresses = {
+                        .vertices = vertexAddress,
+                        .indices = range.indexStream ==
+                                GeometryArenaIndexStream::UInt16
+                            ? uint16Address : uint32Address,
+                    },
                 };
                 allocation.primitiveGeometry.push_back(
                     geometryVault_.allocate(std::move(payload)));

@@ -503,6 +503,56 @@ oversized-model cases (FRAME_BUDGET "Import, cooking, and publication").
 - **Decision:** production, workload-selectable, experimental or rejected. Packed
   deferred remains the fallback.
 
+- **Slices (lead, 2026-12-13, from the current-source survey):**
+  - **11a, foundations (refactor tier, no image change):**
+    - `--opaque-path gbuffer|visibility` (enum, CLI, config chain, report
+      field). The default stays `gbuffer`.
+    - Buffer device addresses (Vulkan 1.2 core feature, no library).
+      Geometry arenas gain storage/device-address usage.
+    - A Vulkan-owned geometry address table indexed by the legacy geometry
+      handle the ADR-0014 geometry record already carries
+      (`storage.x`). It holds the vertex address, the index address and
+      the index type. The ADR-0014 records are unchanged.
+    - The payload ABI (`visibility_payload.glsl` with a C++ mirror):
+      - `x` = dense instantiated-primitive index;
+      - `y` = LOD ordinal (high 4 bits) plus the triangle index within the
+        selected geometry (low 28 bits);
+      - all ones = no surface.
+      A mesh-shader emitter can write the same pair.
+  - **11b, visibility raster plus resolve (feature tier, Reference
+    layout, LOD off):**
+    - `visibility.raster` writes `depth.opaque` and the R32G32_UINT
+      payload. The vertex shader is a GPU-scene shader; the fragment
+      shader has no texture work.
+    - `visibility.resolve` is a full-screen fragment pass. It writes the
+      six GBuffer attachments with the same clear values and discards
+      empty pixels.
+      - It reconstructs perspective-correct barycentrics and their
+        screen derivatives from the three clip-space vertices.
+      - It fetches vertices through the address table.
+      - It evaluates the standard material through a shared
+        surface-evaluation include (factored out of
+        `canonical_gbuffer_body.glsl` with byte-identical GBuffer
+        output), using `textureGrad`. Gradients are pushed through each
+        texture's UV transform.
+      - Velocity comes from the current and previous transforms of the
+        same instance.
+    - Deferred lighting is unchanged and writes alpha 1.
+  - **11c, coverage:**
+    - GPU LOD (the selected ordinal travels in the payload).
+    - Alpha-mask materials (the visibility fragment samples opacity only).
+    - The packed layouts.
+    - The direct-submission fallback.
+    - The editor selection masks and debug views.
+  - **11d, measurement and decision:**
+    - The complete chain against packed deferred on the three-asset
+      fixture, PC1 and the 256-instance stress. It covers:
+      - images (scene-linear and output);
+      - GPU time per pass;
+      - attachment memory and estimated bandwidth;
+      - material coherence (distinct materials per 8×8 tile).
+    - Classification and record.
+
 #### M7.12 — Production qualification and hand-off
 
 - **Harness:** the multi-model composition built in M7.P1 lets the fixed native-4K
@@ -3578,6 +3628,48 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     edit; a one-primitive edit re-uploads the whole arena; deferred and frame
     uploads share one transfer queue; 8K level-0 parts are one 67 MB part;
     the +7 present spike above.
+
+- **2026-12-13 — M7.11a: visibility foundations (lead, refactor tier).**
+  - **What it does:** shaders can now read model geometry directly. Nothing
+    reads it yet, and images are unchanged.
+  - **Device:**
+    - `bufferDeviceAddress` (Vulkan 1.2 core) is enabled when supported
+      (`VkContext::hasBufferDeviceAddress`).
+    - VMA is created with `BUFFER_DEVICE_ADDRESS`.
+    - `VulkanResourceAllocator::deviceAddress`.
+  - **Geometry:**
+    - Arena and standalone geometry buffers gain storage and
+      device-address usage when the feature is on.
+    - Each `VulkanGeometryPayload` records its stream addresses (the
+      vertex buffer base, and the base of the index stream the primitive
+      draws from).
+    - `VulkanResourceRegistry::geometryAddresses(legacyId)`.
+  - **Address table:** `VulkanGpuSceneState` keeps a fifth per-slot table,
+    one `VulkanGeometryAddresses` (16 B) per geometry record.
+    - Binding 4 of the GPU-scene set holds it.
+    - It is written over the same dirty ranges as the geometry records,
+      resolving each record's `storage.x` handle. The ADR-0014 records
+      are unchanged.
+    - Every GPU-scene binding is now visible to fragment shaders as well.
+  - **Barrier states:** `VertexBuffer`/`IndexBuffer` (legacy transitions)
+    add fragment and compute shader reads.
+  - **Payload ABI:** `src/renderer/rhi/VisibilityPayload.h` and
+    `assets/shaders/include/visibility_payload.glsl`.
+    - `x` = dense instantiated-primitive index.
+    - `y` = LOD ordinal in the high 4 bits, triangle in the low 28 bits.
+    - An `x` of all ones means empty.
+  - **Verification:**
+    - Debug and Release 127/127. `Stage3ArchitectureTests` pins the
+      widened states.
+    - Frozen captures (`m7c-711a`, synchronization validation): zero
+      validation messages.
+      - Every capture is byte-identical to `m7c-793e`, except F4-woit
+        (scene and final). F4-woit is within its woit-order envelope
+        against `m7c-792c`, as in 7.9.3e.
+      - 12 of 12 are identical to `m7c-792f-off`.
+    - **Timing pair not run:** the machine is still present-bound
+      (present about 2.7 ms a frame). The pair will run with 11b's
+      measurements once presentation is fast.
 
 ## Completion report
 

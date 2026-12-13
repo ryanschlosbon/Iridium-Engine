@@ -482,6 +482,11 @@ void VkContext::createLogicalDevice() {
 	timelineSemaphoreEnabled = supportedVulkan12.timelineSemaphore == VK_TRUE;
 	if (timelineSemaphoreEnabled)
 		enabledVulkan12.timelineSemaphore = VK_TRUE;
+	// M7.11a: buffer device addresses (core in Vulkan 1.2) let the visibility
+	// resolve read geometry arenas directly; nothing else depends on them.
+	bufferDeviceAddressEnabled = supportedVulkan12.bufferDeviceAddress == VK_TRUE;
+	if (bufferDeviceAddressEnabled)
+		enabledVulkan12.bufferDeviceAddress = VK_TRUE;
 	// M7R R3: synchronization2 is enabled when available (core in Vulkan 1.3);
 	// barrier recording migrates to vkCmdPipelineBarrier2 incrementally.
 	synchronization2Enabled = supportedVulkan13.synchronization2 == VK_TRUE;
@@ -559,7 +564,8 @@ void VkContext::createLogicalDevice() {
 
     createInfo.pEnabledFeatures = &deviceFeatures;
     createInfo.pNext = descriptorIndexingEnabled || drawIndirectCountEnabled ||
-		timelineSemaphoreEnabled || vulkan13FeaturesEnabled ? &enabledVulkan12 : nullptr;
+		timelineSemaphoreEnabled || bufferDeviceAddressEnabled ||
+		vulkan13FeaturesEnabled ? &enabledVulkan12 : nullptr;
 	if (deviceFaultEnabled) {
 		enabledFault.pNext = const_cast<void*>(createInfo.pNext);
 		createInfo.pNext = &enabledFault;
