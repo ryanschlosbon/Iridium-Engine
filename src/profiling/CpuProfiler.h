@@ -143,11 +143,13 @@ namespace Iridium {
         static constexpr size_t MaxEventsPerFrame = 512;
         static constexpr size_t MaxGpuRangesPerFrame = 32;
         // Lighting, shadow, probe, transparency, residency, allocation, and M7
-        // heterogeneous directional/spot/point qualification can fill 310
-        // entries in feature-heavy frames. Keep bounded storage for every
-        // fail-visible reason and the acceptance counters that follow it without
-        // allocating in the steady frame.
-        static constexpr size_t MaxCountersPerFrame = 320;
+        // heterogeneous directional/spot/point qualification filled 328 entries
+        // in feature-heavy frames by M7.11 (the old 320 dropped the last eight,
+        // among them shadow.point.indirect.qualification_oracle). Keep bounded
+        // storage for every fail-visible reason and the acceptance counters that
+        // follow it without allocating in the steady frame; the qualification
+        // sweep fails any entry whose frames drop counters.
+        static constexpr size_t MaxCountersPerFrame = 512;
         static constexpr size_t CompletedFrameCapacity = 512;
         static constexpr size_t MaxNestedScopesPerThread = 64;
         // Exact nearest-rank statistics are retained for the complete contracted
