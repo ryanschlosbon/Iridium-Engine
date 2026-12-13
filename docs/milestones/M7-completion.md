@@ -3526,6 +3526,59 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       feeds the editor's 1 GiB safety cap and warning, where
       overestimating is the safe direction.
 
+- **2026-12-13 — M7.9.4 close-out: edit-case acceptance matrix (lead).**
+  M7.9.4 is complete (4a–4d, pushed through `fe93993`). Every FRAME_BUDGET edit
+  case and the oversized-model case has a measured result. Cook results are
+  from `m7c-794b` (4a). Publication results are from `m7c-794-pub-b` (4a,
+  before), `m7c-794b-pub-a` (4b) and `m7c-794d-pub-a` (4d, after). All are
+  Release, native 4K, one process per case, indicative.
+
+  | Edit case | FRAME_BUDGET expectation | Cook (written model / texture / LOD; parent sections changed) | Publication (staged upload, staged = sync capture) | Result |
+  |---|---|---|---|---|
+  | Material or policy only | no texture recompression, no geometry/LOD/meshlet rebuild | Alfa 1 / 0 / 0, MTL1 only; 930 material 1 / 0 / 0, MTL1; 930 glass policy 1 / 0 / 0, MDM1 | Alfa 0-view revision (the material-only shape): arena kept (4b), 22.2 → 0 MB staged, swap at +5; capture equals the unrevised scene | Met |
+  | One source primitive | only that primitive and its children rebuild | Alfa 1 / 0 / 1 (112 LOD results reused), MDV1; 930 1 / 0 / 0 (LODs off) | MDV1 changes, so the arena re-uploads whole in 4 MiB parts (not narrowed below the arena) | Met for cooking; publication granularity is the arena |
+  | One texture | only dependent views and parents rebuild | Alfa 1 / 1 / 0, MTR1; 930 1 / 1 / 0, MTR1 | Alfa 1-view revision: arena kept, only the edited (small) view staged, 22.2 → under 0.1 MB; 930 1-view: 35.8 → 22.4 MB, the one 4K view in 3 parts (4d) | Met |
+  | Unchanged source | receipt plus complete parent and child DDC hits | 0 / 0 / 0 for both models (receipt hit) and after restore (parent hit, same hash) | Nothing to publish: the cook is a full hit and the artifact hash is unchanged | Met |
+  | Superseded edit | bounded cancellation, newest revision only | Every stop returns `cancelled`; Alfa 3.6–27 ms, 930 ≤ 173 ms (one WIC decode or BC7 strip); newest cook reuses stored children, hash equals cold | One swap (the newest); the first revision's staged textures, arena and partial textures freed; its capture is byte-identical across 4b, 4c and 4d | Met |
+  | Oversized model (930, 239 MB, 3.7× the tick budget) | appears progressively without an upload hitch | 5.7 s cold, 26 views | First publication staged: worst stream tick 3.08 ms (4a, fast machine state) → 1.78 ms (4d, slower state), every upload deferred (4c), swap at +13; synchronous publication stays a 33–46 ms frame | Met; one present spike open (below) |
+
+  - **4b / 4c / 4d comparison** (`m7c-794-cmp-*`, one process per build and
+    case, 930 staged, run 2026-12-13 in the present-bound state).
+    - The machine still ran present-bound: `cpu.renderer.present` 2.73 ms
+      a frame. The display was not asleep or locked, both monitors are on
+      the 4090, MAILBOX and SDR. The cause is not found.
+    - In this state the frame-fence wait stays about 0.02 ms in every build.
+      The wait 4c removes shows up instead as extra present time while
+      staging.
+    - Over the 12 staging frames (+1 to +12):
+
+      | Case | Build | Frame time sum ms | Present above baseline ms | Stream ticks sum ms | Max tick ms | Swap at |
+      |---|---|---:|---:|---:|---:|---:|
+      | 930 revision, 26 views | 4b | 77.1 | 16.7 | 15.9 | 2.65 | +11 |
+      | | 4c | 71.8 | 12.1 | 15.7 | 2.58 | +12 |
+      | | 4d | 69.0 | 11.6 | 14.0 | 1.79 | +12 |
+      | 930 first publication | 4b | 76.4 | 17.0 | 15.9 | 2.62 | +12 |
+      | | 4c | 70.2 | 10.9 | 15.5 | 2.65 | +13 |
+      | | 4d | 68.1 | 11.6 | 13.8 | 1.80 | +13 |
+      | 930 revision, 1 view | 4b | 46.8 | 1.8 | 2.2 | 1.27 | +3 |
+      | | 4c | 46.6 | 1.5 | 2.3 | 1.35 | +3 |
+      | | 4d | 45.8 | 1.0 | 2.2 | 1.34 | +3 |
+
+    - 4c removes about 5–6 ms of present time from the large stagings.
+      4d lowers the largest tick from about 2.6 to 1.8 ms.
+    - One sample per build: indicative, not a timing pair.
+    - **Open: a present spike at +7.** It is 8.3–8.9 ms in every build and
+      in both large cases, on the tick that allocates five small textures.
+      It accounts for about 5.7 ms of the remaining excess. Since 4c does
+      not change it, it is not a wait on uploads. Likely candidates are
+      residency of new allocations at submission, or presentation pacing.
+      To be investigated with GPU timestamps once presentation is not the
+      limit.
+  - Remaining limits, recorded in 4a–4d: the parent is rewritten for every
+    edit; a one-primitive edit re-uploads the whole arena; deferred and frame
+    uploads share one transfer queue; 8K level-0 parts are one 67 MB part;
+    the +7 present spike above.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
