@@ -56,6 +56,10 @@ namespace Iridium {
         // M7.9.3e: a staged geometry arena uploads in parts of at most this
         // many bytes, each part one upload under the budget.
         uint64_t geometryPartBytes = 4ull << 20;
+        // M7.9.4d: a staged texture larger than this uploads in parts: its
+        // coarse levels up to this size first, then one finer level per
+        // part (a level larger than this is one part).
+        uint64_t texturePartBytes = 4ull << 20;
     };
 
     struct TextureStreamingTick {
@@ -71,7 +75,10 @@ namespace Iridium {
         // geometry arenas (M7.9.3d.2). stagedGeometries counts arenas whose
         // last part went this tick; stagedGeometryParts every part (M7.9.3e).
         uint64_t stagedBytes = 0;
+        // Textures whose last part went this tick; stagedTextureParts counts
+        // the parts of textures uploaded in parts (M7.9.4d).
         uint32_t stagedTextures = 0;
+        uint32_t stagedTextureParts = 0;
         uint32_t stagedGeometries = 0;
         uint32_t stagedGeometryParts = 0;
         // Revisions that keep the resident arena (M7.9.4b): converted
@@ -321,6 +328,16 @@ namespace Iridium {
         [[nodiscard]] MaterialTextureBinding acquireSharedTexture(
             const CookedModelTextureView& view, const SamplerDesc& sampler,
             bool progressive, uint64_t* deferredTicket = nullptr);
+        // M7.9.4d: the texture of a cooked view, its registration as a
+        // shared texture (one reference; freed if registration throws), and
+        // whether one is resident.
+        [[nodiscard]] static TextureDesc sharedTextureDesc(
+            const CookedModelTextureView& view, const SamplerDesc& sampler) noexcept;
+        [[nodiscard]] MaterialTextureBinding registerSharedTexture(
+            const CookedModelTextureView& view, const SamplerDesc& sampler,
+            TextureHandle texture, uint64_t deferredTicket);
+        [[nodiscard]] bool sharedTextureResident(
+            const CookedModelTextureView& view, const SamplerDesc& sampler) const;
         // A progressive texture's levels not yet uploaded: the payload prefix
         // [0, firstUploadedLevel) in upload order, dropped as levels upload.
         struct TextureStream {
@@ -378,6 +395,15 @@ namespace Iridium {
             std::shared_ptr<const CookedArtifact> artifact;
             std::shared_ptr<const CookedModelProductData> product;
             std::vector<std::pair<uint32_t, SamplerDesc>> pending;
+            // M7.9.4d: the front pending texture, uploading in parts: levels
+            // [firstUploadedLevel, mipLevels) are in. Private to the revision
+            // until its last part, then a shared texture.
+            struct PartialTexture {
+                TextureHandle texture;
+                TextureDesc desc;
+                uint32_t firstUploadedLevel = 0;
+            };
+            std::optional<PartialTexture> partial;
             std::vector<TextureHandle> references;
             std::unique_ptr<StagedGeometryJob> geometryJob;
             std::optional<PreparedModelGeometry> geometry;

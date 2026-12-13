@@ -89,6 +89,8 @@ namespace Iridium {
     void AssetManager::discardStagedRevision(StagedRevision& staged) noexcept {
         try {
             releaseModelTextures(std::exchange(staged.references, {}));
+            if (staged.partial) renderBackend->freeTexture(staged.partial->texture);
+            staged.partial.reset();
             if (staged.geometry && !staged.geometry->arena.primitiveGeometry.empty())
                 renderBackend->freeGeometryArena(staged.geometry->arena.primitiveGeometry);
             staged.geometry.reset();
@@ -263,23 +265,96 @@ namespace Iridium {
                 const auto [viewIndex, sampler] = staged.pending.front();
                 const CookedModelTextureView& view =
                     staged.product->textureViews.at(viewIndex);
-                const uint64_t size = view.payload.size();
+                const TextureDesc desc = sharedTextureDesc(view, sampler);
+                const uint64_t whole = view.payload.size();
+                // M7.9.4d: a texture larger than a part goes in parts, unless
+                // it has become resident meanwhile (another revision's).
+                const bool inParts = staged.partial || (whole > budget.texturePartBytes &&
+                    progressiveTextureTopology(desc) && !sharedTextureResident(view, sampler));
+                if (!inParts) {
+                    if (!withinBudget(whole)) {
+                        budgetSpent = true;
+                        break;
+                    }
+                    try {
+                        staged.references.push_back(acquireSharedTexture(view, sampler, false,
+                            &staged.uploadTicket).texture);
+                    } catch (...) {
+                        fail(staged, diagnosticOf(std::current_exception()));
+                        failed = true;
+                        break;
+                    }
+                    staged.pending.erase(staged.pending.begin());
+                    tick.uploadedBytes += whole;
+                    tick.stagedBytes += whole;
+                    ++tick.stagedTextures;
+                    ++uploads;
+                    continue;
+                }
+                // The first part: the coarse levels up to a part; then one
+                // finer level per part (payload in upload order, finest first).
+                uint32_t level = 0;
+                uint32_t levelCount = 1;
+                if (!staged.partial) {
+                    level = 1;
+                    while (level + 1 < desc.mipLevels && textureLevelRangeDataSize(desc, level,
+                            desc.mipLevels - level) > budget.texturePartBytes)
+                        ++level;
+                    levelCount = desc.mipLevels - level;
+                } else {
+                    level = staged.partial->firstUploadedLevel - 1;
+                }
+                const uint64_t offset = textureLevelRangeDataSize(desc, 0, level);
+                const uint64_t size = textureLevelRangeDataSize(desc, level, levelCount);
                 if (!withinBudget(size)) {
                     budgetSpent = true;
                     break;
                 }
+                const std::span<const std::byte> bytes = std::span(view.payload).subspan(
+                    static_cast<size_t>(offset), static_cast<size_t>(size));
                 try {
-                    staged.references.push_back(acquireSharedTexture(view, sampler, false,
-                        &staged.uploadTicket).texture);
+                    renderBackend->beginDeferredUploads();
+                    try {
+                        if (!staged.partial) {
+                            const TextureHandle texture =
+                                renderBackend->allocateTextureLevels(desc, level, bytes);
+                            staged.partial.emplace(StagedRevision::PartialTexture{
+                                .texture = texture, .desc = desc,
+                                .firstUploadedLevel = level });
+                        } else {
+                            renderBackend->uploadTextureLevels(staged.partial->texture,
+                                level, bytes);
+                            staged.partial->firstUploadedLevel = level;
+                        }
+                    } catch (...) {
+                        (void)renderBackend->endDeferredUploads();
+                        throw;
+                    }
+                    const uint64_t ticket = renderBackend->endDeferredUploads();
+                    staged.uploadTicket = (std::max)(staged.uploadTicket, ticket);
+                    if (staged.partial->firstUploadedLevel == 0) {
+                        // Complete: a shared texture now (or the resident one,
+                        // should another have registered it meanwhile).
+                        const TextureHandle texture = std::exchange(staged.partial, {})->texture;
+                        if (sharedTextureResident(view, sampler)) {
+                            renderBackend->freeTexture(texture);
+                            staged.references.push_back(acquireSharedTexture(view, sampler,
+                                false, &staged.uploadTicket).texture);
+                        } else {
+                            staged.references.push_back(
+                                registerSharedTexture(view, sampler, texture, ticket).texture);
+                        }
+                        staged.pending.erase(staged.pending.begin());
+                        ++tick.stagedTextures;
+                    }
                 } catch (...) {
                     fail(staged, diagnosticOf(std::current_exception()));
                     failed = true;
                     break;
                 }
-                staged.pending.erase(staged.pending.begin());
                 tick.uploadedBytes += size;
                 tick.stagedBytes += size;
-                ++tick.stagedTextures;
+                ++tick.stagedTextureParts;
                 ++uploads;
             }
             // The geometry follows the textures, once converted: the LOD

@@ -1161,13 +1161,7 @@ namespace Iridium {
             }
             return shared.binding;
         }
-        const TextureDesc desc{
-            .width = view.manifest.width,
-            .height = view.manifest.height,
-            .format = view.manifest.storageFormat,
-            .mipLevels = static_cast<uint32_t>(view.manifest.mips.size()),
-            .sampler = sampler,
-        };
+        const TextureDesc desc = sharedTextureDesc(view, sampler);
         const uint32_t tailLevel = progressive
             ? progressiveTextureTailLevel(desc, progressiveTailMaxDimension_)
             : 0u;
@@ -1200,6 +1194,23 @@ namespace Iridium {
                 throw;
             }
         }
+        return registerSharedTexture(view, sampler, texture, ticket);
+    }
+
+    TextureDesc AssetManager::sharedTextureDesc(const CookedModelTextureView& view,
+        const SamplerDesc& sampler) noexcept {
+        return TextureDesc{
+            .width = view.manifest.width,
+            .height = view.manifest.height,
+            .format = view.manifest.storageFormat,
+            .mipLevels = static_cast<uint32_t>(view.manifest.mips.size()),
+            .sampler = sampler,
+        };
+    }
+
+    MaterialTextureBinding AssetManager::registerSharedTexture(
+        const CookedModelTextureView& view, const SamplerDesc& sampler,
+        TextureHandle texture, uint64_t deferredTicket) {
         MaterialTextureBinding binding{
             texture,
             SamplerHandle::fromParts(texture.getIndex(), texture.getGeneration()),
@@ -1211,7 +1222,7 @@ namespace Iridium {
             sharedTexturesByView_.emplace(view.viewKey, texture);
             sharedTextures_.emplace(texture, SharedTexture{
                 .viewKey = view.viewKey, .sampler = sampler, .binding = binding,
-                .references = 1, .deferredTicket = ticket });
+                .references = 1, .deferredTicket = deferredTicket });
         } catch (...) {
             std::erase_if(sharedTexturesByView_,
                 [texture](const auto& entry) { return entry.second == texture; });
@@ -1219,6 +1230,14 @@ namespace Iridium {
             throw;
         }
         return binding;
+    }
+
+    bool AssetManager::sharedTextureResident(const CookedModelTextureView& view,
+        const SamplerDesc& sampler) const {
+        const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
+        return std::any_of(first, last, [&](const auto& entry) {
+            return sharedTextures_.at(entry.second).sampler == sampler;
+        });
     }
 
     void AssetManager::releaseModelTextures(std::span<const TextureHandle> textures) {

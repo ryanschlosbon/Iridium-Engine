@@ -475,6 +475,8 @@ namespace Iridium {
             stream.stagedBytes);
         cpuProfiler_.recordCounter("asset.revision_stage.textures",
             stream.stagedTextures);
+        cpuProfiler_.recordCounter("asset.revision_stage.texture_parts",
+            stream.stagedTextureParts);
         cpuProfiler_.recordCounter("asset.revision_stage.geometries",
             stream.stagedGeometries);
         cpuProfiler_.recordCounter("asset.revision_stage.geometry_parts",

@@ -738,6 +738,75 @@ namespace {
         return true;
     }
 
+    // M7.9.4d: a staged texture larger than a part uploads its coarse levels
+    // first, then one finer level per part, all deferred; it becomes a shared
+    // texture with its last part. A revision superseded part-way frees it.
+    bool testStagedTexturesUploadInParts() {
+        std::optional<CookedFixture> fixture = cookFixture(64);
+        CHECK(fixture);
+        const CookedModelTextureView& first = fixture->product.textureViews.front();
+        const uint32_t levels = static_cast<uint32_t>(first.manifest.mips.size());
+        CHECK(levels >= 3);
+        FakeRenderBackend backend;
+        const auto allocations = [&] { return backend.count(BackendCall::Kind::AllocateTexture); };
+        const auto levelUploads = [&] {
+            return backend.count(BackendCall::Kind::UploadTextureLevels);
+        };
+        const auto frees = [&] { return backend.count(BackendCall::Kind::FreeTexture); };
+        // One upload a tick (the first always goes); every level a part.
+        constexpr TextureStreamingBudget kPart{ .bytes = 1, .cpuMilliseconds = 1.0e9,
+            .texturePartBytes = 1 };
+        AssetManager manager(&backend);
+        const std::shared_ptr<ModelAsset> model =
+            manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact);
+        CHECK(model);
+
+        const auto [artifact, product] = revision(*fixture, 'y', 1, 0x5au, true);
+        (void)manager.stageSelfContainedModelRevision(artifact, product);
+        const size_t allocationsBefore = allocations();
+        const uint64_t bytesBefore = backend.textureBytes;
+        const uint64_t ticketBefore = backend.lastDeferredTicket();
+        // The last level alone, then each finer level, a tick each.
+        for (uint32_t part = 0; part < levels; ++part) {
+            const TextureStreamingTick tick = manager.streamTextures(kPart);
+            CHECK(tick.stagedTextureParts == 1);
+            CHECK(tick.stagedTextures == (part + 1 == levels ? 1u : 0u));
+            CHECK(tick.revisionsSwapped == 0);
+        }
+        CHECK(allocations() == allocationsBefore + 1);
+        CHECK(levelUploads() == levels - 1);
+        CHECK(backend.textureBytes - bytesBefore ==
+            product->textureViews.front().payload.size());
+        CHECK(backend.lastDeferredTicket() == ticketBefore + levels);
+        // Geometry kept (M7.9.4b): ready; the swap follows.
+        uint32_t ticks = 0;
+        while (model->artifactCookKey != artifact->cookKey) {
+            CHECK(++ticks < 4);
+            (void)manager.streamTextures(kPart);
+        }
+
+        // Superseded part-way: the partial texture is freed.
+        const auto [older, olderProduct] = revision(*fixture, 'z', 1, 0x3cu, true);
+        (void)manager.stageSelfContainedModelRevision(older, olderProduct);
+        CHECK(manager.streamTextures(kPart).stagedTextureParts == 1);
+        CHECK(manager.streamTextures(kPart).stagedTextureParts == 1);
+        const size_t freesBefore = frees();
+        const auto [newer, newerProduct] = revision(*fixture, 'Z', 0, 0u, true);
+        (void)manager.stageSelfContainedModelRevision(newer, newerProduct);
+        CHECK(frees() == freesBefore + 1);
+        CHECK(manager.pendingStagedRevisions() == 1);
+
+        // A texture no larger than a part uploads whole, as before.
+        constexpr TextureStreamingBudget kWhole{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
+        const auto [whole, wholeProduct] = revision(*fixture, 'W', 1, 0x77u, true);
+        (void)manager.stageSelfContainedModelRevision(whole, wholeProduct);
+        const size_t levelUploadsBefore = levelUploads();
+        const TextureStreamingTick tick = manager.streamTextures(kWhole);
+        CHECK(tick.stagedTextures == 1 && tick.stagedTextureParts == 0);
+        CHECK(levelUploads() == levelUploadsBefore);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -756,6 +825,7 @@ int main() {
         "Unchanged geometry keeps the resident arena");
     run(testDeferredRevisionSwapsOnceVisible(),
         "Deferred revision swaps once visible");
+    run(testStagedTexturesUploadInParts(), "Staged textures upload in parts");
     run(testModelUploadEstimate(), "Model upload estimate");
     return passed ? 0 : 1;
 }

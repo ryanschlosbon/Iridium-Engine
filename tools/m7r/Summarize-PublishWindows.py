@@ -93,6 +93,7 @@ def summarize(path):
         'staged_mb': round(total('asset.revision_stage.bytes') / 1e6, 1),
         'staged_textures': total('asset.revision_stage.textures'),
         'geometry_parts': total('asset.revision_stage.geometry_parts'),
+        'texture_parts': total('asset.revision_stage.texture_parts'),
         'swaps': total('asset.revision_stage.swapped'),
         'last_swap_offset': last_frame('asset.revision_stage.swapped'),
         'tick_mb': round(total('asset.texture_stream.bytes') / 1e6, 1),
@@ -113,7 +114,7 @@ def main():
     rows = [summarize(path) for path in sorted(root.glob('*.jsonl'))]
     (root / 'summary.json').write_text(json.dumps(rows, indent=2), encoding='utf-8')
     lines = ['| Case | Apply ms | Median ms | Worst in window ms (+frame) | >2x frames | '
-             'Max tick ms | Max fence wait ms | Staged MB (tex / parts) | Swap at | Settled at | '
+             'Max tick ms | Max fence wait ms | Staged MB (tex / tex parts / arena parts) | Swap at | Settled at | '
              'Largest upload MB (+frame) | Deferred MB | Worst outside ms |',
              '|---|---|---:|---|---:|---:|---:|---|---:|---:|---|---:|---:|']
     for r in rows:
@@ -124,7 +125,8 @@ def main():
         lines.append(
             f"| {r['case']} | {apply} | {r['median_before_ms']} | {r['worst_ms']} (+{r['worst_offset']}) | "
             f"{r['frames_over_2x']} | {r['max_stream_ms']} | {r['max_fence_ms']} | "
-            f"{r['staged_mb']} ({r['staged_textures']} / {r['geometry_parts']}) | "
+            f"{r['staged_mb']} ({r['staged_textures']} / {r['texture_parts']} / "
+            f"{r['geometry_parts']}) | "
             f"{'' if r['last_swap_offset'] is None else '+' + str(r['last_swap_offset'])} "
             f"({r['swaps']}) | "
             f"{'' if r['settled_offset'] is None else '+' + str(r['settled_offset'])} | "

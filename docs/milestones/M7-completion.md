@@ -3472,6 +3472,60 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       must complete before a frame acquires them).
     - Progressive texture levels are not deferred.
 
+- **2026-12-13 — M7.9.4d: staged textures upload in parts (lead).**
+  - **What it does:** a staged texture larger than
+    `TextureStreamingBudget::texturePartBytes` (4 MiB) uploads its coarse
+    levels up to a part first (`allocateTextureLevels`), then one finer
+    level per part (`uploadTextureLevels`). Each part is one upload under
+    the tick budget, and each is deferred (4c).
+    - A 4K BC7 view (22.4 MB) is three parts: levels 2 and coarser
+      (1.4 MB), level 1 (4.2 MB), level 0 (16.8 MB).
+    - Textures no larger than a part, or of other topologies, upload whole
+      as before.
+  - **Ownership:**
+    - The texture is private to the revision
+      (`StagedRevision::PartialTexture`) until its last part. It then
+      becomes a shared texture carrying its last ticket; if another
+      revision registered the same view meanwhile, it is freed and the
+      registered one is used instead.
+    - A revision superseded part-way frees its partial texture.
+    - New counter `asset.revision_stage.texture_parts`.
+    - `registerSharedTexture`, `sharedTextureDesc` and
+      `sharedTextureResident` were factored out of
+      `acquireSharedTexture`.
+  - **Verification:**
+    - New `AssetManagerTextureSharingTests` case "Staged textures upload in
+      parts" (fake backend, every level a part). It covers:
+      - one allocation plus `levels − 1` level uploads, adding up to the
+        payload, one deferred ticket per part;
+      - the texture completes with the last part and the revision swaps;
+      - a revision superseded part-way frees the partial texture;
+      - a texture no larger than a part uploads whole.
+    - Debug and Release 127/127.
+    - Engine runs with `--validation` (930 first publication and all-view
+      revision, staged): no validation messages.
+    - Captures at measured frame 300 (`m7c-794d-pub-a`) are byte-identical
+      to 4c's in every case. The Alfa all-view revision uploads 4 texture
+      parts.
+    - The 930 captures are identical across all cases. Its scripted edits
+      flip the first payload byte of each view (a level-0 block this
+      camera does not resolve), so they cannot show a texture difference.
+  - **Ticks (same present-bound machine state as 4c, indicative):**
+    - 930 all-view revision, largest texture-stream tick: 5.81 ms (4c) →
+      1.78 ms. 930 first publication: 6.10 → 1.78 ms.
+    - A tick now uploads about one 4K view in three parts. The time budget
+      is checked before each part, so the last part may run over it
+      (level 0, about 1 ms).
+    - The worst frame in the 930 window (11 ms at +7) is an 8.5 ms spike
+      inside `vkQueuePresentKHR` (the stream tick that frame took 1.68 ms).
+    - The revision swaps at +13 (+16 in 4c).
+  - **Deferred:**
+    - Sub-level (row-band) parts. An 8K BC7 level 0 is 67 MB, one part; no
+      local model has one.
+    - `estimateModelUpload` still counts the largest whole texture. It only
+      feeds the editor's 1 GiB safety cap and warning, where
+      overestimating is the safe direction.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
