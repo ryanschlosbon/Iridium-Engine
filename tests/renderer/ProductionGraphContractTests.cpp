@@ -778,7 +778,7 @@ namespace {
             "gbuffer", "lighting" }));
         const RenderGraph::CompiledResource* payload = graph.resource("visibility.payload");
         IRIDIUM_CHECK(payload != nullptr);
-        IRIDIUM_CHECK(payload->desc.image.format == RenderGraph::Format::Rg32Uint);
+        IRIDIUM_CHECK(payload->desc.image.format == RenderGraph::Format::Rgba32Uint);
         IRIDIUM_CHECK(graph.writes("visibility.raster", "visibility.payload",
             Access::ColorAttachment, LoadOp::Clear));
         IRIDIUM_CHECK(graph.writes("visibility.raster", "depth.opaque",

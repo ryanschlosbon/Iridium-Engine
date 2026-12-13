@@ -544,7 +544,8 @@ oversized-model cases (FRAME_BUDGET "Import, cooking, and publication").
     - The packed layouts.
     - The direct-submission fallback.
     - The editor selection masks and debug views.
-  - **11d, measurement and decision:**
+  - **11d, per-vertex payload** (added 2026-12-13, see its entry).
+  - **11e, measurement and decision** (was 11d):
     - The complete chain against packed deferred on the three-asset
       fixture, PC1 and the 256-instance stress. It covers:
       - images (scene-linear and output);
@@ -3791,6 +3792,64 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       default.
     - To revisit if GPU LOD is promoted, or with M8 mesh shaders, which
       write the ordinal directly.
+
+- **2026-12-13 — M7.11d: per-vertex visibility payload (lead, feature
+  tier).**
+  - **What it does:** the visibility raster names each triangle by its
+    three vertex indices instead of `gl_PrimitiveID`.
+  - **Why:** an indicative GPU profile of the 11b path on F3-stress put
+    the visibility raster at 5.32 ms against 3.03 ms for the whole
+    G-buffer raster. Writing a constant in place of `gl_PrimitiveID`
+    brought it to 2.33 ms: on the RTX 4090, primitive ID in a fragment
+    stage without a geometry stage cost 3 ms on 256 dense cars.
+    `pervertexEXT` vertex indices (`VK_KHR_fragment_shader_barycentric`)
+    cost nothing measurable (2.33 ms).
+  - **Payload ABI (replaces 11a/11b):** R32G32B32A32_UINT (16 B a pixel).
+    - `x` = primitive (bits 0-30) and front facing (bit 31).
+    - `yzw` = the three vertex indices as the draw delivered them, base
+      vertex included.
+    - Every LOD of a primitive draws from the base primitive's vertex
+      stream: the G-buffer path binds the base geometry's buffers and only
+      the command's offsets change. The resolve therefore needs no LOD
+      ordinal, no index fetch and no triangle index, and GPU LOD works on
+      the visibility path (the 11c rejection is lifted).
+    - A mesh-shader emitter writes the same four words.
+  - **Removed from 11b:**
+    - the `geometryShader` feature and `gl_PrimitiveID`;
+    - the index fetch and the index-buffer padding;
+    - the LOD ordinal walk;
+    - `RenderGraph::Format::Rg32Uint` (replaced by `Rgba32Uint`).
+  - **Requirement:** `VK_KHR_fragment_shader_barycentric` (NVIDIA Turing+,
+    AMD RDNA2+, Intel Arc). It is enabled when supported; the visibility
+    path rejects devices without it.
+  - **Verification:**
+    - Debug and Release 127/127. The graph contract checks the payload
+      format.
+    - Default path: frozen set (`m7c-711d-default`, synchronization
+      validation) byte-identical to `m7c-711b-default`, except F4-woit,
+      which is within its envelope.
+    - Visibility path: all 12 frozen fixtures (`m7c-711d-vis`, now
+      including F7-lod), zero validation and sync messages.
+      - The images hash identically to 11b's (the same vertices resolve).
+      - F7-lod against the G-buffer path: 0.78% scene pixels (RMSE
+        1.6e-5); final 2,288 pixels, max 14 levels, as F3-stress.
+  - **Indicative GPU medians** (`out/m7r/visibility/m7c-711d-timing`;
+    Release, native 4K, 300 frames after 60 warmup, one process each; GPU
+    timestamps, not affected by the present-bound CPU state):
+
+    | Fixture | G-buffer frame ms | Visibility frame ms | Opaque passes ms (G-buffer → raster + resolve) |
+    |---|---:|---:|---|
+    | F1-all (3 Alfas) | 0.825 | 0.814 (−1%) | 0.096 → 0.053 + 0.080 |
+    | F3-stress (256 instances) | 5.535 | 4.922 (−11%) | 3.034 → 2.335 + 0.127 |
+    | F7-lod (256, GPU LOD 2 px) | 4.891 | 4.418 (−10%) | 2.327 → 1.772 + 0.124 |
+
+    Deferred lighting is unchanged (about 0.13-0.14 ms both ways).
+  - **Memory:** the payload is a 133 MB transient at native 4K (aliasable),
+    against 381 MB for the six G-buffer attachments, which the visibility
+    path still writes.
+  - **Next (11e):** the feature-tier admission (five processes,
+    owner-approved) on the representative scenes, with memory, bandwidth
+    and material coherence, then the classification.
 
 ## Completion report
 

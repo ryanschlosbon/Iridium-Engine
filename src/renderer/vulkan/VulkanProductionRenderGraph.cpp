@@ -506,7 +506,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         graph.read(opaqueCompact, depthHistory, Access::SampledRead);
     if (features.visibility) {
         RenderGraph::ResourceHandle payload = graph.createResource(
-            "visibility.payload", imageDesc(RenderGraph::Format::Rg32Uint, sceneExtent));
+            "visibility.payload", imageDesc(RenderGraph::Format::Rgba32Uint, sceneExtent));
         payload = graph.write(visibilityRaster, payload, Access::ColorAttachment,
             LoadOp::Clear, StoreOp::Store, ClearValue::colorUint(
                 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));

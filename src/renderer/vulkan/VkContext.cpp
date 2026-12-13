@@ -433,10 +433,6 @@ void VkContext::createLogicalDevice() {
 	deviceFeatures.drawIndirectFirstInstance =
 		drawIndirectFirstInstanceEnabled ? VK_TRUE : VK_FALSE;
 	maxDrawIndirectCount = physicalDeviceProperties.limits.maxDrawIndirectCount;
-	// M7.11b: the visibility raster's fragment stage reads gl_PrimitiveID,
-	// which needs the Geometry capability without a geometry stage.
-	geometryShaderEnabled = supportedFeatures.geometryShader == VK_TRUE;
-	deviceFeatures.geometryShader = geometryShaderEnabled ? VK_TRUE : VK_FALSE;
 
     VkPhysicalDeviceVulkan13Features supportedVulkan13{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
@@ -533,6 +529,11 @@ void VkContext::createLogicalDevice() {
 		// loss; checkpoints are command-buffer breadcrumbs (opt-out switch).
 		if (strcmp(extension.extensionName, VK_EXT_DEVICE_FAULT_EXTENSION_NAME) == 0)
 			deviceFaultEnabled = true;
+		// M7.11d: per-vertex fragment inputs (the visibility raster's
+		// triangle identity without gl_PrimitiveID).
+		if (strcmp(extension.extensionName,
+				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) == 0)
+			fragmentShaderBarycentricEnabled = true;
 		if (diagnosticCheckpointsRequested && strcmp(extension.extensionName,
 				VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) == 0) {
 			deviceExtensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
@@ -559,6 +560,24 @@ void VkContext::createLogicalDevice() {
 		}
 	}
 
+	VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR enabledBarycentric{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR };
+	if (fragmentShaderBarycentricEnabled) {
+		VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR supportedBarycentric{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR };
+		VkPhysicalDeviceFeatures2 barycentricFeatures2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+		barycentricFeatures2.pNext = &supportedBarycentric;
+		vkGetPhysicalDeviceFeatures2(physicalDevice, &barycentricFeatures2);
+		fragmentShaderBarycentricEnabled =
+			supportedBarycentric.fragmentShaderBarycentric == VK_TRUE;
+		if (fragmentShaderBarycentricEnabled) {
+			deviceExtensions.push_back(
+				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME);
+			enabledBarycentric.fragmentShaderBarycentric = VK_TRUE;
+		}
+	}
+
     // 4. Create the Logical Device
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -573,6 +592,10 @@ void VkContext::createLogicalDevice() {
 	if (deviceFaultEnabled) {
 		enabledFault.pNext = const_cast<void*>(createInfo.pNext);
 		createInfo.pNext = &enabledFault;
+	}
+	if (fragmentShaderBarycentricEnabled) {
+		enabledBarycentric.pNext = const_cast<void*>(createInfo.pNext);
+		createInfo.pNext = &enabledBarycentric;
 	}
 
     // Pass the dynamically created list of extensions

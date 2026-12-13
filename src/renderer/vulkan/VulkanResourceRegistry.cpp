@@ -56,9 +56,7 @@ namespace Iridium {
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
             ProfileMemoryCategory::GeometryVertex);
         try {
-            // M7.11b: shaders read index streams as 32-bit words.
-            payload.indexBuffer = allocator_->createBuffer(
-                (indexBytes.size_bytes() + 3u) & ~VkDeviceSize{ 3 },
+            payload.indexBuffer = allocator_->createBuffer(indexBytes.size_bytes(),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                     shaderRead,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
@@ -180,10 +178,8 @@ namespace Iridium {
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
                 ProfileMemoryCategory::GeometryVertex);
             if (!arena.uint16Indices.empty()) {
-                // M7.11b: shaders read the stream as 32-bit words.
                 uint16Buffer = allocator_->createBuffer(
-                    (arena.uint16Indices.size() * sizeof(uint16_t) + 3u) &
-                        ~VkDeviceSize{ 3 },
+                    arena.uint16Indices.size() * sizeof(uint16_t),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT | shaderRead,
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,

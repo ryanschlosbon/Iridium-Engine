@@ -1,7 +1,8 @@
 #version 460
 
 // M7.11b: the visibility resolve. One full-screen pass reads the visibility
-// payload, reconstructs the covering triangle's attributes with perspective-
+// payload (M7.11d: primitive and vertex indices), reconstructs the covering
+// triangle's attributes with perspective-
 // correct barycentrics and their analytic screen derivatives, evaluates the
 // standard surface (canonical_surface.glsl, textureGrad) and writes the six
 // G-buffer attachments exactly as the G-buffer pass encodes them. Empty pixels
@@ -110,7 +111,7 @@ vec2 interpolate2Dy(ResolveBarycentrics b, vec2 a0, vec2 a1, vec2 a2) {
 // Resolves one covered pixel. main() calls it only for a non-empty payload, in
 // a branch: a discarded invocation can continue as a helper, so no load may
 // depend on an empty payload's values.
-void resolvePixel(uvec2 payload) {
+void resolvePixel(uvec4 payload) {
     GpuScenePrimitive primitive =
         primitives.values[iridiumVisibilityPrimitive(payload)];
     uint materialIndex = primitive.binding.z & 0x000fffffu;
@@ -120,21 +121,14 @@ void resolvePixel(uvec2 payload) {
         return;
     }
 
-    // The selected geometry: the primitive's base geometry, then LOD ordinal
-    // steps along the coarser links.
-    uint geometryIndex = primitive.binding.y;
-    for (uint step = 0u; step < iridiumVisibilityLodOrdinal(payload); ++step)
-        geometryIndex = geometries.values[geometryIndex].state.z;
-    GpuSceneGeometry geometry = geometries.values[geometryIndex];
-    GpuSceneGeometryAddresses addresses = geometryAddresses.values[geometryIndex];
-    uint firstElement = geometry.draw.x + 3u * iridiumVisibilityTriangle(payload);
-    int baseVertex = int(geometry.draw.z);
-    IridiumVertex v0 = iridiumFetchVertex(addresses, uint(baseVertex +
-        int(iridiumFetchIndex(addresses, geometry.draw.w, firstElement))));
-    IridiumVertex v1 = iridiumFetchVertex(addresses, uint(baseVertex +
-        int(iridiumFetchIndex(addresses, geometry.draw.w, firstElement + 1u))));
-    IridiumVertex v2 = iridiumFetchVertex(addresses, uint(baseVertex +
-        int(iridiumFetchIndex(addresses, geometry.draw.w, firstElement + 2u))));
+    // The payload names the vertices in the primitive's vertex stream, which
+    // every LOD of it shares: the base geometry's address serves them all.
+    GpuSceneGeometryAddresses addresses =
+        geometryAddresses.values[primitive.binding.y];
+    uvec3 vertices = iridiumVisibilityVertices(payload);
+    IridiumVertex v0 = iridiumFetchVertex(addresses, vertices.x);
+    IridiumVertex v1 = iridiumFetchVertex(addresses, vertices.y);
+    IridiumVertex v2 = iridiumFetchVertex(addresses, vertices.z);
 
     // The vertex stage's transforms (gpu_scene_material.vert).
     uvec4 references = instances.values[primitive.binding.x].references;
@@ -187,7 +181,7 @@ void resolvePixel(uvec2 payload) {
 }
 
 void main() {
-    uvec2 payload = texelFetch(visibilityPayload, ivec2(gl_FragCoord.xy), 0).xy;
+    uvec4 payload = texelFetch(visibilityPayload, ivec2(gl_FragCoord.xy), 0);
     if (iridiumVisibilityEmpty(payload))
         discard;
     else

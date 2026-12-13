@@ -363,17 +363,15 @@ namespace Iridium {
             { { VulkanSceneColorFormat }, 1, VK_FORMAT_D32_SFLOAT,
                 meshLayouts.getForwardPipelineLayout() },
             gBufferLayout_);
-        // M7.11b: the visibility path needs device addresses (the resolve's
-        // vertex fetch) and gl_PrimitiveID in fragments; GPU LOD follows in
-        // M7.11c (the payload's LOD ordinal is not written yet).
+        // M7.11b/d: the visibility path needs device addresses (the resolve's
+        // vertex fetch) and per-vertex fragment inputs (the raster names each
+        // triangle by its vertex indices, which every LOD shares).
         if (opaque_.visibilityEnabled()) {
-            if (!vkContext->hasBufferDeviceAddress() || !vkContext->hasGeometryShader())
+            if (!vkContext->hasBufferDeviceAddress() ||
+                !vkContext->hasFragmentShaderBarycentric())
                 throw std::runtime_error("--opaque-path visibility requires buffer "
-                    "device addresses and the geometryShader feature");
-            if (opaque_.lodEnabled())
-                throw std::runtime_error("--opaque-path visibility does not support "
-                    "GPU LOD yet (M7.11c)");
-            pipelineLibrary.enableVisibility({ { VK_FORMAT_R32G32_UINT }, 1u,
+                    "device addresses and VK_KHR_fragment_shader_barycentric");
+            pipelineLibrary.enableVisibility({ { VK_FORMAT_R32G32B32A32_UINT }, 1u,
                 VK_FORMAT_D32_SFLOAT, meshLayouts.getGBufferPipelineLayout() });
         }
 

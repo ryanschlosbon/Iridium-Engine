@@ -1,40 +1,34 @@
 #ifndef IRIDIUM_VISIBILITY_PAYLOAD_GLSL
 #define IRIDIUM_VISIBILITY_PAYLOAD_GLSL
 
-// M7.11: the visibility payload (src/renderer/rhi/VisibilityPayload.h).
-//   x = dense instantiated-primitive index (bits 0-30) | front facing (bit 31);
-//   y = selected LOD ordinal (bits 28-31) | triangle within that geometry (0-27).
+// M7.11d: the visibility payload (src/renderer/rhi/VisibilityPayload.h), an
+// R32G32B32A32_UINT texel:
+//   x   = dense instantiated-primitive index (bits 0-30) | front facing (bit 31);
+//   yzw = the triangle's three vertex indices as the draw delivered them (base
+//         vertex included), in the primitive's vertex stream.
 // x == IRIDIUM_VISIBILITY_EMPTY marks a pixel with no opaque surface.
 #define IRIDIUM_VISIBILITY_EMPTY 0xFFFFFFFFu
-#define IRIDIUM_VISIBILITY_TRIANGLE_BITS 28u
-#define IRIDIUM_VISIBILITY_TRIANGLE_MASK 0x0FFFFFFFu
 #define IRIDIUM_VISIBILITY_FRONT_FACING 0x80000000u
 
-uvec2 iridiumPackVisibility(uint primitive, bool frontFacing, uint lodOrdinal,
-    uint triangle) {
-    return uvec2(primitive | (frontFacing ? IRIDIUM_VISIBILITY_FRONT_FACING : 0u),
-        (lodOrdinal << IRIDIUM_VISIBILITY_TRIANGLE_BITS) |
-        (triangle & IRIDIUM_VISIBILITY_TRIANGLE_MASK));
+uvec4 iridiumPackVisibility(uint primitive, bool frontFacing, uvec3 vertices) {
+    return uvec4(primitive | (frontFacing ? IRIDIUM_VISIBILITY_FRONT_FACING : 0u),
+        vertices);
 }
 
-bool iridiumVisibilityEmpty(uvec2 payload) {
+bool iridiumVisibilityEmpty(uvec4 payload) {
     return payload.x == IRIDIUM_VISIBILITY_EMPTY;
 }
 
-uint iridiumVisibilityPrimitive(uvec2 payload) {
+uint iridiumVisibilityPrimitive(uvec4 payload) {
     return payload.x & ~IRIDIUM_VISIBILITY_FRONT_FACING;
 }
 
-bool iridiumVisibilityFrontFacing(uvec2 payload) {
+bool iridiumVisibilityFrontFacing(uvec4 payload) {
     return (payload.x & IRIDIUM_VISIBILITY_FRONT_FACING) != 0u;
 }
 
-uint iridiumVisibilityTriangle(uvec2 payload) {
-    return payload.y & IRIDIUM_VISIBILITY_TRIANGLE_MASK;
-}
-
-uint iridiumVisibilityLodOrdinal(uvec2 payload) {
-    return payload.y >> IRIDIUM_VISIBILITY_TRIANGLE_BITS;
+uvec3 iridiumVisibilityVertices(uvec4 payload) {
+    return payload.yzw;
 }
 
 #endif

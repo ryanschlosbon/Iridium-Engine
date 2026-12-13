@@ -1,7 +1,10 @@
 #version 450
+#extension GL_EXT_fragment_shader_barycentric : require
 
 // M7.11b: the visibility raster's fragment stage: the payload only
-// (include/visibility_payload.glsl). Compiled again with
+// (include/visibility_payload.glsl). M7.11d: the triangle is named by its
+// three vertex indices, read per vertex (VK_KHR_fragment_shader_barycentric);
+// gl_PrimitiveID cost the raster 3 ms of 5.3 on the 256-instance stress. Compiled again with
 // IRIDIUM_VISIBILITY_ALPHA_MASK for alpha-clipped materials, which evaluate
 // the standard surface's opacity (base colour alpha only) and clip as the
 // G-buffer does; opaque materials keep early depth testing.
@@ -12,8 +15,9 @@ layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoord0;
 layout(location = 2) flat in uint fragPrimitive;
 layout(location = 3) in vec2 fragTexCoord1;
+layout(location = 4) pervertexEXT in uint fragVertexIndex[];
 
-layout(location = 0) out uvec2 outVisibility;
+layout(location = 0) out uvec4 outVisibility;
 
 #if defined(IRIDIUM_VISIBILITY_ALPHA_MASK)
 #extension GL_EXT_nonuniform_qualifier : require
@@ -56,6 +60,6 @@ void main() {
 #if defined(IRIDIUM_VISIBILITY_ALPHA_MASK)
     if (clipped()) discard;
 #endif
-    outVisibility = iridiumPackVisibility(fragPrimitive, gl_FrontFacing, 0u,
-        uint(gl_PrimitiveID));
+    outVisibility = iridiumPackVisibility(fragPrimitive, gl_FrontFacing,
+        uvec3(fragVertexIndex[0], fragVertexIndex[1], fragVertexIndex[2]));
 }
