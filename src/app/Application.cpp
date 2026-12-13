@@ -6,6 +6,8 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <algorithm>
+#include <cctype>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -136,12 +138,56 @@ namespace Iridium {
         }
         glfwInitialized_ = true;
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // Tell GLFW not to create an OpenGL context
-        glfwWindowHint(GLFW_VISIBLE, config_.windowVisible ? GLFW_TRUE : GLFW_FALSE);
+        // A window placed on a chosen monitor is shown only once it is there.
+        const bool placed = config_.windowVisible && !config_.windowMonitor.empty();
+        glfwWindowHint(GLFW_VISIBLE,
+            config_.windowVisible && !placed ? GLFW_TRUE : GLFW_FALSE);
         glfwWindowHint(GLFW_DECORATED, config_.windowDecorated ? GLFW_TRUE : GLFW_FALSE);
         window = glfwCreateWindow(static_cast<int>(config_.windowWidth),
             static_cast<int>(config_.windowHeight), "Iridium Engine", nullptr, nullptr);
         if (window == nullptr) {
             throw std::runtime_error("Failed to create the Iridium window");
+        }
+        if (placed) {
+            int count = 0;
+            GLFWmonitor** monitors = glfwGetMonitors(&count);
+            const auto lower = [](std::string text) {
+                std::transform(text.begin(), text.end(), text.begin(),
+                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                return text;
+            };
+            const std::string wanted = lower(config_.windowMonitor);
+            const bool byIndex = std::all_of(wanted.begin(), wanted.end(),
+                [](unsigned char ch) { return std::isdigit(ch) != 0; });
+            // A name must match exactly one monitor: an ambiguous name fails
+            // rather than placing the window on a display nobody chose.
+            GLFWmonitor* monitor = nullptr;
+            int matches = 0;
+            for (int index = 0; monitors != nullptr && index < count; ++index) {
+                const char* name = glfwGetMonitorName(monitors[index]);
+                if (byIndex ? std::to_string(index) == wanted
+                        : (name != nullptr && lower(name).find(wanted) != std::string::npos)) {
+                    monitor = monitors[index];
+                    ++matches;
+                }
+            }
+            if (matches != 1) {
+                std::string connected;
+                for (int index = 0; monitors != nullptr && index < count; ++index) {
+                    const char* name = glfwGetMonitorName(monitors[index]);
+                    connected += (index ? ", " : "") + std::to_string(index) + " '" +
+                        (name ? name : "") + "'";
+                }
+                throw std::runtime_error(std::string(matches == 0
+                    ? "--window-monitor names a monitor that is not connected"
+                    : "--window-monitor matches more than one monitor") +
+                    " (connected: " + connected + ")");
+            }
+            int x = 0;
+            int y = 0;
+            glfwGetMonitorPos(monitor, &x, &y);
+            glfwSetWindowPos(window, x, y);
+            glfwShowWindow(window);
         }
 
         orchestrator_.installWindowCallbacks(window);

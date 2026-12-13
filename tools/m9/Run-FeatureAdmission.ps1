@@ -43,7 +43,11 @@ param(
     [int] $QuietSampleSeconds = 3,
     # CPU sample window for the per-process top-CPU record (0 records cumulative CPU only).
     [int] $StateSampleSeconds = 1,
-    [switch] $SkipSummary
+    [switch] $SkipSummary,
+    # A visible borderless window on this monitor (GLFW index, 0 = primary, or part of
+    # its name) instead of the hidden surface: hidden-window MAILBOX presentation can
+    # cost ~2.2 ms a frame on some Windows/driver states (M7.11e).
+    [string] $WindowMonitor = ''
 )
 $ErrorActionPreference = 'Stop'
 # powershell -File passes comma lists as one string; accept both forms.
@@ -266,7 +270,8 @@ try {
             $arguments = @(
                 '--benchmark', $route.Id, '--benchmark-manifest', $manifest
             ) + $modelArgs + @(
-                '--window-size', '3840x2160', '--hidden-window', '--borderless-window',
+                '--window-size', '3840x2160', '--borderless-window'
+            ) + $(if ($WindowMonitor) { @('--window-monitor', $WindowMonitor) } else { @('--hidden-window') }) + @(
                 '--output-transport', 'sdr', '--no-validation',
                 '--profile-cpu', '--profile-gpu', '--profile-cpu-output', $profile,
                 '--cache-state', 'fresh-process-os-driver-cache-uncontrolled',

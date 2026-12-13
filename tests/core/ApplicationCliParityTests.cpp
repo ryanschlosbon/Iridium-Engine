@@ -202,6 +202,7 @@ namespace {
         field("paperWhiteNits", exact(c.paperWhiteNits));
         field("peakNits", exact(c.peakNits));
         field("windowWidth", exact(c.windowWidth));
+        field("windowMonitor", c.windowMonitor);
         field("windowHeight", exact(c.windowHeight));
         field("warmupFrameCount", exact(c.warmupFrameCount));
         field("frameLimit", exact(c.frameLimit));
@@ -372,6 +373,8 @@ namespace {
                 "--frame-limit requires a frame count",
                 { { "x", "--frame-limit requires an unsigned integer" },
                   { "1.5", "--frame-limit requires an unsigned integer" } } },
+            { "--window-monitor", R, "Kamvas", {}, [](C& c) { c.windowMonitor = "Kamvas"; },
+                "--window-monitor requires a monitor index or name", {} },
             { "--window-size", R, "3840x2160", {}, [](C& c) {
                 c.windowWidth = 3840; c.windowHeight = 2160; },
                 "--window-size requires WIDTHxHEIGHT",
@@ -799,8 +802,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 113);
-        CHECK(registry.options().size() == 113);
+        CHECK(table.size() == 114);
+        CHECK(registry.options().size() == 114);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -893,7 +896,7 @@ namespace {
             CHECK(newOutcome({ "--pipeline-cache", "off", "--pipeline-cache", "cache" }) ==
                 "OK:" + describe(path));
         }
-        CHECK(ownerCounts[R] == 14);
+        CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
         CHECK(ownerCounts[G] == 42);
         CHECK(ownerCounts[Q] == 53);
@@ -947,7 +950,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 113);
+        CHECK(optionLines(usage).size() == 114);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -966,7 +969,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 60);
+        CHECK(registry.options().size() == 61);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

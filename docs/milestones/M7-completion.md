@@ -3851,6 +3851,60 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     owner-approved) on the representative scenes, with memory, bandwidth
     and material coherence, then the classification.
 
+- **2026-12-13 — M7.11e: feature admission of the visibility path (lead;
+  classification is the owner's).**
+  - **What it does:** the five-process feature-tier timing of
+    `--opaque-path visibility` (B) against the G-buffer path (A).
+  - **Protocol:** native 4K Release, interleaved A,B,B,A,A,B,B,A,A,B,
+    500 warmup and 10,000 measured frames per process, preflight quiet.
+    Evidence is in `out/m9/timing/m7c-711e-admission` (T-F1-all and
+    T-PC1-911-n16-all) and `m7c-711e-admission-stress` (T-PC1-stress256).
+  - **Presentation:** the window is visible and borderless on the second
+    monitor (60 Hz).
+    - Hidden-window MAILBOX/IMMEDIATE presentation cost about 2.2 ms a
+      frame from `m7c-794b` on. It did so with every implicit Vulkan layer
+      disabled, and RTX HDR, Low Latency Mode and the Vulkan present method
+      did not change it. FIFO, and any visible window, did not have the
+      cost (Windows Insider 26320, driver 617.42).
+    - New runtime option `--window-monitor INDEX|NAME`. A name must match
+      exactly one monitor, so an ambiguous name fails rather than placing
+      the window on another display.
+    - `Run-FeatureAdmission.ps1 -WindowMonitor`.
+    - MAILBOX on the visible 60 Hz monitor presents in 0.05 ms and is not
+      capped.
+    - The main display went into standby during the stress route (OLED
+      pixel refresh). That route was rerun in full with the second monitor
+      alone; both sides ran in the same state.
+  - **Results (GPU frame, median of run medians):**
+
+    | Route | A (G-buffer) ms | B (visibility) ms | B-A | p95 B-A | p99 B-A | Pairs favouring B |
+    |---|---:|---:|---:|---:|---:|---:|
+    | T-F1-all (three Alfas) | 0.8160 | 0.8035 | −1.54% | −0.83% | +3.10% | 5/5 |
+    | T-PC1-911-n16-all (16 Carreras) | 1.3944 | 1.3484 | −3.29% | −3.42% | −3.80% | 5/5 |
+    | T-PC1-stress256 (256 Alfas) | 5.5309 | 4.8906 | −11.58% | −12.59% | −13.49% | 5/5 |
+
+    - CPU frame times follow the GPU (−1.48%, −3.48%, −11.66%). Non-wait
+      CPU is unchanged (+0.18 to +0.69%).
+    - Zero steady-frame allocations on both sides.
+  - **Passes:**
+    - The G-buffer raster against visibility raster plus resolve:
+      - F1-all: 0.096 against 0.057 + 0.077 ms.
+      - PC1: 0.363 against 0.258 + 0.103 ms.
+      - Stress: 3.040 against 2.340 + 0.123 ms.
+    - Deferred lighting and forward-opaque are unchanged.
+    - `gpu.transparency.refraction-pyramids` is 0.045-0.054 ms lower on
+      every route with the visibility path, which does not change that
+      pass's work. Unexplained: possibly the depth written by the
+      visibility raster (one colour target) reads faster, or a timestamp
+      boundary effect. To be investigated before it is credited.
+  - **Memory:** +255 MB committed in `frame_context.graph` (871 → 1,126
+    MB). This is the 133 MB payload per frame context, two frame contexts.
+    Persistent memory is unchanged.
+  - **Image:** feature-tier differences as recorded in 11b/11d (isolated
+    texture-LOD pixels, max 16 levels in 8-bit output).
+  - **Classification:** pending the owner's decision. The default stays
+    `gbuffer`.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

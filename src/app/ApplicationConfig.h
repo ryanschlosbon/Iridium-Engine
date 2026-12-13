@@ -36,6 +36,11 @@ namespace Iridium {
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;
+        // --window-monitor: place a visible window at a monitor's origin, named
+        // by its GLFW index (0 = primary) or part of its name (case-insensitive;
+        // stable when another display leaves the desktop). Empty keeps the
+        // system placement.
+        std::string windowMonitor;
         bool showProfiler = false;
         bool showMaterialDiagnostics = false;
         float experimentalShadowLodErrorTexels = 0.0f;
