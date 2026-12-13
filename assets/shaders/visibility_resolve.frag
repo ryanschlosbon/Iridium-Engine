@@ -1,0 +1,195 @@
+#version 460
+
+// M7.11b: the visibility resolve. One full-screen pass reads the visibility
+// payload, reconstructs the covering triangle's attributes with perspective-
+// correct barycentrics and their analytic screen derivatives, evaluates the
+// standard surface (canonical_surface.glsl, textureGrad) and writes the six
+// G-buffer attachments exactly as the G-buffer pass encodes them. Empty pixels
+// are discarded and keep the attachments' clear values. Depth is the
+// visibility raster's; this pass does not write it.
+
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+#include "include/view_uniforms.glsl"
+#include "include/scene_color.glsl"
+#include "include/packed_material.glsl"
+#include "include/material_normal.glsl"
+#include "include/motion_vectors.glsl"
+#include "include/visibility_payload.glsl"
+#include "include/gpu_scene_records.glsl"
+#include "include/gpu_scene_geometry_access.glsl"
+
+layout(std430, set = 1, binding = 0) readonly buffer MaterialTable {
+    PackedMaterial materials[];
+};
+layout(set = 1, binding = 1) uniform texture2D materialTextureViews[];
+layout(set = 2, binding = 0) uniform sampler materialSamplers[];
+layout(set = 3, binding = 0) uniform usampler2D visibilityPayload;
+
+// The interpolated texture coordinates and their screen derivatives (one
+// pixel step), set before the surface evaluation samples.
+vec2 resolveUv0;
+vec2 resolveUv1;
+vec2 resolveUv0Dx;
+vec2 resolveUv0Dy;
+vec2 resolveUv1Dx;
+vec2 resolveUv1Dy;
+
+// packedMaterialUv with the gradients carried through the same transform
+// (its linear part: scale, then rotation).
+vec4 sampleMaterialTexture(PackedMaterial material, uint semantic) {
+    vec2 uv = packedMaterialUv(material, semantic, resolveUv0, resolveUv1);
+    uvec4 use = material.textureUses[semantic];
+    bool second = ((use.w >> 16u) & 0xffu) == 1u;
+    vec2 scale = unpackHalf2x16(use.y);
+    float rotation = unpackHalf2x16(use.z).x;
+    mat2 rotate = mat2(cos(rotation), sin(rotation), -sin(rotation), cos(rotation));
+    vec2 uvDx = rotate * ((second ? resolveUv1Dx : resolveUv0Dx) * scale);
+    vec2 uvDy = rotate * ((second ? resolveUv1Dy : resolveUv0Dy) * scale);
+    uint viewIndex = material.textureIndices[semantic];
+    uint samplerIndex = packedMaterialSamplerIndex(material, semantic);
+    return textureGrad(sampler2D(
+        materialTextureViews[nonuniformEXT(viewIndex)],
+        materialSamplers[nonuniformEXT(samplerIndex)]), uv, uvDx, uvDy);
+}
+
+#include "include/canonical_surface.glsl"
+#include "include/canonical_gbuffer_outputs.glsl"
+
+// Perspective-correct barycentrics of the pixel and their derivatives per
+// pixel step, from the three clip-space vertices (Vulkan NDC: y down, as the
+// framebuffer). The vertex weights are linear in NDC once divided by w; the
+// derivatives are the differences to the neighbouring pixel centres, which is
+// what the rasterizer's quad derivatives approximate.
+struct ResolveBarycentrics {
+    vec3 lambda;
+    vec3 ddx;
+    vec3 ddy;
+};
+
+ResolveBarycentrics resolveBarycentrics(vec4 clip0, vec4 clip1, vec4 clip2,
+    vec2 pixelNdc, vec2 extent) {
+    vec3 invW = 1.0 / vec3(clip0.w, clip1.w, clip2.w);
+    vec2 ndc0 = clip0.xy * invW.x;
+    vec2 ndc1 = clip1.xy * invW.y;
+    vec2 ndc2 = clip2.xy * invW.z;
+    float invDet = 1.0 / determinant(mat2(ndc2 - ndc1, ndc0 - ndc1));
+    vec3 ddx = vec3(ndc1.y - ndc2.y, ndc2.y - ndc0.y, ndc0.y - ndc1.y) * invDet * invW;
+    vec3 ddy = vec3(ndc2.x - ndc1.x, ndc0.x - ndc2.x, ndc1.x - ndc0.x) * invDet * invW;
+    float ddxSum = dot(ddx, vec3(1.0));
+    float ddySum = dot(ddy, vec3(1.0));
+    vec2 delta = pixelNdc - ndc0;
+    float interpInvW = invW.x + delta.x * ddxSum + delta.y * ddySum;
+    float interpW = 1.0 / interpInvW;
+    ResolveBarycentrics result;
+    result.lambda = interpW * (vec3(invW.x, 0.0, 0.0) + delta.x * ddx + delta.y * ddy);
+    vec2 pixelStep = 2.0 / extent;
+    ddx *= pixelStep.x;
+    ddy *= pixelStep.y;
+    ddxSum *= pixelStep.x;
+    ddySum *= pixelStep.y;
+    float interpWdx = 1.0 / (interpInvW + ddxSum);
+    float interpWdy = 1.0 / (interpInvW + ddySum);
+    result.ddx = interpWdx * (result.lambda * interpInvW + ddx) - result.lambda;
+    result.ddy = interpWdy * (result.lambda * interpInvW + ddy) - result.lambda;
+    return result;
+}
+
+vec2 interpolate2(ResolveBarycentrics b, vec2 a0, vec2 a1, vec2 a2) {
+    return b.lambda.x * a0 + b.lambda.y * a1 + b.lambda.z * a2;
+}
+vec2 interpolate2Dx(ResolveBarycentrics b, vec2 a0, vec2 a1, vec2 a2) {
+    return b.ddx.x * a0 + b.ddx.y * a1 + b.ddx.z * a2;
+}
+vec2 interpolate2Dy(ResolveBarycentrics b, vec2 a0, vec2 a1, vec2 a2) {
+    return b.ddy.x * a0 + b.ddy.y * a1 + b.ddy.z * a2;
+}
+
+// Resolves one covered pixel. main() calls it only for a non-empty payload, in
+// a branch: a discarded invocation can continue as a helper, so no load may
+// depend on an empty payload's values.
+void resolvePixel(uvec2 payload) {
+    GpuScenePrimitive primitive =
+        primitives.values[iridiumVisibilityPrimitive(payload)];
+    uint materialIndex = primitive.binding.z & 0x000fffffu;
+    PackedMaterial material = materials[materialIndex];
+    if (material.schemaVersion != MATERIAL_SCHEMA_VERSION) {
+        discard;
+        return;
+    }
+
+    // The selected geometry: the primitive's base geometry, then LOD ordinal
+    // steps along the coarser links.
+    uint geometryIndex = primitive.binding.y;
+    for (uint step = 0u; step < iridiumVisibilityLodOrdinal(payload); ++step)
+        geometryIndex = geometries.values[geometryIndex].state.z;
+    GpuSceneGeometry geometry = geometries.values[geometryIndex];
+    GpuSceneGeometryAddresses addresses = geometryAddresses.values[geometryIndex];
+    uint firstElement = geometry.draw.x + 3u * iridiumVisibilityTriangle(payload);
+    int baseVertex = int(geometry.draw.z);
+    IridiumVertex v0 = iridiumFetchVertex(addresses, uint(baseVertex +
+        int(iridiumFetchIndex(addresses, geometry.draw.w, firstElement))));
+    IridiumVertex v1 = iridiumFetchVertex(addresses, uint(baseVertex +
+        int(iridiumFetchIndex(addresses, geometry.draw.w, firstElement + 1u))));
+    IridiumVertex v2 = iridiumFetchVertex(addresses, uint(baseVertex +
+        int(iridiumFetchIndex(addresses, geometry.draw.w, firstElement + 2u))));
+
+    // The vertex stage's transforms (gpu_scene_material.vert).
+    uvec4 references = instances.values[primitive.binding.x].references;
+    mat4 renderMatrix = affineMatrix(references.x);
+    mat4 previousMatrix = affineMatrix(references.y);
+    vec4 world0 = renderMatrix * vec4(v0.position, 1.0);
+    vec4 world1 = renderMatrix * vec4(v1.position, 1.0);
+    vec4 world2 = renderMatrix * vec4(v2.position, 1.0);
+    vec4 clip0 = ubo.jitteredProjection * ubo.view * world0;
+    vec4 clip1 = ubo.jitteredProjection * ubo.view * world1;
+    vec4 clip2 = ubo.jitteredProjection * ubo.view * world2;
+
+    vec2 extent = vec2(textureSize(visibilityPayload, 0));
+    vec2 pixelNdc = (gl_FragCoord.xy / extent) * 2.0 - 1.0;
+    ResolveBarycentrics bary = resolveBarycentrics(clip0, clip1, clip2, pixelNdc, extent);
+
+    resolveUv0 = interpolate2(bary, v0.uv0, v1.uv0, v2.uv0);
+    resolveUv1 = interpolate2(bary, v0.uv1, v1.uv1, v2.uv1);
+    resolveUv0Dx = interpolate2Dx(bary, v0.uv0, v1.uv0, v2.uv0);
+    resolveUv0Dy = interpolate2Dy(bary, v0.uv0, v1.uv0, v2.uv0);
+    resolveUv1Dx = interpolate2Dx(bary, v0.uv1, v1.uv1, v2.uv1);
+    resolveUv1Dy = interpolate2Dy(bary, v0.uv1, v1.uv1, v2.uv1);
+
+    vec4 color = bary.lambda.x * v0.color + bary.lambda.y * v1.color +
+        bary.lambda.z * v2.color;
+    mat3 normalMatrix = transpose(inverse(mat3(renderMatrix)));
+    vec3 normal = bary.lambda.x * (normalMatrix * v0.normal) +
+        bary.lambda.y * (normalMatrix * v1.normal) +
+        bary.lambda.z * (normalMatrix * v2.normal);
+    mat3 tangentMatrix = mat3(renderMatrix);
+    vec4 tangent = bary.lambda.x * vec4(tangentMatrix * v0.tangent.xyz, v0.tangent.w) +
+        bary.lambda.y * vec4(tangentMatrix * v1.tangent.xyz, v1.tangent.w) +
+        bary.lambda.z * vec4(tangentMatrix * v2.tangent.xyz, v2.tangent.w);
+
+    CanonicalSurface surface = canonicalEvaluateSurface(material, color, normal,
+        tangent, iridiumVisibilityFrontFacing(payload));
+
+    // Motion from the same instance's current and previous transforms.
+    mat4 currentViewProjection = ubo.proj * ubo.view;
+    vec4 currentClip = bary.lambda.x * (currentViewProjection * world0) +
+        bary.lambda.y * (currentViewProjection * world1) +
+        bary.lambda.z * (currentViewProjection * world2);
+    vec4 previousClip =
+        bary.lambda.x * (ubo.previousViewProjection * (previousMatrix * vec4(v0.position, 1.0))) +
+        bary.lambda.y * (ubo.previousViewProjection * (previousMatrix * vec4(v1.position, 1.0))) +
+        bary.lambda.z * (ubo.previousViewProjection * (previousMatrix * vec4(v2.position, 1.0)));
+
+    canonicalWriteGBuffer(surface, material, materialIndex,
+        iridiumMotionVectorFromClips(currentClip, previousClip));
+}
+
+void main() {
+    uvec2 payload = texelFetch(visibilityPayload, ivec2(gl_FragCoord.xy), 0).xy;
+    if (iridiumVisibilityEmpty(payload))
+        discard;
+    else
+        resolvePixel(payload);
+}

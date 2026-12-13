@@ -31,6 +31,7 @@ add_library(iridium_vulkan STATIC
         VulkanIndirectCullerShared.cpp
         VulkanIndirectViewCuller.cpp
         VulkanOpaqueFeature.cpp
+        VulkanVisibilityResolve.cpp
         VulkanOpaqueIndirectCuller.cpp
         VulkanLayeredInterfaceCapturePass.cpp
         VulkanLayeredLocalCompositionPass.cpp

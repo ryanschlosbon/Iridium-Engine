@@ -10,6 +10,7 @@
 #include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "renderer/rhi/ShadowSettings.h"
@@ -30,6 +31,8 @@ namespace Iridium {
         bool enableGpuProfiling = false;
         bool enableTransparentPipelineStatistics = false;
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
+        // M7.11: --opaque-path gbuffer|visibility.
+        OpaquePath opaquePath = OpaquePath::GBuffer;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

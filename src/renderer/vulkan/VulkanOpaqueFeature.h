@@ -14,6 +14,7 @@
 #include "renderer/rhi/DepthPyramid.h"
 #include "renderer/rhi/DrawPacket.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/GpuScene.h"
 #include "renderer/rhi/Mesh.h"
 #include "renderer/rhi/RenderDebugView.h"
@@ -26,6 +27,7 @@
 #include "VulkanFrameScheduler.h"
 #include "VulkanOpaqueIndirectCuller.h"
 #include "VulkanRenderGraphExecutor.h"
+#include "VulkanVisibilityResolve.h"
 
 #include <vulkan/vulkan.h>
 
@@ -49,6 +51,9 @@ namespace Iridium {
             uint32_t lodMaximumLevel = 15u;
             float lodHysteresisFraction = 0.15f;
             bool forceDirectGBufferReference = false;
+            // M7.11b: Visibility registers "visibility.raster" and resolves
+            // in "gbuffer".
+            OpaquePath opaquePath = OpaquePath::GBuffer;
         };
 
         // Per-frame inputs (submitOpaqueQueue), valid until the drain.
@@ -83,6 +88,9 @@ namespace Iridium {
         }
         [[nodiscard]] bool lodEnabled() const noexcept {
             return settings_.lodErrorPixels > 0.0f;
+        }
+        [[nodiscard]] bool visibilityEnabled() const noexcept {
+            return settings_.opaquePath == OpaquePath::Visibility;
         }
         [[nodiscard]] VulkanOpaqueIndirectCuller& culler() noexcept { return culler_; }
         [[nodiscard]] VulkanDepthPyramid& depthPyramid() noexcept { return depthPyramid_; }
@@ -120,6 +128,8 @@ namespace Iridium {
         static bool compactActive(void* owner, const VulkanFrameRecordContext& frame);
         static void executeCompact(void* owner, VulkanPassContext& context);
         static void executeGBuffer(void* owner, VulkanPassContext& context);
+        static void executeVisibilityRaster(void* owner, VulkanPassContext& context);
+        void recordVisibilityRaster(VulkanPassContext& context);
         static void executeDepthPyramid(void* owner, VulkanPassContext& context);
         void recordGBuffer(VulkanPassContext& context);
         [[nodiscard]] DepthPyramidHistoryOwner historyOwner() const noexcept;
@@ -130,9 +140,12 @@ namespace Iridium {
         std::unique_ptr<VkGraphicsPipeline> gBufferPipeline_;
         VulkanOpaqueIndirectCuller culler_;
         VulkanDepthPyramid depthPyramid_;
+        VulkanVisibilityResolve visibilityResolve_;
 
         RenderGraph::PassId compactPass_{};
         RenderGraph::PassId gBufferPassId_{};
+        RenderGraph::PassId visibilityRasterPass_{};
+        RenderGraph::GraphResourceId visibilityPayload_{};
         RenderGraph::PassId depthPyramidPass_{};
         RenderGraph::GraphResourceId historyImport_{};
 

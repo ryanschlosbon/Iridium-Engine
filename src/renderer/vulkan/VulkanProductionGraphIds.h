@@ -64,6 +64,7 @@ namespace Iridium {
         RenderGraph::PassId shadowPoint;
         RenderGraph::PassId probeCapture;
         VulkanIndirectProducerGraphIds opaqueIndirect;
+        RenderGraph::PassId visibilityRaster;   // M7.11b (invalid without it)
         RenderGraph::PassId gbuffer;
         RenderGraph::PassId probeCluster;
         RenderGraph::GraphResourceId probeClusterHeaders;
@@ -130,6 +131,7 @@ namespace Iridium {
         RenderGraph::GraphResourceId gbufferMaterialFlags;
         RenderGraph::GraphResourceId gbufferVelocity;   // M9.1
         RenderGraph::GraphResourceId depth;
+        RenderGraph::GraphResourceId visibilityPayload;   // M7.11b
         RenderGraph::GraphResourceId sceneColor;
         RenderGraph::GraphResourceId refractionColorPyramid;
         RenderGraph::GraphResourceId refractionDepthPyramid;

@@ -2,6 +2,7 @@
 
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/ShadowSettings.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "renderer/rhi/VirtualShadowMap.h"
@@ -198,6 +199,9 @@ namespace Iridium {
         uint32_t probeLodMaximumLevel = 15u;
         uint64_t weightedOitOrderSeed = 0;
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
+        // M7.11: standard opaque surfaces through the G-buffer raster or the
+        // visibility raster plus resolve.
+        OpaquePath opaquePath = OpaquePath::GBuffer;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

@@ -433,6 +433,10 @@ void VkContext::createLogicalDevice() {
 	deviceFeatures.drawIndirectFirstInstance =
 		drawIndirectFirstInstanceEnabled ? VK_TRUE : VK_FALSE;
 	maxDrawIndirectCount = physicalDeviceProperties.limits.maxDrawIndirectCount;
+	// M7.11b: the visibility raster's fragment stage reads gl_PrimitiveID,
+	// which needs the Geometry capability without a geometry stage.
+	geometryShaderEnabled = supportedFeatures.geometryShader == VK_TRUE;
+	deviceFeatures.geometryShader = geometryShaderEnabled ? VK_TRUE : VK_FALSE;
 
     VkPhysicalDeviceVulkan13Features supportedVulkan13{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };

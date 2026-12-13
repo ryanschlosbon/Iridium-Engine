@@ -114,11 +114,16 @@ namespace Iridium {
         gBufferPipeline_ = std::make_unique<VkGraphicsPipeline>(&context.vk,
             context.pipelineCache, nullptr,
             context.meshLayouts.getGBufferPipelineLayout(), settings_.gBufferLayout);
+        if (visibilityEnabled())
+            visibilityResolve_.init(context.device, context.pipelineCache,
+                context.descriptors, context.meshLayouts, settings_.gBufferLayout);
     }
 
     void VulkanOpaqueFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
         compactPass_ = ids.opaqueIndirect.compact;
         gBufferPassId_ = ids.gbuffer;
+        visibilityRasterPass_ = ids.visibilityRaster;
+        visibilityPayload_ = ids.visibilityPayload;
         depthPyramidPass_ = ids.depthPyramidBuild;
         historyImport_ = ids.depthPyramidHistory;
         // The history is bound after its images are rebuilt.
@@ -132,6 +137,11 @@ namespace Iridium {
         // G-buffer targets and depth (from last frame's readers) replace the
         // render pass's external dependencies; its 0 -> EXTERNAL dependency is
         // the readers' own barriers (lighting, pyramids, captures).
+        // M7.11b: declared only with the visibility path, before "gbuffer".
+        if (visibilityRasterPass_.isValid())
+            graph.registerPass(visibilityRasterPass_, { this, nullptr,
+                &executeVisibilityRaster, "gpu.visibility.raster",
+                GpuRangePlacement::BeforeBarriers, true });
         graph.registerPass(gBufferPassId_, { this, nullptr, &executeGBuffer, nullptr,
             GpuRangePlacement::BeforeBarriers, true });
         // Declared only with the depth pyramid.
@@ -143,6 +153,7 @@ namespace Iridium {
     void VulkanOpaqueFeature::destroy() noexcept {
         if (context_ != nullptr) culler_.destroy(context_->device);
         gBufferPipeline_.reset();
+        visibilityResolve_.cleanup();
         depthPyramid_.cleanup();
         context_ = nullptr;
     }
@@ -338,6 +349,95 @@ namespace Iridium {
         static_cast<VulkanOpaqueFeature*>(owner)->recordGBuffer(context);
     }
 
+    void VulkanOpaqueFeature::executeVisibilityRaster(void* owner,
+        VulkanPassContext& context) {
+        static_cast<VulkanOpaqueFeature*>(owner)->recordVisibilityRaster(context);
+    }
+
+    // M7.11b: the GPU-scene bins into depth and the visibility payload, in
+    // the draw order, each with its record's visibility pipeline (alpha-
+    // clipped bins clip in the fragment stage). Direct packets, the direct
+    // fallback and wireframe frames draw nothing here: "gbuffer" draws them
+    // conventionally over the resolve.
+    void VulkanOpaqueFeature::recordVisibilityRaster(VulkanPassContext& context) {
+        const VkCommandBuffer cmd = context.commandBuffer;
+        const uint32_t frame = context.frame.frameIndex;
+        const VulkanFrameTargets& frameTargets = context_->frameTargets;
+        VulkanRenderingOverrides rendering{};
+        rendering.renderArea = { { 0, 0 }, frameTargets.extent() };
+        context.beginRendering(rendering);
+        if (!stagedIndirectValid_ || staged_.wireframe) {
+            context.endRendering();
+            return;
+        }
+        VkViewport viewport{ 0.0f, 0.0f,
+            static_cast<float>(frameTargets.extent().width),
+            static_cast<float>(frameTargets.extent().height), 0.0f, 1.0f };
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &rendering.renderArea);
+
+        VulkanResourceRegistry& resources = context_->resources;
+        VulkanFrameTelemetry& telemetry = context_->telemetry;
+        const VulkanPipelineLibrary& pipelineLibrary = context_->pipelines;
+        const OpaqueSubmission& opaque = staged_.opaque;
+        const VulkanIndirectScene scene = context_->gpuScene.indirectScene(frame);
+        const VkPipelineLayout layout = context_->meshLayouts.getGBufferPipelineLayout();
+        const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+            0u, 1u, &staged_.globalSet, 0u, nullptr);
+        resources.bindMaterialDescriptors(cmd, frame, layout);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
+            4u, 1u, &gpuSceneSet, 0u, nullptr);
+
+        VkPipeline boundPipeline = VK_NULL_HANDLE;
+        uint32_t binIndex = 0;
+        for (size_t position = 0; position < opaque.order.size();) {
+            const uint32_t entry = opaque.order[position];
+            if (OpaqueSubmission::isDirect(entry)) {
+                ++position;
+                continue;
+            }
+            if (binIndex >= culler_.bins().size() ||
+                culler_.bins()[binIndex].orderBegin != position)
+                throw std::logic_error(
+                    "opaque indirect bins do not follow the draw order");
+            const VulkanOpaqueIndirectCuller::Bin& bin = culler_.bins()[binIndex];
+            position += bin.commandCount;
+            auto* geometry = resources.geometries().get(bin.geometry);
+            const VulkanPipelineRecord* record = pipelineLibrary.get(bin.pipeline);
+            const bool masked = (scene.primitives[entry].state.y &
+                GpuScenePrimitiveAlphaMask) != 0u;
+            const VkPipeline pipeline = masked
+                ? record->visibilityMaskedPipeline : record->visibilityPipeline;
+            if (pipeline == VK_NULL_HANDLE)
+                throw std::logic_error("Visibility pipeline missing for a G-buffer bin");
+            if (pipeline != boundPipeline) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                telemetry.recordPipelineBind(bin.pipeline.id);
+                boundPipeline = pipeline;
+            }
+            const VkDeviceSize vertexOffset = 0;
+            vkCmdBindVertexBuffers(cmd, 0u, 1u, &geometry->vertexBuffer.buffer,
+                &vertexOffset);
+            vkCmdBindIndexBuffer(cmd, geometry->indexBuffer.buffer, 0u,
+                toVkIndexType(geometry->indexFormat));
+            CanonicalMeshPushConstants push{};
+            push.materialIndex = bin.material.getIndex();
+            vkCmdPushConstants(cmd, layout,
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                0u, sizeof(push), &push);
+            vkCmdDrawIndexedIndirectCount(cmd,
+                culler_.buffers().commands[frame].buffer,
+                static_cast<VkDeviceSize>(bin.commandBegin) *
+                    sizeof(GpuSceneIndexedIndirectCommand),
+                culler_.buffers().counts[frame].buffer,
+                static_cast<VkDeviceSize>(binIndex) * sizeof(uint32_t),
+                bin.commandCount, sizeof(GpuSceneIndexedIndirectCommand));
+            ++binIndex;
+        }
+        context.endRendering();
+    }
+
     void VulkanOpaqueFeature::executeDepthPyramid(void* owner, VulkanPassContext& context) {
         auto& self = *static_cast<VulkanOpaqueFeature*>(owner);
         VulkanFrameTelemetry& telemetry = self.context_->telemetry;
@@ -382,6 +482,21 @@ namespace Iridium {
 
         const VkPipelineLayout meshLayout =
             context_->meshLayouts.getGBufferPipelineLayout();
+
+        // M7.11b: the visibility raster drew the GPU-scene bins; resolve them
+        // into the attachments first. Direct packets (and the whole direct
+        // fallback) then draw conventionally, depth-tested against the
+        // raster's depth.
+        const bool resolvedBins = visibilityEnabled() && stagedIndirectValid_ &&
+            !staged_.wireframe;
+        if (resolvedBins) {
+            VulkanGpuRangeToken resolveGpuRange =
+                scheduler.beginGpuRange("gpu.visibility.resolve");
+            visibilityResolve_.record(cmd, frame,
+                context.graph.image(frame, visibilityPayload_).view, globalSet,
+                context_->gpuScene.descriptorSets()[frame], resources);
+            scheduler.endGpuRange(resolveGpuRange);
+        }
 
         // Phase 1: the opaque scene.
         VulkanGpuRangeToken opaqueGpuRange =
@@ -607,6 +722,10 @@ namespace Iridium {
                             "opaque indirect bins do not follow the draw order");
                     const VulkanOpaqueIndirectCuller::Bin& bin = culler_.bins()[binIndex];
                     position += bin.commandCount;
+                    if (resolvedBins) {
+                        ++binIndex;
+                        continue;
+                    }
                     auto* geometry = resources.geometries().get(bin.geometry);
                     const VulkanPipelineRecord* record =
                         pipelineLibrary.get(bin.pipeline);

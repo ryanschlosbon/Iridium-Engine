@@ -79,6 +79,10 @@ foreach(_shader_source IN LISTS IRIDIUM_SHADER_SOURCES)
         # while older shaders retain their frozen target.
         list(APPEND _shader_options --target-env=vulkan1.1)
     endif()
+    if(_shader_name STREQUAL "visibility_resolve.frag")
+        # M7.11b: buffer device addresses (PhysicalStorageBuffer64).
+        list(APPEND _shader_options --target-env=vulkan1.2)
+    endif()
     iridium_compile_shader("${_shader_source}"
             "${IRIDIUM_SHADER_SOURCE_DIR}/${_spv_base_name}.spv"
             ${_shader_options})
@@ -104,6 +108,15 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/complex_opaque_material_ind
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material.vert"
         "${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material_unjittered_vert.spv"
         -DIRIDIUM_UNJITTERED_RASTER=1)
+
+# M7.11b: the visibility raster's alpha-clipped variant and the packed
+# (quality/compact) resolve.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_masked_frag.spv"
+        -DIRIDIUM_VISIBILITY_ALPHA_MASK=1)
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility_resolve.frag"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_resolve_packed_frag.spv"
+        --target-env=vulkan1.2 -DIRIDIUM_PACKED_GBUFFER=1)
 
 get_property(IRIDIUM_SHADER_SPV_FILES GLOBAL PROPERTY IRIDIUM_SHADER_SPV_FILES)
 add_custom_target(iridium_shaders ALL DEPENDS ${IRIDIUM_SHADER_SPV_FILES})

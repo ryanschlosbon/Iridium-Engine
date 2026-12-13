@@ -449,6 +449,7 @@ namespace Iridium {
                 ? benchmark_->lights.size() : 0u);
         metadata.renderMode = "graph_deferred_plus_forward_scene_linear_canonical_" +
             std::string(gBufferLayoutName(config.gBufferLayout)) +
+            (config.opaquePath == OpaquePath::Visibility ? "_visibility_resolve" : "") +
             "_" + runtimeInfo_.textureBindingMode +
             (config.forceWireframe ? "_opaque_wireframe" : "");
         metadata.cacheState = options_.cacheState;

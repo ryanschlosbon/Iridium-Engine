@@ -22,6 +22,7 @@ namespace Iridium {
 
         VkDescriptorSetLayout getGlobalSetLayout() const noexcept { return globalSetLayout_; }
         VkDescriptorSetLayout getMaterialSetLayout() const noexcept { return materialSetLayout_; }
+        VkDescriptorSetLayout getSamplerSetLayout() const noexcept { return samplerSetLayout_; }
         VkDescriptorSetLayout getGpuSceneSetLayout() const noexcept { return gpuSceneSetLayout_; }
         VkPipelineLayout getGBufferPipelineLayout() const noexcept { return gBufferPipelineLayout_; }
         VkPipelineLayout getForwardPipelineLayout() const noexcept { return forwardPipelineLayout_; }

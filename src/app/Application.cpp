@@ -211,6 +211,7 @@ namespace Iridium {
             .probeLodMaximumLevel = config_.probeLodMaximumLevel,
             .weightedOitOrderSeed = routing.weightedOitOrderSeed,
             .gBufferLayout = config_.gBufferLayout,
+            .opaquePath = config_.opaquePath,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,
             .directionalShadowResolution =

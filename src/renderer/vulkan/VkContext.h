@@ -78,6 +78,8 @@ public:
 	bool hasTimelineSemaphore() const { return timelineSemaphoreEnabled; }
 	// M7.11a: buffer device addresses (core in Vulkan 1.2).
 	bool hasBufferDeviceAddress() const { return bufferDeviceAddressEnabled; }
+	// M7.11b: fragment shaders read gl_PrimitiveID (the Geometry capability).
+	bool hasGeometryShader() const { return geometryShaderEnabled; }
 	// M7.10.D GPU crash diagnostics (VulkanDeviceLossDiagnostics).
 	bool hasDeviceFault() const { return deviceFaultEnabled; }
 	bool hasDeviceFaultVendorBinary() const { return deviceFaultVendorBinaryEnabled; }
@@ -139,6 +141,7 @@ private:
 	bool dynamicRenderingEnabled = false;
 	bool timelineSemaphoreEnabled = false;
 	bool bufferDeviceAddressEnabled = false;
+	bool geometryShaderEnabled = false;
 	bool synchronizationValidationRequested = false;
 	bool diagnosticCheckpointsRequested = false;
 	bool diagnosticCheckpointsEnabled = false;

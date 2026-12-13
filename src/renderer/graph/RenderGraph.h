@@ -96,6 +96,8 @@ namespace Iridium::RenderGraph {
         // M9 (appended: existing values and topology hashes are unchanged).
         Rg16Float,
         R8Unorm,
+        // M7.11b: the visibility payload.
+        Rg32Uint,
     };
 
     enum class Access : uint8_t {

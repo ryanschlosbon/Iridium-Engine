@@ -53,6 +53,7 @@ namespace Iridium {
                 MaximumGpuSceneLodLevels - 1u),
             .lodHysteresisFraction = config.gpuLodHysteresisFraction,
             .forceDirectGBufferReference = config.forceDirectGBufferReference,
+            .opaquePath = config.opaquePath,
         });
         oit_.configure(config.weightedOitOrderSeed);
         forceDirectGBufferReference_ = config.forceDirectGBufferReference;
@@ -362,6 +363,19 @@ namespace Iridium {
             { { VulkanSceneColorFormat }, 1, VK_FORMAT_D32_SFLOAT,
                 meshLayouts.getForwardPipelineLayout() },
             gBufferLayout_);
+        // M7.11b: the visibility path needs device addresses (the resolve's
+        // vertex fetch) and gl_PrimitiveID in fragments; GPU LOD follows in
+        // M7.11c (the payload's LOD ordinal is not written yet).
+        if (opaque_.visibilityEnabled()) {
+            if (!vkContext->hasBufferDeviceAddress() || !vkContext->hasGeometryShader())
+                throw std::runtime_error("--opaque-path visibility requires buffer "
+                    "device addresses and the geometryShader feature");
+            if (opaque_.lodEnabled())
+                throw std::runtime_error("--opaque-path visibility does not support "
+                    "GPU LOD yet (M7.11c)");
+            pipelineLibrary.enableVisibility({ { VK_FORMAT_R32G32_UINT }, 1u,
+                VK_FORMAT_D32_SFLOAT, meshLayouts.getGBufferPipelineLayout() });
+        }
 
         // 5. UI Pass
         const bool hdr10Composition = outputTransport_ ==
@@ -637,6 +651,7 @@ namespace Iridium {
         VulkanVertexBackend::productionGraphFeatures() const noexcept {
         return {
             .depthPyramid = opaque_.depthPyramidEnabled(),
+            .visibility = opaque_.visibilityEnabled(),
             .virtualShadowWorkingSetBytes = shadows_.virtualShadows().initialized()
                 ? shadows_.virtualShadows().info().workingSetLayout.totalBytes : 0,
             // The CPU profiler's enabled state is fixed for the process.

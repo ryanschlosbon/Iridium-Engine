@@ -179,6 +179,14 @@ namespace Iridium::AppCli {
                 if (!layout) throw std::invalid_argument("unknown GBuffer layout");
                 c.gBufferLayout = *layout;
             });
+        addValueOption(registry, owner, "--opaque-path", "NAME",
+            "gbuffer (production) or visibility (M7.11 visibility-buffer experiment)",
+            "--opaque-path requires gbuffer or visibility",
+            [&c](std::string_view value) {
+                const auto path = parseOpaquePath(value);
+                if (!path) throw std::invalid_argument("unknown opaque path");
+                c.opaquePath = *path;
+            });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",
             "--exposure-ev requires a value",

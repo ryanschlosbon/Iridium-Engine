@@ -3671,6 +3671,90 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
       (present about 2.7 ms a frame). The pair will run with 11b's
       measurements once presentation is fast.
 
+- **2026-12-13 — M7.11b: visibility raster and resolve (lead, feature tier,
+  experimental).**
+  - **What it does:** `--opaque-path visibility` (default `gbuffer`)
+    replaces the G-buffer raster for standard opaque GPU-scene surfaces with
+    two passes. The rest of the frame is unchanged.
+    - **`visibility.raster`:** the opaque compaction's consumer. It writes
+      `depth.opaque` and the R32G32_UINT `visibility.payload`.
+      - Each G-buffer pipeline record has two visibility variants with the
+        record's raster state (cull, winding, depth):
+        `gpu_scene_visibility.vert` with `visibility.frag` (no texture
+        work, early depth), or the alpha-clipped variant (base-colour
+        opacity only, as the G-buffer clips).
+      - Bins choose the variant by the primitive's alpha-mask flag.
+    - **`gbuffer`:** samples the payload, clears its six attachments as
+      before, and keeps the raster's depth (LoadOp Load). It then:
+      - first draws `visibility_resolve.frag` full screen (no depth test or
+        write);
+      - then draws direct packets, the whole direct fallback and the
+        indirect wireframe conventionally, depth-tested against the
+        raster's depth;
+      - then draws the selection masks.
+  - **Payload ABI change from 11a:** bit 31 of `x` carries the
+    rasterizer's front-facing decision (double-sided normal flips with the
+    material's real cull state), so primitives are 31 bits.
+  - **Resolve (`visibility_resolve.frag`):**
+    - Primitive, then instance, material, and the geometry (LOD ordinal
+      walk; always 0 here).
+    - Indices and vertices come through the 11a address table (uint16
+      streams read as words; index buffers padded to 4 bytes).
+    - The clip positions use the vertex stage's exact expressions.
+    - Perspective-correct barycentrics and their per-pixel derivatives are
+      computed analytically.
+    - UV gradients go through each texture's UV transform (scale, then
+      rotation) into `textureGrad`.
+    - The standard surface is evaluated by `canonical_surface.glsl`, and
+      the attachments are written by `canonical_gbuffer_outputs.glsl`.
+      Both were factored out of `canonical_gbuffer_body.glsl` unchanged;
+      the G-buffer images are byte-identical.
+    - Velocity is computed from the same instance's current and previous
+      transforms (`iridiumMotionVectorFromClips`).
+    - **Shader rule:** every load sits in the branch taken for a non-empty
+      payload. A discarded invocation can continue as a helper, and the
+      first version (loads after a plain `discard`) lost the device on its
+      first frame, reading through an all-ones payload.
+  - **Requirements:** buffer device addresses and the `geometryShader`
+    feature (fragment `gl_PrimitiveID`), now enabled when supported. GPU
+    LOD is rejected until 11c.
+  - **New code:**
+    - `OpaquePath` (`--opaque-path`, CLI parity test, `renderMode` suffix
+      `_visibility_resolve`).
+    - `RenderGraph::Format::Rg32Uint`.
+    - `VulkanProductionGraphFeatures::visibility`.
+    - `VulkanVisibilityResolve`.
+    - `VulkanPipelineLibrary::enableVisibility`.
+  - **Verification:**
+    - Debug and Release 127/127. New test "visibility path declaration
+      (M7.11b)" in `ProductionGraphContractTests`.
+    - Default path: frozen set (`m7c-711b-default`, synchronization
+      validation) byte-identical to `m7c-711b-refactor`, except F4-woit,
+      which is within its envelope. The refactor run itself is
+      byte-identical to `m7c-711a`.
+    - Visibility path (`m7c-711b-vis`, every frozen fixture except F7-lod,
+      synchronization validation): zero validation and sync messages.
+    - Against the default path:
+
+      | Fixture | Scene-linear changed pixels (RMSE) | Final 8-bit changed pixels (max) |
+      |---|---|---|
+      | F1-all | 0.57% (5.1e-6) | 771 (6) |
+      | F2-one | 1.83% (1.7e-6) | 1136 (1) |
+      | F3-stress | 0.74% (1.7e-5) | 2335 (14) |
+      | F6-probe | 0.90% (3.3e-3) | 2587 (15) |
+      | F6-probecap | 0.91% (3.4e-3) | 8622 (16) |
+      | F7-hiz | 0.32% (1.1e-6) | 206 (1) |
+      | F4-ord2, F4-cine8, F5-hetero, F5-point | identical | identical |
+
+    - The differences are analytic against quad derivatives (texture LOD).
+      The largest are isolated specular sparkles on the Alfa's wire
+      wheels: 14 pixels of F6-probe differ by 4 levels or more.
+    - The F4/F5 fixtures are identical. Their opaque surfaces are not
+      resolved (no qualifying GPU-scene bins); to be confirmed from counters
+      in 11d.
+  - **Not yet measured:** timing, memory and bandwidth (11d). GPU LOD,
+    the packed layouts' images, debug views and the editor are 11c.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:

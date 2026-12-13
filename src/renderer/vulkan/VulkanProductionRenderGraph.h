@@ -133,6 +133,10 @@ namespace Iridium {
     struct VulkanProductionGraphFeatures {
         // M7.6 scene-depth pyramid (Hi-Z history/occlusion).
         bool depthPyramid = false;
+        // M7.11b: --opaque-path visibility. Declares "visibility.raster"
+        // (depth and the visibility payload) as the opaque compaction's
+        // consumer; "gbuffer" resolves the payload and keeps the depth.
+        bool visibility = false;
         // M7.8 virtual-shadow working-set bytes; zero omits the VSM passes.
         uint64_t virtualShadowWorkingSetBytes = 0;
         // Copies the 64-byte cluster diagnostics for CPU telemetry; only needed

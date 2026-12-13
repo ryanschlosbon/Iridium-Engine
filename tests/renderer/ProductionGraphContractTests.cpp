@@ -767,6 +767,46 @@ namespace {
 
 } // namespace
 
+    // M7.11b: --opaque-path visibility. The opaque compaction feeds
+    // "visibility.raster" (cleared payload and depth); "gbuffer" samples the
+    // payload, clears its six attachments as before and keeps the depth.
+    bool testVisibilityDeclaration() {
+        const RenderGraph::CompiledGraph compiled = layeredGraph({},
+            VulkanProductionGraphFeatures{ .visibility = true });
+        const GraphQuery graph(compiled);
+        IRIDIUM_CHECK(graph.ordered({ "gpu-scene.opaque.compact", "visibility.raster",
+            "gbuffer", "lighting" }));
+        const RenderGraph::CompiledResource* payload = graph.resource("visibility.payload");
+        IRIDIUM_CHECK(payload != nullptr);
+        IRIDIUM_CHECK(payload->desc.image.format == RenderGraph::Format::Rg32Uint);
+        IRIDIUM_CHECK(graph.writes("visibility.raster", "visibility.payload",
+            Access::ColorAttachment, LoadOp::Clear));
+        IRIDIUM_CHECK(graph.writes("visibility.raster", "depth.opaque",
+            Access::DepthAttachmentWrite, LoadOp::Clear));
+        for (const char* buffer : { "gpu-scene.opaque.indirect-commands",
+                "gpu-scene.opaque.indirect-counts" }) {
+            IRIDIUM_CHECK_MSG(graph.reads("visibility.raster", buffer,
+                Access::IndirectRead), buffer);
+            IRIDIUM_CHECK_MSG(graph.reads("gbuffer", buffer, Access::IndirectRead), buffer);
+        }
+        IRIDIUM_CHECK(graph.reads("gbuffer", "visibility.payload", Access::SampledRead));
+        IRIDIUM_CHECK(graph.writes("gbuffer", "depth.opaque",
+            Access::DepthAttachmentWrite, LoadOp::Load));
+        for (const char* target : { "gbuffer.normal", "gbuffer.albedo", "gbuffer.emissive",
+                "gbuffer.f0-roughness", "gbuffer.material-flags", "gbuffer.velocity" })
+            IRIDIUM_CHECK_MSG(graph.writes("gbuffer", target, Access::ColorAttachment,
+                LoadOp::Clear), target);
+
+        // The default graph declares neither.
+        const RenderGraph::CompiledGraph defaultGraph = layeredGraph({});
+        const GraphQuery defaults(defaultGraph);
+        IRIDIUM_CHECK(!defaults.hasPass("visibility.raster"));
+        IRIDIUM_CHECK(defaults.resource("visibility.payload") == nullptr);
+        IRIDIUM_CHECK(defaults.writes("gbuffer", "depth.opaque",
+            Access::DepthAttachmentWrite, LoadOp::Clear));
+        return true;
+    }
+
 int main() {
     constexpr Iridium::Test::TestCase tests[] = {
         { "clear values match the render passes", testClearValuesMatchRenderPasses },
@@ -782,6 +822,7 @@ int main() {
             testDeclaredWorkKeepsOrderAndSlots },
         { "auto-exposure declaration (M9.5)", testAutoExposureDeclaration },
         { "bloom declaration (M9.4)", testBloomDeclaration },
+        { "visibility path declaration (M7.11b)", testVisibilityDeclaration },
     };
     return Iridium::Test::runTests(tests);
 }
