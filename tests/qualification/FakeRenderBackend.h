@@ -168,6 +168,31 @@ namespace IridiumTest {
         void freeTexture(TextureHandle handle) override {
             record(BackendCall::Kind::FreeTexture, handle.getIndex());
         }
+        // M7.9.4c deferred visibility. Each deferred scope issues a ticket
+        // when it made uploads; with holdDeferredUploads, tickets become
+        // visible only up to visibleDeferredTicket (or when required),
+        // otherwise at once.
+        bool holdDeferredUploads = false;
+        uint64_t visibleDeferredTicket = 0;
+        uint64_t requiredDeferredTicket = 0;
+        uint32_t deferredScopes = 0;
+        void beginDeferredUploads() override {
+            ++deferredScopes;
+            deferredScopeStart_ = calls.size();
+        }
+        uint64_t endDeferredUploads() override {
+            if (deferredScopes != 0) --deferredScopes;
+            if (calls.size() != deferredScopeStart_) ++deferredTicket_;
+            return deferredTicket_;
+        }
+        [[nodiscard]] bool deferredUploadsVisible(uint64_t ticket) const override {
+            return !holdDeferredUploads || ticket <= visibleDeferredTicket ||
+                ticket <= requiredDeferredTicket;
+        }
+        void requireDeferredUploads(uint64_t ticket) override {
+            requiredDeferredTicket = (std::max)(requiredDeferredTicket, ticket);
+        }
+        [[nodiscard]] uint64_t lastDeferredTicket() const noexcept { return deferredTicket_; }
         TextureHandle allocateTextureLevels(const TextureDesc& desc, uint32_t,
             std::span<const std::byte> levelBytes) override {
             return allocateTexture(desc, levelBytes);
@@ -202,6 +227,8 @@ namespace IridiumTest {
 
     private:
         uint32_t nextTexture_ = 1u;
+        uint64_t deferredTicket_ = 0;
+        size_t deferredScopeStart_ = 0;
         uint32_t nextGeometry_ = 1u;
         uint32_t nextMaterial_ = 1u;
     };

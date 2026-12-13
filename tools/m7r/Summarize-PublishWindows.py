@@ -96,6 +96,8 @@ def summarize(path):
         'swaps': total('asset.revision_stage.swapped'),
         'last_swap_offset': last_frame('asset.revision_stage.swapped'),
         'tick_mb': round(total('asset.texture_stream.bytes') / 1e6, 1),
+        # M7.9.4c: uploads with deferred visibility (no frame waits on them).
+        'deferred_mb': round(total('upload.deferred_bytes') / 1e6, 1),
         'stream_levels': total('asset.texture_stream.levels'),
         'settled_offset': settled,
         'largest_upload_mb': round(frames[largest_upload]['counters'].get('upload.bytes', 0) / 1e6, 1),
@@ -112,8 +114,8 @@ def main():
     (root / 'summary.json').write_text(json.dumps(rows, indent=2), encoding='utf-8')
     lines = ['| Case | Apply ms | Median ms | Worst in window ms (+frame) | >2x frames | '
              'Max tick ms | Max fence wait ms | Staged MB (tex / parts) | Swap at | Settled at | '
-             'Largest upload MB (+frame) | Worst outside ms |',
-             '|---|---|---:|---|---:|---:|---:|---|---:|---:|---|---:|']
+             'Largest upload MB (+frame) | Deferred MB | Worst outside ms |',
+             '|---|---|---:|---|---:|---:|---:|---|---:|---:|---|---:|---:|']
     for r in rows:
         if 'error' in r:
             lines.append(f"| {r['case']} | {r['error']} |")
@@ -126,7 +128,8 @@ def main():
             f"{'' if r['last_swap_offset'] is None else '+' + str(r['last_swap_offset'])} "
             f"({r['swaps']}) | "
             f"{'' if r['settled_offset'] is None else '+' + str(r['settled_offset'])} | "
-            f"{r['largest_upload_mb']} (+{r['largest_upload_offset']}) | {r['worst_outside_ms']} |")
+            f"{r['largest_upload_mb']} (+{r['largest_upload_offset']}) | {r['deferred_mb']} | "
+            f"{r['worst_outside_ms']} |")
     text = '\n'.join(lines) + '\n'
     (root / 'summary.md').write_text(text, encoding='utf-8')
     print(text)

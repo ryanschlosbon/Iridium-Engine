@@ -302,17 +302,25 @@ namespace Iridium {
         // hashes the texture GUID, manifest and payload) and sampler, shared by
         // every loaded revision that binds them. A revision that keeps a view
         // reuses it instead of uploading it again; the last release frees it.
+        // M7.9.4c: deferredTicket is the backend ticket of a texture a staged
+        // revision uploaded with deferred visibility (0 once visible or when
+        // uploaded otherwise).
         struct SharedTexture {
             std::string viewKey;
             SamplerDesc sampler;
             MaterialTextureBinding binding;
             uint32_t references = 0;
+            uint64_t deferredTicket = 0;
         };
         std::map<TextureHandle, SharedTexture> sharedTextures_;
         std::multimap<std::string, TextureHandle> sharedTexturesByView_;
+        // deferredTicket (M7.9.4c): a staged revision's acquisition. A new
+        // texture uploads with deferred visibility, and the ticket grows to
+        // cover it (or a reused texture still deferred). Without it, a
+        // reused texture still deferred is made visible from the next frame.
         [[nodiscard]] MaterialTextureBinding acquireSharedTexture(
             const CookedModelTextureView& view, const SamplerDesc& sampler,
-            bool progressive);
+            bool progressive, uint64_t* deferredTicket = nullptr);
         // A progressive texture's levels not yet uploaded: the payload prefix
         // [0, firstUploadedLevel) in upload order, dropped as levels upload.
         struct TextureStream {
@@ -377,6 +385,10 @@ namespace Iridium {
             // identity; no arena is reserved or uploaded, the swap keeps the
             // resident one (and uploads, should the resident have changed).
             bool reuseGeometry = false;
+            // M7.9.4c: its textures and arena parts upload with deferred
+            // visibility; it swaps once the backend reports this ticket
+            // visible, so no frame waits on its uploads.
+            uint64_t uploadTicket = 0;
             bool ready = false;
         };
         // Drops the last references to a swapped revision's cooked data

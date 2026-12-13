@@ -34,6 +34,8 @@ param(
     [string] $Exe = '',
     # Captures this measured frame of every case to <out>/<case>-capture.
     [int] $CaptureFrame = -1,
+    # Runs with the Vulkan validation layer (timings then mean nothing).
+    [switch] $Validation,
     [string[]] $Extra = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -94,12 +96,13 @@ try {
                 '--benchmark-manifest', (Join-Path $repo $group.Fixture.Manifest)) +
                 @(Get-M7RModelArtifactArgs $artifactRoot $group.Fixture) +
                 @('--window-size', '3840x2160', '--hidden-window', '--borderless-window',
-                '--output-transport', 'sdr', '--no-validation',
+                '--output-transport', 'sdr',
                 '--profile-cpu', '--profile-gpu', '--profile-cpu-output', (Join-Path $out "$name.jsonl"),
                 '--cache-state', 'fresh-process-os-driver-cache-uncontrolled',
                 '--warmup-frames', '500', '--frame-limit', '400',
                 '--qualification-scripted-changes', $scenario) +
                 @(Get-M7REngineBaseArgs $Exe 'off') + $group.Fixture.Args + $Extra
+            $arguments += @(if ($Validation) { '--validation' } else { '--no-validation' })
             if ($CaptureFrame -ge 0) {
                 $arguments += @('--capture-frame', "$CaptureFrame",
                     '--capture-directory', (Join-Path $out "$name-capture"))

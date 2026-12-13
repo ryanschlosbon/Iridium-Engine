@@ -1143,12 +1143,22 @@ namespace Iridium {
 
     MaterialTextureBinding AssetManager::acquireSharedTexture(
         const CookedModelTextureView& view, const SamplerDesc& sampler,
-        bool progressive) {
+        bool progressive, uint64_t* deferredTicket) {
         const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
         for (auto entry = first; entry != last; ++entry) {
             SharedTexture& shared = sharedTextures_.at(entry->second);
             if (shared.sampler != sampler) continue;
             ++shared.references;
+            if (shared.deferredTicket != 0) {
+                if (deferredTicket != nullptr) {
+                    *deferredTicket = (std::max)(*deferredTicket, shared.deferredTicket);
+                } else {
+                    // Bound now: the next frame must have it.
+                    if (!renderBackend->deferredUploadsVisible(shared.deferredTicket))
+                        renderBackend->requireDeferredUploads(shared.deferredTicket);
+                    shared.deferredTicket = 0;
+                }
+            }
             return shared.binding;
         }
         const TextureDesc desc{
@@ -1162,7 +1172,18 @@ namespace Iridium {
             ? progressiveTextureTailLevel(desc, progressiveTailMaxDimension_)
             : 0u;
         TextureHandle texture;
-        if (tailLevel == 0) {
+        uint64_t ticket = 0;
+        if (tailLevel == 0 && deferredTicket != nullptr) {
+            renderBackend->beginDeferredUploads();
+            try {
+                texture = renderBackend->allocateTexture(desc, view.payload);
+            } catch (...) {
+                (void)renderBackend->endDeferredUploads();
+                throw;
+            }
+            ticket = renderBackend->endDeferredUploads();
+            *deferredTicket = (std::max)(*deferredTicket, ticket);
+        } else if (tailLevel == 0) {
             texture = renderBackend->allocateTexture(desc, view.payload);
         } else {
             const size_t streamed = static_cast<size_t>(
@@ -1190,7 +1211,7 @@ namespace Iridium {
             sharedTexturesByView_.emplace(view.viewKey, texture);
             sharedTextures_.emplace(texture, SharedTexture{
                 .viewKey = view.viewKey, .sampler = sampler, .binding = binding,
-                .references = 1 });
+                .references = 1, .deferredTicket = ticket });
         } catch (...) {
             std::erase_if(sharedTexturesByView_,
                 [texture](const auto& entry) { return entry.second == texture; });

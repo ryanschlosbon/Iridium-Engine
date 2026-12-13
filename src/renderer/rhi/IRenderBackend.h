@@ -240,6 +240,23 @@ namespace Iridium {
         virtual void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
             std::span<const std::byte> levelBytes) = 0;
 
+        // M7.9.4c deferred visibility: uploads made between
+        // beginDeferredUploads and endDeferredUploads (allocateTexture,
+        // uploadGeometryArenaBytes) may become usable only by a later frame
+        // than the next one, so no frame waits for them. Their resources are
+        // not drawn or sampled before deferredUploadsVisible(ticket) holds for
+        // the ticket endDeferredUploads returned (it covers every deferred
+        // upload made so far). requireDeferredUploads(ticket) makes them
+        // visible from the next frame. They may be freed at any time. A
+        // backend without deferral makes every upload visible as usual.
+        virtual void beginDeferredUploads() {}
+        virtual uint64_t endDeferredUploads() { return 0; }
+        [[nodiscard]] virtual bool deferredUploadsVisible(uint64_t ticket) const {
+            (void)ticket;
+            return true;
+        }
+        virtual void requireDeferredUploads(uint64_t ticket) { (void)ticket; }
+
         // --- MATERIALS ---
         // The backend consumes only compiled canonical material records.
         virtual MaterialBinding allocateCanonicalMaterial(

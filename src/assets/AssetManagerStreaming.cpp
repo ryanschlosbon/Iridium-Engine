@@ -167,8 +167,8 @@ namespace Iridium {
                     return sharedTextures_.at(entry.second).sampler == request.second;
                 });
                 if (shared) {
-                    staged.references.push_back(
-                        acquireSharedTexture(view, request.second, false).texture);
+                    staged.references.push_back(acquireSharedTexture(view,
+                        request.second, false, &staged.uploadTicket).texture);
                 } else {
                     staged.pending.push_back(request);
                 }
@@ -232,10 +232,16 @@ namespace Iridium {
 
         // 1. Staged revisions, oldest first. A revision whose textures and
         // geometry all went in earlier ticks swaps now, so this frame waits
-        // on no upload of its own and converts no geometry.
+        // on no upload of its own and converts no geometry. M7.9.4c: its
+        // uploads are deferred, and it swaps once the backend has made them
+        // visible (frames acquire them after they have completed).
         bool budgetSpent = false;
         for (size_t index = 0; index < stagedRevisions_.size();) {
             StagedRevision& staged = stagedRevisions_[index];
+            if (staged.ready && !renderBackend->deferredUploadsVisible(staged.uploadTicket)) {
+                ++index;
+                continue;
+            }
             if (staged.ready) {
                 StagedRevision swapping = std::move(staged);
                 stagedRevisions_.erase(stagedRevisions_.begin() +
@@ -263,8 +269,8 @@ namespace Iridium {
                     break;
                 }
                 try {
-                    staged.references.push_back(
-                        acquireSharedTexture(view, sampler, false).texture);
+                    staged.references.push_back(acquireSharedTexture(view, sampler, false,
+                        &staged.uploadTicket).texture);
                 } catch (...) {
                     fail(staged, diagnosticOf(std::current_exception()));
                     failed = true;
@@ -333,10 +339,19 @@ namespace Iridium {
                     break;
                 }
                 try {
-                    renderBackend->uploadGeometryArenaBytes(geometry.arena.primitiveGeometry,
-                        geometry.uploadStream, geometry.uploadOffset,
-                        stream.subspan(static_cast<size_t>(geometry.uploadOffset),
-                            static_cast<size_t>(size)));
+                    renderBackend->beginDeferredUploads();
+                    try {
+                        renderBackend->uploadGeometryArenaBytes(
+                            geometry.arena.primitiveGeometry, geometry.uploadStream,
+                            geometry.uploadOffset,
+                            stream.subspan(static_cast<size_t>(geometry.uploadOffset),
+                                static_cast<size_t>(size)));
+                    } catch (...) {
+                        (void)renderBackend->endDeferredUploads();
+                        throw;
+                    }
+                    staged.uploadTicket = (std::max)(staged.uploadTicket,
+                        renderBackend->endDeferredUploads());
                 } catch (...) {
                     fail(staged, diagnosticOf(std::current_exception()));
                     failed = true;

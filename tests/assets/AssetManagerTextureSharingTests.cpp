@@ -15,6 +15,7 @@
 #include "core/types/TextureTypes.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <iostream>
@@ -677,6 +678,66 @@ namespace {
         return true;
     }
 
+    // M7.9.4c: a staged revision's textures and arena parts upload with
+    // deferred visibility, and it swaps only once the backend reports them
+    // visible. A staged texture something else binds sooner is required from
+    // the next frame. Loads are never deferred.
+    bool testDeferredRevisionSwapsOnceVisible() {
+        std::optional<CookedFixture> fixture = cookFixture(64);
+        CHECK(fixture);
+        const size_t views = fixture->product.textureViews.size();
+        FakeRenderBackend backend;
+        backend.holdDeferredUploads = true;
+        constexpr TextureStreamingBudget kUnlimited{ .bytes = ~0ull, .cpuMilliseconds = 1.0e9 };
+        AssetManager manager(&backend);
+        const std::shared_ptr<ModelAsset> model =
+            manager.loadSelfContainedModelFromCookedArtifact(fixture->artifact);
+        CHECK(model);
+        CHECK(backend.lastDeferredTicket() == 0);
+
+        // Every view and the geometry new: each staged upload is deferred.
+        const auto [artifact, product] = revision(*fixture, 'v', views, 0x5au);
+        (void)manager.stageSelfContainedModelRevision(artifact, product);
+        const TextureStreamingTick upload = manager.streamTextures(kUnlimited);
+        CHECK(upload.stagedTextures == views && upload.stagedGeometries == 1);
+        const uint64_t ticket = backend.lastDeferredTicket();
+        CHECK(ticket == views + upload.stagedGeometryParts);
+        for (int tick = 0; tick < 3; ++tick) {
+            const TextureStreamingTick waiting = manager.streamTextures(kUnlimited);
+            CHECK(waiting.revisionsSwapped == 0 && waiting.pendingRevisions == 1);
+            CHECK(model->artifactCookKey != artifact->cookKey);
+        }
+        backend.visibleDeferredTicket = ticket - 1;
+        CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 0);
+        backend.visibleDeferredTicket = ticket;
+        CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
+        CHECK(model->artifactCookKey == artifact->cookKey);
+        CHECK(backend.requiredDeferredTicket == 0);
+
+        // A synchronous load of another model binding a staged texture before
+        // it is visible requires that texture (only).
+        const auto [next, nextProduct] = revision(*fixture, 'w', 1, 0x6bu);
+        (void)manager.stageSelfContainedModelRevision(next, nextProduct);
+        const TextureStreamingTick staged = manager.streamTextures(kUnlimited);
+        CHECK(staged.stagedTextures == 1 && staged.stagedGeometryParts >= 1);
+        const uint64_t pending = backend.lastDeferredTicket();
+        CHECK(pending > ticket && !backend.deferredUploadsVisible(pending));
+        // The texture went first, then the arena parts.
+        const uint64_t textureTicket = pending - staged.stagedGeometryParts;
+        CookedArtifact other = *next;
+        constexpr std::array<uint8_t, 10> kOtherRandom{ 7, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+        other.assetGuid = AssetGuid::fromUuidV7Fields(0x0190000000ffull, kOtherRandom);
+        other.cookKey = std::string(64, 'x');
+        CHECK(manager.replaceSelfContainedModelFromCookedProduct(other, *nextProduct));
+        CHECK(backend.requiredDeferredTicket == textureTicket);
+        // Its arena is still deferred.
+        CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 0);
+        backend.visibleDeferredTicket = pending;
+        CHECK(manager.streamTextures(kUnlimited).revisionsSwapped == 1);
+        CHECK(model->artifactCookKey == next->cookKey);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -693,6 +754,8 @@ int main() {
     run(testStagedFirstPublication(), "Staged first publication");
     run(testUnchangedGeometryKeepsTheResidentArena(),
         "Unchanged geometry keeps the resident arena");
+    run(testDeferredRevisionSwapsOnceVisible(),
+        "Deferred revision swaps once visible");
     run(testModelUploadEstimate(), "Model upload estimate");
     return passed ? 0 : 1;
 }

@@ -435,6 +435,15 @@ namespace Iridium {
         TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes) override;
         void freeTexture(TextureHandle handle) override;
+        // M7.9.4c: VulkanUploadContext's deferred-visibility batches.
+        void beginDeferredUploads() override { uploadContext.beginDeferred(); }
+        uint64_t endDeferredUploads() override { return uploadContext.endDeferred(); }
+        [[nodiscard]] bool deferredUploadsVisible(uint64_t ticket) const override {
+            return uploadContext.deferredVisible(ticket);
+        }
+        void requireDeferredUploads(uint64_t ticket) override {
+            uploadContext.requireDeferred(ticket);
+        }
 
         MaterialBinding allocateCanonicalMaterial(
             const CanonicalMaterialAsset& desc) override;

@@ -274,6 +274,11 @@ namespace Iridium {
                     "Geometry arena retirement cannot mix allocations");
             }
         }
+        // M7.9.4c: a deferred upload into the arena is acquired by the next
+        // frame, which the retirement then waits for.
+        uploads_->requireDeferredFor(first->vertexBuffer.buffer);
+        uploads_->requireDeferredFor(first->arenaUInt16IndexBuffer.buffer);
+        uploads_->requireDeferredFor(first->arenaUInt32IndexBuffer.buffer);
         scheduler_->retire(first->vertexBuffer);
         scheduler_->retire(first->arenaUInt16IndexBuffer);
         scheduler_->retire(first->arenaUInt32IndexBuffer);
@@ -555,6 +560,8 @@ namespace Iridium {
             const uint32_t samplerCacheIndex = payload->samplerCacheIndex;
             VkDescriptorSet editorDescriptor = payload->editorDescriptor;
             VulkanImageResource image = payload->image;
+            // M7.9.4c: as for arenas, a deferred upload is acquired first.
+            uploads_->requireDeferredFor(image.image);
             payload->retired = true;
             ++retiredTextureCount_;
             if (payload->residentView != VK_NULL_HANDLE) {

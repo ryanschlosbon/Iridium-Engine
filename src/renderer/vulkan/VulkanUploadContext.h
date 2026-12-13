@@ -43,11 +43,23 @@ namespace Iridium {
     // lanes without a CPU wait; the frame submission waits on the values
     // recordFrameAcquires returns. flush() stays bounded and blocking (init,
     // target rebuilds, error paths, cleanup).
+    //
+    // Deferred visibility (M7.9.4c): transfer-lane uploads enqueued inside a
+    // beginDeferred/endDeferred scope record on a second transfer batch,
+    // submitted after the frame's own, which no frame waits for. Their
+    // acquires are recorded by the first frame that begins after that batch
+    // has completed (its timeline wait is then already satisfied), or by the
+    // next frame once promoted (requireDeferred, requireDeferredFor, flush).
+    // Each deferred upload gets a ticket; deferredVisible(ticket) holds once
+    // every deferred upload up to it has been acquired. Uploads that do not
+    // release from the transfer lane (graphics lane, LegacyBlocking) are never
+    // deferred: they are visible as before.
     class VulkanUploadContext final {
     public:
         static constexpr VkDeviceSize DefaultStagingRingBytes =
             VkDeviceSize{ 64 } * 1024 * 1024;
-        static constexpr uint32_t LaneCommandBufferCount = 4;
+        // Two batches a frame on the transfer lane (M7.9.4c).
+        static constexpr uint32_t LaneCommandBufferCount = 8;
 
         struct Queues {
             VkQueue graphics = VK_NULL_HANDLE;
@@ -115,6 +127,27 @@ namespace Iridium {
         // waits for every batch submitted so far.
         [[nodiscard]] FrameWaits recordFrameAcquires(VkCommandBuffer frameCommands);
 
+        // M7.9.4c deferred visibility (see above). Scopes nest; endDeferred
+        // returns the ticket of the latest deferred upload (0 when none).
+        void beginDeferred() noexcept { ++deferring_; }
+        [[nodiscard]] uint64_t endDeferred() noexcept {
+            if (deferring_ != 0) --deferring_;
+            return deferredTicket_;
+        }
+        [[nodiscard]] bool deferredVisible(uint64_t ticket) const noexcept {
+            return ticket <= acquiredDeferredTicket_;
+        }
+        // The next frame acquires every deferred upload up to `ticket`,
+        // waiting for it if need be.
+        void requireDeferred(uint64_t ticket) noexcept;
+        // Promotes the deferred uploads into a resource about to be retired:
+        // its retirement then waits for the frame that acquires them.
+        void requireDeferredFor(VkBuffer buffer) noexcept;
+        void requireDeferredFor(VkImage image) noexcept;
+        [[nodiscard]] size_t pendingDeferredBatchCount() const noexcept {
+            return submittedDeferred_.size() + (openDeferred_.firstTicket != 0 ? 1u : 0u);
+        }
+
         // The lowest deletion-queue key that keeps a resource alive until the
         // frame waiting on every upload enqueued or submitted so far has
         // completed (0 when no upload is outstanding): that frame is the next
@@ -181,12 +214,31 @@ namespace Iridium {
             uint32_t nextCommand = 0;
             // The command buffer being recorded, or UINT32_MAX.
             uint32_t open = UINT32_MAX;
+            // The deferred-visibility batch being recorded (transfer lane).
+            uint32_t openDeferred = UINT32_MAX;
             VkSemaphore timeline = VK_NULL_HANDLE;
             uint64_t lastSignaled = 0;
             uint64_t completed = 0;
 
             [[nodiscard]] bool active() const noexcept { return pool != VK_NULL_HANDLE; }
             [[nodiscard]] bool recording() const noexcept { return open != UINT32_MAX; }
+            [[nodiscard]] bool recordingDeferred() const noexcept {
+                return openDeferred != UINT32_MAX;
+            }
+        };
+
+        // Where an upload's queue-family release goes: none (graphics lane),
+        // the frame's acquires, or a deferred batch (M7.9.4c).
+        enum class Release : uint8_t { None, Frame, Deferred };
+        // A deferred transfer batch and the acquires of its releases; value
+        // is its transfer timeline value once submitted.
+        struct DeferredBatch {
+            uint64_t value = 0;
+            uint64_t firstTicket = 0;
+            uint64_t lastTicket = 0;
+            bool promoted = false;
+            std::vector<VkBufferMemoryBarrier> buffers;
+            std::vector<VkImageMemoryBarrier> images;
         };
 
         struct DedicatedStaging {
@@ -203,6 +255,17 @@ namespace Iridium {
         void initLane(Lane& lane, VkQueue queue, uint32_t family);
         void destroyLane(Lane& lane) noexcept;
         VkCommandBuffer beginLane(Lane& lane);
+        VkCommandBuffer beginDeferredLane(Lane& lane);
+        // A reset command buffer of the lane, begun (shared by both).
+        uint32_t beginLaneCommands(Lane& lane);
+        [[nodiscard]] Release releaseFor(bool fresh) const noexcept;
+        VkCommandBuffer beginUpload(Release release);
+        uint64_t submitCommands(Lane& lane, uint32_t index, VkSemaphore wait,
+            uint64_t waitValue);
+        void recordBarriers(VkCommandBuffer commands,
+            std::span<const VkBufferMemoryBarrier> buffers,
+            std::span<const VkImageMemoryBarrier> images);
+        [[nodiscard]] bool deferredPromoted() const noexcept;
         // Ends and submits the lane's open command buffer, signalling
         // lastSignaled + 1 (after waiting `wait` >= waitValue when given);
         // returns the value (0 when nothing was open).
@@ -212,13 +275,15 @@ namespace Iridium {
         void submitOpenBatches();
         void recordAcquires(VkCommandBuffer commands);
         void publish(VkCommandBuffer commands, VulkanBufferResource& destination,
-            ResourceState finalState, bool release);
+            ResourceState finalState, Release release);
         void publish(VkCommandBuffer commands, VulkanBufferResource& destination,
-            VkDeviceSize offset, VkDeviceSize size, ResourceState finalState, bool release);
+            VkDeviceSize offset, VkDeviceSize size, ResourceState finalState, Release release);
         void publish(VkCommandBuffer commands, VulkanImageResource& destination,
-            ResourceState finalState, bool release);
+            ResourceState finalState, Release release);
         void publish(VkCommandBuffer commands, VulkanImageResource& destination,
-            const VkImageSubresourceRange& range, ResourceState finalState, bool release);
+            const VkImageSubresourceRange& range, ResourceState finalState, Release release);
+        // Issues the next deferred ticket into the open deferred batch.
+        void takeDeferredTicket() noexcept;
         void refreshCompleted() noexcept;
         void waitLaneValue(Lane& lane, uint64_t value);
         void reclaim() noexcept;
@@ -265,6 +330,13 @@ namespace Iridium {
         // Submitted lane values no frame submission has waited on yet.
         uint64_t frameWaitTransfer_ = 0;
         uint64_t frameWaitGraphics_ = 0;
+        // M7.9.4c deferred visibility.
+        uint32_t deferring_ = 0;
+        uint64_t deferredTicket_ = 0;
+        uint64_t acquiredDeferredTicket_ = 0;
+        DeferredBatch openDeferred_;
+        std::vector<DeferredBatch> submittedDeferred_;
+        uint64_t pendingDeferredBytes_ = 0;
 
         uint64_t pendingBytes_ = 0;
         uint64_t totalSubmittedBytes_ = 0;

@@ -3391,6 +3391,87 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     SubMesh records instead would need material re-resolution against the
     unchanged manifest. Staged revisions do this conversion on a worker.
 
+- **2026-12-13 — M7.9.4c: staged uploads with deferred visibility (lead).**
+  - **What it does:** no frame waits for the uploads of a revision it does
+    not show yet. Before this, every frame's graphics submission waited on
+    the transfer timeline for all uploads released that tick, hidden ones
+    included. The 930's 33.6 MB tick showed as a 3.3 ms frame-fence wait
+    (`m7c-794-pub-b`).
+  - **RHI:** `beginDeferredUploads`/`endDeferredUploads` (returns a ticket),
+    `deferredUploadsVisible(ticket)`, `requireDeferredUploads(ticket)`.
+    - The defaults make everything visible at once, so backends without
+      deferral are unchanged.
+    - The contract: resources uploaded in a deferred scope are not drawn or
+      sampled before their ticket is visible, and they may be freed at any
+      time.
+  - **Vulkan (`VulkanUploadContext`):**
+    - Fresh transfer-lane uploads in a deferred scope record on a second
+      transfer command buffer, submitted after the frame's own on the same
+      queue and timeline, so waiting for the frame's value never waits for
+      it.
+    - `recordFrameAcquires` records, in order, each deferred batch that has
+      completed (its wait is then already satisfied) or been promoted (that
+      frame waits for it). A flush acquires all of them.
+    - `VulkanResourceRegistry` promotes the deferred uploads into a texture
+      or arena it retires (`requireDeferredFor`), so the retire floor covers
+      the frame that acquires them. Non-promoted deferred batches do not
+      hold back retirements.
+    - Graphics-lane and LegacyBlocking uploads are never deferred.
+    - The transfer lane has 8 command buffers (was 4).
+    - New counter `upload.deferred_bytes`.
+  - **AssetManager:**
+    - Staged revisions upload their new textures and arena parts in
+      deferred scopes and keep the highest ticket (`StagedRevision::
+      uploadTicket`). A revision whose uploads are all made swaps only once
+      that ticket is visible.
+    - A shared texture records the ticket it was uploaded with. A non-staged
+      binding of it (a synchronous load sharing the view) requires that
+      ticket, so the texture is visible from the next frame.
+  - **Verification:**
+    - New device test "deferred-visibility batches"
+      (`VulkanUploadContextTests`, separate transfer family, synchronization
+      validation clean). It covers:
+      - a frame waits only for its own batch;
+      - a completed deferred batch is acquired by the next frame;
+      - a promoted batch is acquired and waited for;
+      - retirement promotes, and a non-promoted batch does not hold the
+        retire floor;
+      - a flush acquires everything.
+    - New `AssetManagerTextureSharingTests` case "Deferred revision swaps
+      once visible", using the fake backend:
+      - no swap until the last ticket is visible;
+      - a synchronous load sharing a staged texture requires exactly that
+        texture's ticket.
+    - Debug and Release 127/127.
+    - Engine runs with `--validation` (new matrix switch `-Validation`):
+      Alfa revision of all views, Alfa superseded, 930 revision of all
+      views, all staged. No validation messages.
+    - Captures at measured frame 300 (`m7c-794c-pub-a`) are byte-identical
+      to 4b's for every Alfa case, and staged equals synchronous in every
+      case.
+  - **Timing not measured:**
+    - From `m7c-794b` on, the machine ran present-bound:
+      `cpu.renderer.present` took 2.8 ms a frame against 0.06 ms in
+      `m7c-794-pub-b`. GPU frame time was unchanged (1.37 against
+      1.31 ms), and CPU work was about 1.5× slower.
+    - In that state the GPU-side wait is absorbed: the frame-fence wait was
+      0.02–0.05 ms with and without 4c.
+    - Disabling the injected overlay layers for the engine
+      (`VK_LOADER_LAYERS_DISABLE=VK_LAYER_OW_*`) did not change it. The
+      cause is outside the engine (presentation pacing, likely display or
+      session state).
+    - The 4c fence-wait comparison is to be rerun when presentation is not
+      the limit.
+  - **Known limits:**
+    - Deferred and frame batches share the transfer queue. A frame batch
+      submitted while an earlier deferred batch is still copying signals
+      only after it, so that frame waits for both. This only happens when
+      frame uploads coincide with staging. A second transfer queue would
+      remove it.
+    - A revision swaps at least one frame later than before (its uploads
+      must complete before a frame acquires them).
+    - Progressive texture levels are not deferred.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
