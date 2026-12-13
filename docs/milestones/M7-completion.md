@@ -3755,6 +3755,43 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - **Not yet measured:** timing, memory and bandwidth (11d). GPU LOD,
     the packed layouts' images, debug views and the editor are 11c.
 
+- **2026-12-13 — M7.11c: visibility-path coverage (lead).**
+  - **What it does:** checks the visibility path in each configuration the
+    G-buffer path supports. Nothing in the code changed.
+  - **F1-all, both paths, Release, synchronization validation**
+    (`m7c-711c-*`): zero validation and sync messages in every run.
+
+    | Configuration | Visibility against G-buffer |
+    |---|---|
+    | `--gbuffer-layout quality` | 0.59% scene pixels (RMSE 5.1e-6); final 778 pixels, max 6 levels |
+    | `--gbuffer-layout compact` | 0.41% (RMSE 5.1e-6); final 660 pixels, max 6 |
+    | `--wireframe` (editor diagnostic) | identical (the visibility raster draws nothing; wireframe draws indirectly in `gbuffer`) |
+    | `--reference-direct-gbuffer` (direct route) | identical (the resolve is skipped; every packet draws conventionally) |
+    | `--debug-view material-id` | identical |
+    | `--debug-view roughness` | identical |
+    | `--debug-view normal` | final 5,376 pixels (0.06%), 5 of them by 8 levels or more (wire-wheel spokes: normal-map level of detail) |
+
+  - The `scene` capture point with `--debug-view normal` fails the
+    capture signal on both paths. This is a harness limit, not path
+    specific.
+  - The editor selection masks still draw in `gbuffer` after the resolve.
+    The X-ray mask pipeline is unchanged; it was not exercised here because
+    there is no headless selection.
+  - **GPU LOD stays unsupported (deferred):**
+    - `--opaque-path visibility` with GPU LOD is rejected at startup.
+    - The payload's LOD ordinal (and the resolve's walk) is in place, but
+      the visibility raster cannot yet learn which LOD geometry the
+      compaction drew. The command's `firstInstance` is the primitive
+      index; no draw parameter names the geometry.
+    - The two options are an opaque-view compaction variant that records
+      the selected ordinal per primitive, or carrying it in
+      `firstInstance` high bits for every GPU-scene consumer.
+    - GPU LOD is itself experimental and off by default (M7.5: not
+      admitted). The 11d comparison therefore matches the production
+      default.
+    - To revisit if GPU LOD is promoted, or with M8 mesh shaders, which
+      write the ordinal directly.
+
 ## Completion report
 
 To be written at M7.12, following AGENTS.md:
