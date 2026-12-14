@@ -254,6 +254,11 @@ iridium_add_test(SceneColorTests
         SOURCES renderer/SceneColorTests.cpp
         LIBS iridium_color)
 
+# M9c C2: colour-science reference math (CIEDE2000, ICtCp, OKLab, ACEScct).
+iridium_add_test(ColorScienceTests
+        SOURCES renderer/ColorScienceTests.cpp
+        LIBS iridium_color)
+
 iridium_add_test(OutputTransformConfigTests
         SOURCES renderer/OutputTransformConfigTests.cpp
         LIBS iridium_color)

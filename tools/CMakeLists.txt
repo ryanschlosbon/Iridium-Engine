@@ -41,6 +41,12 @@ iridium_add_executable(IridiumTemporalMetrics
         SOURCES TemporalMetrics.cpp
         LIBS iridium_temporal_metrics nlohmann_json::nlohmann_json)
 
+# Colour-evaluation set (M9c C2, ADR-0018 decision 4). Qualification-side only: the
+# operator-under-test interface lives in tools/color/, never in the engine.
+iridium_add_executable(IridiumColorEval
+        SOURCES color/ColorEval.cpp color/ColorEvalOperator.h
+        LIBS iridium_color nlohmann_json::nlohmann_json)
+
 # --- Benchmarks ------------------------------------------------------------------------
 iridium_add_executable(IridiumSourceSceneBenchmark
         SOURCES SourceSceneBenchmark.cpp
