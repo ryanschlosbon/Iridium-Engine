@@ -10,6 +10,7 @@
 #include "renderer/rhi/Mesh.h"
 
 #include "VulkanFrameScheduler.h"
+#include "VulkanGeometryAddresses.h"
 #include "VulkanIndirectCullerShared.h"
 #include "VulkanResourceAllocator.h"
 
@@ -46,6 +47,15 @@ namespace Iridium {
         void init(VkDevice device, VulkanResourceAllocator& allocator,
             VulkanFrameScheduler& scheduler, CpuProfiler* profiler,
             const bool& frameOpen, uint64_t maxStorageBufferRange);
+        // M7.11a: resolves a geometry record's storage.x (the legacy RHI
+        // geometry handle) to its stream addresses for the address table.
+        using GeometryAddressResolver = VulkanGeometryAddresses (*)(
+            const void* source, uint32_t legacyGeometryId) noexcept;
+        void setGeometryAddressSource(const void* source,
+            GeometryAddressResolver resolve) noexcept {
+            addressSource_ = source;
+            resolveAddresses_ = resolve;
+        }
         // Frame boundary only. M7R R4c.2: the replacement tables are created
         // at once; a slot that is not in flight swaps now, an in-flight slot
         // keeps its tables until swapRetiredSlot (no drain).
@@ -102,7 +112,7 @@ namespace Iridium {
 
     private:
         void bindSlot(uint32_t frame);
-        void destroySlot(std::array<FrameBuffers*, 4> tables, uint32_t frame) noexcept;
+        void destroySlot(std::array<FrameBuffers*, 5> tables, uint32_t frame) noexcept;
 
         VkDevice device_ = VK_NULL_HANDLE;
         VulkanResourceAllocator* allocator_ = nullptr;
@@ -114,12 +124,17 @@ namespace Iridium {
         FrameBuffers instanceBuffers_{};
         FrameBuffers primitiveBuffers_{};
         FrameBuffers geometryBuffers_{};
+        FrameBuffers geometryAddressBuffers_{};
         // R4c.2: replacements parked for in-flight slots.
         FrameBuffers pendingTransformBuffers_{};
         FrameBuffers pendingInstanceBuffers_{};
         FrameBuffers pendingPrimitiveBuffers_{};
         FrameBuffers pendingGeometryBuffers_{};
+        FrameBuffers pendingGeometryAddressBuffers_{};
         std::array<bool, FrameCount> pendingSlots_{};
+        const void* addressSource_ = nullptr;
+        GeometryAddressResolver resolveAddresses_ = nullptr;
+        std::vector<VulkanGeometryAddresses> addressScratch_;
         std::array<VkDescriptorSet, FrameCount> descriptorSets_{};
         std::array<CpuMirror, FrameCount> cpuMirrors_;
         std::array<ViewTransportRecord, FrameCount> cpuViews_;

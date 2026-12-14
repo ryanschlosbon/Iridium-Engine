@@ -72,15 +72,20 @@ namespace {
             R"({"frame":8,"action":"add_capture_probe"},)"
             R"({"frame":9,"action":"set_capture_probe_resolution","resolution":512},)"
             R"({"frame":10,"action":"publish_constant_environment","color":[0.5,0,2]},)"
-            R"({"frame":11,"action":"add_textures","count":8,"resolution":1024}]})");
+            R"({"frame":11,"action":"add_textures","count":8,"resolution":1024},)"
+            R"({"frame":12,"action":"revise_model","count":3},)"
+            R"({"frame":13,"action":"revise_model_synchronous","count":1},)"
+            R"({"frame":14,"action":"publish_model","count":0},)"
+            R"({"frame":15,"action":"publish_model_synchronous","count":2}]})");
         CHECK(parsed.id == "all");
-        CHECK(parsed.events.size() == 12u);
+        CHECK(parsed.events.size() == 16u);
         const Action expected[] = { Action::AddInstances, Action::RemoveInstances,
             Action::AddLights, Action::RemoveLights, Action::AddMaterials,
             Action::AddEnvironmentProbes, Action::RemoveEnvironmentProbes,
             Action::RemoveCaptureProbe, Action::AddCaptureProbe,
             Action::SetCaptureProbeResolution, Action::PublishConstantEnvironment,
-            Action::AddTextures };
+            Action::AddTextures, Action::ReviseModel, Action::ReviseModelSynchronous,
+            Action::PublishModel, Action::PublishModelSynchronous };
         for (size_t index = 0; index < parsed.events.size(); ++index) {
             CHECK(parsed.events[index].action == expected[index]);
             // Names round-trip.
@@ -98,6 +103,8 @@ namespace {
         CHECK(parsed.events[10].color[1] == 0.0f);
         CHECK(parsed.events[10].color[2] == 2.0f);
         CHECK(parsed.events[11].count == 8u);
+        CHECK(parsed.events[12].count == 3u);
+        CHECK(parsed.events[13].count == 1u);
         CHECK(parsed.events[11].resolution == 1024u);
         // add_textures needs both keys, within bounds.
         CHECK(rejected(scenario(R"({"frame":0,"action":"add_textures","count":2})"),
@@ -133,6 +140,11 @@ namespace {
             "\"count\" must be 1..65536"));
         CHECK(rejected(scenario(R"({"frame":0,"action":"add_lights","count":65537})"),
             "\"count\" must be 1..65536"));
+        // A model revision may change no content (a new cook key only).
+        CHECK(rejected(scenario(R"({"frame":0,"action":"revise_model","count":65537})"),
+            "\"count\" must be 0..65536"));
+        CHECK(parseScriptedChangeScenario(scenario(R"({"frame":0,"action":"revise_model","count":0})"))
+            .events.front().count == 0u);
         CHECK(rejected(scenario(R"({"frame":0,"action":"add_lights","count":2.5})"),
             "unsigned integer"));
         CHECK(rejected(scenario(R"({"frame":0,"action":"remove_capture_probe","count":1})"),

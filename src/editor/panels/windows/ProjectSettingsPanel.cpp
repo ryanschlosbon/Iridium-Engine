@@ -4,6 +4,7 @@
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include <imgui.h>
 #include <array>
+#include <iterator>
 
 ProjectSettingsPanel::ProjectSettingsPanel(bool* isOpenPtr,
     EditorOutputSettings* outputSettingsPtr,
@@ -53,16 +54,18 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
     if (ImGui::Begin("Project Settings", isOpen)) {
         search_.Draw("Search settings", -1.0f);
         constexpr const char* categories[]{"Display and HDR", "Lighting and shadows",
-            "Reflection probes", "Transparency", "Anti-aliasing", "Post-processing"};
+            "Reflection probes", "Transparency", "Anti-aliasing", "Post-processing", "Textures"};
         constexpr const char* searchTerms[]{
             "Display HDR transport SDR scRGB exposure EV paper white nits peak brightness",
             "Lighting shadows directional resolution spot atlas point pool PCF PCSS filter quality penumbra cascade split guard depth padding budget stale",
             "Reflection probes capture budget faces flight realtime interval GGX prefilter samples",
             "Transparency glass layers interfaces quality Ordinary2 Hero4 Cinematic8 bulbs headlight override",
             "Anti-aliasing AA TAA temporal jitter",
-            "Post-processing exposure auto-exposure eye adaptation EV metering bloom glow scatter intensity threshold radius tint"};
+            "Post-processing exposure auto-exposure eye adaptation EV metering bloom glow scatter intensity threshold radius tint",
+            "Textures filtering anisotropic anisotropy AF sampler grazing angle blur sharpness quality"};
+        constexpr int categoryCount = static_cast<int>(std::size(categories));
         ImGui::BeginChild("Settings categories", ImVec2(190, 0), ImGuiChildFlags_Borders);
-        for (int index = 0; index < 6; ++index) {
+        for (int index = 0; index < categoryCount; ++index) {
             if (search_.IsActive() && !search_.PassFilter(searchTerms[index])) continue;
             if (ImGui::Selectable(categories[index], selectedCategory_ == index)) {
                 selectedCategory_ = index;
@@ -76,7 +79,9 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             return search_.IsActive() ? search_.PassFilter(searchTerms[category]) : selectedCategory_ == category;
         };
         if (search_.IsActive()) ImGui::TextDisabled("Showing matching setting groups. Select a category to clear search.");
-        if (!show(0) && !show(1) && !show(2) && !show(3) && !show(4) && !show(5))
+        bool anyShown = false;
+        for (int index = 0; index < categoryCount; ++index) anyShown = anyShown || show(index);
+        if (!anyShown)
             ImGui::TextWrapped("No matching settings.");
         constexpr uint64_t texelsPerMebiTexel = 1024ull * 1024ull;
         if (show(0)) {
@@ -583,6 +588,28 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             }
             if (!outputSettings->bloomDiagnostic.empty())
                 ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s", outputSettings->bloomDiagnostic.c_str());
+        }
+        if (show(6)) {
+            // M7-AF: material texture anisotropic filtering (applies live).
+            ImGui::SeparatorText("Texture filtering");
+            constexpr uint32_t levels[]{ 1, 2, 4, 8, 16 };
+            constexpr const char* names[]{ "Off (trilinear)", "2x", "4x", "8x", "16x" };
+            int choice = 0;
+            for (int index = 0; index < 5; ++index)
+                if (levels[index] == outputSettings->textureAnisotropy) choice = index;
+            if (ImGui::Combo("Anisotropic filtering", &choice, names, 5)) {
+                outputSettings->textureAnisotropy = levels[choice];
+                outputSettings->changed = true;
+            }
+            ImGui::TextWrapped("Keeps material textures sharp on surfaces seen at a steep angle (roads, "
+                "floors, lettering on the ground). Off uses trilinear filtering, which blurs them early. "
+                "Applies from the next frame without reloading textures; render targets, shadows and "
+                "lookup tables are not affected.");
+            if (outputSettings->effectiveTextureAnisotropy != outputSettings->textureAnisotropy)
+                ImGui::Text("Active: %ux (device limit)", outputSettings->effectiveTextureAnisotropy);
+            if (!outputSettings->textureAnisotropyDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->textureAnisotropyDiagnostic.c_str());
         }
         ImGui::EndChild();
     }

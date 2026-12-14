@@ -24,12 +24,25 @@ namespace Iridium {
         Supported,
     };
 
+    // An embedded or vendored tool whose identity the importer pins into its
+    // Tool dependencies (location + content hash), e.g. the texture codec.
+    struct PinnedToolIdentity {
+        std::string location;
+        std::string contentHash;
+
+        auto operator<=>(const PinnedToolIdentity&) const = default;
+    };
+
     struct ImporterDescriptor {
         std::string id;
         uint32_t implementationVersion = 0;
         uint32_t currentSettingsSchemaVersion = 0;
         std::vector<std::string> assetTypes;
         std::vector<std::string> extensions;
+        // Every pinned tool identity parse() may emit. Cook receipts include
+        // them in their request identity, so a codec or parser identity change
+        // re-parses the source instead of reusing the receipt's dependencies.
+        std::vector<PinnedToolIdentity> pinnedTools;
 
         auto operator<=>(const ImporterDescriptor&) const = default;
     };
@@ -82,6 +95,10 @@ namespace Iridium {
         // Importers may use it to reuse expensive immutable work, but product
         // correctness and bytes must never depend on cache availability.
         DerivedDataCache* derivedDataCache = nullptr;
+        // M7.9.1c: emit separately addressed children (CookProduct::children)
+        // where the importer supports them. Set from the cooker feature
+        // version (requestsChildArtifacts), so it is part of the CookKey.
+        bool childArtifacts = false;
         // Optional thread-safe observer for coarse cook stages and bounded
         // sub-work progress. Importers may call this from worker threads.
         std::function<void(const Progress&)> progress;

@@ -21,6 +21,7 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
+#include "app/FrameRatePacer.h"
 #include "editor/EditorFrameRequests.h"
 #include "editor/ViewportRenderExtent.h"
 #include "renderer/color/OutputTransformConfig.h"
@@ -28,6 +29,7 @@
 #include "renderer/rhi/RenderBackendRuntimeInfo.h"
 #include "renderer/rhi/RenderFrame.h"
 #include "scene/SceneWorld.h"
+#include "platform/PreciseWait.h"
 #include "scene/systems/TransformSystem.h"
 
 namespace Iridium {
@@ -75,6 +77,7 @@ namespace Iridium {
         void refreshOutputTransportStatus();
         // M9.8c: writes the Project Settings file once edits have settled
         // (force: now, e.g. at shutdown). No-op without a settings path.
+        // Edited editor preferences are written the same way.
         void flushProjectSettings(bool force);
         // The ACES output LUT for the effective output transport.
         void initializeOutputTransformLut();
@@ -123,6 +126,8 @@ namespace Iridium {
         void switchAntiAliasing(AntiAliasingMode requested);
         // M9.4: between frames; true when the graph was rebuilt.
         bool switchBloom(const BloomSettings& requested);
+        // M7-AF: between frames; never changes the graph.
+        void switchTextureAnisotropy(uint32_t requested);
         // Applies an editor exposure request; returns whether the graph changed.
         bool switchExposure(ExposureMode mode, const AutoExposureSettings& settings);
 
@@ -159,7 +164,9 @@ namespace Iridium {
         std::optional<Color::OutputTransport> pendingOutputTransport_;
         std::optional<AntiAliasingMode> pendingAntiAliasing_;
         std::optional<BloomSettings> pendingBloom_;
+        std::optional<uint32_t> pendingTextureAnisotropy_;
         std::optional<std::chrono::steady_clock::time_point> settingsChangedAt_;
+        std::optional<std::chrono::steady_clock::time_point> preferencesChangedAt_;
         struct PendingExposure {
             ExposureMode mode = ExposureMode::Auto;
             AutoExposureSettings settings{};
@@ -176,6 +183,10 @@ namespace Iridium {
         uint64_t measuredFrameCount_ = 0;
         uint64_t measurementWallNanoseconds_ = 0;
         bool measurementStarted_ = false;
+
+        // --- FRAME-RATE LIMIT (editor preference; interactive runs only) ---
+        FrameRatePacer frameRatePacer_;
+        Platform::PreciseWait frameRateWait_;
 
         // The frame whose observer submit points submitFrame's stage
         // boundaries report (valid while submitFrame runs).

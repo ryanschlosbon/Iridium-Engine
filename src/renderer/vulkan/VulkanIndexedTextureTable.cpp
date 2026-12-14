@@ -336,6 +336,21 @@ namespace Iridium {
         }
     }
 
+    void VulkanIndexedTextureTable::replaceSampler(uint32_t samplerIndex,
+        VkSampler previous, VkSampler replacement) {
+        if (!active() || replacement == VK_NULL_HANDLE ||
+            samplerIndex >= samplerShadow_.size() || !samplerPresent_[samplerIndex] ||
+            samplerShadow_[samplerIndex].sampler != previous) {
+            return;
+        }
+        samplerShadow_[samplerIndex].sampler = replacement;
+        ++shadowRevision_;
+        if (shadowRevision_ == 0) {
+            throw std::overflow_error("Indexed texture shadow revision overflowed");
+        }
+        samplerRevisions_[samplerIndex] = shadowRevision_;
+    }
+
     void VulkanIndexedTextureTable::writeFallback(
         uint32_t viewIndex, uint32_t samplerIndex) {
         if (!active() || !fallbackSet_ ||

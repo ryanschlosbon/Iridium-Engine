@@ -122,7 +122,43 @@ if(WIN32)
             GIT_REPOSITORY https://github.com/microsoft/DirectXTex.git
             GIT_TAG 4feb3e11a020f35b796fc769a74216a555d4f5ef
     )
+    # DirectXTex compiles with /fp:fast, so its BC output depends on the
+    # optimizer: an /Od debug build encodes different bytes than /O2 for the
+    # same cook key. Build it with the Release optimization flags in every
+    # configuration (no /RTC1) so Debug and Release cooks are byte-identical.
+    # The variable is directory-scoped; add_subdirectory copies it, and the
+    # engine's own value is restored afterwards.
+    set(_iridium_saved_cxx_flags_debug "${CMAKE_CXX_FLAGS_DEBUG}")
+    set(CMAKE_CXX_FLAGS_DEBUG "/Zi /O2 /Ob2 /DNDEBUG")
     FetchContent_MakeAvailable(directxtex)
+    set(CMAKE_CXX_FLAGS_DEBUG "${_iridium_saved_cxx_flags_debug}")
+    unset(_iridium_saved_cxx_flags_debug)
+
+    # E2. M7.9.2c BC7 encoder: bc7e.ispc (Binomial, Apache-2.0) compiled by the
+    # Intel ISPC compiler (BSD-3, a build tool only; nothing from it ships).
+    # Both are pinned by archive hash. Neither archive is a CMake project:
+    # SOURCE_SUBDIR names a directory that does not exist, so MakeAvailable
+    # only downloads and extracts. src/assets/CMakeLists.txt compiles
+    # bc7e.ispc for one ISA target without fast-math (TextureBc7Encoder.h).
+    FetchContent_Declare(
+            ispc_compiler
+            URL https://github.com/ispc/ispc/releases/download/v1.32.0/ispc-v1.32.0-windows.zip
+            URL_HASH SHA256=148d5cd96abe7501c730d5fbd00f1f0c893b96bfeada38d1811c9b6251e86a5c
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            SOURCE_SUBDIR iridium-not-a-cmake-project
+    )
+    FetchContent_Declare(
+            bc7enc_rdo
+            URL https://github.com/richgel999/bc7enc_rdo/archive/b9438627eef73a1157e84201b6fa6eb2ffd6d9f0.zip
+            URL_HASH SHA256=e4b9328266568c8c345186bc246328b2dc6a248660b8c56d22e0771f00f83090
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            SOURCE_SUBDIR iridium-not-a-cmake-project
+    )
+    FetchContent_MakeAvailable(ispc_compiler bc7enc_rdo)
+    set(IRIDIUM_ISPC_EXECUTABLE "${ispc_compiler_SOURCE_DIR}/bin/ispc.exe"
+        CACHE INTERNAL "Pinned ISPC compiler (v1.32.0)")
+    set(IRIDIUM_BC7E_ISPC_SOURCE "${bc7enc_rdo_SOURCE_DIR}/bc7e.ispc"
+        CACHE INTERNAL "Pinned bc7e.ispc source")
 endif()
 
 # --- PLATFORM DETECTION (MAC vs WINDOWS) ---

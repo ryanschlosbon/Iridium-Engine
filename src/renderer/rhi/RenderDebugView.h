@@ -32,6 +32,8 @@ namespace Iridium {
         TransparencyLayers = 22,
         TransparencyOverflow = 23,
         MotionVectors = 24,   // M9.1
+        ShadowPenumbra = 25,
+        ShadowTexelDensity = 26,
     };
 
     [[nodiscard]] constexpr std::string_view renderDebugViewName(RenderDebugView view) noexcept {
@@ -61,6 +63,8 @@ namespace Iridium {
         case RenderDebugView::TransparencyLayers: return "transparency-layers";
         case RenderDebugView::TransparencyOverflow: return "transparency-overflow";
         case RenderDebugView::MotionVectors: return "motion-vectors";
+        case RenderDebugView::ShadowPenumbra: return "shadow-penumbra";
+        case RenderDebugView::ShadowTexelDensity: return "shadow-texel-density";
         }
         return "unknown";
     }
@@ -105,6 +109,10 @@ namespace Iridium {
             return RenderDebugView::TransparencyOverflow;
         if (name == "motion-vectors" || name == "velocity")
             return RenderDebugView::MotionVectors;
+        if (name == "shadow-penumbra" || name == "penumbra")
+            return RenderDebugView::ShadowPenumbra;
+        if (name == "shadow-texel-density" || name == "shadow-texels")
+            return RenderDebugView::ShadowTexelDensity;
         return std::nullopt;
     }
 
@@ -161,6 +169,10 @@ namespace Iridium {
             return "pixel-local bounded-layer state: dark green accepted, amber saturated retained prefix, and magenta residual-tail composition";
         case RenderDebugView::MotionVectors:
             return "per-pixel motion of opaque surfaces (current minus previous unjittered position): hue is direction, brightness is log2 pixels moved (white at 64 px), black is no motion, magenta is no previous position";
+        case RenderDebugView::ShadowPenumbra:
+            return "contact-hardening penumbra radius of the shadowed light giving the most direct light at each pixel (directional, spot or point; deferred surfaces, forward surfaces show dark gray), in the texels its filter works in (directional primary cascade, spot atlas, point cube face): blue <=1, cyan <=2 (up to 2 the smooth B-spline filter, blending into the stochastic disk from 1.5), green <=4, yellow <=8, orange <=16, red <=32, magenta above, white where the maximum radius clamps; near-black means the blocker search found nothing, gray means contact hardening is off";
+        case RenderDebugView::ShadowTexelDensity:
+            return "checkerboard of the shadow texels of the shadowed light giving the most direct light at each pixel (directional primary cascade, spot atlas, point cube face; deferred and forward surfaces), tinted by the screen pixels one texel spans along its most stretched axis: blue <=1, cyan <=2, green <=4, yellow <=8, orange <=16, red <=32, magenta above; black where no shadowed light reaches the surface";
         }
         return "unknown debug-view semantics";
     }

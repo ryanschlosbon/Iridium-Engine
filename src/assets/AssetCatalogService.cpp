@@ -105,6 +105,11 @@ namespace Iridium {
                 std::move(destinationDirectory),
             .rootId = std::move(rootId),
         });
+        if (activity_) {
+            jobs_.back().activityId = activity_->queue(
+                AssetActivityKind::Import,
+                jobs_.back().sourcePath.generic_string());
+        }
         if (log_) {
             log_->info(
                 "Asset Import",
@@ -293,6 +298,14 @@ namespace Iridium {
                     jobs_.end()));
             jobs_.clear();
         }
+        if (activity_) {
+            for (const Job& job : cancelled) {
+                if (job.activityId != 0) {
+                    activity_->finish(job.activityId,
+                        AssetActivityState::Cancelled, "Editor shutdown.");
+                }
+            }
+        }
         stop_.request_stop();
         if (log_) {
             for (const Job& job :
@@ -354,7 +367,8 @@ namespace Iridium {
 
     AssetCatalogJobResult AssetCatalogService::execute(
         const Job& job,
-        std::stop_token stopToken) {
+        std::stop_token stopToken,
+        AssetActivityScope& activity) {
         AssetCatalogJobResult result{
             .serial = job.serial,
             .kind = job.kind,
@@ -367,6 +381,9 @@ namespace Iridium {
                 const bool alreadyInProject =
                     sourceBelongsToRoot(
                         job.sourcePath);
+                activity.stage("copy", alreadyInProject
+                    ? "Registering the source in place"
+                    : "Copying the source package into the asset root");
                 const AssetContentMutationResult
                     staged =
                         contentOperations_
@@ -394,6 +411,8 @@ namespace Iridium {
                                 " copied source package into the project; discovering metadata.");
                     }
                 }
+                activity.stage("discover",
+                    "Reading the source and writing import metadata");
                 const AssetImportResult imported =
                     importAssetSource(
                         staged.path,
@@ -437,6 +456,8 @@ namespace Iridium {
                     sourcePath =
                         assetRoot->path /
                         rootRecord->sourcePath;
+                activity.stage("settings",
+                    "Writing import settings");
                 const AssetImportResult imported =
                     updateAssetImportSettings(
                         sourcePath, importers_,
@@ -537,6 +558,8 @@ namespace Iridium {
                     mutation.previousPath;
                 result.assetGuid = record.guid;
             }
+            activity.stage("catalog",
+                "Rebuilding the asset catalog");
             const AssetDiscoveryResult discovery =
                 discoverAssetRoots(roots_);
             // The SQLite transaction runs on the pinned I/O thread (M7R
@@ -603,8 +626,38 @@ namespace Iridium {
                     job.kind) +
                     " started.");
         }
+        std::shared_ptr<AssetActivityScope> activity;
+        if (job.activityId != 0) {
+            activity = std::make_shared<AssetActivityScope>(
+                activity_, job.activityId);
+            activity_->start(job.activityId, "copy");
+        }
+        else if (activity_ &&
+            (job.kind == AssetCatalogJobKind::UpdateSettings ||
+             job.kind == AssetCatalogJobKind::Refresh)) {
+            std::string source;
+            if (job.kind == AssetCatalogJobKind::UpdateSettings) {
+                try {
+                    source = readyRootRecord(job.assetGuid).sourcePath;
+                }
+                catch (const std::exception&) {}
+            }
+            activity = beginAssetActivity(activity_,
+                job.kind == AssetCatalogJobKind::Refresh
+                    ? AssetActivityKind::CatalogRefresh
+                    : AssetActivityKind::ImportSettings,
+                source,
+                job.kind == AssetCatalogJobKind::Refresh
+                    ? "catalog" : "settings");
+        }
+        else {
+            activity = std::make_shared<AssetActivityScope>(nullptr, 0);
+        }
         AssetCatalogJobResult result =
-            execute(job, stopToken);
+            execute(job, stopToken, *activity);
+        if (result.cancelled) activity->cancel(result.diagnostic);
+        else if (!result.succeeded) activity->fail(result.diagnostic);
+        else activity->succeed();
         if (log_) {
             const std::string category =
                 job.kind ==

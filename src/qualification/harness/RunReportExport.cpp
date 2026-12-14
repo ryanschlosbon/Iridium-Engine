@@ -156,6 +156,12 @@ namespace Iridium {
             std::to_string(config.gpuLodHysteresisFraction) + "_oracle_" +
             std::to_string(options_.gpuLodQualificationOracle) + "_resident_floor_" +
             std::to_string(options_.gpuLodMinimumResidentLevel);
+        if (options_.progressivePublication) {
+            // Appended only when on, so full-load metadata stays unchanged.
+            captureMetadata.qualitySettings += "_progressive_textures_mib_" +
+                std::to_string(options_.textureStreamBudgetMib) + "_us_" +
+                std::to_string(options_.textureStreamBudgetMicroseconds);
+        }
         captureMetadata.qualitySettings += "_probe_lod_px_" +
             std::to_string(config.experimentalProbeLodErrorPixels) +
             "_max_" + std::to_string(config.probeLodMaximumLevel) +
@@ -168,6 +174,10 @@ namespace Iridium {
             std::to_string(config.experimentalDepthOcclusionRejection);
         captureMetadata.qualitySettings += "_occlusion_oracle_" +
             std::to_string(options_.depthOcclusionQualificationOracle);
+        // M7-AF: named only when on, so the pinned (off) route's metadata is unchanged.
+        if (runtimeInfo_.textureAnisotropy > 1)
+            captureMetadata.qualitySettings += "_texture_anisotropy_" +
+                std::to_string(runtimeInfo_.textureAnisotropy);
         captureMetadata.qualitySettings += "_fixture_lights_" +
             std::to_string(benchmark_
                 ? benchmark_->lights.size() : 0u);
@@ -420,6 +430,12 @@ namespace Iridium {
             std::to_string(config.gpuLodHysteresisFraction) + "_oracle_" +
             std::to_string(options_.gpuLodQualificationOracle) + "_resident_floor_" +
             std::to_string(options_.gpuLodMinimumResidentLevel);
+        if (options_.progressivePublication) {
+            // Appended only when on, so full-load metadata stays unchanged.
+            metadata.qualitySettings += "_progressive_textures_mib_" +
+                std::to_string(options_.textureStreamBudgetMib) + "_us_" +
+                std::to_string(options_.textureStreamBudgetMicroseconds);
+        }
         metadata.qualitySettings += "_probe_lod_px_" +
             std::to_string(config.experimentalProbeLodErrorPixels) +
             "_max_" + std::to_string(config.probeLodMaximumLevel) +
@@ -432,11 +448,16 @@ namespace Iridium {
             std::to_string(config.experimentalDepthOcclusionRejection);
         metadata.qualitySettings += "_occlusion_oracle_" +
             std::to_string(options_.depthOcclusionQualificationOracle);
+        // M7-AF: named only when on, so the pinned (off) route's metadata is unchanged.
+        if (runtimeInfo_.textureAnisotropy > 1)
+            metadata.qualitySettings += "_texture_anisotropy_" +
+                std::to_string(runtimeInfo_.textureAnisotropy);
         metadata.qualitySettings += "_fixture_lights_" +
             std::to_string(benchmark_
                 ? benchmark_->lights.size() : 0u);
         metadata.renderMode = "graph_deferred_plus_forward_scene_linear_canonical_" +
             std::string(gBufferLayoutName(config.gBufferLayout)) +
+            (runtimeInfo_.opaquePath == "visibility" ? "_visibility_resolve" : "") +
             "_" + runtimeInfo_.textureBindingMode +
             (config.forceWireframe ? "_opaque_wireframe" : "");
         metadata.cacheState = options_.cacheState;
@@ -530,6 +551,8 @@ namespace Iridium {
         metadata.uploadDedicatedStagingUploads =
             runtimeInfo_.uploads.dedicatedStagingUploads;
         metadata.uploadAsyncSubmits = runtimeInfo_.uploads.asyncSubmits;
+        metadata.gpuDeviceFault = runtimeInfo_.gpuDeviceFault;
+        metadata.gpuCrashCheckpoints = runtimeInfo_.gpuCrashCheckpoints;
         metadata.refractionPyramidsResident =
             runtimeInfo_.refractionPyramidsResident;
         metadata.modelLoadMode =

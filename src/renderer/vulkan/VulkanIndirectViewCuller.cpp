@@ -15,6 +15,11 @@ namespace Iridium {
 
     namespace {
         constexpr uint32_t SpotShadowIndirectMaximumWorkCount = 64u;
+        // M7.12: device telemetry words after a view's count bins
+        // (assets/shaders/include/indirect_view_telemetry.glsl): triangles low,
+        // triangles high, reduced-LOD commands, padding. The last push word of
+        // every compaction shader is the first word's index.
+        constexpr uint32_t IndirectViewTelemetryWords = 4u;
         constexpr uint32_t PointShadowIndirectMaximumWorkCount = 192u;
 
         constexpr std::array<IndirectViewKindConfig, kIndirectViewKindCount>
@@ -26,7 +31,7 @@ namespace Iridium {
                 .subject = "directional-shadow",
                 .shader = "assets/shaders/directional_shadow_compact_comp.spv",
                 .pipelineName = "directional-shadow compact",
-                .pushWords = 9u,
+                .pushWords = 10u,
                 .consumerMask = GpuSceneConsumerShadow,
                 .membershipCache = true,
                 .forceDirectIncludesShadowReference = true,
@@ -43,7 +48,7 @@ namespace Iridium {
                 .subject = "spot-shadow",
                 .shader = "assets/shaders/spot_shadow_compact_comp.spv",
                 .pipelineName = "spot-shadow compact",
-                .pushWords = 9u,
+                .pushWords = 10u,
                 .consumerMask = GpuSceneConsumerShadow,
                 .membershipCache = true,
                 .forceDirectIncludesShadowReference = true,
@@ -60,7 +65,7 @@ namespace Iridium {
                 .subject = "point-shadow",
                 .shader = "assets/shaders/point_shadow_compact_comp.spv",
                 .pipelineName = "point-shadow compact",
-                .pushWords = 10u,
+                .pushWords = 11u,
                 .consumerMask = GpuSceneConsumerShadow,
                 .membershipCache = true,
                 .forceDirectIncludesShadowReference = true,
@@ -77,7 +82,7 @@ namespace Iridium {
                 .subject = "reflection-probe",
                 .shader = "assets/shaders/reflection_probe_capture_compact_comp.spv",
                 .pipelineName = "reflection-probe compact",
-                .pushWords = 10u,
+                .pushWords = 11u,
                 .consumerMask = GpuSceneConsumerProbe,
                 .membershipCache = false,
                 .forceDirectIncludesShadowReference = false,
@@ -345,7 +350,8 @@ namespace Iridium {
         const uint32_t countCapacity = commandCapacity;
         const VulkanCullerResources& resources = services_.resources;
         VulkanIndirectBufferSet buffers = VulkanIndirectBufferSet::create(
-            resources, commandCapacity, countCapacity, primitiveCapacity);
+            resources, commandCapacity, countCapacity + IndirectViewTelemetryWords,
+            primitiveCapacity);
         // R4c.2: no drain. A slot that is not in flight is collected and
         // swapped now; an in-flight slot parks the replacement (an older
         // parked set was never used) until its retirement.
@@ -580,6 +586,7 @@ namespace Iridium {
                 validation.commandOffsets.push_back(
                     work * commandBegin + bin.commandBegin);
             }
+        validation.telemetryBase = countCapacity_;
         validation.pending = true;
 
         commandStride_ = commandBegin;
@@ -599,6 +606,11 @@ namespace Iridium {
         tap.hostWrite(VulkanIndirectStreamHostTarget::Counts,
             buffers_.counts[frame].mapped,
             static_cast<size_t>(requiredCounts) * sizeof(uint32_t));
+        uint32_t* const telemetry = static_cast<uint32_t*>(
+            buffers_.counts[frame].mapped) + validation.telemetryBase;
+        std::memset(telemetry, 0, IndirectViewTelemetryWords * sizeof(uint32_t));
+        tap.hostWrite(VulkanIndirectStreamHostTarget::Counts, telemetry,
+            IndirectViewTelemetryWords * sizeof(uint32_t));
         return true;
     }
 
@@ -630,8 +642,9 @@ namespace Iridium {
         tap.bindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_.layout,
             0u, boundSets);
         uint32_t dispatches = 0u;
+        const uint32_t telemetryBase = pending_[frame].telemetryBase;
         for (const IndirectWorkItem& item : workItems_) {
-            const std::array<uint32_t, 10> parameters{
+            std::array<uint32_t, 11> parameters{
                 static_cast<uint32_t>(candidates_.size()),
                 published_.transforms,
                 published_.instances,
@@ -643,6 +656,7 @@ namespace Iridium {
                 lodErrorBits_,
                 item.extraWord,
             };
+            parameters[config_->pushWords - 1u] = telemetryBase;
             const uint32_t pushBytes = config_->pushWords * sizeof(uint32_t);
             commands.pushConstants(commands.user, cmd, pipeline_.layout,
                 VK_SHADER_STAGE_COMPUTE_BIT, 0u, pushBytes, parameters.data());
@@ -685,7 +699,7 @@ namespace Iridium {
         tap.bindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_.layout,
             1u, boundSets);
         const uint32_t candidateCount = static_cast<uint32_t>(candidates_.size());
-        const std::array<uint32_t, 10> parameters{
+        std::array<uint32_t, 11> parameters{
             candidateCount,
             published_.transforms,
             published_.instances,
@@ -697,6 +711,7 @@ namespace Iridium {
             lodErrorBits_,
             item.extraWord,
         };
+        parameters[config_->pushWords - 1u] = pending_[frame].telemetryBase;
         const uint32_t pushBytes = config_->pushWords * sizeof(uint32_t);
         commands.pushConstants(commands.user, cmd, pipeline_.layout,
             VK_SHADER_STAGE_COMPUTE_BIT, 0u, pushBytes, parameters.data());
@@ -824,33 +839,21 @@ namespace Iridium {
             .transforms = scene.transforms });
         uint64_t deviceCommands = 0u;
         uint64_t overflowCommands = 0u;
-        uint64_t deviceTriangles = 0u;
-        uint64_t deviceReducedCommands = 0u;
-        const auto baseIndexCount = [&](uint32_t primitiveIndex) {
-            if (primitiveIndex >= scene.primitives.size()) return 0u;
-            const uint32_t geometryIndex =
-                scene.primitives[primitiveIndex].binding.y;
-            return geometryIndex < scene.geometries.size()
-                ? scene.geometries[geometryIndex].draw.y : 0u;
-        };
         for (size_t index = 0; index < validation.countCapacities.size(); ++index) {
             const uint32_t capacity = validation.countCapacities[index];
             const uint32_t deviceCount = counts != nullptr ? counts[index] : 0u;
-            const uint32_t submitted = (std::min)(deviceCount, capacity);
-            deviceCommands += submitted;
-            const uint32_t commandOffset = index < validation.commandOffsets.size()
-                ? validation.commandOffsets[index] : 0u;
-            for (uint32_t commandIndex = 0u;
-                    commands != nullptr && commandIndex < submitted; ++commandIndex) {
-                const GpuSceneIndexedIndirectCommand command =
-                    commands[commandOffset + commandIndex];
-                deviceTriangles += command.indexCount / 3u;
-                deviceReducedCommands += command.indexCount <
-                    baseIndexCount(command.firstInstance) ? 1u : 0u;
-            }
+            deviceCommands += (std::min)(deviceCount, capacity);
             overflowCommands += deviceCount > capacity
                 ? static_cast<uint64_t>(deviceCount - capacity) : 0u;
         }
+        // M7.12: the compaction shaders sum these on the device; reading every
+        // command back from write-combined memory cost up to 0.16 ms a frame.
+        const uint32_t* const telemetry = counts != nullptr
+            ? counts + validation.telemetryBase : nullptr;
+        const uint64_t deviceTriangles = telemetry != nullptr
+            ? (static_cast<uint64_t>(telemetry[1]) << 32u) | telemetry[0] : 0u;
+        const uint64_t deviceReducedCommands =
+            telemetry != nullptr ? telemetry[2] : 0u;
         VulkanIndirectOracleResult oracle{};
         if (services_.oracle != nullptr) {
             oracle = services_.oracle->verifyShadowWork(config_->oracleView, frame, {

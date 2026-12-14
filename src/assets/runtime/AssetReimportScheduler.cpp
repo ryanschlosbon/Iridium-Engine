@@ -51,9 +51,7 @@ namespace Iridium {
         }
         if (activeAsset_ == request.assetGuid &&
             latest != latestSerial_.end()) {
-            if (activeStop_) {
-                activeStop_->request_stop();
-            }
+            requestActiveStopLocked();
             ++stats_.cancellationRequests;
         }
         if (serialCounter_ == UINT64_MAX) {
@@ -113,7 +111,7 @@ namespace Iridium {
                 completed_.size());
         if (activeAsset_ == assetGuid &&
             activeStop_) {
-            activeStop_->request_stop();
+            requestActiveStopLocked();
             ++stats_.cancellationRequests;
         }
     }
@@ -184,9 +182,7 @@ namespace Iridium {
             shutdown_ = true;
             queued_.clear();
             stats_.queued = 0;
-            if (activeStop_) {
-                activeStop_->request_stop();
-            }
+            requestActiveStopLocked();
         }
         // Waits for the active preparation; queued strand items find no work.
         strand_->waitIdle();
@@ -196,6 +192,14 @@ namespace Iridium {
             stats_.completed = 0;
         }
         condition_.notify_all();
+    }
+
+    void AssetReimportScheduler::requestActiveStopLocked() {
+        if (!activeStop_) return;
+        activeStop_->request_stop();
+        if (!activeStopRequestedAt_) {
+            activeStopRequestedAt_ = std::chrono::steady_clock::now();
+        }
     }
 
     void AssetReimportScheduler::schedule() {
@@ -220,6 +224,7 @@ namespace Iridium {
             activeRequestKey_ =
                 item.request.requestKey;
             activeStop_ = workStop;
+            activeStopRequestedAt_.reset();
             stats_.active = 1;
         }
 
@@ -253,6 +258,18 @@ namespace Iridium {
             activeAsset_.reset();
             activeRequestKey_.clear();
             activeStop_.reset();
+            if (activeStopRequestedAt_) {
+                const uint64_t latency = static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() -
+                        *activeStopRequestedAt_).count());
+                ++stats_.cancelledActive;
+                stats_.cancellationLatencyLastNs = latency;
+                stats_.cancellationLatencyMaxNs =
+                    (std::max)(stats_.cancellationLatencyMaxNs, latency);
+                stats_.cancellationLatencyTotalNs += latency;
+                activeStopRequestedAt_.reset();
+            }
             stats_.active = 0;
             const auto latest = latestSerial_.find(
                 item.request.assetGuid);

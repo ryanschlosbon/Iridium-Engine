@@ -152,6 +152,12 @@ namespace {
             scheduler.stats();
         CHECK(stats.cancellationRequests == 1);
         CHECK(stats.superseded == 1);
+        // The superseded preparation ended after the request (M7.9.2).
+        CHECK(stats.cancelledActive == 1);
+        CHECK(stats.cancellationLatencyMaxNs ==
+            stats.cancellationLatencyLastNs);
+        CHECK(stats.cancellationLatencyTotalNs ==
+            stats.cancellationLatencyLastNs);
         return true;
     }
 

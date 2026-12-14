@@ -45,6 +45,37 @@ namespace Iridium {
         Coverage,
     };
 
+    // M7.9.2f (C2): specular anti-aliasing baked into a roughness texture.
+    // Each mip below the base adds the variance of the normal map's normals
+    // beneath its texel to GGX alpha squared, so distant bumpy surfaces
+    // widen their highlight instead of sparkling. The roughness lives in
+    // the green channel (glTF metallic-roughness and clearcoat roughness).
+    enum class TextureRoughnessVarianceSource : uint8_t {
+        None,
+        // The view's source is a roughness texture; the paired normal image
+        // is decoded alongside it (normal_source_sha256 names it).
+        PairedNormal,
+        // The view's source is the normal image itself. The roughness is
+        // the constant factor (green), with metallic and the rest at one.
+        GeneratedFromNormal,
+    };
+
+    struct TextureRoughnessVarianceSettings {
+        TextureRoughnessVarianceSource source =
+            TextureRoughnessVarianceSource::None;
+        // The material's roughness factor, baked into the texture (the
+        // material then uses a factor of one).
+        float roughnessFactor = 1.0f;
+        // The normal map's scale (glTF normalTexture.scale).
+        float normalScale = 1.0f;
+        // Multiplies the added variance; 0 leaves the roughness unchanged.
+        float strength = 1.0f;
+        // SHA-256 of the paired normal image's bytes (PairedNormal only).
+        std::string normalSourceSha256;
+
+        bool operator==(const TextureRoughnessVarianceSettings&) const = default;
+    };
+
     struct TextureImportSettings {
         TextureSemantic semantic = TextureSemantic::Color;
         TextureCompressionQuality quality = TextureCompressionQuality::Iteration;
@@ -54,8 +85,9 @@ namespace Iridium {
         float alphaCoverageThreshold = 0.5f;
         bool flipGreen = false;
         bool reconstructNormalZ = true;
+        TextureRoughnessVarianceSettings roughnessVariance;
 
-        constexpr bool operator==(const TextureImportSettings&) const noexcept = default;
+        bool operator==(const TextureImportSettings&) const = default;
     };
 
     struct CookedTextureMip {

@@ -43,6 +43,8 @@ $probeSceneCapture = @{ Frame = 4; Point = 'scene' }
 $probeSdr = @{ Frame = 4; Point = 'final-sdr' }
 $lodRoute = @('--experimental-gpu-lod-error-pixels', '2', '--gpu-lod-max-level', '15')
 $hizRoute = @('--experimental-depth-pyramid', '--experimental-depth-occlusion-rejection')
+$productRoute = @('--anti-aliasing', 'taa', '--exposure', 'auto', '--bloom', 'on', '--texture-anisotropy', '16')
+$taaResolved = @{ Frame = 24; Point = 'scene-resolved' }
 # Probe validation scene: the M7.7 compact/direct probe-capture qualification setup. Probe
 # entries use 0 warm-up frames: the realtime probe captures in the first frames and then is
 # cadence-deferred, so warm-up would hide the capture counters (M7.7 ran 0/1 frames).
@@ -126,10 +128,31 @@ $M7RQualificationSweep = @(
     ($probeScene + @{ Key = 'R03-ref-direct-probe'; Capability = '--reference-direct-probe-capture'; Warmup = 0; Frames = 6; Validation = $true; Capture = $probeSdr
        Args = @('--validate-reflection-probes', '--reference-direct-probe-capture'); MatchCapture = 'R00-auto-probe-sdr'; MatchTolerance = $probeDirectSdr; RequireCounters = @('probe.capture.casters.direct_fallback') })
     # Probe-free dense scene (M7 lit requalification): scene-linear PFM byte-identical.
-    @{ Key = 'R04-auto-dense-scene'; Capability = 'automatic (reference for R05)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
-       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' } }
+    # M7.11f: both pin the G-buffer path, whose indirect route this pair proves
+    # identical to the direct reference; the default (visibility) path differs at
+    # feature tier and is covered by the frozen captures.
+    @{ Key = 'R04-auto-dense-scene'; Capability = 'automatic G-buffer (reference for R05)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
+       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' }; Args = @('--opaque-path', 'gbuffer') }
     @{ Key = 'R05-ref-direct-gbuffer-dense'; Capability = '--reference-direct-gbuffer'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
-       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' }; Args = @('--reference-direct-gbuffer'); MatchCapture = 'R04-auto-dense-scene' }
+       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' }; Args = @('--reference-direct-gbuffer', '--opaque-path', 'gbuffer'); MatchCapture = 'R04-auto-dense-scene' }
+
+    # --- Temporal (TAA-on) fixtures, M7.12 (M9 hand-off): the product route (TAA, auto
+    # exposure, bloom; later flags win over the pinned route) captured at scene-resolved
+    # (post-TAA, pre-bloom) after 24 frames of history. Measured envelope: exact. Three
+    # runs gave byte-identical captures on every entry (the TAA, exposure and bloom
+    # passes are deterministic at a fixed frame), so no tolerance class is needed.
+    # T04/T05: the TAA-on image of the automatic G-buffer route must match the direct
+    # reference route exactly, as R04/R05 do without TAA (velocity included).
+    @{ Key = 'T01-taa-dense-static'; Capability = '--anti-aliasing taa (static)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
+       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute }
+    @{ Key = 'T02-taa-hetero-motion'; Capability = '--anti-aliasing taa (object motion, shadows)'; Id = 'm7_heterogeneous_shadow_warm_motion_v1'; Manifest = $hetero; Model = $contact
+       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute }
+    @{ Key = 'T03-taa-glass-reactive'; Capability = '--anti-aliasing taa (glass, reactive coverage)'; Id = 'm7c_pc2_glass_mid_v1'; Manifest = 'assets/m7c-owner-cases-manifest.v1.json'; Model = 'porsche911'
+       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute }
+    @{ Key = 'T04-taa-dense-gbuffer'; Capability = '--anti-aliasing taa, automatic G-buffer (reference for T05)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
+       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute + @('--opaque-path', 'gbuffer') }
+    @{ Key = 'T05-taa-dense-direct'; Capability = '--anti-aliasing taa with --reference-direct-gbuffer'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
+       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute + @('--reference-direct-gbuffer', '--opaque-path', 'gbuffer'); MatchCapture = 'T04-taa-dense-gbuffer' }
 
     # --- Other qualification controls ---
     @{ Key = 'X01-lod-resident-floor'; Capability = '--gpu-lod-minimum-resident-level'; Id = 'm7_three_dense_near_mid_far_v1'; Manifest = $threeDense; Model = 'alfa-lod'
@@ -163,6 +186,8 @@ $M7RSweepVolatileFields = @(
     # Wall-clock and durations: IRIDIUM_* *_ns fields (prewarm, run metrics, transport
     # switch), startup *_nanoseconds, the per-entry elapsed time.
     '_ns$', '_ms$', '_nanoseconds$', '^seconds$'
+    # Profile timing counters in microseconds (task.frame.start_latency_us.min/max/...).
+    '_us\.(min|max|first|last|sum|count|mean)$'
     # Absolute capture paths in IRIDIUM_CAPTURE embed the sweep label (the hash is kept).
     '^iridium\.IRIDIUM_CAPTURE#\d+\.(image|metadata)$'
     # Run identity, source and per-process ids in the capture sidecar / profile header.

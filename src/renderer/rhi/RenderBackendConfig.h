@@ -2,6 +2,7 @@
 
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/ShadowSettings.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "renderer/rhi/VirtualShadowMap.h"
@@ -162,6 +163,12 @@ namespace Iridium {
         // switch is kept until R6).
         bool renderGraphAliasing = true;
         UploadQueueMode uploadQueue = UploadQueueMode::Auto;
+        // M7.10.D GPU crash diagnostics: per-pass GPU breadcrumbs, when the
+        // device supports them (--gpu-crash-checkpoints on|off). Device-loss
+        // reports are written to deviceLostReportDirectory (empty: stderr
+        // only).
+        bool gpuCrashCheckpoints = true;
+        std::filesystem::path deviceLostReportDirectory;
         AntiAliasingMode antiAliasing = AntiAliasingMode::None;
         TemporalAntiAliasingTuning taaTuning{};
         // M9.5: Manual until admission (M9.7); Auto adds the exposure passes.
@@ -169,6 +176,9 @@ namespace Iridium {
         AutoExposureSettings autoExposure{};
         // M9.4: off until admission; enabled adds post.bloom.
         BloomSettings bloom{};
+        // M7-AF: anisotropic filtering level of material textures (1 = off,
+        // the M7R route; powers of two up to 16, clamped to the device).
+        uint32_t textureAnisotropy = 1;
         CpuProfiler* cpuProfiler = nullptr;
         bool enableGpuProfiling = false;
         bool enableTransparentPipelineStatistics = false;
@@ -192,6 +202,9 @@ namespace Iridium {
         uint32_t probeLodMaximumLevel = 15u;
         uint64_t weightedOitOrderSeed = 0;
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
+        // M7.11: standard opaque surfaces through the G-buffer raster or the
+        // visibility raster plus resolve (Auto: visibility when supported).
+        OpaquePath opaquePath = OpaquePath::Auto;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

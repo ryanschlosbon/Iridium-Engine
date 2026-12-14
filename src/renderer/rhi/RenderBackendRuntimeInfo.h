@@ -54,6 +54,12 @@ namespace Iridium {
         uint32_t baseHeight = 0;
         std::string reconstructionMode;
         std::string textureBindingMode;
+        // M7.11f: the opaque path in use ("gbuffer" or "visibility").
+        std::string opaquePath;
+        // M7-AF: the applied material-texture anisotropy level (1 = off) and
+        // the device's maxSamplerAnisotropy it is clamped to.
+        uint32_t textureAnisotropy = 1;
+        float maxSamplerAnisotropy = 1.0f;
         bool renderGraphEnabled = false;
         uint64_t renderGraphTopologyHash = 0;
         uint32_t renderGraphPassCount = 0;
@@ -98,6 +104,10 @@ namespace Iridium {
         std::string_view uploadQueueKind = "graphics";
         uint32_t uploadQueueFamily = 0;
         uint64_t uploadStagingRingBytes = 0;
+        // M7.10.D GPU crash diagnostics in effect: device-fault reports and
+        // per-pass checkpoints (--gpu-crash-checkpoints).
+        bool gpuDeviceFault = false;
+        bool gpuCrashCheckpoints = false;
         uint32_t gpuLightCapacity = 0;
         uint32_t gpuLightActiveCount = 0;
         uint64_t gpuLightUploadBytes = 0;

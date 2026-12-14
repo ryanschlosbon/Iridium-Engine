@@ -591,34 +591,57 @@ namespace Iridium {
             return false;
         }
 
+        CpuFrameProfile* const frame = findCompletedFrame(frameId);
+        if (frame == nullptr) {
+            return false;
+        }
+        const auto nameHash = [](std::string_view text) noexcept {
+            uint64_t value = 14695981039346656037ull;
+            for (const char character : text) {
+                value = (value ^ static_cast<unsigned char>(character)) *
+                    1099511628211ull;
+            }
+            return value;
+        };
+        const std::string_view key(name);
+        const uint64_t hash = nameHash(key);
+        for (FrameProfileCounter& counter : frame->counters) {
+            if (counter.name == nullptr) {
+                continue;
+            }
+            // Counters recorded during the frame (recordCounter) are hashed
+            // on their first comparison.
+            if (counter.nameHash == 0) {
+                counter.nameHash = nameHash(counter.name);
+            }
+            if (counter.nameHash == hash &&
+                (counter.name == name || key == counter.name)) {
+                counter = { name, value, status, unit, hash };
+                return true;
+            }
+        }
+        if (frame->counters.size() >= MaxCountersPerFrame) {
+            if (frame->droppedCounters < std::numeric_limits<uint32_t>::max()) {
+                ++frame->droppedCounters;
+            }
+            return false;
+        }
+        frame->counters.push_back({ name, value, status, unit, hash });
+        return true;
+    }
+
+    CpuFrameProfile* CpuProfiler::findCompletedFrame(uint64_t frameId) noexcept {
         const size_t first = completedCount_ == CompletedFrameCapacity
             ? nextCompletedSlot_
             : 0;
-        for (size_t index = 0; index < completedCount_; ++index) {
+        for (size_t index = completedCount_; index-- > 0;) {
             CpuFrameProfile& frame =
                 (*completedFrames_)[(first + index) % CompletedFrameCapacity];
-            if (frame.frameId != frameId) {
-                continue;
+            if (frame.frameId == frameId) {
+                return &frame;
             }
-
-            for (FrameProfileCounter& counter : frame.counters) {
-                if (counter.name != nullptr &&
-                    std::string_view(name) == counter.name) {
-                    counter = { name, value, status, unit };
-                    return true;
-                }
-            }
-            if (frame.counters.size() >= MaxCountersPerFrame) {
-                if (frame.droppedCounters <
-                    std::numeric_limits<uint32_t>::max()) {
-                    ++frame.droppedCounters;
-                }
-                return false;
-            }
-            frame.counters.push_back({ name, value, status, unit });
-            return true;
         }
-        return false;
+        return nullptr;
     }
 
     void CpuProfiler::recordMemorySnapshot(
@@ -640,30 +663,23 @@ namespace Iridium {
             return false;
         }
 
-        const size_t first = completedCount_ == CompletedFrameCapacity
-            ? nextCompletedSlot_
-            : 0;
-        for (size_t index = 0; index < completedCount_; ++index) {
-            CpuFrameProfile& frame =
-                (*completedFrames_)[(first + index) % CompletedFrameCapacity];
-            if (frame.frameId != frameId) {
-                continue;
-            }
-
-            const size_t retained = std::min(ranges.size(), MaxGpuRangesPerFrame);
-            if (frame.gpuRangesAttached) {
-                return false;
-            }
-            frame.gpuRanges.assign(ranges.begin(), ranges.begin() + retained);
-            const size_t overflow = ranges.size() - retained;
-            frame.droppedGpuRanges = droppedRanges + static_cast<uint32_t>(
-                std::min(overflow, static_cast<size_t>(
-                    std::numeric_limits<uint32_t>::max() - droppedRanges)));
-            frame.gpuRangesAttached = true;
-            recordGpuRunStatistics(frame);
-            return true;
+        CpuFrameProfile* const found = findCompletedFrame(frameId);
+        if (found == nullptr) {
+            return false;
         }
-        return false;
+        CpuFrameProfile& frame = *found;
+        const size_t retained = std::min(ranges.size(), MaxGpuRangesPerFrame);
+        if (frame.gpuRangesAttached) {
+            return false;
+        }
+        frame.gpuRanges.assign(ranges.begin(), ranges.begin() + retained);
+        const size_t overflow = ranges.size() - retained;
+        frame.droppedGpuRanges = droppedRanges + static_cast<uint32_t>(
+            std::min(overflow, static_cast<size_t>(
+                std::numeric_limits<uint32_t>::max() - droppedRanges)));
+        frame.gpuRangesAttached = true;
+        recordGpuRunStatistics(frame);
+        return true;
     }
 
     void CpuProfiler::recordNestingError() noexcept {

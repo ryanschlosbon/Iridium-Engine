@@ -498,9 +498,18 @@ Acceptance gate: the sample car windows and headlights render predictably, norma
 
 ### M7 - GPU scene and indirect visibility
 
-Status: `In Progress` — **M7.9–M7.12 ready (2026-10-07)** under one lead
-(`docs/milestones/M7-completion-task-lead-prompt.md`; plan to be written as
-`docs/milestones/M7-completion.md`), starting with the owner performance cases below.
+Status: `Accepted` on 2026-12-14 — **M7.9–M7.12 complete** (execution plan and completion report `docs/milestones/M7-completion.md`,
+branch `m7-completion`, PR #12; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
+**M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption and owns
+conventional-map shadow stepping. Outcome: the indexed visibility path is the production
+default (`--opaque-path auto`, packed deferred as fallback); opaque, shadow and probe
+commands compact on the GPU; transparent work is frustum-culled; owner cases at native
+4K: glass close-up 6.2 → 3.6 ms GPU, a 10 m point light 5.4 → 3.3 ms, 16 cars half
+off-screen 2.56 → 1.43 ms wall, the 256-instance stress 8.3 → 5.4 ms; edits recook only
+dependent products and oversized models publish progressively. Accepted with one gate
+caveat: on the three-car gate scene the default is 3.8–7.9% slower on GPU than the
+direct CPU route (visibility resolve on a large cheap ground plane) while submitting far
+less work.
 Earlier: **paused 2026-10-02 at the M7.8 checkpoint** for M7R
 architecture consolidation and the M9 temporal/post pull-forward (see Program
 schedule). M7.0-M7.7 accepted; M7.8 Virtual Shadow Map work is retained default-off
@@ -946,6 +955,10 @@ stages, requested/visible/recorded work and VRAM, not title FPS:
   influence radius derived from intensity (more clusters and shaded pixels per
   light), point-shadow cube faces and caster counts within that radius, and any
   per-light work that should be bounded by an authored or perceptual cutoff instead.
+  *Measured (M7 completion):* the range is authored, not intensity-derived; the cost
+  scaled with range through serial cluster assignment (fixed in M7.10.2/M7.10.9).
+  At M7.12 a shadowed point light still costs about +1.5 ms on PC3, mostly filtered
+  point-shadow sampling (carried; see the completion report).
 
 Acceptance gate: CPU render preparation and submission scale primarily with changed
 data and visible batches rather than total source draws. A fixed native-4K scene with
@@ -1123,7 +1136,9 @@ Dependencies: M9 (accepted). Consumer: the M11 RT tier.
 
 ### M9c - Camera and post-process stack
 
-Status: `Proposed` (owner decision 2026-10-07: scheduled after M7.9-M7.12, before M8)
+Status: `Ready` (2026-12-14, M7 accepted; owner decision 2026-10-07: scheduled after
+M7.9-M7.12, before M8). Entry hand-off `docs/milestones/M7-to-M9c-handoff.md`.
+ADR-0018 (Proposed) would refine deliverable 2.
 
 Dependencies: M4 scene/editor identity and transactions, M9 motion vectors, depth,
 TAA, auto-exposure and bloom, ADR-0002 (one output transform).
@@ -1183,8 +1198,9 @@ Deliverables:
   for independent per-light shadow ownership.
 - Raster RGB/optical-depth transmittance shadows for M6 colored translucent closures,
   with explicit layer, memory, and update budgets and no implied caustics.
-- Production Skybox mode and physically based Simulated sky, atmosphere, sun disk,
-  aerial perspective, and cloud-lighting integration using the M5 Sky contract.
+- Production Skybox mode using the M5 Sky contract. The physically based Simulated
+  sky, atmosphere and clouds moved to M10b (owner request 2026-12-14). M10's GI must
+  accept a sun and sky that change at runtime.
 - Streaming, invalidation, and authoring workflows.
 - Project-wide and per-volume quality profiles covering AO method/resolution,
   shadow method/resolution/page pools, samples/rays, owner/update budgets, contact
@@ -1192,6 +1208,62 @@ Deliverables:
 - Quality/performance comparisons and fallbacks for dynamic objects.
 
 Acceptance gate: fully dressed scenes have a credible non-RT indirect-lighting solution within the 4K frame budget.
+
+### M10b - Physical sky, atmosphere, clouds and time of day
+
+Status: `Proposed` (owner request and placement decision 2026-12-14: scheduled after
+M7.8 Virtual Shadow Maps and before M10)
+
+Today only the `Hdri` sky mode renders. `Simulated` exists as a persisted authoring
+placeholder (ADR-0010 decision 1) with no render path. This milestone builds it.
+
+Dependencies: M5 Sky contract and photometric units (ADR-0007), M9 temporal history
+(cloud reconstruction), M9c physical camera, exposure and post-process volumes,
+ADR-0018 (HDR-referenced colour; spectral evaluation). An ADR extending ADR-0010 is
+required before execution.
+
+Deliverables, in order:
+
+1. **Atmosphere.** Physically based scattering on a planet-scale model: Rayleigh,
+   Mie and ozone absorption with multiple scattering, a sun disk with limb
+   darkening, and aerial perspective applied to opaque, transparent and volumetric
+   content. Inputs are physical (planet radius, atmosphere height, scattering and
+   absorption coefficients, ground albedo), with artistic overrides layered on top.
+2. **Spectral evaluation.** Scattering is computed over more wavelength bands than
+   three and projected to ACEScg once, so twilight and sunset colours are correct.
+   The band count is chosen by measured error against a spectral reference and by
+   cost.
+3. **Sun, moon and time of day.** Sun and moon direction from latitude, longitude,
+   date and time, driven by a time-of-day control that can also be animated. Light
+   colour and illuminance come from the atmosphere, not from a hand-set value. Moon
+   phase and a star field for night.
+4. **Dynamic sky lighting.** The simulated sky feeds diffuse and specular
+   environment lighting at runtime, amortised across frames, through the same
+   environment contract the HDRI mode uses.
+5. **Volumetric clouds.** Ray-marched cloud layers with physically based
+   multiple-scattering approximation, lit by sun, moon and sky, casting shadows on
+   the scene and on the atmosphere. Authoring controls for altitude, thickness,
+   coverage, density and wind.
+6. **Height and volumetric fog** consistent with the atmosphere model.
+7. **Authoring.** `SimulatedSkySettings` grows under a schema version bump; editor
+   controls for every item above; settings blend through post-process volumes
+   where that is meaningful.
+
+Constraints to resolve in the execution plan:
+
+- A moving sun invalidates cached directional shadows. Time of day needs an
+  amortised shadow-update policy that works with virtual shadow maps.
+- Baked lighting (ADR-0011) is fixed to one sun position. The plan states how
+  baked and dynamic time-of-day scenes coexist.
+- Day to night spans more than twenty stops. Auto-exposure limits and the
+  low-light vision response (ADR-0018) are tuned together with it.
+- Clouds are the costly part. Their budget, internal resolution and temporal
+  reconstruction are fixed against the 6.94 ms native-4K frame budget.
+
+Acceptance gate: a full day-night cycle renders without discontinuities in
+lighting, exposure or shadows; sky colours match a spectral reference within a
+stated error; clouds and aerial perspective pass five-process feature admission at
+native 4K; HDRI and Skybox modes are unchanged.
 
 ### M11 - Hybrid ray tracing and reference path tracing
 
@@ -1331,9 +1403,10 @@ alone.
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
 M7.9-M7.12 -> M9c camera and post-process stack -> M8 -> M7.8 Virtual Shadow Maps
-resumed on meshlet caster submission -> M10 -> M9b super-resolution providers -> M11
+resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
+time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14
-added by the owner 2026-10-07.) The
+added by the owner 2026-10-07; M10b added before M10 by the owner 2026-12-14.) The
 material editor follow-ups and the Porsche mixed-class glass ordering defect are
 deferred until after M7R/M9. Previously the order was M6 through M11. M12 material authoring and M13 animation
 graph work are intentionally placed afterward and must not expand active renderer

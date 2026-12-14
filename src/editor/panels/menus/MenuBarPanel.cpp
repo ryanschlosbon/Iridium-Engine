@@ -467,6 +467,8 @@ void MenuBarPanel::OnImGuiRender(Registry& registry, Iridium::AssetManager* asse
             if (ImGui::MenuItem("Delete", "Delete", false, hasEntity)) {
                 requestDelete = true;
             }
+            ImGui::Separator();
+            ImGui::MenuItem("Preferences...", nullptr, &uiState->showPreferences);
             ImGui::EndMenu();
         }
 

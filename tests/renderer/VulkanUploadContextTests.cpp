@@ -14,6 +14,9 @@
 //     destinations stay on graphics. Back-to-back asynchronous batches wrap
 //     the ring and wait for the oldest batch when it is full. The retire
 //     floor keeps resources alive until the frame that waits on their upload.
+//   - M7.9.4c deferred visibility: uploads in a deferred scope go to a second
+//     transfer batch no frame waits for; a frame acquires them once complete
+//     (or once promoted, waiting for them), and a flush acquires all.
 
 #include "HeadlessVulkanDevice.h"
 #include "TestHarness.h"
@@ -309,6 +312,101 @@ namespace {
     }
 
     bool testTransferAsyncRoundTrip() { return asyncRoundTrip(UploadQueueMode::Auto); }
+
+    bool testDeferredVisibility() {
+        {
+            Rig rig(UploadQueueMode::Auto);
+            if (!rig.uploads.usesTransferQueue()) {
+                // Same-family fallback: nothing is deferred.
+                rig.uploads.beginDeferred();
+                VulkanBufferResource& buffer = rig.buffer(4 * KiB);
+                rig.uploads.enqueueBufferUpload(buffer, pattern(4 * KiB, 30),
+                    ResourceState::VertexBuffer);
+                const uint64_t ticket = rig.uploads.endDeferred();
+                IRIDIUM_CHECK(rig.uploads.deferredVisible(ticket));
+                rig.uploads.flush();
+                return noValidationErrors("deferred visibility (fallback)");
+            }
+            const VkDeviceSize imageBytes = mipChainBytes(64, 7);
+
+            // A frame upload and a deferred one: the frame waits only for its
+            // own batch; once the deferred batch has completed, the next frame
+            // acquires it too.
+            const std::vector<std::byte> urgentBytes = pattern(32 * KiB, 31);
+            const std::vector<std::byte> deferredBytes = pattern(48 * KiB, 32);
+            const std::vector<std::byte> deferredImage = pattern(
+                static_cast<size_t>(imageBytes), 33);
+            VulkanBufferResource& urgent = rig.buffer(urgentBytes.size());
+            VulkanBufferResource& deferred = rig.buffer(deferredBytes.size());
+            VulkanImageResource& image = rig.image(64, 7);
+            rig.uploads.enqueueBufferUpload(urgent, urgentBytes, ResourceState::VertexBuffer);
+            rig.uploads.beginDeferred();
+            rig.uploads.enqueueBufferUpload(deferred, deferredBytes,
+                ResourceState::VertexBuffer);
+            rig.uploads.enqueueImageUpload(image, deferredImage,
+                ResourceState::ShaderResource);
+            const uint64_t first = rig.uploads.endDeferred();
+            IRIDIUM_CHECK(first == 2u);
+            IRIDIUM_CHECK(!rig.uploads.deferredVisible(first));
+            // Not promoted: retiring an unrelated resource does not wait on it.
+            rig.uploads.submitAsync();
+            IRIDIUM_CHECK(rig.uploads.pendingDeferredBatchCount() == 1u);
+            vkQueueWaitIdle(rig.gpu.transferQueue());
+            IRIDIUM_CHECK(rig.read(urgent, urgentBytes.size(), true) == urgentBytes);
+            IRIDIUM_CHECK(rig.uploads.deferredVisible(first));
+            IRIDIUM_CHECK(rig.uploads.pendingDeferredBatchCount() == 0u);
+            IRIDIUM_CHECK(rig.read(deferred, deferredBytes.size(), true) == deferredBytes);
+            IRIDIUM_CHECK(rig.read(image, imageBytes, true) == deferredImage);
+
+            // Promoted: the next frame acquires it whether or not it has
+            // completed, waiting for it.
+            const std::vector<std::byte> promotedBytes = pattern(64 * KiB, 34);
+            VulkanBufferResource& promoted = rig.buffer(promotedBytes.size());
+            rig.uploads.beginDeferred();
+            rig.uploads.enqueueBufferUpload(promoted, promotedBytes,
+                ResourceState::VertexBuffer);
+            const uint64_t second = rig.uploads.endDeferred();
+            IRIDIUM_CHECK(second == first + 1u);
+            rig.uploads.submitAsync();
+            rig.uploads.requireDeferred(second);
+            IRIDIUM_CHECK(rig.read(promoted, promotedBytes.size(), true) == promotedBytes);
+            IRIDIUM_CHECK(rig.uploads.deferredVisible(second));
+
+            // A resource retired with a deferred upload promotes it, so the
+            // retire floor covers the frame that acquires it.
+            const std::vector<std::byte> retiredBytes = pattern(16 * KiB, 35);
+            VulkanBufferResource& retired = rig.buffer(retiredBytes.size());
+            rig.uploads.beginDeferred();
+            rig.uploads.enqueueBufferUpload(retired, retiredBytes,
+                ResourceState::VertexBuffer);
+            const uint64_t third = rig.uploads.endDeferred();
+            // Open but not promoted: retirements do not wait for it.
+            IRIDIUM_CHECK(rig.uploads.retireFloor(5, false) == 0u);
+            rig.uploads.submitAsync();
+            const std::vector<std::byte> unrelatedBytes = pattern(16 * KiB, 36);
+            VulkanBufferResource& unrelated = rig.buffer(unrelatedBytes.size());
+            rig.uploads.beginDeferred();
+            rig.uploads.enqueueBufferUpload(unrelated, unrelatedBytes,
+                ResourceState::VertexBuffer);
+            const uint64_t fourth = rig.uploads.endDeferred();
+            rig.uploads.submitAsync();
+            // Submitted, not promoted, no frame upload: nothing outstanding.
+            IRIDIUM_CHECK(rig.uploads.retireFloor(5, false) == 0u);
+            rig.uploads.requireDeferredFor(retired.buffer);
+            IRIDIUM_CHECK(rig.uploads.retireFloor(5, false) == 6u);
+            rig.frame([](VkCommandBuffer) {});
+            IRIDIUM_CHECK(rig.uploads.deferredVisible(third));
+            IRIDIUM_CHECK(rig.uploads.retireFloor(5, false) == 0u);
+            IRIDIUM_CHECK(rig.read(retired, retiredBytes.size(), true) == retiredBytes);
+
+            // A flush acquires everything still deferred.
+            rig.uploads.flush();
+            IRIDIUM_CHECK(rig.uploads.deferredVisible(fourth));
+            IRIDIUM_CHECK(!rig.uploads.hasPendingWork());
+            IRIDIUM_CHECK(rig.read(unrelated, unrelatedBytes.size()) == unrelatedBytes);
+        }
+        return noValidationErrors("deferred visibility");
+    }
     bool testGraphicsAsyncRoundTrip() { return asyncRoundTrip(UploadQueueMode::Graphics); }
 
     // Back-to-back asynchronous batches in a 1 MiB ring: batches wrap, and a
@@ -417,6 +515,7 @@ int main() {
         { "transfer queue asynchronous frame acquire", testTransferAsyncRoundTrip },
         { "graphics fallback asynchronous frame wait", testGraphicsAsyncRoundTrip },
         { "asynchronous ring wrap and full-ring wait", testAsyncRingWrapAndWait },
+        { "deferred-visibility batches", testDeferredVisibility },
     };
     const int result = Iridium::Test::runTests(tests);
     sharedDevice.reset();

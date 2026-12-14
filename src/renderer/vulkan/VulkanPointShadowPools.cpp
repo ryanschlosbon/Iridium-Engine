@@ -22,6 +22,14 @@ namespace {
 
     constexpr std::array<uint32_t, 3> Resolutions{ 256, 512, 1024 };
 
+    // Receiver terms in shadow texels of the receiver's cube footprint
+    // (point_shadow.glsl; ADR-0010 decision 4, the directional contract):
+    // constant depth bias, bounded per-tap receiver-plane correction, and the
+    // front-facing geometric-normal offset.
+    constexpr float ReceiverDepthBiasTexels = 2.0f;
+    constexpr float ReceiverPlaneClampTexels = 2.0f;
+    constexpr float NormalOffsetTexels = 0.5f;
+
 } // namespace
 
 uint32_t VulkanPointShadowPools::poolIndex(uint32_t resolution) {
@@ -214,9 +222,10 @@ void VulkanPointShadowPools::updateFrame(uint32_t frameIndex,
         entry.depthBias = {
             packet.farPlane / denominator,
             packet.farPlane * packet.nearPlane / denominator,
-            0.0f, 2.0f };
+            NormalOffsetTexels, ReceiverDepthBiasTexels };
         entry.filterParameters = { packet.sourceRadiusMeters,
-            packet.filterProfile.maximumPenumbraTexels, 0.0f, 0.0f };
+            packet.filterProfile.maximumPenumbraTexels,
+            ReceiverPlaneClampTexels, 0.0f };
         entry.filterMetadata = {
             packet.filterProfile.blockerSearchSamples,
             packet.filterProfile.filterSamples,
@@ -353,7 +362,11 @@ VkPipeline VulkanPointShadowPools::createPipeline(bool alphaMasked,
         raster.polygonMode = VK_POLYGON_MODE_FILL;
         raster.cullMode = doubleSided ? VK_CULL_MODE_NONE :
             VK_CULL_MODE_BACK_BIT;
-        raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+        // Cube faces keep the sampling orientation (buildPointShadowFaces: no
+        // y flip), which mirrors the image relative to the spot and main
+        // views. Light-facing triangles therefore wind counter-clockwise
+        // here; culling them instead left single-sided casters unshadowed.
+        raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
         raster.depthBiasEnable = VK_TRUE;
         raster.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo multisample{

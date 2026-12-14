@@ -87,6 +87,19 @@ namespace Iridium {
                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 true, ProfileMemoryCategory::GpuScene);
         }
+        VulkanBufferResource deviceCreateReadbackBuffer(void* user,
+            VkDeviceSize bytes, VkBufferUsageFlags usage) {
+            VulkanResourceAllocator& allocator = *device(user).allocator;
+            if (allocator.hasMemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                    VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
+                return allocator.createBuffer(bytes, usage,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                        VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                    true, ProfileMemoryCategory::GpuScene);
+            return deviceCreateBuffer(user, bytes, usage);
+        }
         void deviceDestroyBuffer(void* user, VulkanBufferResource& buffer) {
             device(user).allocator->destroy(buffer);
         }
@@ -153,6 +166,7 @@ namespace Iridium {
         return {
             .user = this,
             .createBuffer = deviceCreateBuffer,
+            .createReadbackBuffer = deviceCreateReadbackBuffer,
             .destroyBuffer = deviceDestroyBuffer,
             .allocateSet = deviceAllocateSet,
             .freeSet = deviceFreeSet,
@@ -247,11 +261,17 @@ namespace Iridium {
         const uint32_t instanceIndex = primitive.binding.x;
         const uint32_t contentMaximumLod = instanceIndex < instances.size()
             ? gpuSceneInstanceMaximumLod(instances[instanceIndex].state.z) : 0u;
-        const uint32_t effectiveMaximumLod =
-            (std::min)(maximumLevel, contentMaximumLod);
+        return residentLodChainPrefix(geometries, primitive.binding.y,
+            (std::min)(maximumLevel, contentMaximumLod), base, resolver);
+    }
+
+    uint32_t residentLodChainPrefix(std::span<const GpuSceneGeometryRecord> geometries,
+        uint32_t geometryIndex, uint32_t maximumLevel,
+        const VulkanIndirectGeometry& base,
+        const VulkanIndirectAssetResolver& resolver) {
         uint32_t maximumLod = 0u;
-        uint32_t current = primitive.binding.y;
-        for (uint32_t lod = 1u; lod <= effectiveMaximumLod; ++lod) {
+        uint32_t current = geometryIndex;
+        for (uint32_t lod = 1u; lod <= maximumLevel; ++lod) {
             const uint32_t next = geometries[current].state.z;
             if (next >= geometries.size()) break;
             const GpuSceneGeometryRecord& child = geometries[next];
@@ -288,7 +308,7 @@ namespace Iridium {
                         sizeof(GpuSceneIndexedIndirectCommand),
                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-                set.counts[frame] = resources.createBuffer(resources.user,
+                set.counts[frame] = resources.readbackBuffer(
                     static_cast<uint64_t>(countCapacity) * sizeof(uint32_t),
                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);

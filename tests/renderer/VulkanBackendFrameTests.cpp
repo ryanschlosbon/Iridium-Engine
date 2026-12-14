@@ -11,6 +11,7 @@
 
 #include "renderer/color/AcesOutputLut.h"
 #include "renderer/rhi/EditorRenderBridge.h"
+#include "renderer/rhi/GeometryArena.h"
 #include "renderer/rhi/Mesh.h"
 #include "renderer/rhi/RenderBackendFactory.h"
 #include "renderer/vulkan_imgui/VulkanImGuiEditorBridge.h"
@@ -129,6 +130,9 @@ namespace {
         return texture;
     }
 
+    // An editor texture the UI also draws each frame (null for none).
+    TextureHandle gPreviewTexture{};
+
     // One empty frame through the public frame pipeline. Returns false when
     // the swapchain asked to be recreated.
     bool renderFrame(IRenderBackend& backend, IEditorRenderBridge* bridge,
@@ -150,6 +154,10 @@ namespace {
             ImGui::Image(reinterpret_cast<ImTextureID>(bridge->sceneTextureId()),
                 ImVec2(64.0f, 36.0f));
             ImGui::Text("Iridium");
+            if (gPreviewTexture.isValid()) {
+                if (void* const preview = bridge->editorTextureId(gPreviewTexture))
+                    ImGui::Image(reinterpret_cast<ImTextureID>(preview), ImVec2(64.0f, 32.0f));
+            }
             ImGui::End();
         }
         const RenderExtent extent = backend.getRenderExtent();
@@ -334,6 +342,179 @@ namespace {
         return true;
     }
 
+    // M7.9.3: a texture published level range by level range, coarse to fine,
+    // with an editor preview that follows the resident levels and a texture
+    // freed while its finer levels are still in flight.
+    bool testProgressiveTextureLevels() {
+        HiddenWindow window;
+        ValidationCapture validation;
+        {
+            const std::unique_ptr<IEditorRenderBridge> bridge =
+                createVulkanImGuiEditorBridge(window.get());
+            IRenderBackendExtension* const extensions[]{ &bridge->backendExtension() };
+            std::unique_ptr<IRenderBackend> backend = createRenderBackend(
+                RenderBackendCreateInfo{ .extensions = extensions });
+            backend->init(window.get(), deviceConfig());
+            (void)installOutputLut(*backend);
+            ImGui::GetIO().IniFilename = nullptr;
+
+            const TextureDesc desc{ .width = 64, .height = 32,
+                .format = TextureFormat::BC7_UNorm, .mipLevels = 7 };
+            // 64x32 .. 1x1 in 4x4 blocks: 128, 32, 8, 2, 1, 1, 1 blocks of 16 bytes.
+            CHECK(textureLevelRangeDataSize(desc, 0, 7) == textureDataSize(desc));
+            CHECK(textureLevelRangeDataSize(desc, 4, 3) == (1u + 1u + 1u) * 16u);
+            CHECK(textureLevelRangeDataSize(desc, 2, 2) == (8u + 2u) * 16u);
+            std::vector<std::byte> chain(static_cast<size_t>(textureDataSize(desc)));
+            for (size_t index = 0; index < chain.size(); ++index)
+                chain[index] = static_cast<std::byte>(index * 7u);
+            const auto levels = [&](uint32_t first, uint32_t count) {
+                const size_t offset = static_cast<size_t>(
+                    textureDataSize(desc) - textureLevelRangeDataSize(desc, first, 7u - first));
+                return std::span(chain).subspan(offset,
+                    static_cast<size_t>(textureLevelRangeDataSize(desc, first, count)));
+            };
+
+            const TextureHandle texture = backend->allocateTextureLevels(desc, 4, levels(4, 3));
+            CHECK(texture.isValid());
+            void* const coarse = bridge->editorTextureId(texture);
+            CHECK(coarse != nullptr);
+            gPreviewTexture = texture;
+            for (uint32_t frame = 0; frame < 2; ++frame)
+                (void)renderFrame(*backend, bridge.get(), window.get(), false, 0);
+            CHECK(bridge->editorTextureId(texture) == coarse);
+
+            // Levels must be finer than the resident ones and sized exactly.
+            bool rejected = false;
+            try { backend->uploadTextureLevels(texture, 4, levels(4, 1)); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            rejected = false;
+            try { backend->uploadTextureLevels(texture, 2, levels(2, 1)); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+
+            backend->uploadTextureLevels(texture, 2, levels(2, 2));
+            // The switch waits for the frame that acquires the upload.
+            CHECK(bridge->editorTextureId(texture) == coarse);
+            (void)renderFrame(*backend, bridge.get(), window.get(), false, 0);
+            void* const finer = bridge->editorTextureId(texture);
+            CHECK(finer != nullptr && finer != coarse);
+            backend->uploadTextureLevels(texture, 0, levels(0, 2));
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, bridge.get(), window.get(), false, 0);
+            CHECK(bridge->editorTextureId(texture) != nullptr);
+
+            // Freed with finer levels pending: nothing switches or leaks.
+            const TextureHandle pending = backend->allocateTextureLevels(desc, 5, levels(5, 2));
+            backend->uploadTextureLevels(pending, 1, levels(1, 4));
+            backend->freeTexture(pending);
+            // A full range is an ordinary texture.
+            const TextureHandle full = backend->allocateTextureLevels(desc, 0, levels(0, 7));
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, bridge.get(), window.get(), false, 0);
+            CHECK(bridge->editorTextureId(pending) == nullptr);
+            gPreviewTexture = {};
+            backend->freeTexture(full);
+            backend->freeTexture(texture);
+            backend->cleanup();
+        }
+        if (validation.messages() != 0u) std::cout << validation.text();
+        CHECK(validation.messages() == 0u);
+        return true;
+    }
+
+    // M7.9.3e: an arena reserved, then filled in parts across frames, each
+    // part released by the transfer lane and acquired for its range only.
+    bool testGeometryArenaInParts() {
+        HiddenWindow window;
+        ValidationCapture validation;
+        {
+            std::unique_ptr<IRenderBackend> backend =
+                createRenderBackend(RenderBackendCreateInfo{});
+            backend->init(window.get(), deviceConfig());
+            (void)installOutputLut(*backend);
+
+            const auto guid = [](uint8_t value) {
+                AssetGuid::Bytes bytes{};
+                bytes.fill(value);
+                return AssetGuid(bytes);
+            };
+            GeometryArenaData arena;
+            arena.vertexCount = 4096;
+            arena.uint16Indices = { 0, 1, 2, 2, 1, 3 };
+            arena.uint32Indices = { 0, 1, 2 };
+            arena.primitives = {
+                { { guid(1), guid(2) }, GeometryArenaIndexStream::UInt16, 0, 6, 0 },
+                { { guid(3), guid(4) }, GeometryArenaIndexStream::UInt32, 0, 3, 100 },
+            };
+            std::vector<Vertex> vertices(arena.vertexCount);
+            for (size_t index = 0; index < vertices.size(); ++index)
+                vertices[index].pos = glm::vec3(static_cast<float>(index), 0.0f, 0.0f);
+            const std::span<const std::byte> vertexBytes = std::as_bytes(std::span(vertices));
+            const std::span<const std::byte> u16 = std::as_bytes(std::span(arena.uint16Indices));
+            const std::span<const std::byte> u32 = std::as_bytes(std::span(arena.uint32Indices));
+            CHECK(geometryArenaStreamBytes(arena, sizeof(Vertex), GeometryArenaStream::Vertex) ==
+                vertexBytes.size());
+
+            const GeometryArenaAllocation parts = backend->reserveGeometryArena(sizeof(Vertex), arena);
+            CHECK(parts.valid() && parts.primitiveGeometry.size() == 2);
+            // Vertices in three parts over three frames, the index streams in
+            // the last.
+            const size_t third = vertexBytes.size() / 3;
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::Vertex, 0, vertexBytes.subspan(0, third));
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::Vertex, third, vertexBytes.subspan(third, third));
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::Vertex, 2 * third, vertexBytes.subspan(2 * third));
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::UInt16Index, 0, u16);
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::UInt32Index, 0, u32.subspan(0, 4));
+            backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                GeometryArenaStream::UInt32Index, 4, u32.subspan(4));
+
+            // Out of range, or a stream the arena does not have, is rejected.
+            bool rejected = false;
+            try {
+                backend->uploadGeometryArenaBytes(parts.primitiveGeometry,
+                    GeometryArenaStream::Vertex, vertexBytes.size() - 8, vertexBytes.subspan(0, 16));
+            } catch (const std::out_of_range&) { rejected = true; }
+            CHECK(rejected);
+            GeometryArenaData indices16 = arena;
+            indices16.uint32Indices.clear();
+            indices16.primitives.pop_back();
+            const GeometryArenaAllocation narrow = backend->reserveGeometryArena(sizeof(Vertex), indices16);
+            rejected = false;
+            try {
+                backend->uploadGeometryArenaBytes(narrow.primitiveGeometry,
+                    GeometryArenaStream::UInt32Index, 0, u32);
+            } catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            // Freed with parts still to upload.
+            backend->uploadGeometryArenaBytes(narrow.primitiveGeometry,
+                GeometryArenaStream::Vertex, 0, vertexBytes.subspan(0, third));
+            backend->freeGeometryArena(narrow.primitiveGeometry);
+
+            // A whole arena alongside, as allocateGeometryArena uploads it.
+            const GeometryArenaAllocation whole =
+                backend->allocateGeometryArena(sizeof(Vertex), vertexBytes, arena);
+            CHECK(whole.valid());
+            for (uint32_t frame = 0; frame < 4; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->freeGeometryArena(parts.primitiveGeometry);
+            backend->freeGeometryArena(whole.primitiveGeometry);
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->cleanup();
+        }
+        if (validation.messages() != 0u) std::cout << validation.text();
+        CHECK(validation.messages() == 0u);
+        return true;
+    }
+
     struct TestCase {
         const char* name;
         bool (*run)();
@@ -345,6 +526,8 @@ int main() {
     constexpr TestCase tests[] = {
         { "Headless frames without an editor bridge", testHeadlessFramesWithoutEditorBridge },
         { "Editor bridge frames", testEditorBridgeFrames },
+        { "Progressive texture levels", testProgressiveTextureLevels },
+        { "Geometry arena in parts", testGeometryArenaInParts },
     };
     size_t failures = 0;
     for (const TestCase& test : tests) {

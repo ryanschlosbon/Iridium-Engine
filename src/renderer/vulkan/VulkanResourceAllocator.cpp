@@ -84,7 +84,7 @@ namespace Iridium {
     }
 
     void VulkanResourceAllocator::init(VkInstance instance, VkPhysicalDevice physicalDevice,
-        VkDevice device, bool memoryBudgetAvailable) {
+        VkDevice device, bool memoryBudgetAvailable, bool bufferDeviceAddress) {
         if (instance == VK_NULL_HANDLE || physicalDevice == VK_NULL_HANDLE ||
             device == VK_NULL_HANDLE) {
             throw std::invalid_argument("VulkanResourceAllocator requires valid Vulkan devices.");
@@ -100,8 +100,9 @@ namespace Iridium {
                 VK_API_VERSION_MINOR(deviceProperties.apiVersion), 0));
 
         VmaAllocatorCreateInfo createInfo{};
-        createInfo.flags = memoryBudgetAvailable
-            ? VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT : 0;
+        createInfo.flags = (memoryBudgetAvailable
+            ? VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT : 0) |
+            (bufferDeviceAddress ? VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT : 0);
         createInfo.physicalDevice = physicalDevice;
         createInfo.device = device;
         createInfo.instance = instance;
@@ -118,6 +119,7 @@ namespace Iridium {
         frameIndex_ = 0;
         memoryProfile_ = MemoryProfileAccumulator{};
         memoryBudgetAvailable_ = memoryBudgetAvailable;
+        bufferDeviceAddress_ = bufferDeviceAddress;
         vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties_);
     }
 
@@ -133,6 +135,16 @@ namespace Iridium {
         device_ = VK_NULL_HANDLE;
         memoryProperties_ = {};
         memoryBudgetAvailable_ = false;
+    }
+
+    VkDeviceAddress VulkanResourceAllocator::deviceAddress(
+        const VulkanBufferResource& buffer, VkBufferUsageFlags usage) const noexcept {
+        if (!bufferDeviceAddress_ || buffer.buffer == VK_NULL_HANDLE ||
+            (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) == 0)
+            return 0;
+        VkBufferDeviceAddressInfo info{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
+        info.buffer = buffer.buffer;
+        return vkGetBufferDeviceAddress(device_, &info);
     }
 
     void VulkanResourceAllocator::beginFrame() noexcept {

@@ -509,6 +509,7 @@ namespace Iridium {
                 .alignment = alignment,
                 .bytes = std::vector<std::byte>(
                     sectionBytes.begin(), sectionBytes.end()),
+                .checksum = expectedChecksum,
             });
             cursor += kSectionRecordSize;
         }

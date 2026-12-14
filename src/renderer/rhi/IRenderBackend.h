@@ -104,6 +104,13 @@ namespace Iridium {
         // settings remain active.
         [[nodiscard]] virtual bool setBloom(
             const BloomSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M7-AF): the anisotropic filtering level of material
+        // textures (1, 2, 4, 8 or 16; clamped to the device limit, see
+        // RenderBackendRuntimeInfo::textureAnisotropy). Applies from the next
+        // frame without a graph change or texture re-upload. On failure the
+        // previous level remains active.
+        [[nodiscard]] virtual bool setTextureAnisotropy(
+            uint32_t level, std::string& diagnostic) = 0;
         // Between frames: applies the exposure mode and auto-exposure
         // settings. Settings take effect next frame; a mode change declares
         // or removes the exposure passes (graph topology). On failure the
@@ -209,11 +216,53 @@ namespace Iridium {
             const GeometryArenaData& arena) = 0;
         virtual void freeGeometryArena(
             std::span<const GeometryHandle> primitiveGeometry) = 0;
+        // M7.9.3e: an arena uploaded in parts. reserveGeometryArena creates
+        // the buffers and handles of allocateGeometryArena without uploading
+        // (arena gives the layout; its indices are only validated).
+        // uploadGeometryArenaBytes writes bytes [byteOffset, byteOffset +
+        // size) of one stream (upload layout as allocateGeometryArena takes
+        // it). Each byte is written once, and no handle is drawn before every
+        // byte has been uploaded; then the arena is the same as one from
+        // allocateGeometryArena.
+        virtual GeometryArenaAllocation reserveGeometryArena(
+            uint32_t vertexStride, const GeometryArenaData& arena) = 0;
+        virtual void uploadGeometryArenaBytes(
+            std::span<const GeometryHandle> primitiveGeometry,
+            GeometryArenaStream stream, uint64_t byteOffset,
+            std::span<const std::byte> bytes) = 0;
 
         // --- TEXTURES ---
         virtual TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes) = 0;
         virtual void freeTexture(TextureHandle handle) = 0;
+        // M7.9.3 progressive textures (progressiveTextureTopology): allocates
+        // the full image but uploads only levels [firstResidentLevel,
+        // mipLevels) (upload ABI order); uploadTextureLevels adds finer ranges
+        // [firstLevel, current first resident level). The texture samples only
+        // resident levels: its slot follows the finest one from the first
+        // frame that has acquired the upload. Once every level is resident the
+        // texture is the same as one from allocateTexture.
+        virtual TextureHandle allocateTextureLevels(const TextureDesc& desc,
+            uint32_t firstResidentLevel, std::span<const std::byte> levelBytes) = 0;
+        virtual void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes) = 0;
+
+        // M7.9.4c deferred visibility: uploads made between
+        // beginDeferredUploads and endDeferredUploads (allocateTexture,
+        // uploadGeometryArenaBytes) may become usable only by a later frame
+        // than the next one, so no frame waits for them. Their resources are
+        // not drawn or sampled before deferredUploadsVisible(ticket) holds for
+        // the ticket endDeferredUploads returned (it covers every deferred
+        // upload made so far). requireDeferredUploads(ticket) makes them
+        // visible from the next frame. They may be freed at any time. A
+        // backend without deferral makes every upload visible as usual.
+        virtual void beginDeferredUploads() {}
+        virtual uint64_t endDeferredUploads() { return 0; }
+        [[nodiscard]] virtual bool deferredUploadsVisible(uint64_t ticket) const {
+            (void)ticket;
+            return true;
+        }
+        virtual void requireDeferredUploads(uint64_t ticket) { (void)ticket; }
 
         // --- MATERIALS ---
         // The backend consumes only compiled canonical material records.

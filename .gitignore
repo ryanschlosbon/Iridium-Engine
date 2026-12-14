@@ -39,6 +39,10 @@ assets/shaders/*.spv
 # shows the format.
 /iridium.local.json
 
+# Per-machine editor preferences (Edit > Preferences), e.g. the frame-rate limit.
+/editor.preferences.json
+/editor.preferences.json.tmp
+
 # Common third-party content formats anywhere outside the allowlist above
 *.hdr
 *.exr

@@ -40,7 +40,8 @@ target_link_libraries(iridium_core PUBLIC glm::glm Threads::Threads)
 # ProjectAssetRoots parses iridium.local.json (header-only JSON, never public).
 target_link_libraries(iridium_core PRIVATE nlohmann_json::nlohmann_json)
 if(WIN32)
-    # AssetGuid/SceneEntityUuid generation and Sha256 use the CNG API.
+    # AssetGuid/SceneEntityUuid generation (BCryptGenRandom) and Sha256
+    # (BCryptHash*, M7.9.2b) use the CNG API.
     target_link_libraries(iridium_core PUBLIC Bcrypt)
 endif()
 iridium_target_pch(iridium_core ENGINE)

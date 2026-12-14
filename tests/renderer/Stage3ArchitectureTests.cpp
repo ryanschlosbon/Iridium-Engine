@@ -236,8 +236,9 @@ namespace {
             { ResourceState::Undefined, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_IMAGE_LAYOUT_UNDEFINED },
             { ResourceState::CopySource, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL },
             { ResourceState::CopyDestination, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },
-            { ResourceState::VertexBuffer, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED },
-            { ResourceState::IndexBuffer, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, VK_ACCESS_INDEX_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED },
+            // M7.11a: geometry is also read by shaders (device addresses).
+            { ResourceState::VertexBuffer, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED },
+            { ResourceState::IndexBuffer, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED },
             { ResourceState::ConstantBuffer, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_UNIFORM_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED },
             { ResourceState::ShaderResource, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { ResourceState::ColorAttachment, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
@@ -1611,6 +1612,18 @@ namespace {
         return true;
     }
 
+    bool testShadowFilterDebugViewContract() {
+        CHECK(parseRenderDebugView("shadow-penumbra") ==
+            RenderDebugView::ShadowPenumbra);
+        CHECK(parseRenderDebugView("shadow-texel-density") ==
+            RenderDebugView::ShadowTexelDensity);
+        CHECK(static_cast<uint32_t>(RenderDebugView::ShadowPenumbra) == 25u);
+        CHECK(static_cast<uint32_t>(RenderDebugView::ShadowTexelDensity) == 26u);
+        CHECK(renderDebugViewName(RenderDebugView::ShadowTexelDensity) ==
+            "shadow-texel-density");
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -1650,6 +1663,8 @@ int main() {
             testClassifiedTransparencyIsTheDefaultPolicy },
         { "transparency deep debug-view contract",
             testTransparencyDeepDebugViewContract },
+        { "shadow filter debug-view contract",
+            testShadowFilterDebugViewContract },
     };
 
     size_t failures = 0;

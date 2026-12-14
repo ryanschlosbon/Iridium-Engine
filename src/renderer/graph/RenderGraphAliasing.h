@@ -31,6 +31,14 @@ namespace Iridium::RenderGraph {
         // Lower bound on every placement's alignment (power of two), for
         // example a device granularity the backend wants to respect.
         uint64_t minimumAlignment = 1;
+        // When nonzero: no heap grows past this many bytes; a resource that
+        // does not fit below it in any heap starts a new heap (a resource
+        // larger than the cap gets a heap of its own). The Vulkan backend uses
+        // 4 GiB (M7-VB16K: at 11K-16K render extents, transient images placed
+        // 4 GiB or more into one alias allocation were corrupted or faulted on
+        // the reference GPU, while the same images in separate allocations
+        // rendered correctly).
+        uint64_t maximumHeapBytes = 0;
     };
 
     struct AliasHeap {

@@ -7,11 +7,14 @@
 #include <string_view>
 #include <optional>
 #include "core/types/AssetGuid.h"
+#include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "renderer/rhi/ShadowSettings.h"
+#include "renderer/rhi/TextureFilteringSettings.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "material/TransparencyPolicy.h"
 
@@ -29,9 +32,16 @@ namespace Iridium {
         bool enableGpuProfiling = false;
         bool enableTransparentPipelineStatistics = false;
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
+        // M7.11: --opaque-path auto|gbuffer|visibility (auto since M7.11f).
+        OpaquePath opaquePath = OpaquePath::Auto;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;
+        // --window-monitor: place a visible window at a monitor's origin, named
+        // by its GLFW index (0 = primary) or part of its name (case-insensitive;
+        // stable when another display leaves the desktop). Empty keeps the
+        // system placement.
+        std::string windowMonitor;
         bool showProfiler = false;
         bool showMaterialDiagnostics = false;
         float experimentalShadowLodErrorTexels = 0.0f;
@@ -51,6 +61,11 @@ namespace Iridium {
         // M9.8c: where the Project Settings window is persisted; empty for
         // benchmark and capture runs (nothing is loaded or saved).
         std::filesystem::path projectSettingsPath;
+        // Per-machine editor preferences (frame-rate limit) and where they
+        // persist; the path is empty for benchmark and capture runs, which
+        // never load preferences and never limit the frame rate.
+        EditorPreferences editorPreferences{};
+        std::filesystem::path editorPreferencesPath;
         // M9.2: anti-aliasing (--anti-aliasing none|taa). Product default TAA
         // since M9.7 admission; measurement tools pin none (M7R route).
         AntiAliasingMode antiAliasing = AntiAliasingMode::Taa;
@@ -68,9 +83,16 @@ namespace Iridium {
         // M9.4: bloom (--bloom off|on) and its settings (--bloom-settings). On
         // since M9.7 (owner decision: subtle, 4% scatter, no threshold).
         BloomSettings bloom{ .enabled = true };
+        // M7-AF: material texture anisotropic filtering (--texture-anisotropy
+        // 1|2|4|8|16; project setting texture_filtering.anisotropy). 16x is
+        // the product default; measurement tools pin 1 (the M7R route).
+        uint32_t textureAnisotropy = DefaultTextureAnisotropy;
         uint32_t temporalJitterSequenceLength = 8;
         // M7R R4d: --upload-queue auto|graphics|legacy-blocking.
         UploadQueueMode uploadQueue = UploadQueueMode::Auto;
+        // M7.10.D: --gpu-crash-checkpoints on|off (per-pass GPU breadcrumbs
+        // for device-loss reports; on by default).
+        bool gpuCrashCheckpoints = true;
         bool forceWireframe = false;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;

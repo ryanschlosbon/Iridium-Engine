@@ -14,7 +14,9 @@ param(
     [Parameter(Mandatory)] [string] $Cook,
     [Parameter(Mandatory)] [string] $WorkDir,
     [string] $DataRoot = '',
-    [string] $SourceRoot = ''
+    [string] $SourceRoot = '',
+    # Must match the form Cook-FrozenModels recorded (M7.9.1c; default on).
+    [ValidateSet('on', 'off')] [string] $ChildArtifacts = 'on'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'M7RFixtures.ps1')
@@ -36,7 +38,7 @@ try {
         $metadata = if ($model.Metadata) { " --metadata `"$($model.Metadata)`"" } else { '' }
         $watch = [Diagnostics.Stopwatch]::StartNew()
         $sourcePath = Resolve-IridiumAssetPath $SourceRoot $model.Source
-        $json = (cmd /c "`"$cookPath`" --source `"$sourcePath`"$metadata --ddc `"$ddc`" 2>nul") -join "`n"
+        $json = (cmd /c "`"$cookPath`" --source `"$sourcePath`"$metadata --ddc `"$ddc`" --child-artifacts $ChildArtifacts 2>nul") -join "`n"
         $exit = $LASTEXITCODE
         $watch.Stop()
         $expected = $recorded.$name

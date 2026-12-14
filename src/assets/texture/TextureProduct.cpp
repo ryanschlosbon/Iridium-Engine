@@ -163,6 +163,65 @@ namespace Iridium {
             }
         }
 
+        TextureRoughnessVarianceSettings& variance = settings.roughnessVariance;
+        if (const auto found = source.find("roughness_from_normal");
+            found != source.end()) {
+            const std::string field = "/roughness_from_normal";
+            const auto number = [&](const char* name, float minimum,
+                float maximum, float& destination) {
+                const auto value = found->find(name);
+                if (value == found->end() || !value->is_number()) {
+                    error(result.diagnostics, "TEXTURE_SETTINGS_FIELD_TYPE",
+                        field + "/" + name, "Expected a number.");
+                    return;
+                }
+                destination = value->get<float>();
+                if (!std::isfinite(destination) || destination < minimum ||
+                    destination > maximum) {
+                    error(result.diagnostics, "TEXTURE_ROUGHNESS_VARIANCE_RANGE",
+                        field + "/" + name, "Value is outside its range.");
+                }
+            };
+            if (!found->is_object()) {
+                error(result.diagnostics, "TEXTURE_SETTINGS_FIELD_TYPE", field,
+                    "Expected an object.");
+            } else {
+                const auto mode = found->find("mode");
+                if (mode != found->end() && mode->is_string() &&
+                    *mode == "paired_normal") {
+                    variance.source = TextureRoughnessVarianceSource::PairedNormal;
+                } else if (mode != found->end() && mode->is_string() &&
+                    *mode == "generated_from_normal") {
+                    variance.source =
+                        TextureRoughnessVarianceSource::GeneratedFromNormal;
+                } else {
+                    error(result.diagnostics, "TEXTURE_SETTINGS_ENUM",
+                        field + "/mode", "Unsupported value.");
+                }
+                number("roughness_factor", 0.0f, 1.0f, variance.roughnessFactor);
+                number("normal_scale", -1000.0f, 1000.0f, variance.normalScale);
+                number("strength", 0.0f, 16.0f, variance.strength);
+                if (variance.source == TextureRoughnessVarianceSource::PairedNormal) {
+                    const auto hash = found->find("normal_source_sha256");
+                    if (hash == found->end() || !hash->is_string() ||
+                        hash->get<std::string>().size() != 64) {
+                        error(result.diagnostics, "TEXTURE_SETTINGS_FIELD_TYPE",
+                            field + "/normal_source_sha256",
+                            "Expected the paired normal image's SHA-256.");
+                    } else {
+                        variance.normalSourceSha256 = hash->get<std::string>();
+                    }
+                }
+                if (settings.semantic != TextureSemantic::Data ||
+                    settings.mipPolicy != TextureMipPolicy::FullChain ||
+                    settings.alphaMode != TextureAlphaMode::Opaque) {
+                    error(result.diagnostics, "TEXTURE_ROUGHNESS_VARIANCE_VIEW",
+                        field, "Roughness variance needs an opaque data view "
+                        "with a full mip chain.");
+                }
+            }
+        }
+
         if (settings.semantic != TextureSemantic::Color &&
             settings.semantic != TextureSemantic::HdrColor &&
             settings.viewColorSpace == TextureViewColorSpace::sRGB) {
@@ -193,6 +252,21 @@ namespace Iridium {
             { "semantic", semanticName(settings.semantic) },
             { "view_color_space", colorSpaceName(settings.viewColorSpace) },
         };
+        // Present only when used, so every other view keeps its cook key.
+        if (variance.source != TextureRoughnessVarianceSource::None) {
+            Json block = {
+                { "mode", variance.source ==
+                        TextureRoughnessVarianceSource::PairedNormal
+                    ? "paired_normal" : "generated_from_normal" },
+                { "normal_scale", variance.normalScale },
+                { "roughness_factor", variance.roughnessFactor },
+                { "strength", variance.strength },
+            };
+            if (variance.source == TextureRoughnessVarianceSource::PairedNormal) {
+                block["normal_source_sha256"] = variance.normalSourceSha256;
+            }
+            canonical["roughness_from_normal"] = std::move(block);
+        }
         const std::string text = canonical.dump();
         result.canonicalBytes.assign(
             reinterpret_cast<const std::byte*>(text.data()),

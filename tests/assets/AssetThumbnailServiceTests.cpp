@@ -386,7 +386,7 @@ namespace {
                 .importerId =
                     "iridium.texture.directxtex",
                 .importerVersion =
-                    kDirectXTexCodecVersion,
+                    kTextureCodecVersion,
                 .settingsSchemaVersion = 1,
             },
             writeError));

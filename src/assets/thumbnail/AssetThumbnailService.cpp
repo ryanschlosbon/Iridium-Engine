@@ -7,6 +7,7 @@
 #include "assets/cooker/AssetCooker.h"
 #include "assets/cooker/CookReceipt.h"
 #include "assets/environment/EnvironmentProduct.h"
+#include "assets/model/AssetModelPreparationService.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -603,7 +604,7 @@ namespace Iridium {
                         job.rootRecord.sourcePath,
                         *metadata.metadata,
                         target_,
-                        "m3.6-browser-model-v4",
+                        std::string(kEditorModelCookFeatureVersion),
                         receiptDiagnostics);
             const bool usedReceipt =
                 warmPrepared.has_value();
@@ -622,7 +623,7 @@ namespace Iridium {
                     job.rootRecord.sourcePath,
                     *metadata.metadata,
                     target_,
-                    "m3.6-browser-model-v4",
+                    std::string(kEditorModelCookFeatureVersion),
                     stopToken);
             if (!prepared.valid()) {
                 throw std::runtime_error(
@@ -694,9 +695,12 @@ namespace Iridium {
                 job.records.size());
             if (artifact.artifact->artifactType ==
                 "iridium.model") {
+                // A missing texture child fails this thumbnail; the model
+                // service's cook restores children and a later pass succeeds.
+                const DerivedDataArtifactResolver children(*cache_);
                 CookedModelReadResult product =
                     readCookedModelProduct(
-                        *artifact.artifact);
+                        *artifact.artifact, &children);
                 if (!product.valid()) {
                     throw std::runtime_error(
                         "Thumbnail model product validation failed.");
@@ -993,10 +997,19 @@ namespace Iridium {
                 std::lock_guard lock(mutex_);
                 cookInFlight_ = true;
             }
-            const auto finished = [this, job, cook, stopToken](
+            std::shared_ptr<AssetActivityScope> activity = beginAssetActivity(
+                activity_, AssetActivityKind::Thumbnail,
+                job.rootRecord.sourcePath, "prepare",
+                job.detail ? "Selected preview" : "Browser thumbnails");
+            cook->prepared->context.progress = activity->cookObserver();
+            const auto finished = [this, job, cook, stopToken, activity](
                 const DdcRequestResult& cooked) {
+                activity->stage("render", "Rendering previews");
                 PreparedAssetThumbnailBatch result =
                     finishCook(job, stopToken, *cook, cooked);
+                if (stopToken.stop_requested()) activity->cancel("Cancelled.");
+                else if (!result.diagnostic.empty()) activity->fail(result.diagnostic);
+                else activity->succeed();
                 if (completeJob(job, std::move(result), stopToken)) {
                     // Posted before cookInFlight_ clears, so shutdown's
                     // waitIdle sees it.

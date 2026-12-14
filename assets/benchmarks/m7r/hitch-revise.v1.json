@@ -1,0 +1,12 @@
+{
+  "schema": "iridium.qualification.scripted_changes.v1",
+  "id": "m7c_hitch_revise_v1",
+  "description": "M7.9.3d hitch route H-revise on m7_three_dense_all_visible_v1: new revisions of the startup model, each with new content in its first N texture views. Synchronous publications (every new texture and the swap in the event frame) alternate with staged ones (new textures within the streaming budget, then the swap): one view, then every view.",
+  "runner": { "route": "H-revise", "fixture": "F1-all", "warmup_frames": 500, "measured_frames": 4500 },
+  "events": [
+    { "frame": 500, "action": "revise_model_synchronous", "count": 1 },
+    { "frame": 1500, "action": "revise_model", "count": 1 },
+    { "frame": 2500, "action": "revise_model_synchronous", "count": 65536 },
+    { "frame": 3500, "action": "revise_model", "count": 65536 }
+  ]
+}

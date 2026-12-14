@@ -360,6 +360,7 @@ VkFormat toVkFormat(RenderGraph::Format format) {
     case RenderGraph::Format::D32Float: return VK_FORMAT_D32_SFLOAT;
     case RenderGraph::Format::Rg16Float: return VK_FORMAT_R16G16_SFLOAT;
     case RenderGraph::Format::R8Unorm: return VK_FORMAT_R8_UNORM;
+    case RenderGraph::Format::Rgba32Uint: return VK_FORMAT_R32G32B32A32_UINT;
     case RenderGraph::Format::Undefined: break;
     }
     throw std::invalid_argument("Unsupported render-graph format");
@@ -381,6 +382,7 @@ RenderGraph::Format toGraphFormat(VkFormat format) {
     case VK_FORMAT_D32_SFLOAT: return RenderGraph::Format::D32Float;
     case VK_FORMAT_R16G16_SFLOAT: return RenderGraph::Format::Rg16Float;
     case VK_FORMAT_R8_UNORM: return RenderGraph::Format::R8Unorm;
+    case VK_FORMAT_R32G32B32A32_UINT: return RenderGraph::Format::Rgba32Uint;
     default: break;
     }
     throw std::invalid_argument("Unsupported Vulkan format for render graph");
@@ -793,7 +795,10 @@ void VulkanRenderGraphExecutor::rebuild(RenderGraph::CompiledGraph graph) {
             const RenderGraph::PhysicalResourceSlot& physical = graph.physicalSlots()[slot];
             requirements[physical.logicalResources[0]] = factory_->aliasRequirement(physical);
         }
-        aliasPlan = RenderGraph::planTransientAliasing(graph, requirements);
+        // M7-VB16K: alias heaps stay at or below 4 GiB (see AliasingOptions).
+        constexpr uint64_t MaximumAliasHeapBytes = uint64_t{ 4 } << 30;
+        aliasPlan = RenderGraph::planTransientAliasing(graph, requirements,
+            RenderGraph::AliasingOptions{ .maximumHeapBytes = MaximumAliasHeapBytes });
         // Predecessors by physical slot: the slots whose memory this slot
         // reuses after they are done in the frame.
         candidatePredecessorFirst.assign(graph.physicalSlots().size() + 1, 0);
@@ -1696,6 +1701,11 @@ void VulkanRenderGraphExecutor::runRegisteredPass(uint32_t passOrder) {
             callbacks.active(callbacks.owner, recordContext_);
         const uint32_t group = passGroup_[passOrder];
         if (active) {
+            // M7.10.D: the breadcrumb precedes the pass's group range,
+            // barriers and callback.
+            if (checkpointSink_.mark != nullptr)
+                checkpointSink_.mark(checkpointSink_.owner,
+                    recordContext_.commandBuffer, passOrder, false);
             if (group != RenderGraph::InvalidIndex && openGroup_ != group &&
                 rangeSink_.enabled()) {
                 groupToken_ = rangeSink_.begin(rangeSink_.owner, rangeGroups_[group].name);
@@ -1722,6 +1732,9 @@ void VulkanRenderGraphExecutor::runRegisteredPass(uint32_t passOrder) {
                 throw std::logic_error(
                     "Render-graph pass callback returned with dynamic rendering open");
             if (ranged && !aroundBarriers) rangeSink_.end(rangeSink_.owner, token);
+            if (checkpointSink_.mark != nullptr)
+                checkpointSink_.mark(checkpointSink_.owner,
+                    recordContext_.commandBuffer, passOrder, true);
         }
         else {
             ++nextPass_;
@@ -1769,6 +1782,9 @@ void VulkanRenderGraphExecutor::beginPass(VkCommandBuffer commandBuffer,
     noteCommandBuffer(commandBuffer);
     if (registeredCount_ != 0) drainRegisteredBefore(pass.order);
     requireCursorAt(pass.order, "Render-graph pass order does not match the compiled plan");
+    // Imperative passes have no end point: only their start is marked.
+    if (checkpointSink_.mark != nullptr)
+        checkpointSink_.mark(checkpointSink_.owner, commandBuffer, pass.order, false);
     beginPassAt(commandBuffer, pass.order);
 }
 

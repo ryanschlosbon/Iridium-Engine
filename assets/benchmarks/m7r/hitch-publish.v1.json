@@ -1,0 +1,12 @@
+{
+  "schema": "iridium.qualification.scripted_changes.v1",
+  "id": "m7c_hitch_publish_v1",
+  "description": "M7.9.3e hitch route H-publish on m7_three_dense_all_visible_v1: first publications of copies of the startup model under new asset GUIDs (not instanced). Synchronous publications (geometry, textures and materials in the event frame) alternate with staged ones (geometry in parts and new textures within the streaming budget, then one publishing tick): every texture view new, then none (textures shared with the startup model, so geometry only).",
+  "runner": { "route": "H-publish", "fixture": "F1-all", "warmup_frames": 500, "measured_frames": 4500 },
+  "events": [
+    { "frame": 500, "action": "publish_model_synchronous", "count": 65536 },
+    { "frame": 1500, "action": "publish_model", "count": 65536 },
+    { "frame": 2500, "action": "publish_model_synchronous", "count": 0 },
+    { "frame": 3500, "action": "publish_model", "count": 0 }
+  ]
+}

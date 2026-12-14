@@ -79,6 +79,27 @@ namespace Iridium {
         GeometryArenaBuildStats stats;
     };
 
+    // M7.9.3e: the three buffers of an arena, for uploads in ranges.
+    enum class GeometryArenaStream : uint32_t {
+        Vertex = 0,
+        UInt16Index = 1,
+        UInt32Index = 2,
+    };
+
+    [[nodiscard]] inline uint64_t geometryArenaStreamBytes(
+        const GeometryArenaData& arena, uint32_t vertexStride,
+        GeometryArenaStream stream) noexcept {
+        switch (stream) {
+        case GeometryArenaStream::Vertex:
+            return arena.vertexCount * vertexStride;
+        case GeometryArenaStream::UInt16Index:
+            return arena.uint16Indices.size() * sizeof(uint16_t);
+        case GeometryArenaStream::UInt32Index:
+            return arena.uint32Indices.size() * sizeof(uint32_t);
+        }
+        return 0;
+    }
+
     // Handles are ordered exactly like GeometryArenaData::primitives. They are
     // one allocation unit and must be retired together with freeGeometryArena.
     struct GeometryArenaAllocation {

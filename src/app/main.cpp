@@ -1,5 +1,6 @@
 #include "app/Application.h"
 #include "app/ApplicationConfig.h"
+#include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "app/cli/ApplicationCliOptions.h"
 #include "core/BuildFeatures.h"
@@ -66,6 +67,11 @@ int main(int argc, char** argv) {
 #endif
             overrides.parse(arguments);
             persisted.projectSettingsPath = settingsPath;
+            // Per-machine editor preferences (frame-rate limit).
+            const std::filesystem::path preferencesPath = Iridium::defaultEditorPreferencesPath();
+            if (!Iridium::loadEditorPreferences(preferencesPath, persisted.editorPreferences, diagnostic))
+                std::cerr << diagnostic << '\n';
+            persisted.editorPreferencesPath = preferencesPath;
             config = std::move(persisted);
 #if IRIDIUM_QUALIFICATION
             qualification = std::move(reparsed);

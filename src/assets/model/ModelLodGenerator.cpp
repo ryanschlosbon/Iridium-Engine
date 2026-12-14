@@ -1,7 +1,11 @@
 #include "assets/model/ModelLodGenerator.h"
+#include "assets/cooker/CookJobs.h"
 #include "utils/Sha256.h"
 
 #include <algorithm>
+#include <atomic>
+#include <exception>
+#include <functional>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -1010,11 +1014,94 @@ namespace Iridium {
 
     size_t appendGeneratedModelLods(CookedModelProductData& product,
         const ModelLodGenerationSettings& settings, std::stop_token stopToken,
-        ModelLodGenerationStatistics* statistics) {
+        ModelLodGenerationStatistics* statistics, ModelLodLevelCache* cache,
+        const std::function<void(size_t, size_t)>& progress) {
         ModelLodGenerationStatistics aggregate;
         checkCancellation(stopToken);
         const size_t baseCount = product.manifest.primitives.size();
         size_t generatedChains = 0;
+
+        // M7.9.2: one job per eligible base primitive. Pass 1 classifies
+        // serially; pass 2 generates (or replays from the cache) on the
+        // Background task system, largest primitive first; pass 3 appends in
+        // base order. The product bytes and statistics never depend on the
+        // schedule, and the first error in base order is the one rethrown.
+        struct BaseJob {
+            bool eligible = false;
+            std::vector<GeneratedModelLod> levels;
+            ModelLodGenerationStatistics statistics;
+            std::exception_ptr error;
+        };
+        std::vector<BaseJob> jobs(baseCount);
+        std::vector<uint32_t> order;
+        for (size_t baseIndex = 0; baseIndex < baseCount; ++baseIndex) {
+            const CookedModelPrimitive& base = product.manifest.primitives[baseIndex];
+            if (base.coverage != ModelCoverage::Opaque ||
+                base.topology != ModelPrimitiveTopology::Triangles ||
+                base.lodSection != kNoModelSection)
+                continue;
+            if (baseIndex > std::numeric_limits<uint32_t>::max())
+                throw std::length_error("LOD base primitive exceeds schema limits.");
+            jobs[baseIndex].eligible = true;
+            order.push_back(static_cast<uint32_t>(baseIndex));
+        }
+        std::ranges::stable_sort(order, std::greater<>{}, [&](uint32_t index) {
+            return product.manifest.primitives[index].indexCount;
+        });
+
+        std::atomic_size_t completed{ 0 };
+        const auto runJob = [&](uint32_t baseIndex) {
+            BaseJob& job = jobs[baseIndex];
+            try {
+                checkCancellation(stopToken);
+                const CookedModelPrimitive& base = product.manifest.primitives[baseIndex];
+                if (base.firstVertex > product.vertices.size() ||
+                    base.vertexCount > product.vertices.size() - base.firstVertex ||
+                    base.firstIndex > product.indices.size() ||
+                    base.indexCount > product.indices.size() - base.firstIndex)
+                    throw std::invalid_argument("Source LOD primitive ranges are invalid.");
+                std::vector<uint32_t> localIndices;
+                localIndices.reserve(static_cast<size_t>(base.indexCount));
+                for (size_t item = static_cast<size_t>(base.firstIndex);
+                        item < base.firstIndex + base.indexCount; ++item) {
+                    const uint64_t index = product.indices[item];
+                    if (index < base.firstVertex ||
+                        index - base.firstVertex >= base.vertexCount)
+                        throw std::invalid_argument("Source LOD index is out of range.");
+                    localIndices.push_back(static_cast<uint32_t>(index - base.firstVertex));
+                }
+                const std::span<const CookedModelVertex> baseVertices =
+                    std::span<const CookedModelVertex>(product.vertices).subspan(
+                        static_cast<size_t>(base.firstVertex),
+                        static_cast<size_t>(base.vertexCount));
+                std::string cacheKey;
+                std::optional<ModelLodLevelSet> cached;
+                if (cache) {
+                    cacheKey = cache->key(base, baseVertices, localIndices, settings);
+                    cached = cache->find(cacheKey, base);
+                }
+                if (cached) {
+                    job.levels = std::move(cached->levels);
+                    job.statistics = cached->statistics;
+                }
+                else {
+                    job.levels = generateModelLods(baseVertices, localIndices, settings,
+                        stopToken, &job.statistics);
+                    if (cache)
+                        cache->store(cacheKey, base,
+                            ModelLodLevelSet{ job.levels, job.statistics });
+                }
+            }
+            catch (...) {
+                job.error = std::current_exception();
+            }
+            const size_t done = completed.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (progress) progress(done, order.size());
+        };
+        runCookJobs(order.size(), [&](size_t item) { runJob(order[item]); },
+            "asset.model.lod_generation");
+        checkCancellation(stopToken);
+
         for (size_t baseIndex = 0; baseIndex < baseCount; ++baseIndex) {
             checkCancellation(stopToken);
             const CookedModelPrimitive base = product.manifest.primitives[baseIndex];
@@ -1032,27 +1119,10 @@ namespace Iridium {
                 ++aggregate.skippedExistingChainPrimitiveCount;
                 continue;
             }
-            if (base.firstVertex > product.vertices.size() ||
-                base.vertexCount > product.vertices.size() - base.firstVertex ||
-                base.firstIndex > product.indices.size() ||
-                base.indexCount > product.indices.size() - base.firstIndex)
-                throw std::invalid_argument("Source LOD primitive ranges are invalid.");
-            std::vector<uint32_t> localIndices;
-            localIndices.reserve(static_cast<size_t>(base.indexCount));
-            for (size_t item = static_cast<size_t>(base.firstIndex);
-                    item < base.firstIndex + base.indexCount; ++item) {
-                const uint64_t index = product.indices[item];
-                if (index < base.firstVertex ||
-                    index - base.firstVertex >= base.vertexCount)
-                    throw std::invalid_argument("Source LOD index is out of range.");
-                localIndices.push_back(static_cast<uint32_t>(index - base.firstVertex));
-            }
-            ModelLodGenerationStatistics primitiveStatistics;
-            const auto levels = generateModelLods(
-                std::span(product.vertices).subspan(
-                    static_cast<size_t>(base.firstVertex),
-                    static_cast<size_t>(base.vertexCount)),
-                localIndices, settings, stopToken, &primitiveStatistics);
+            BaseJob& job = jobs[baseIndex];
+            if (job.error) std::rethrow_exception(job.error);
+            ModelLodGenerationStatistics primitiveStatistics = job.statistics;
+            std::vector<GeneratedModelLod> levels = std::move(job.levels);
             // Canonical totals were already counted for every base primitive.
             primitiveStatistics.canonicalPrimitiveCount = 0u;
             primitiveStatistics.canonicalTriangleCount = 0u;

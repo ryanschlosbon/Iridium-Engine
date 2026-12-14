@@ -2,18 +2,25 @@
 #include "assets/cooker/AssetCooker.h"
 #include "assets/cooker/CookReceipt.h"
 #include "assets/cooker/CookedArtifact.h"
+#include "assets/cooker/CookedArtifactResolver.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/GltfModelImporter.h"
+#include "assets/model/GltfImporterInternal.h"
+#include "assets/model/AssetModelPreparationService.h"
+#include "assets/model/GltfParsedIntermediate.h"
 #include "assets/model/ModelProduct.h"
 #include "assets/model/ModelRuntimeProduct.h"
 #include "assets/model/MaterialPreviewCompileQueue.h"
 #include "assets/model/MaterialPreviewPolicy.h"
 #include "core/tasks/TaskSystem.h"
+#include "utils/Sha256.h"
 #include "material/MaterialAuthoringPatch.h"
+#include "material/MaterialCompiler.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -25,12 +32,80 @@
 #include <string>
 #include <stop_token>
 #include <thread>
+#include <variant>
 #include <future>
 #include <vector>
 
 namespace {
 
     using namespace Iridium;
+
+    // M7.9.1a: tests that edit the parsed intermediate work on an expanded
+    // form with per-primitive "vertices" (schema 2 vertex objects) and
+    // "indices", packed back into the binary schema 3 container afterwards.
+    nlohmann::ordered_json intermediateVector(const float* values, int count) {
+        nlohmann::ordered_json array = nlohmann::ordered_json::array();
+        for (int index = 0; index < count; ++index) array.push_back(values[index]);
+        return array;
+    }
+
+    nlohmann::ordered_json expandIntermediate(std::span<const std::byte> bytes) {
+        const GltfParsedDocumentView view = decodeGltfParsedDocument(bytes);
+        nlohmann::ordered_json document = nlohmann::ordered_json::parse(view.json);
+        for (auto& primitive : document.at("primitives")) {
+            const auto& values = primitive.at("geometry");
+            const GltfGeometryRange range{
+                values[0].get<uint64_t>(), values[1].get<uint64_t>(),
+                values[2].get<uint64_t>(), values[3].get<uint64_t>() };
+            std::vector<GltfWorkingVertex> vertices;
+            std::vector<uint32_t> indices;
+            readGltfVertices(view.geometry, range, vertices);
+            readGltfIndices(view.geometry, range, indices);
+            nlohmann::ordered_json vertexJson = nlohmann::ordered_json::array();
+            for (const GltfWorkingVertex& vertex : vertices) {
+                vertexJson.push_back({
+                    { "color", intermediateVector(&vertex.color.x, 4) },
+                    { "normal", intermediateVector(&vertex.normal.x, 3) },
+                    { "position", intermediateVector(&vertex.pos.x, 3) },
+                    { "tangent", intermediateVector(&vertex.tangent.x, 4) },
+                    { "texcoord0", intermediateVector(&vertex.uv0.x, 2) },
+                    { "texcoord1", intermediateVector(&vertex.uv1.x, 2) },
+                });
+            }
+            primitive.erase("geometry");
+            primitive["vertices"] = std::move(vertexJson);
+            primitive["indices"] = indices;
+        }
+        return document;
+    }
+
+    std::vector<std::byte> packIntermediate(nlohmann::ordered_json document) {
+        GltfGeometryBlockWriter geometry;
+        const auto read = [](const nlohmann::ordered_json& value, float* out, int count) {
+            for (int index = 0; index < count; ++index) out[index] = value.at(index).get<float>();
+        };
+        for (auto& primitive : document.at("primitives")) {
+            std::vector<GltfWorkingVertex> vertices;
+            for (const auto& vertex : primitive.at("vertices")) {
+                GltfWorkingVertex& out = vertices.emplace_back();
+                read(vertex.at("color"), &out.color.x, 4);
+                read(vertex.at("normal"), &out.normal.x, 3);
+                read(vertex.at("position"), &out.pos.x, 3);
+                read(vertex.at("tangent"), &out.tangent.x, 4);
+                read(vertex.at("texcoord0"), &out.uv0.x, 2);
+                read(vertex.at("texcoord1"), &out.uv1.x, 2);
+            }
+            const std::vector<uint32_t> indices =
+                primitive.at("indices").get<std::vector<uint32_t>>();
+            const GltfGeometryRange range = geometry.append(vertices, indices);
+            primitive.erase("vertices");
+            primitive.erase("indices");
+            primitive["geometry"] = nlohmann::ordered_json::array({
+                range.vertexOffset, range.vertexCount, range.indexOffset, range.indexCount });
+        }
+        return encodeGltfParsedDocument(document.at("schema").get<uint32_t>(),
+            document.dump(), geometry.bytes());
+    }
 
     // M7R R5b.2: the DDC and the preview compiler run on the engine task
     // system (created in main; one exists at a time).
@@ -268,6 +343,266 @@ namespace {
         return true;
     }
 
+    // M7.9.2f (C2): normal-variance roughness. Material 0 gains a normal map
+    // (a generated roughness view), material 1 a normal map and a
+    // metallic-roughness texture on the same UVs (a paired view).
+    bool testSpecularAntialiasingPairsAndGeneratesRoughness() {
+        using Json = nlohmann::json;
+        TemporaryDirectory directory;
+        const std::vector<std::byte> fixtureBytes = readFile(fixtureRoot() /
+            "gltf_model_cooker_fixture.gltf");
+        Json gltf = Json::parse(std::string(
+            reinterpret_cast<const char*>(fixtureBytes.data()), fixtureBytes.size()));
+        // An 8x8 checkerboard of normals tilted +/-0.4 rad, so the views
+        // have mips whose roughness the variance raises.
+        gltf["images"][0]["uri"] = "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAIElEQVR42mPc2PB1LgNDMgMD"
+            "GsmEVTSZgYEJq+hA6wAABAUh03P/HQ4AAAAASUVORK5CYII=";
+        gltf["materials"][0]["normalTexture"] = { { "index", 0 }, { "scale", 0.5 } };
+        gltf["materials"][1]["normalTexture"] = { { "index", 0 } };
+        gltf["materials"][1]["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
+            { { "index", 0 } };
+        {
+            std::ofstream output(directory.path / "fixture.gltf", std::ios::binary);
+            output << gltf.dump();
+        }
+        const auto metadata = readAssetMetadata(
+            fixtureRoot() / "gltf_model_cooker_fixture.gltf.iridium.meta");
+        CHECK(metadata.metadata);
+        ImporterRegistry registry;
+        registry.registerImporter(std::make_shared<GltfModelImporter>());
+        const auto prepared = prepareAssetCook(registry, directory.path,
+            "fixture.gltf", *metadata.metadata, {
+                .platform = "windows-x64",
+                .profile = "release",
+                .qualityPolicy = "reference",
+            }, "m3.4-model-v1");
+        CHECK(prepared.valid());
+        const auto guidOf = [&](std::string_view key) {
+            const auto found = std::ranges::find_if(prepared.context.subassets,
+                [key](const auto& asset) { return asset.sourceKey == key; });
+            return found == prepared.context.subassets.end()
+                ? AssetGuid{} : found->guid;
+        };
+        const AssetGuid generatedGuid = guidOf("materials/0");
+        const AssetGuid pairedGuid = guidOf("materials/1");
+        CHECK(!generatedGuid.isNil() && !pairedGuid.isNil());
+
+        const auto cookWith = [&](const Json& values) {
+            const NormalizedImportSettings settings =
+                prepared.importer->normalizeSettings(2, values, true);
+            std::optional<CookedModelProductData> data;
+            if (!settings.valid()) return data;
+            const CookProduct product = prepared.importer->cook(prepared.source,
+                settings, prepared.target, prepared.context);
+            if (hasCookErrors(product.diagnostics)) {
+                for (const CookDiagnostic& diagnostic : product.diagnostics) {
+                    std::cerr << diagnostic.code << ": " << diagnostic.message << '\n';
+                }
+                return data;
+            }
+            const CookedArtifactBlob blob = serializeCookedArtifact({
+                .assetGuid = prepared.assetGuid,
+                .artifactType = product.artifactType,
+                .artifactSchemaVersion = product.artifactSchemaVersion,
+                .target = prepared.target,
+                .cookKey = std::string(64, 'c'),
+                .sections = product.sections,
+            });
+            const CookedArtifactReadResult artifact =
+                readCookedArtifact(blob.bytes, blob.artifactHash);
+            if (!artifact.valid()) return data;
+            std::vector<CookDiagnostic> diagnostics;
+            data = decodeModel(*artifact.artifact, diagnostics);
+            if (hasCookErrors(diagnostics)) data.reset();
+            return data;
+        };
+        const auto material = [](const CookedModelProductData& data,
+            const AssetGuid& guid) -> const CookedModelMaterial* {
+            const auto found = std::ranges::find_if(data.materials,
+                [&guid](const auto& value) { return value.materialGuid == guid; });
+            if (found == data.materials.end()) {
+                std::cerr << "  material " << guid.toString() << " missing" << std::endl;
+                std::abort();
+            }
+            return &*found;
+        };
+        const auto roughnessView = [](const CookedModelProductData& data,
+            const CookedModelMaterial& material) -> const CookedModelTextureView* {
+            for (const CookedModelTextureBinding& binding : material.textureBindings) {
+                if (material.compiled.textureOperations[binding.operationIndex].semantic ==
+                    SourceTextureSemantic::MetallicRoughness) {
+                    return &data.textureViews[binding.textureViewIndex];
+                }
+            }
+            return nullptr;
+        };
+        constexpr uint32_t mrBit =
+            1u << static_cast<uint32_t>(SourceTextureSemantic::MetallicRoughness);
+
+        // Default: off; every material stays as authored.
+        const auto standard = cookWith(Json::object());
+        CHECK(standard);
+        CHECK(standard->textureViews.size() == 3);
+        CHECK(material(*standard, generatedGuid)->compiled.standard.roughnessFactor == 0.4f);
+        CHECK(material(*standard, generatedGuid)->compiled.textureOperations.size() == 2);
+
+        // Enabled for the model at strength one.
+        const Json enabledSettings = { { "specular_antialiasing", { { "enabled", true } } } };
+        const auto enabled = cookWith(enabledSettings);
+        CHECK(enabled);
+        const CookedModelMaterial* generated = material(*enabled, generatedGuid);
+        const CookedModelMaterial* paired = material(*enabled, pairedGuid);
+        CHECK(generated->compiled.standard.roughnessFactor == 1.0f);
+        CHECK((generated->compiled.standard.textureMask & mrBit) != 0);
+        CHECK(generated->compiled.textureOperations.size() == 3);
+        CHECK(paired->compiled.standard.roughnessFactor == 1.0f);
+        CHECK(paired->compiled.textureOperations.size() == 2);
+        const CookedModelTextureView* generatedView = roughnessView(*enabled, *generated);
+        const CookedModelTextureView* pairedView = roughnessView(*enabled, *paired);
+        CHECK(generatedView && pairedView && generatedView != pairedView);
+        CHECK(generatedView->manifest.semantic == TextureSemantic::Data);
+        CHECK(generatedView->manifest.mips.size() > 1);
+        // Color, normal (shared by both materials), generated and paired.
+        CHECK(enabled->textureViews.size() == 4);
+
+        // Per-material opt-out keeps that material as authored.
+        const auto optedOut = cookWith({ { "specular_antialiasing", { { "enabled", true },
+            { "materials", { { generatedGuid.toString(), { { "enabled", false } } } } } } } });
+        CHECK(optedOut);
+        CHECK(material(*optedOut, generatedGuid)->compiled.standard.roughnessFactor ==
+            0.4f);
+        CHECK(material(*optedOut, generatedGuid)->compiled.textureOperations.size() == 2);
+        CHECK(material(*optedOut, pairedGuid)->compiled.standard.roughnessFactor == 1.0f);
+
+        // Per-material opt-in with the model off changes only that material.
+        const auto optedIn = cookWith({ { "specular_antialiasing", {
+            { "materials", { { pairedGuid.toString(), { { "enabled", true } } } } } } } });
+        CHECK(optedIn);
+        CHECK(optedIn->textureViews.size() == 3);
+        CHECK(material(*optedIn, generatedGuid)->compiled.standard.roughnessFactor == 0.4f);
+        CHECK(material(*optedIn, pairedGuid)->compiled.standard.roughnessFactor == 1.0f);
+        CHECK(roughnessView(*optedIn, *material(*optedIn, pairedGuid))->payload ==
+            pairedView->payload);
+
+        // Strength without enabling stays off; the strength changes views.
+        const auto strengthOnly = cookWith({ { "specular_antialiasing",
+            { { "strength", 2.0 } } } });
+        CHECK(strengthOnly);
+        CHECK(strengthOnly->textureViews.size() == 3);
+        const auto stronger = cookWith({ { "specular_antialiasing",
+            { { "enabled", true }, { "strength", 2.0 } } } });
+        CHECK(stronger);
+        CHECK(roughnessView(*stronger, *material(*stronger, pairedGuid))->payload !=
+            pairedView->payload);
+
+        // Distinct recipes that cook to the same view share it: material 1
+        // generates from the mirrored normal scale, which has the same spread.
+        {
+            gltf["materials"][1]["normalTexture"]["scale"] = -0.5;
+            gltf["materials"][1]["pbrMetallicRoughness"].erase("metallicRoughnessTexture");
+            gltf["materials"][1]["pbrMetallicRoughness"]["roughnessFactor"] = 0.4;
+            {
+                std::ofstream output(directory.path / "mirrored.gltf", std::ios::binary);
+                output << gltf.dump();
+            }
+            const auto mirrored = prepareAssetCook(registry, directory.path,
+                "mirrored.gltf", *metadata.metadata, prepared.target, "m3.4-model-v1");
+            CHECK(mirrored.valid());
+            const NormalizedImportSettings mirroredSettings =
+                mirrored.importer->normalizeSettings(2, enabledSettings, true);
+            CHECK(mirroredSettings.valid());
+            const CookProduct product = mirrored.importer->cook(mirrored.source,
+                mirroredSettings, mirrored.target, mirrored.context);
+            CHECK(!hasCookErrors(product.diagnostics));
+            const auto section = std::ranges::find_if(product.sections,
+                [](const auto& value) { return value.id == kCookedModelMaterialSection; });
+            CHECK(section != product.sections.end());
+            std::vector<CookDiagnostic> diagnostics;
+            const auto materials = readModelMaterials(section->bytes, diagnostics);
+            CHECK(materials && materials->size() == 2);
+            const auto roughnessViewIndex = [](const CookedModelMaterial& value) {
+                for (const CookedModelTextureBinding& binding : value.textureBindings) {
+                    if (value.compiled.textureOperations[binding.operationIndex].semantic ==
+                        SourceTextureSemantic::MetallicRoughness) {
+                        return static_cast<int64_t>(binding.textureViewIndex);
+                    }
+                }
+                return int64_t{ -1 };
+            };
+            CHECK(roughnessViewIndex((*materials)[0]) >= 0);
+            CHECK(roughnessViewIndex((*materials)[0]) == roughnessViewIndex((*materials)[1]));
+        }
+
+        // Out-of-range values warn and fall back.
+        const NormalizedImportSettings outOfRange =
+            prepared.importer->normalizeSettings(2, { { "specular_antialiasing",
+                { { "strength", 9.0 } } } }, true);
+        CHECK(outOfRange.valid());
+        CHECK(std::ranges::any_of(outOfRange.diagnostics, [](const auto& diagnostic) {
+            return diagnostic.code == "GLTF_SPECULAR_AA_FIELD";
+        }));
+        return true;
+    }
+
+    // A base lobe whose roughness map uses other UVs keeps its roughness; a
+    // clearcoat normal without a clearcoat roughness map generates one.
+    bool testSpecularAntialiasingPlanSkipsMismatchedUvs() {
+        using Json = nlohmann::json;
+        const auto document = importGltfSourceMaterialsJson(Json{
+            { "asset", { { "version", "2.0" } } },
+            { "extensionsUsed", { "KHR_materials_clearcoat" } },
+            { "images", { { { "uri", "normal.png" } }, { { "uri", "orm.png" } } } },
+            { "textures", { { { "source", 0 } }, { { "source", 1 } } } },
+            { "materials", { {
+                { "pbrMetallicRoughness", { { "roughnessFactor", 0.3 },
+                    { "metallicRoughnessTexture", { { "index", 1 }, { "texCoord", 1 } } } } },
+                { "normalTexture", { { "index", 0 } } },
+                { "extensions", { { "KHR_materials_clearcoat", {
+                    { "clearcoatFactor", 1.0 }, { "clearcoatRoughnessFactor", 0.2 },
+                    { "clearcoatNormalTexture", { { "index", 0 }, { "scale", 0.7 } } } } } } },
+            } } },
+        }.dump());
+        CHECK(!document.hasErrors());
+        const MaterialCompileResult compiled =
+            compileSourceMaterial(document.materials().front());
+        CHECK(compiled.succeeded());
+        CompiledMaterial material = *compiled.material;
+        std::vector<CookDiagnostic> diagnostics;
+        const std::vector<gltf_import::RoughnessVarianceUse> uses =
+            gltf_import::planRoughnessVariance(material, 1.5f, "materials/0", diagnostics);
+        CHECK(uses.size() == 1);
+        CHECK(uses[0].generated);
+        CHECK(uses[0].normalImageIndex == 0);
+        CHECK(uses[0].roughnessFactor == std::round(0.2f * 255.0f) / 255.0f);
+        CHECK(uses[0].normalScale == 0.7f);
+        CHECK(uses[0].strength == 1.5f);
+        const CompiledTextureOperation& generated =
+            material.textureOperations[uses[0].operationIndex];
+        CHECK(generated.semantic == SourceTextureSemantic::ClearcoatRoughness);
+        CHECK(generated.sourceImageIndex == 0u);
+        CHECK(std::ranges::is_sorted(material.textureOperations, {},
+            [](const CompiledTextureOperation& operation) {
+                return static_cast<uint32_t>(operation.semantic);
+            }));
+        CHECK(material.standard.roughnessFactor == 0.3f);
+        const ClearcoatLobe* clearcoat = nullptr;
+        for (const ComplexLobeRecord& record : material.complexLobes) {
+            if (const auto* lobe = std::get_if<ClearcoatLobe>(&record.data)) clearcoat = lobe;
+        }
+        CHECK(clearcoat && clearcoat->roughnessFactor == 1.0f);
+        CHECK(material.contentHash == calculateCompiledMaterialHash(material));
+        CHECK(material.contentHash != compiled.material->contentHash);
+        CHECK(std::ranges::any_of(diagnostics, [](const CookDiagnostic& diagnostic) {
+            return diagnostic.code == "GLTF_SPECULAR_AA_UV_MISMATCH";
+        }));
+        // Strength zero changes nothing.
+        CompiledMaterial untouched = *compiled.material;
+        CHECK(gltf_import::planRoughnessVariance(untouched, 0.0f, "m", diagnostics).empty());
+        CHECK(untouched.contentHash == compiled.material->contentHash);
+        return true;
+    }
+
     bool testExplicitVersion7Compatibility() {
         auto metadata = readAssetMetadata(
             fixtureRoot() / "gltf_model_cooker_fixture.gltf.iridium.meta");
@@ -357,7 +692,9 @@ namespace {
             }
         }
         CHECK(prepared->valid());
-        CHECK(prepared->resolvedDependencies.size() == 2);
+        // fastgltf, DirectXTex, bc7e (M7.9.2c) and the texture processing
+        // revision (M7.9.2e).
+        CHECK(prepared->resolvedDependencies.size() == 4);
         CHECK(std::ranges::all_of(
             prepared->resolvedDependencies,
             [](const AssetDependency& dependency) {
@@ -1109,26 +1446,12 @@ namespace {
         auto prepared = preparedFixture();
         CHECK(prepared && prepared->valid());
         nlohmann::ordered_json parsed =
-            nlohmann::ordered_json::parse(
-                reinterpret_cast<const char*>(
-                    prepared->source.documentBytes.data()),
-                reinterpret_cast<const char*>(
-                    prepared->source.documentBytes.data() +
-                    prepared->source.documentBytes.size()));
-        auto& primitive =
-            parsed.at("primitives").at(0);
+            expandIntermediate(prepared->source.documentBytes);
         auto& vertex =
-            primitive.at("vertices").at(0);
-        vertex["tangent"] =
-            vertex.at("normal");
+            parsed.at("primitives").at(0).at("vertices").at(0);
+        vertex["tangent"] = vertex.at("normal");
         vertex["tangent"].push_back(1.0f);
-        const std::string encoded = parsed.dump();
-        prepared->source.documentBytes.assign(
-            reinterpret_cast<const std::byte*>(
-                encoded.data()),
-            reinterpret_cast<const std::byte*>(
-                encoded.data() +
-                encoded.size()));
+        prepared->source.documentBytes = packIntermediate(parsed);
 
         const CookProduct product =
             prepared->importer->cook(
@@ -1388,10 +1711,7 @@ namespace {
         CHECK(!hasCookErrors(parsed.diagnostics));
 
         nlohmann::ordered_json intermediate =
-            nlohmann::ordered_json::parse(
-                reinterpret_cast<const char*>(parsed.documentBytes.data()),
-                reinterpret_cast<const char*>(parsed.documentBytes.data() +
-                    parsed.documentBytes.size()));
+            expandIntermediate(parsed.documentBytes);
         const std::array<std::array<float, 3>, 4> positions{
             std::array<float, 3>{ 0.0f, 0.0f, 0.0f },
             std::array<float, 3>{ 1.0f, 0.0f, 0.0f },
@@ -1420,12 +1740,8 @@ namespace {
             primitive["indices"] = closed;
         }
         const auto cookIntermediate = [&](nlohmann::ordered_json document) {
-            const std::string encoded = document.dump();
             ParsedSourceAsset source = parsed;
-            source.documentBytes.assign(
-                reinterpret_cast<const std::byte*>(encoded.data()),
-                reinterpret_cast<const std::byte*>(encoded.data() +
-                    encoded.size()));
+            source.documentBytes = packIntermediate(std::move(document));
             return importer.cook(source, settings, prepared->target,
                 prepared->context);
         };
@@ -1501,10 +1817,8 @@ namespace {
     bool testDisconnectedTransparentPrimitiveCookSplit() {
         auto prepared = preparedFixture();
         CHECK(prepared && prepared->valid());
-        nlohmann::ordered_json parsed = nlohmann::ordered_json::parse(
-            reinterpret_cast<const char*>(prepared->source.documentBytes.data()),
-            reinterpret_cast<const char*>(prepared->source.documentBytes.data() +
-                prepared->source.documentBytes.size()));
+        nlohmann::ordered_json parsed =
+            expandIntermediate(prepared->source.documentBytes);
         const auto transparentMaterial = std::ranges::find_if(
             parsed.at("materials"), [](const nlohmann::ordered_json& material) {
                 return material.at("coverage").get<uint32_t>() ==
@@ -1548,10 +1862,7 @@ namespace {
             });
         CHECK(metadata != prepared->context.subassets.end());
 
-        const std::string encoded = parsed.dump();
-        prepared->source.documentBytes.assign(
-            reinterpret_cast<const std::byte*>(encoded.data()),
-            reinterpret_cast<const std::byte*>(encoded.data() + encoded.size()));
+        prepared->source.documentBytes = packIntermediate(parsed);
         const CookProduct first = prepared->importer->cook(prepared->source,
             prepared->settings, prepared->target, prepared->context);
         const CookProduct second = prepared->importer->cook(prepared->source,
@@ -1840,6 +2151,238 @@ namespace {
         return true;
     }
 
+    // M7.9.1c: a schema 8 parent references its texture views as children and
+    // decodes to exactly the embedded product.
+    bool testReferencedTextureChildrenDecodeIdentically() {
+        const auto prepared = preparedFixture();
+        CHECK(prepared && prepared->valid());
+        const CookedArtifactBlob blob = buildPreparedArtifact(*prepared);
+        const CookedArtifactReadResult artifact =
+            readCookedArtifact(blob.bytes, blob.artifactHash);
+        CHECK(artifact.valid());
+        const CookedModelReadResult embedded =
+            readCookedModelProduct(*artifact.artifact);
+        CHECK(embedded.valid());
+        CHECK(!embedded.data->textureViews.empty());
+        CHECK(embedded.textureChildren.empty());
+
+        InMemoryArtifactResolver children;
+        std::vector<CookedModelTextureChild> references;
+        std::vector<CookedArtifactBlob> childBlobs;
+        uint64_t payloadBytes = 0;
+        for (const CookedModelTextureView& view : embedded.data->textureViews) {
+            const CookProduct texture =
+                makeCookedTextureProduct(view.manifest, view.payload);
+            CHECK(!hasCookErrors(texture.diagnostics));
+            const std::string key =
+                sha256(std::as_bytes(std::span(view.viewKey)));
+            CookedArtifactBlob child = serializeCookedArtifact({
+                .assetGuid = view.textureGuid,
+                .artifactType = texture.artifactType,
+                .artifactSchemaVersion = texture.artifactSchemaVersion,
+                .target = artifact.artifact->target,
+                .cookKey = key,
+                .dependencies = {},
+                .sections = texture.sections,
+            });
+            references.push_back({ key, child.artifactHash });
+            children.add(key, child);
+            childBlobs.push_back(std::move(child));
+            payloadBytes += view.payload.size();
+        }
+        const CookProduct referenced = makeCookedModelProduct(*embedded.data,
+            kReferencedCookedModelSchemaVersion, references);
+        CHECK(!hasCookErrors(referenced.diagnostics));
+        CHECK(std::ranges::none_of(referenced.sections, [](const CookSection& section) {
+            return section.id == kCookedModelTextureViewSection;
+        }));
+        // Mismatched child counts and children on an embedded schema are rejected.
+        CHECK(hasCookErrors(makeCookedModelProduct(*embedded.data,
+            kReferencedCookedModelSchemaVersion).diagnostics));
+        CHECK(hasCookErrors(makeCookedModelProduct(*embedded.data,
+            kCookedModelSchemaVersion, references).diagnostics));
+
+        const CookedArtifactBlob parentBlob = serializeCookedArtifact({
+            .assetGuid = artifact.artifact->assetGuid,
+            .artifactType = referenced.artifactType,
+            .artifactSchemaVersion = referenced.artifactSchemaVersion,
+            .target = artifact.artifact->target,
+            .cookKey = artifact.artifact->cookKey,
+            .dependencies = artifact.artifact->dependencies,
+            .sections = referenced.sections,
+        });
+        // MTR1 holds identity, keys and manifests only: no payload bytes.
+        {
+            const auto mtr1 = std::ranges::find_if(referenced.sections,
+                [](const CookSection& section) {
+                    return section.id == kCookedModelTextureReferenceSection;
+                });
+            CHECK(mtr1 != referenced.sections.end());
+            size_t expected = 16;
+            for (const CookedModelTextureView& view : embedded.data->textureViews)
+                expected += 224 + serializeTextureManifest(view.manifest).size();
+            CHECK(mtr1->bytes.size() == expected);
+            CHECK(payloadBytes > 0);
+        }
+        const CookedArtifactReadResult parent =
+            readCookedArtifact(parentBlob.bytes, parentBlob.artifactHash);
+        CHECK(parent.valid());
+        CHECK(parent.artifact->artifactSchemaVersion ==
+            kReferencedCookedModelSchemaVersion);
+
+        const CookedModelReadResult decoded =
+            readCookedModelProduct(*parent.artifact, &children);
+        CHECK(decoded.valid());
+        CHECK(*decoded.data == *embedded.data);
+        CHECK(decoded.textureChildren == references);
+        CHECK(makeCookedModelProduct(*decoded.data).sections ==
+            makeCookedModelProduct(*embedded.data).sections);
+
+        const CookedModelReadResult unresolved =
+            readCookedModelProduct(*parent.artifact);
+        CHECK(!unresolved.valid());
+        CHECK(hasMissingTextureChild(unresolved.diagnostics));
+        InMemoryArtifactResolver partial;
+        for (size_t index = 1; index < references.size(); ++index)
+            partial.add(references[index].cookKey, childBlobs[index]);
+        const CookedModelReadResult missing =
+            readCookedModelProduct(*parent.artifact, &partial);
+        CHECK(!missing.valid() && hasMissingTextureChild(missing.diagnostics));
+        if (references.size() > 1) {
+            InMemoryArtifactResolver swapped;
+            for (size_t index = 0; index < references.size(); ++index)
+                swapped.add(references[index].cookKey, childBlobs[(index + 1) % childBlobs.size()]);
+            const CookedModelReadResult wrong =
+                readCookedModelProduct(*parent.artifact, &swapped);
+            CHECK(!wrong.valid() && hasMissingTextureChild(wrong.diagnostics));
+        }
+
+        // Path-based loads find children in the parent's DDC-layout root.
+        TemporaryDirectory temporary;
+        const auto write = [](const std::filesystem::path& path,
+                               const CookedArtifactBlob& bytes) {
+            std::filesystem::create_directories(path.parent_path());
+            std::ofstream output(path, std::ios::binary);
+            output.write(reinterpret_cast<const char*>(bytes.bytes.data()),
+                static_cast<std::streamsize>(bytes.bytes.size()));
+        };
+        const auto entry = [&](std::string_view key) {
+            return temporary.path / "ddc" / std::string(key.substr(0, 2)) /
+                (std::string(key.substr(2)) + ".irartifact");
+        };
+        const std::string parentKey = artifact.artifact->cookKey;
+        write(entry(parentKey), parentBlob);
+        for (size_t index = 0; index < references.size(); ++index)
+            write(entry(references[index].cookKey), childBlobs[index]);
+        const auto root = derivedDataRootForArtifactPath(entry(parentKey), parentKey);
+        CHECK(root && *root == temporary.path / "ddc");
+        CHECK(!derivedDataRootForArtifactPath(temporary.path / "copy.irartifact", parentKey));
+        CHECK(!derivedDataRootForArtifactPath(entry(parentKey), references[0].cookKey));
+        const DirectoryArtifactResolver directory(*root);
+        const CookedArtifactBlob fromDisk = readCookedArtifactBlobFile(entry(parentKey));
+        const CookedArtifactReadResult diskParent =
+            readCookedArtifact(fromDisk.bytes, fromDisk.artifactHash);
+        CHECK(diskParent.valid());
+        const CookedModelReadResult diskDecoded =
+            readCookedModelProduct(*diskParent.artifact, &directory);
+        CHECK(diskDecoded.valid() && *diskDecoded.data == *embedded.data);
+        CHECK(!directory.resolve("not-a-key"));
+        return true;
+    }
+
+    // M7.9.1c.2: a cook that requests child artifacts emits a schema 8 parent
+    // whose bytes do not depend on the cache; the DDC path stores the texture
+    // children, and a lost child is restored by rebuildPreparedCook.
+    bool testChildArtifactCookStoresChildrenAndRecovers() {
+        const AssetMetadataReadResult metadataRead = readAssetMetadata(
+            fixtureRoot() / "gltf_model_cooker_fixture.gltf.iridium.meta");
+        CHECK(metadataRead.metadata.has_value());
+        ImporterRegistry registry;
+        registry.registerImporter(std::make_shared<GltfModelImporter>());
+        const CookTarget target{
+            .platform = "windows-x64",
+            .profile = "release",
+            .qualityPolicy = "reference",
+        };
+        const PreparedAssetCook embedded = prepareAssetCook(registry, fixtureRoot(),
+            "gltf_model_cooker_fixture.gltf", *metadataRead.metadata, target,
+            "m3.4-model-v1");
+        const auto referenced = std::make_shared<PreparedAssetCook>(prepareAssetCook(
+            registry, fixtureRoot(), "gltf_model_cooker_fixture.gltf",
+            *metadataRead.metadata, target, withChildArtifacts("m3.4-model-v1")));
+        CHECK(embedded.valid() && referenced->valid());
+        CHECK(!embedded.context.childArtifacts && referenced->context.childArtifacts);
+        CHECK(embedded.cookKey != referenced->cookKey);
+        CHECK(withChildArtifacts(referenced->cookerFeatureVersion) ==
+            referenced->cookerFeatureVersion);
+        CHECK(requestsChildArtifacts(kEditorModelCookFeatureVersion));
+
+        const CookedArtifactBlob embeddedBlob = buildPreparedArtifact(embedded);
+        const CookedArtifactReadResult embeddedArtifact =
+            readCookedArtifact(embeddedBlob.bytes, embeddedBlob.artifactHash);
+        CHECK(embeddedArtifact.valid());
+        const CookedModelReadResult expected =
+            readCookedModelProduct(*embeddedArtifact.artifact);
+        CHECK(expected.valid() && !expected.data->textureViews.empty());
+
+        // Uncached: the single-blob build refuses children; the set build
+        // returns them in view order.
+        bool refused = false;
+        try { (void)buildPreparedArtifact(*referenced); }
+        catch (const std::logic_error&) { refused = true; }
+        CHECK(refused);
+        const PreparedArtifactSet set = buildPreparedArtifactSet(*referenced);
+        CHECK(set.children.size() == expected.data->textureViews.size());
+        InMemoryArtifactResolver memory;
+        for (const auto& [key, blob] : set.children) memory.add(key, blob);
+        const CookedArtifactReadResult setParent =
+            readCookedArtifact(set.parent.bytes, set.parent.artifactHash);
+        CHECK(setParent.valid());
+        CHECK(setParent.artifact->artifactSchemaVersion ==
+            kReferencedCookedModelSchemaVersion);
+        CHECK(setParent.artifact->cookKey == referenced->cookKey);
+        const CookedModelReadResult fromSet =
+            readCookedModelProduct(*setParent.artifact, &memory);
+        CHECK(fromSet.valid() && *fromSet.data == *expected.data);
+        for (size_t index = 0; index < set.children.size(); ++index) {
+            CHECK(fromSet.textureChildren[index].cookKey == set.children[index].first);
+        }
+
+        // Cached: the same parent bytes, with every child stored.
+        TemporaryDirectory temporary;
+        LocalDerivedDataCache cache(temporary.path / "ddc", *testTasks);
+        const DdcRequestResult built = requestPreparedCook(cache, referenced).get();
+        CHECK(built.status == DdcRequestStatus::Built && built.blob);
+        CHECK(built.blob->artifactHash == set.parent.artifactHash);
+        for (const auto& [key, blob] : set.children) {
+            const DdcReadResult child = cache.read(key);
+            CHECK(child.status == DdcLookupStatus::Hit && child.blob &&
+                child.blob->artifactHash == blob.artifactHash);
+        }
+        const DerivedDataArtifactResolver ddc(cache);
+        const auto decodeCached = [&](const CookedArtifactBlob& blob) {
+            const CookedArtifactReadResult parent =
+                readCookedArtifact(blob.bytes, blob.artifactHash);
+            if (!parent.valid()) return CookedModelReadResult{};
+            return readCookedModelProduct(*parent.artifact, &ddc);
+        };
+        CHECK(decodeCached(*built.blob).valid());
+
+        // A lost child fails decoding with the recoverable diagnostic; the
+        // rebuild restores it and leaves the parent identical.
+        std::filesystem::remove(cache.entryPath(set.children.front().first));
+        const DdcRequestResult hit = requestPreparedCook(cache, referenced).get();
+        CHECK(hit.status == DdcRequestStatus::CacheHit && hit.blob);
+        const CookedModelReadResult broken = decodeCached(*hit.blob);
+        CHECK(!broken.valid() && hasMissingTextureChild(broken.diagnostics));
+        const DdcRequestResult rebuilt = rebuildPreparedCook(cache, *referenced);
+        CHECK(rebuilt.status == DdcRequestStatus::Built && rebuilt.blob);
+        CHECK(rebuilt.blob->artifactHash == hit.blob->artifactHash);
+        const CookedModelReadResult restored = decodeCached(*rebuilt.blob);
+        CHECK(restored.valid() && *restored.data == *expected.data);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -1855,8 +2398,16 @@ int main() {
         { "live policy inheritance preserves topology", testLivePolicyPrecedenceAndTopologyPreservation },
         { "material override inheritance and cooked routing", testMaterialEditsSurviveSourceChanges },
         { "deterministic artifact", testDeterministicCookAndArtifactRoundTrip },
+        { "schema 8 texture children decode identically",
+            testReferencedTextureChildrenDecodeIdentically },
+        { "child-artifact cook stores children and recovers",
+            testChildArtifactCookStoresChildrenAndRecovers },
         { "explicit version-7/schema-6 compatibility",
             testExplicitVersion7Compatibility },
+        { "specular anti-aliasing pairs and generates roughness",
+            testSpecularAntialiasingPairsAndGeneratesRoughness },
+        { "specular anti-aliasing plan skips mismatched UVs",
+            testSpecularAntialiasingPlanSkipsMismatchedUvs },
         { "policy recook reuses embedded texture products",
             testPolicyRecookReusesEmbeddedTextureProducts },
         { "primitive material bounds RT parity",

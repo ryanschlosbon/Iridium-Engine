@@ -32,6 +32,12 @@ namespace IridiumTest {
             ArmOrdinary2Validation,
             ArmDeepLayeredValidation,
             ArmDepthPyramidValidation,
+            UploadTextureLevels,
+            AllocateGeometryArena,
+            FreeGeometryArena,
+            // An arena reserved for uploads in parts also records
+            // AllocateGeometryArena; each part records this.
+            UploadGeometryArenaBytes,
         };
         Kind kind{};
         uint64_t value = 0;     // handle index, capture or validation id
@@ -45,6 +51,9 @@ namespace IridiumTest {
         std::string marker;
         std::vector<BackendCall> calls;
         RenderBackendRuntimeInfo runtimeInfo{};
+        // Texture bytes received by allocations and level uploads.
+        uint64_t textureBytes = 0;
+        uint64_t geometryBytes = 0;
 
         [[nodiscard]] size_t count(BackendCall::Kind kind) const {
             size_t total = 0;
@@ -61,6 +70,7 @@ namespace IridiumTest {
         bool setAntiAliasing(AntiAliasingMode, std::string&) override { return true; }
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning&) override {}
         bool setBloom(const BloomSettings&, std::string&) override { return true; }
+        bool setTextureAnisotropy(uint32_t, std::string&) override { return true; }
         bool setExposure(ExposureMode, const AutoExposureSettings&, std::string&) override {
             return true;
         }
@@ -123,20 +133,76 @@ namespace IridiumTest {
             return {};
         }
         void freeGeometry(GeometryHandle) override {}
+        // One live handle per primitive range, so models load against it.
         GeometryArenaAllocation allocateGeometryArena(uint32_t,
-            std::span<const std::byte>, const GeometryArenaData&) override {
-            return {};
+            std::span<const std::byte> vertexBytes, const GeometryArenaData& arena) override {
+            geometryBytes += vertexBytes.size() + arena.uint16Indices.size() * 2u +
+                arena.uint32Indices.size() * 4u;
+            return reserveGeometryArena(0, arena);
         }
-        void freeGeometryArena(std::span<const GeometryHandle>) override {}
+        GeometryArenaAllocation reserveGeometryArena(uint32_t,
+            const GeometryArenaData& arena) override {
+            GeometryArenaAllocation allocation;
+            for (size_t index = 0; index < arena.primitives.size(); ++index)
+                allocation.primitiveGeometry.push_back(
+                    GeometryHandle::fromParts(nextGeometry_++, 1u));
+            record(BackendCall::Kind::AllocateGeometryArena, arena.primitives.size());
+            return allocation;
+        }
+        void freeGeometryArena(std::span<const GeometryHandle> geometry) override {
+            record(BackendCall::Kind::FreeGeometryArena, geometry.size());
+        }
+        void uploadGeometryArenaBytes(std::span<const GeometryHandle>,
+            GeometryArenaStream stream, uint64_t, std::span<const std::byte> bytes) override {
+            record(BackendCall::Kind::UploadGeometryArenaBytes, bytes.size(),
+                static_cast<uint32_t>(stream));
+            geometryBytes += bytes.size();
+        }
 
         TextureHandle allocateTexture(const TextureDesc&,
-            std::span<const std::byte>) override {
+            std::span<const std::byte> bytes) override {
             const TextureHandle handle = TextureHandle::fromParts(nextTexture_++, 1u);
             record(BackendCall::Kind::AllocateTexture, handle.getIndex());
+            textureBytes += bytes.size();
             return handle;
         }
         void freeTexture(TextureHandle handle) override {
             record(BackendCall::Kind::FreeTexture, handle.getIndex());
+        }
+        // M7.9.4c deferred visibility. Each deferred scope issues a ticket
+        // when it made uploads; with holdDeferredUploads, tickets become
+        // visible only up to visibleDeferredTicket (or when required),
+        // otherwise at once.
+        bool holdDeferredUploads = false;
+        uint64_t visibleDeferredTicket = 0;
+        uint64_t requiredDeferredTicket = 0;
+        uint32_t deferredScopes = 0;
+        void beginDeferredUploads() override {
+            ++deferredScopes;
+            deferredScopeStart_ = calls.size();
+        }
+        uint64_t endDeferredUploads() override {
+            if (deferredScopes != 0) --deferredScopes;
+            if (calls.size() != deferredScopeStart_) ++deferredTicket_;
+            return deferredTicket_;
+        }
+        [[nodiscard]] bool deferredUploadsVisible(uint64_t ticket) const override {
+            return !holdDeferredUploads || ticket <= visibleDeferredTicket ||
+                ticket <= requiredDeferredTicket;
+        }
+        void requireDeferredUploads(uint64_t ticket) override {
+            requiredDeferredTicket = (std::max)(requiredDeferredTicket, ticket);
+        }
+        [[nodiscard]] uint64_t lastDeferredTicket() const noexcept { return deferredTicket_; }
+        TextureHandle allocateTextureLevels(const TextureDesc& desc, uint32_t,
+            std::span<const std::byte> levelBytes) override {
+            return allocateTexture(desc, levelBytes);
+        }
+        // detail is the level.
+        void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes) override {
+            record(BackendCall::Kind::UploadTextureLevels, handle.getIndex(), firstLevel);
+            textureBytes += levelBytes.size();
         }
         MaterialBinding allocateCanonicalMaterial(
             const CanonicalMaterialAsset&) override {
@@ -162,6 +228,9 @@ namespace IridiumTest {
 
     private:
         uint32_t nextTexture_ = 1u;
+        uint64_t deferredTicket_ = 0;
+        size_t deferredScopeStart_ = 0;
+        uint32_t nextGeometry_ = 1u;
         uint32_t nextMaterial_ = 1u;
     };
 

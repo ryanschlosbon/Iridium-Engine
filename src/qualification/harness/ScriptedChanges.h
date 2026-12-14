@@ -75,10 +75,35 @@ namespace Iridium {
         // full mip chain, uploaded mid-run (the upload queue path); never
         // sampled, released at shutdown. Pixel data is built at startup.
         AddTextures,
+        // M7.9.3d: a new revision of the startup model whose first `count`
+        // texture views have new content (each event its own), published
+        // staged (the editor path: new textures upload within the streaming
+        // budget, then one swap) or synchronously (every new texture and the
+        // swap in the event's frame). Revisions are built at startup.
+        ReviseModel,
+        ReviseModelSynchronous,
+        // M7.9.3e: a first publication of a copy of the startup model under a
+        // new asset GUID (its first `count` texture views with new content;
+        // the others share the startup model's textures), staged (geometry in
+        // parts and textures within the streaming budget, then published in
+        // one tick) or synchronously (all of it in the event's frame). The
+        // copy is not instanced. Built at startup.
+        PublishModel,
+        PublishModelSynchronous,
     };
 
     [[nodiscard]] std::string_view scriptedChangeActionName(
         ScriptedChangeAction action) noexcept;
+
+    // The actions that publish a prebuilt copy or revision of the startup
+    // model.
+    [[nodiscard]] constexpr bool isModelPublicationAction(
+        ScriptedChangeAction action) noexcept {
+        return action == ScriptedChangeAction::ReviseModel ||
+            action == ScriptedChangeAction::ReviseModelSynchronous ||
+            action == ScriptedChangeAction::PublishModel ||
+            action == ScriptedChangeAction::PublishModelSynchronous;
+    }
 
     struct ScriptedChangeEvent {
         uint64_t measuredFrame = 0;

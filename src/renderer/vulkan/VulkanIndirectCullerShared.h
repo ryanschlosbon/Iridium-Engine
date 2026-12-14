@@ -87,6 +87,11 @@ namespace Iridium {
         // Host-visible, host-coherent, persistently mapped, GPU-scene category.
         VulkanBufferResource (*createBuffer)(void* user, VkDeviceSize bytes,
             VkBufferUsageFlags usage) = nullptr;
+        // M7.12: as createBuffer, in host-cached memory where the device has
+        // it, for buffers the GPU writes and the CPU reads back every frame
+        // (count bins, occlusion results). Null: createBuffer.
+        VulkanBufferResource (*createReadbackBuffer)(void* user,
+            VkDeviceSize bytes, VkBufferUsageFlags usage) = nullptr;
         void (*destroyBuffer)(void* user, VulkanBufferResource& buffer) = nullptr;
         VkDescriptorSet (*allocateSet)(void* user,
             VkDescriptorSetLayout layout) = nullptr;
@@ -108,6 +113,12 @@ namespace Iridium {
 
         [[nodiscard]] bool inFlight(uint32_t slot) const {
             return slotInFlight != nullptr && slotInFlight(user, slot);
+        }
+        [[nodiscard]] VulkanBufferResource readbackBuffer(VkDeviceSize bytes,
+            VkBufferUsageFlags usage) const {
+            return createReadbackBuffer != nullptr
+                ? createReadbackBuffer(user, bytes, usage)
+                : createBuffer(user, bytes, usage);
         }
     };
 
@@ -203,6 +214,14 @@ namespace Iridium {
         std::span<const GpuSceneGeometryRecord> geometries,
         std::span<const GpuSceneInstanceRecord> instances,
         const GpuScenePrimitiveRecord& primitive, uint32_t maximumLevel,
+        const VulkanIndirectGeometry& base,
+        const VulkanIndirectAssetResolver& resolver);
+    // The same prefix from geometry record `geometryIndex`, capped only by
+    // `maximumLevel` (residentLodPrefix is this with the cap lowered to the
+    // instance's content maximum).
+    [[nodiscard]] uint32_t residentLodChainPrefix(
+        std::span<const GpuSceneGeometryRecord> geometries,
+        uint32_t geometryIndex, uint32_t maximumLevel,
         const VulkanIndirectGeometry& base,
         const VulkanIndirectAssetResolver& resolver);
 

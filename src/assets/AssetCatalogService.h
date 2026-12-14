@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/AssetActivityTracker.h"
 #include "assets/AssetCatalog.h"
 #include "assets/AssetContentOperations.h"
 #include "assets/AssetDiscovery.h"
@@ -104,6 +105,10 @@ namespace Iridium {
             return roots_;
         }
         [[nodiscard]] bool busy() const;
+        // Optional editor status reporting; set before the first request.
+        void setActivityTracker(AssetActivityTracker* tracker) noexcept {
+            activity_ = tracker;
+        }
         void shutdown() noexcept;
 
     private:
@@ -117,6 +122,8 @@ namespace Iridium {
             AssetGuid assetGuid;
             nlohmann::json settings =
                 nlohmann::json::object();
+            // Status-bar activity queued with an import (0: none).
+            uint64_t activityId = 0;
         };
 
         [[nodiscard]] bool sourceBelongsToRoot(
@@ -126,7 +133,8 @@ namespace Iridium {
             readyRootRecord(AssetGuid guid) const;
         [[nodiscard]] AssetCatalogJobResult execute(
             const Job& job,
-            std::stop_token stopToken);
+            std::stop_token stopToken,
+            AssetActivityScope& activity);
         // Runs the oldest queued job (a strand item).
         void runNextJob();
         void schedule();
@@ -144,6 +152,7 @@ namespace Iridium {
         bool shutdown_ = false;
         std::stop_source stop_;
         EngineLog* log_ = nullptr;
+        AssetActivityTracker* activity_ = nullptr;
         // Declared last: drained in shutdown() before the state above goes.
         std::unique_ptr<Tasks::FunctionStrand> strand_;
     };

@@ -215,6 +215,12 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         bufferDesc(checkedBufferBytes(scanScratchWords, sizeof(uint32_t))));
     RenderGraph::ResourceHandle clusterIndirect = graph.createResource(
         kClusterIndirectResourceName, bufferDesc(32, 16));
+    // M7.10.2: sized for the light-record bound (the active list never
+    // exceeds the record capacity).
+    RenderGraph::ResourceHandle clusterLightBounds = graph.createResource(
+        kClusterLightBoundsResourceName,
+        bufferDesc(checkedBufferBytes(kMaximumGpuLightCapacity,
+            sizeof(PackedGpuClusterLightBounds)), 16));
 
     RenderGraph::ResourceHandle normal = graph.createResource("gbuffer.normal",
         imageDesc(toGraphFormat(formats.normalF90), sceneExtent));
@@ -415,7 +421,9 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         return graph.createResource(std::move(name), desc);
     };
     const auto addCompaction = [&](std::string view,
-        RenderGraph::PassHandle& consumerPass, const char* consumerName) {
+        RenderGraph::PassHandle& consumerPass, const char* consumerName,
+        RenderGraph::ResourceHandle* commandsOut = nullptr,
+        RenderGraph::ResourceHandle* countsOut = nullptr) {
         RenderGraph::PassHandle compactPass{};
         RenderGraph::ResourceHandle commands =
             indirectBuffer(view + ".indirect-commands");
@@ -428,6 +436,8 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         consumerPass = graph.addPass(consumerName);
         graph.read(consumerPass, commands, Access::IndirectRead);
         graph.read(consumerPass, counts, Access::IndirectRead);
+        if (commandsOut != nullptr) *commandsOut = commands;
+        if (countsOut != nullptr) *countsOut = counts;
         compactPass = compact;
         return compactPass;
     };
@@ -479,11 +489,34 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
             historyDesc);
     }
 
+    // M7.11b: with the visibility path the opaque compaction feeds
+    // "visibility.raster" (depth and the payload). "gbuffer" then resolves the
+    // payload into the same attachments, keeps the raster's depth (direct
+    // packets and the selection masks still draw there) and reads the
+    // commands for the editor's indirect wireframe.
     RenderGraph::PassHandle gbuffer{};
-    const RenderGraph::PassHandle opaqueCompact =
-        addCompaction("gpu-scene.opaque", gbuffer, "gbuffer");
+    RenderGraph::PassHandle visibilityRaster{};
+    RenderGraph::ResourceHandle opaqueCommands{};
+    RenderGraph::ResourceHandle opaqueCounts{};
+    const RenderGraph::PassHandle opaqueCompact = addCompaction("gpu-scene.opaque",
+        features.visibility ? visibilityRaster : gbuffer,
+        features.visibility ? "visibility.raster" : "gbuffer",
+        &opaqueCommands, &opaqueCounts);
     if (depthPyramid)
         graph.read(opaqueCompact, depthHistory, Access::SampledRead);
+    if (features.visibility) {
+        RenderGraph::ResourceHandle payload = graph.createResource(
+            "visibility.payload", imageDesc(RenderGraph::Format::Rgba32Uint, sceneExtent));
+        payload = graph.write(visibilityRaster, payload, Access::ColorAttachment,
+            LoadOp::Clear, StoreOp::Store, ClearValue::colorUint(
+                0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
+        depth = graph.write(visibilityRaster, depth, Access::DepthAttachmentWrite,
+            LoadOp::Clear, StoreOp::Store, farDepth);
+        gbuffer = graph.addPass("gbuffer");
+        graph.read(gbuffer, opaqueCommands, Access::IndirectRead);
+        graph.read(gbuffer, opaqueCounts, Access::IndirectRead);
+        graph.read(gbuffer, payload, Access::SampledRead);
+    }
     normal = graph.write(gbuffer, normal, Access::ColorAttachment, LoadOp::Clear,
         StoreOp::Store, opaqueBlack);
     albedo = graph.write(gbuffer, albedo, Access::ColorAttachment, LoadOp::Clear,
@@ -498,8 +531,10 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // zero (camera motion is reconstructed from depth by its consumers).
     velocity = graph.write(gbuffer, velocity, Access::ColorAttachment, LoadOp::Clear,
         StoreOp::Store, transparentBlack);
-    depth = graph.write(gbuffer, depth, Access::DepthAttachmentWrite, LoadOp::Clear,
-        StoreOp::Store, farDepth);
+    depth = features.visibility
+        ? graph.write(gbuffer, depth, Access::DepthAttachmentWrite, LoadOp::Load)
+        : graph.write(gbuffer, depth, Access::DepthAttachmentWrite, LoadOp::Clear,
+            StoreOp::Store, farDepth);
 
     // Reflection-probe clustering (R3b.7): per-slot imported header/index
     // buffers written by compute and read by every lit consumer through
@@ -547,6 +582,10 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         Access::StorageReadWrite);
     clusterDiagnostics = graph.write(clusterCountPass, clusterDiagnostics,
         Access::StorageReadWrite);
+    // Written by the pass's bounds dispatch before its count dispatch reads
+    // it (an in-pass barrier, as the scan's scratch levels).
+    clusterLightBounds = graph.write(clusterCountPass, clusterLightBounds,
+        Access::StorageWrite);
 
     const RenderGraph::PassHandle clusterScan = graph.addPass(
         "lighting.cluster.scan", RenderGraph::QueueClass::Compute);
@@ -561,6 +600,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     const RenderGraph::PassHandle clusterFill = graph.addPass(
         "lighting.cluster.fill", RenderGraph::QueueClass::Compute);
     graph.read(clusterFill, clusterHeaders, Access::StorageRead);
+    graph.read(clusterFill, clusterLightBounds, Access::StorageRead);
     clusterCursors = graph.write(clusterFill, clusterCursors,
         Access::StorageReadWrite);
     clusterIndices = graph.write(clusterFill, clusterIndices,
@@ -1082,6 +1122,7 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.shadowPoint = pass("shadow.point");
     ids.probeCapture = pass("probe.capture");
     ids.opaqueIndirect = producer("gpu-scene.opaque");
+    ids.visibilityRaster = pass("visibility.raster");
     ids.gbuffer = pass("gbuffer");
     ids.probeCluster = pass("lighting.probe-cluster");
     ids.probeClusterHeaders = resource("lighting.probe-cluster.headers");
@@ -1101,6 +1142,7 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
         .cursors = resource(kClusterCursorResourceName),
         .scanScratch = resource(kClusterScanScratchResourceName),
         .indirect = resource(kClusterIndirectResourceName),
+        .lightBounds = resource(kClusterLightBoundsResourceName),
     };
     ids.clusterReadback = pass("lighting.cluster.readback");
     ids.lighting = pass("lighting");
@@ -1187,6 +1229,7 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.gbufferMaterialFlags = resource("gbuffer.material-flags");
     ids.gbufferVelocity = resource("gbuffer.velocity");
     ids.depth = resource("depth.opaque");
+    ids.visibilityPayload = resource("visibility.payload");
     ids.sceneColor = resource("scene.color");
     ids.refractionColorPyramid = resource("scene.refraction-color-pyramid");
     ids.refractionDepthPyramid = resource("depth.refraction-nearest-pyramid");

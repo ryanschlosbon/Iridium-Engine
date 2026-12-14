@@ -1,39 +1,33 @@
 # Iridium Engine Project Context
 
-## Current direction (2026-10-06, read first)
+## Current direction (2026-12-14, read first)
 
 Claude Code took over from Codex on 2026-10-02.
 
-- **M9 temporal rendering and core post-processing is accepted** (2026-10-06,
-  branch `m9-temporal`, PR #8; completion report in
-  `docs/milestones/M9-temporal-and-post.md`; hand-off
-  `docs/milestones/M9-to-M7.9-handoff.md`).
-- **Product defaults are now** native TAA, GPU auto-exposure (the manual EV is
-  compensation) and subtle bloom (4% scatter, no threshold). Measurement tools pin
-  the M7R route (`--anti-aliasing none --exposure manual --bloom off`) through
-  `Get-M7REngineBaseArgs`, so the frozen set (`out/m7r/captures/m9-g8` hashes) and
-  older baselines stay comparable.
-- **The engine now has:**
-  - per-view, reset-policy graph History;
-  - matrix jitter, kept out of culling, Hi-Z, shadows, probes and LOD;
-  - an RG16F velocity target with previous transforms;
-  - a native TAA tuned against 64-phase references in motion;
-  - a revealage-alpha reactive mask;
-  - histogram auto-exposure;
-  - a dual-filter bloom;
-  - the vendor-neutral SR input contract (`TemporalUpscaleInputs`).
-- **Cost** (five-process native 4K): TAA about 0.25 ms of its 0.40 ms row; post
-  (bloom, exposure, output) about 0.22 ms of its 0.50 ms row. The heaviest timing
-  route is 3.95 ms GPU with everything on.
-- **Next:** M7.9–M7.12 under one lead (`docs/milestones/M7-completion-task-lead-prompt.md`),
-  starting with the owner performance cases (many objects, close to glass, bright
-  point light), then M9c. Then M8, resumed M7.8 Virtual
-  Shadow Maps, M10, **M9b** (DLSS/FSR/XeSS providers and dynamic resolution, before
-  M11) and M11.
-- **Watch:** `VulkanVertexBackend.cpp` is at 2,474 of its 2,500-line cap, so move code
-  into feature owners before adding to it.
-- Evidence tiers, the 6.94 ms budget, the M7R CPU baseline and the M9 admission are in
-  `docs/performance/FRAME_BUDGET.md`.
+- **M7 is accepted** (M7.9–M7.12 completed and accepted 2026-12-14, branch `m7-completion`, PR #12; completion report in
+  `docs/milestones/M7-completion.md`; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
+  **M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption.
+- **The opaque default is the indexed visibility path** (`--opaque-path auto`; packed
+  deferred `gbuffer` is the fallback; ADR-0006 "M7.11 outcome"). Opaque, shadow and
+  probe commands compact on the GPU; transparent work is frustum-culled; edits recook
+  only dependent products; oversized models publish progressively.
+- **Product defaults** stay native TAA, GPU auto-exposure and subtle bloom (M9), plus
+  16x anisotropic filtering of material textures (M7-AF, 2026-12-14; Project Settings >
+  Textures, `--texture-anisotropy`, changeable between frames). Measurement tools pin
+  `--anti-aliasing none --exposure manual --bloom off --texture-anisotropy 1` through
+  `Get-M7REngineBaseArgs`.
+- **Timing protocol:** hidden-window presentation costs about 2.2 ms a frame on the
+  reference machine, so timing uses a visible borderless window on the second monitor
+  (`-WindowMonitor 'Generic PnP'`). Ask the owner before covering a screen.
+- **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
+  case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
+  scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
+- **Next:** M9c camera and post-process stack (Ready), then M8, resumed
+  M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule).
+  ADR-0018 (HDR-referenced colour, Proposed) proposes M9c as its home.
+- **Watch:** `VulkanVertexBackend.cpp` is 1,974 of its 2,500-line cap.
+- Evidence tiers, the 6.94 ms budget, the M7R CPU baseline, the M9 admission and the M7
+  completion outcome are in `docs/performance/FRAME_BUDGET.md`.
 - Third-party content is never committed; it lives in the local asset library
   (below).
 - The history below is a dated record; prefer ROADMAP.md and the active plan for
@@ -73,6 +67,29 @@ every checkout reads it in place.
 - **Tools.** `tools/m7r/M7RFixtures.ps1` provides `Resolve-IridiumAssetPath` and
   `Get-IridiumLocalAssetRoot` over the same configuration. A worktree reuses the
   main checkout's cooked `out/m7r/ddc` and frozen-set baselines.
+
+## Evidence retention and disk use (owner decision, 2026-10-07)
+
+Qualification evidence under `out/` is gitignored working data, never the durable
+record. Accepted conclusions, numbers and hashes belong in `docs/` under git.
+
+- **While a slice is active**, its raw evidence (images, profile JSONL, logs, held
+  references) may live under `out/`.
+- **When a slice is accepted**, prune its evidence with `tools/Prune-Evidence.ps1
+  -Summarize <dirs> -Execute`. The tool keeps every `.md` and `.txt` and every small
+  `.json` (summaries, `runs.json`, `machine-state.json`, `hashes.json`, capture
+  sidecars) and deletes the payloads. It refuses to run on any link and never deletes
+  protected baselines, caches, builds or tools. Run it without `-Execute` first.
+- **Always kept:** the current frozen baseline (`out/m7r/captures/m9-g8` until a
+  successor is frozen), `out/build`, cook caches (`out/editor/model-ddc`,
+  `out/m7r/ddc`, `out/m9/ddc`, `out/ddc`), the pipeline cache and `out/tools`.
+- **64-sample temporal references** (`out/m9/motion/ref64`, about 6.4 GB each at 4K)
+  are deleted right after the evaluation that needed them.
+- **A/B baselines:** use at most one Release-only baseline worktree, created for the
+  comparison and removed afterwards (`git worktree remove`, after a link scan).
+  Never keep long-lived baseline worktrees; any commit can be rebuilt.
+- **On 2026-10-07** the first prune removed 152.7 GB of pre-M7-completion raw
+  evidence and four old baseline worktrees (11 GB), with owner approval.
 
 ## Why this document exists
 

@@ -53,6 +53,7 @@ AliasPlan planTransientAliasing(const CompiledGraph& graph,
             "Transient aliasing minimum alignment must be a power of two");
     }
 
+
     AliasPlan plan;
     plan.placements.assign(resourceCount, AliasPlacement{});
 
@@ -129,6 +130,7 @@ AliasPlan planTransientAliasing(const CompiledGraph& graph,
             if ((plan.heaps[heap].typeMask & requirement.typeMask) == 0) continue;
             const uint64_t offset = lowestOffset(logical, heap);
             const uint64_t end = offset + requirement.size;
+            if (options.maximumHeapBytes != 0 && end > options.maximumHeapBytes) continue;
             const uint64_t growth = end > plan.heaps[heap].size
                 ? end - plan.heaps[heap].size : 0;
             if (selectedHeap == InvalidIndex || growth < selectedGrowth) {

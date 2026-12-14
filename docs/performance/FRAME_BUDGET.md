@@ -107,7 +107,11 @@ control for this gate: adding one geometry-only LOD policy setting caused all 76
 embedded texture views to miss and spent 457.241 of 462.547 cook seconds in texture
 work. Treat parent-setting-coupled semantic texture keys as a measured M7.9 defect;
 do not attribute that time to the 2.752-second LOD stage or accept it as the final
-cache topology.
+cache topology. *M7.9.0 (2026-12-03):* this miss does not reproduce on current source
+(a geometry setting hits all 76 textures; the DDC of the 2026-09-01 run had been pruned).
+The measured defects were geometry and LOD rebuilt on material and texture edits, all
+LODs on a one-primitive edit, and a parent embedding unchanged textures. M7.9.4 met
+every edit case above (`docs/milestones/M7-completion.md`, M7.9.4 close-out).
 
 The 2026-09-02 M7.5 admission checkpoint is the runtime negative control. On the
 frozen three-asset native-4K near/mid/far fixture, 2-pixel LOD selection reduces
@@ -264,6 +268,63 @@ older baselines stay comparable.
   deterministic compaction). Under 0.005 ms (about 0.1%) remains unattributed.
 - No placement-attributed regression above 1% remains, so no placement policy is
   applied (director decision rule).
+
+### M7 completion outcome (2026-12-14, `dd5718f`)
+
+The opaque default is the indexed visibility path (`--opaque-path auto`, M7.11f;
+`gbuffer` is the fallback). Budget-row effects and the M7.12 gate:
+
+- **Visibility, depth and surface data (1.20 ms):** visibility raster + resolve replaces
+  the G-buffer raster: 0.057 + 0.077 against 0.096 ms on three Alfas, 0.258 + 0.103
+  against 0.363 ms on 16 Carreras, 2.340 + 0.123 against 3.040 ms on 256 Alfas, and
+  0.251 + 0.507 against 0.791 ms on the Sponza nave (25 textured materials full-screen).
+  On a scene dominated by a large, cheaply shaded surface the resolve costs more than it
+  saves: the three-car gate is +3.8% to +7.9% GPU against the direct CPU route.
+- **Shadows (1.00 ms) and direct lighting (0.90 ms):** a shadowed point light on PC3 costs
+  +1.49 ms GPU; unshadowed it costs +0.16 ms, so about 1.33 ms is filtered point-shadow
+  sampling (sorted glass +0.63, deferred +0.37, forward-opaque +0.23). Carried.
+- **Transparency and refraction (0.70 ms):** the glass-fill owner case (95% of the screen)
+  is 3.57 ms GPU in total; its sorted pass dominates. Hero glass is reported separately
+  per the table note.
+- **Memory:** the visibility payload adds 255 MB of committed graph memory at 4K on the
+  car routes (133 MB per frame context; +127.5 MB on Sponza); persistent memory is
+  unchanged.
+- **CPU:** every M7.12 route is GPU-bound; serial non-wait CPU is 0.25–1.29 ms on the
+  owner cases (4.1 ms on the 256-instance stress). M7.12c removed 0.19 ms of GPU-driven
+  readback from the moving gate case.
+
+Owner cases, product route, GPU frame: glass 4.25–6.22 → 2.12–3.57 ms, a 10 m point
+light 5.39 → 3.25–3.35 ms, no local light 2.95 → 1.76 ms (phase-1 A `1758e0d` →
+M7.12; cross-session). Evidence: `out/m9/timing/m7c-712-gate`,
+`out/m7r/timing/m7c-712-owner`, `out/m7r/timing/m7c-712-fix-pair`; detail in the M7
+completion report.
+
+**Timing protocol change (M7.11e):** hidden-window MAILBOX presentation costs about
+2.2 ms a frame on the reference machine, so timing runs use a visible borderless window
+on the second monitor (`--window-monitor`, `-WindowMonitor`), with the display state
+held constant through a run.
+
+### M7-AF material-texture anisotropic filtering admission (2026-12-14)
+
+Material texture samplers follow a texture-quality anisotropy setting (product default
+16x; the measurement route pins 1). Five fresh native-4K Release processes per side
+(A = off, B = 16x, same build), visible window on the second monitor, 500 + 10,000
+frames (`out/m9/timing/m7c-af-admission`):
+
+| Route | GPU frame A → B (ms) | B − A |
+|---|---|---|
+| T-F1-all (three Alfas) | 0.801 → 0.805 | +0.004 (+0.5%) |
+| T-PC1-911-n16-all | 1.343 → 1.348 | +0.006 (+0.4%) |
+| T-AF-930-ground-mid (grazing ground decal) | 1.161 → 1.186 | +0.025 (+2.2%) |
+| T-VB-sponza-nave | 2.079 → 2.059 | noise (A spread 2.00–2.11) |
+| T-F5-hetero, T-F7-stack | 0.950 → 0.950, 1.625 → 1.624 | none |
+
+The cost sits in the passes that sample material textures at grazing angles: forward
+opaque +0.023 ms and sorted transparency +0.011 ms on the 930 route, visibility resolve
++0.005 (F1) and +0.012 ms (Sponza). CPU, memory (sampler objects only) and counters are
+unchanged. At most 0.025 ms of the 6.94 ms budget, for the largest texture-fidelity gain
+measured at grazing angles (lettering error against a 4x4-supersampled reference 2.2–2.7x
+lower per pixel).
 
 ## Evidence tiers (owner decision, 2026-10-02)
 

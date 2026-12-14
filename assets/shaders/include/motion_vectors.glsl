@@ -23,16 +23,22 @@ void iridiumEmitMotion(vec4 worldPosition, vec4 previousWorldPosition) {
 }
 #endif
 
+// The velocity of a surface point from its current (unjittered) and previous
+// clip positions; the visibility resolve (M7.11b) reconstructs both.
+vec2 iridiumMotionVectorFromClips(vec4 currentClip, vec4 previousClip) {
+    if (currentClip.w <= 0.0 || previousClip.w <= 0.0)
+        return vec2(IridiumMotionNoHistory);
+    vec2 current = currentClip.xy / currentClip.w;
+    vec2 previous = previousClip.xy / previousClip.w;
+    return (current - previous) * 0.5;
+}
+
 #if defined(IRIDIUM_MOTION_FRAGMENT)
 layout(location = 6) in vec4 fragMotionCurrentClip;
 layout(location = 7) in vec4 fragMotionPreviousClip;
 
 vec2 iridiumMotionVector() {
-    if (fragMotionCurrentClip.w <= 0.0 || fragMotionPreviousClip.w <= 0.0)
-        return vec2(IridiumMotionNoHistory);
-    vec2 current = fragMotionCurrentClip.xy / fragMotionCurrentClip.w;
-    vec2 previous = fragMotionPreviousClip.xy / fragMotionPreviousClip.w;
-    return (current - previous) * 0.5;
+    return iridiumMotionVectorFromClips(fragMotionCurrentClip, fragMotionPreviousClip);
 }
 #endif
 

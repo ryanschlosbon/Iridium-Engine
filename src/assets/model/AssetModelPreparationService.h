@@ -2,6 +2,7 @@
 
 #include "assets/AssetCatalog.h"
 #include "assets/AssetDiscovery.h"
+#include "assets/AssetActivityTracker.h"
 #include "assets/AssetImport.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/ModelProduct.h"
@@ -9,6 +10,7 @@
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -22,6 +24,14 @@ namespace Iridium {
         class FunctionStrand;
         class TaskSystem;
     }
+
+    struct PreparedAssetCook;
+
+    // The editor's model cook identity. Previews and thumbnails share it, so
+    // they reuse one DDC entry. M7.9.1c: schema 8 parents whose texture views
+    // are separate DDC children.
+    inline constexpr std::string_view kEditorModelCookFeatureVersion =
+        "m3.6-browser-model-v4+child-artifacts-v1";
 
     struct PreparedCatalogModel {
         AssetGuid assetGuid;
@@ -66,20 +76,36 @@ namespace Iridium {
         [[nodiscard]] bool request(const AssetCatalogRecord& record);
         [[nodiscard]] std::vector<PreparedCatalogModel> takeResults();
         [[nodiscard]] bool pending(AssetGuid assetGuid) const;
+        // M7.9.2: moves a queued request to the front so it is prepared
+        // next (the editor's viewed asset). Work already running is not
+        // interrupted. Returns whether the request was queued.
+        bool prioritize(AssetGuid assetGuid);
+        // Optional editor status reporting; set before the first request.
+        void setActivityTracker(AssetActivityTracker* tracker) noexcept {
+            activity_ = tracker;
+        }
         void shutdown() noexcept;
 
     private:
         struct CookState;
+        // The record's validated metadata (paths inside its root, same GUID).
+        [[nodiscard]] AssetMetadataReadResult readRecordMetadata(
+            const AssetCatalogRecord& record) const;
+        // A source-parsed preparation, for rebuilding a receipt-prepared cook.
+        [[nodiscard]] std::shared_ptr<const PreparedAssetCook> prepareFromSource(
+            const AssetCatalogRecord& record, std::stop_token stopToken) const;
         [[nodiscard]] std::shared_ptr<CookState> prepareCook(
             const AssetCatalogRecord& record,
             std::stop_token stopToken,
-            PreparedCatalogModel& result);
+            PreparedCatalogModel& result,
+            AssetActivityScope& activity);
         void finishCook(const CookState& state,
             const DdcRequestResult& cooked,
             PreparedCatalogModel& result);
         void publish(const AssetCatalogRecord& record,
             PreparedCatalogModel result,
-            std::stop_token stopToken);
+            std::stop_token stopToken,
+            AssetActivityScope& activity);
         // Prepares the oldest queued request (a strand item); its cook
         // completes it through a continuation.
         void runNext();
@@ -93,6 +119,8 @@ namespace Iridium {
         std::deque<AssetCatalogRecord> requests_;
         std::vector<PreparedCatalogModel> results_;
         std::set<AssetGuid> pending_;
+        std::map<AssetGuid, uint64_t> queuedActivities_;
+        AssetActivityTracker* activity_ = nullptr;
         bool shutdown_ = false;
         uint32_t cooksInFlight_ = 0;
         std::condition_variable cooksIdle_;

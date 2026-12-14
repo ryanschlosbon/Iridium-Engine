@@ -91,6 +91,13 @@ namespace Iridium::AppCli {
                 c.frameLimit = parseUnsigned(value, "--frame-limit");
                 c.frameLimitSpecified = true;
             });
+        addValueOption(registry, owner, "--window-monitor", "INDEX|NAME",
+            "Place the window on a monitor: index (0 = primary) or part of its name",
+            "--window-monitor requires a monitor index or name",
+            [&c](std::string_view value) {
+                if (value.empty()) throw std::invalid_argument("--window-monitor requires a monitor index or name");
+                c.windowMonitor = std::string(value);
+            });
         addValueOption(registry, owner, "--window-size", "WIDTHxHEIGHT",
             "Set the render-window dimensions",
             "--window-size requires WIDTHxHEIGHT",

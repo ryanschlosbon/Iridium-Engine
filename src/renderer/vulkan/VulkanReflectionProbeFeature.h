@@ -138,8 +138,10 @@ namespace Iridium {
             std::span<const ReflectionProbeCaptureScheduleEntry> captures,
             const LightingFramePacket& lights, VkDescriptorSet sceneSet);
         void skipCaptureIfUnhandled();
+        // M7.10.7: inverseView is the view record's (no per-frame inversion).
         void uploadFrame(uint32_t frameIndex, const glm::mat4& view,
-            const glm::mat4& projection, float nearPlane, float farPlane,
+            const glm::mat4& inverseView, const glm::mat4& projection,
+            float nearPlane, float farPlane,
             const ReflectionProbeGpuFramePacket& probes, VkExtent2D sceneExtent);
 
         // Lighting-set and probe-clustering bindings.
@@ -186,7 +188,8 @@ namespace Iridium {
         void uploadRecords(uint32_t frameIndex,
             const ReflectionProbeGpuFramePacket& probes);
         void updateParameters(uint32_t frameIndex, const glm::mat4& view,
-            const glm::mat4& projection, float nearPlane, float farPlane,
+            const glm::mat4& inverseView, const glm::mat4& projection,
+            float nearPlane, float farPlane,
             uint32_t activeProbeCount, VkExtent2D sceneExtent);
         // Plans the probe culler and records its host -> compute barrier.
         [[nodiscard]] bool prepareIndirect(VkCommandBuffer commandBuffer,

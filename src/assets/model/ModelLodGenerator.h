@@ -2,9 +2,13 @@
 
 #include "assets/model/ModelProduct.h"
 
+#include <functional>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <stop_token>
 #include <vector>
 
@@ -156,10 +160,39 @@ namespace Iridium {
     // Appends parent-contained children to a canonical CPU product. Existing
     // authored chains and non-opaque primitives are left intact. Publication is
     // still owned by the caller's newest-complete-revision transaction.
+    // M7.9.1b: what generateModelLods produced for one primitive, levels and
+    // statistics, so a memo can replay it exactly.
+    struct ModelLodLevelSet {
+        std::vector<GeneratedModelLod> levels;
+        ModelLodGenerationStatistics statistics;
+    };
+
+    // Optional memo for generateModelLods (e.g. the cooker's derived-data
+    // cache). The key must cover every input of generateModelLods: the LOD0
+    // vertices and local indices, the settings and the generator version. A hit
+    // must return exactly what generation would; a miss or a failed store only
+    // costs time. Called serially in primitive order.
+    class ModelLodLevelCache {
+    public:
+        virtual ~ModelLodLevelCache() = default;
+        [[nodiscard]] virtual std::string key(const CookedModelPrimitive& base,
+            std::span<const CookedModelVertex> vertices,
+            std::span<const uint32_t> localTriangleIndices,
+            const ModelLodGenerationSettings& settings) = 0;
+        [[nodiscard]] virtual std::optional<ModelLodLevelSet> find(std::string_view key,
+            const CookedModelPrimitive& base) = 0;
+        virtual void store(std::string_view key, const CookedModelPrimitive& base,
+            const ModelLodLevelSet& levels) = 0;
+    };
+
     [[nodiscard]] size_t appendGeneratedModelLods(
         CookedModelProductData& product,
         const ModelLodGenerationSettings& settings = {},
         std::stop_token stopToken = {},
-        ModelLodGenerationStatistics* statistics = nullptr);
+        ModelLodGenerationStatistics* statistics = nullptr,
+        ModelLodLevelCache* cache = nullptr,
+        // Called from worker threads as each eligible primitive finishes
+        // (completed, total); must be thread-safe.
+        const std::function<void(size_t, size_t)>& progress = {});
 
 } // namespace Iridium

@@ -244,6 +244,12 @@ namespace Iridium {
         }
         if (const auto bloom = root.find("bloom"); bloom != root.end() && bloom->is_object())
             readBloom(*bloom, config.bloom);
+        if (const auto textures = root.find("texture_filtering");
+            textures != root.end() && textures->is_object()) {
+            uint32_t anisotropy = config.textureAnisotropy;
+            read(*textures, "anisotropy", anisotropy);
+            if (validTextureAnisotropy(anisotropy)) config.textureAnisotropy = anisotropy;
+        }
         if (const auto shadows = root.find("shadows"); shadows != root.end() && shadows->is_object())
             readShadows(*shadows, config.shadowSettings);
         if (const auto probes = root.find("reflection_probes"); probes != root.end() && probes->is_object())
@@ -267,6 +273,7 @@ namespace Iridium {
                 return exposure;
             }() },
             { "bloom", bloomJson(config.bloom) },
+            { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
             { "shadows", shadowJson(config.shadowSettings) },
             { "reflection_probes", probeJson(config.reflectionProbeSettings) },
         };

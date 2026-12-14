@@ -179,10 +179,12 @@ namespace Iridium {
                         record->gpuSceneIndirectPipeline, nullptr);
                     record->gpuSceneIndirectPipeline = VK_NULL_HANDLE;
                 }
+                destroyVisibilityPipelines(*record);
             }
             pipelineRecords_.free(handle);
         }
         pipelineMap_.clear();
+        visibilityTarget_ = {};
         gBufferTarget_ = {};
         forwardTarget_ = {};
         transparentTarget_ = {};
@@ -208,9 +210,20 @@ namespace Iridium {
             try {
                 record.gpuSceneIndirectPipeline = createPipeline(desc, target,
                     "assets/shaders/gpu_scene_material_vert.spv");
+                if (visibilityTarget_.pipelineLayout != VK_NULL_HANDLE) {
+                    record.visibilityPipeline = createPipeline(desc, visibilityTarget_,
+                        "assets/shaders/gpu_scene_visibility_vert.spv",
+                        "assets/shaders/visibility_frag.spv");
+                    record.visibilityMaskedPipeline = createPipeline(desc,
+                        visibilityTarget_, "assets/shaders/gpu_scene_visibility_vert.spv",
+                        "assets/shaders/visibility_masked_frag.spv");
+                }
             }
             catch (...) {
                 vkDestroyPipeline(device_, record.pipeline, nullptr);
+                if (record.gpuSceneIndirectPipeline != VK_NULL_HANDLE)
+                    vkDestroyPipeline(device_, record.gpuSceneIndirectPipeline, nullptr);
+                destroyVisibilityPipelines(record);
                 throw;
             }
         }
@@ -225,6 +238,7 @@ namespace Iridium {
             if (record.gpuSceneIndirectPipeline != VK_NULL_HANDLE)
                 vkDestroyPipeline(device_,
                     record.gpuSceneIndirectPipeline, nullptr);
+            destroyVisibilityPipelines(record);
             pipelineRecords_.free(handle);
             throw;
         }
@@ -235,8 +249,28 @@ namespace Iridium {
         return pipelineRecords_.get(handle);
     }
 
+    void VulkanPipelineLibrary::enableVisibility(const VulkanPipelineTarget& target) {
+        if (device_ == VK_NULL_HANDLE || !pipelineMap_.empty())
+            throw std::logic_error(
+                "Visibility pipelines are enabled before any pipeline is created");
+        if (target.pipelineLayout == VK_NULL_HANDLE || target.colorAttachmentCount != 1u ||
+            target.depthFormat == VK_FORMAT_UNDEFINED)
+            throw std::invalid_argument("Visibility target requires one payload attachment");
+        visibilityTarget_ = target;
+    }
+
+    void VulkanPipelineLibrary::destroyVisibilityPipelines(
+        VulkanPipelineRecord& record) noexcept {
+        for (VkPipeline* pipeline : { &record.visibilityPipeline,
+                &record.visibilityMaskedPipeline }) {
+            if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device_, *pipeline, nullptr);
+            *pipeline = VK_NULL_HANDLE;
+        }
+    }
+
     VkPipeline VulkanPipelineLibrary::createPipeline(const PipelineStateDesc& desc,
-        const VulkanPipelineTarget& target, const char* vertexShaderPath) {
+        const VulkanPipelineTarget& target, const char* vertexShaderPath,
+        const char* fragmentShaderOverride) {
         const char* fragmentShaderPath = nullptr;
         const bool velocity = desc.renderPass == RenderPassClass::GBuffer ||
             writesVelocity(desc);
@@ -266,6 +300,7 @@ namespace Iridium {
                 "assets/shaders/complex_material_indexed_frag.spv";
             break;
         }
+        if (fragmentShaderOverride != nullptr) fragmentShaderPath = fragmentShaderOverride;
 
         const std::vector<char> vertexShaderCode = readFile(
             std::string(PROJECT_ROOT_DIR) + vertexShaderPath);

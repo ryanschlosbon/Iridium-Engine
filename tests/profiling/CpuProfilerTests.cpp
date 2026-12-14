@@ -159,7 +159,7 @@ namespace {
     }
 
     bool testOverflowAndActiveScopeDrop() {
-        static_assert(CpuProfiler::MaxCountersPerFrame >= 320,
+        static_assert(CpuProfiler::MaxCountersPerFrame >= 512,
             "production profiling requires M6 counter headroom");
         CpuProfiler profiler(true);
         CHECK(profiler.beginFrame());

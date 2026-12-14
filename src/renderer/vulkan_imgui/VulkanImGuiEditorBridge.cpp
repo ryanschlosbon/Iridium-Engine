@@ -256,7 +256,7 @@ namespace Iridium {
             if (payload == nullptr || payload->retired) return nullptr;
             if (payload->editorDescriptor == VK_NULL_HANDLE) {
                 payload->editorDescriptor = ImGui_ImplVulkan_AddTexture(payload->sampler,
-                    payload->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                    payload->sampledView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
             return reinterpret_cast<void*>(payload->editorDescriptor);
         }

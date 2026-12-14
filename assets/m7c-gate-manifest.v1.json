@@ -1,0 +1,566 @@
+{
+  "schema_version": 1,
+  "generator": "Iridium Engine M7.12 gate fixture generator v1",
+  "fixtures": [
+    {
+      "id": "m7c_gate_static_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/alfa_romeo/alfa_romeo.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.18, 0.21, 0.24]
+      },
+      "camera": {
+        "id": "m7c_gate_static_camera_v1",
+        "position": [1.5, 2.6, 13.5],
+        "target": [-0.2, 0.6, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.05,
+        "far": 250.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "alfa_romeo",
+            "transform": {
+              "translation": [0.0, 0.02, 0.0]
+            }
+          },
+          {
+            "id": "porsche_930",
+            "source_asset": "porsche911930t/porsche911930t.gltf",
+            "transform": {
+              "translation": [-4.0, -0.095, 0.0]
+            }
+          },
+          {
+            "id": "porsche_911",
+            "source_asset": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+            "transform": {
+              "translation": [3.6, 0.633, 0.0]
+            }
+          },
+          {
+            "id": "ground",
+            "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+            "node": 0,
+            "transform": {
+              "translation": [0.0, 0.0, 0.0],
+              "rotation_degrees": [-90.0, 0.0, 0.0],
+              "scale": [4.0, 4.0, 0.01]
+            }
+          }
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [0.0, 0.0, 0.0],
+          "rotation_degrees": [50.0, 210.0, 0.0],
+          "color_linear_rec709": [1.0, 0.96, 0.9],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m7c_gate_static",
+      "warmup_frames": 500,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf",
+          "sha256": "96f80eb8b302219aaec343920431877386cebb0ea5bf1a4a6df6e97b38456816"
+        },
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta",
+          "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf",
+          "sha256": "638964e7beb4c504e69aca647080a1e7c28aa8c9d14a46fb468652a57943775f"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf.iridium.meta",
+          "sha256": "98939f1f05767ed7e3dbb650a28d619396ca4cc163dff406dec692585426afdc"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+          "sha256": "65480c5fc8111d0abe7b04cb6d8f09c6172cc7c8504e6c924f8e1034b8ebb3de"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf.iridium.meta",
+          "sha256": "3b09ae1c183c9d7ebedea1be084c08a522bf5ce3fe6cf0c8334c2cf19e7a0736"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf.iridium.meta",
+          "sha256": "89b750362a885b49f42434c64dbb756a9f46b8d3280dccac6290842a8a8dadfd"
+        }
+      ],
+      "expected_behavior": [
+        "M7 acceptance gate: the 1975 911 930 Turbo (-x), the Alfa Romeo (centre), the 911 Carrera 4S (+x) side by side on a 32 x 24 m ground plane, one shadowed (High) directional light and a constant environment.",
+        "Static: the camera in front of the three cars, every car inside the main-camera frustum."
+      ]
+    },
+    {
+      "id": "m7c_gate_moving_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/alfa_romeo/alfa_romeo.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.18, 0.21, 0.24]
+      },
+      "camera": {
+        "id": "m7c_gate_moving_camera_v1",
+        "position": [1.5, 2.6, 13.5],
+        "target": [-0.2, 0.6, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.05,
+        "far": 250.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "alfa_romeo",
+            "transform": {
+              "translation": [0.0, 0.02, 0.0]
+            },
+            "motion": {
+              "kind": "rotation",
+              "axis": [0.0, 1.0, 0.0],
+              "degrees_per_frame": 0.75
+            }
+          },
+          {
+            "id": "porsche_930",
+            "source_asset": "porsche911930t/porsche911930t.gltf",
+            "transform": {
+              "translation": [-4.0, -0.095, 0.0]
+            }
+          },
+          {
+            "id": "porsche_911",
+            "source_asset": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+            "transform": {
+              "translation": [3.6, 0.633, 0.0]
+            }
+          },
+          {
+            "id": "ground",
+            "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+            "node": 0,
+            "transform": {
+              "translation": [0.0, 0.0, 0.0],
+              "rotation_degrees": [-90.0, 0.0, 0.0],
+              "scale": [4.0, 4.0, 0.01]
+            }
+          }
+        ],
+        "camera_motion": {
+          "oscillation": {
+            "amplitude": [4.0, 0.6, 0.0],
+            "period_frames": 240
+          }
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [0.0, 0.0, 0.0],
+          "rotation_degrees": [50.0, 210.0, 0.0],
+          "color_linear_rec709": [1.0, 0.96, 0.9],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m7c_gate_moving",
+      "warmup_frames": 500,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf",
+          "sha256": "96f80eb8b302219aaec343920431877386cebb0ea5bf1a4a6df6e97b38456816"
+        },
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta",
+          "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf",
+          "sha256": "638964e7beb4c504e69aca647080a1e7c28aa8c9d14a46fb468652a57943775f"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf.iridium.meta",
+          "sha256": "98939f1f05767ed7e3dbb650a28d619396ca4cc163dff406dec692585426afdc"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+          "sha256": "65480c5fc8111d0abe7b04cb6d8f09c6172cc7c8504e6c924f8e1034b8ebb3de"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf.iridium.meta",
+          "sha256": "3b09ae1c183c9d7ebedea1be084c08a522bf5ce3fe6cf0c8334c2cf19e7a0736"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf.iridium.meta",
+          "sha256": "89b750362a885b49f42434c64dbb756a9f46b8d3280dccac6290842a8a8dadfd"
+        }
+      ],
+      "expected_behavior": [
+        "M7 acceptance gate: the 1975 911 930 Turbo (-x), the Alfa Romeo (centre), the 911 Carrera 4S (+x) side by side on a 32 x 24 m ground plane, one shadowed (High) directional light and a constant environment.",
+        "Moving: the static view with the camera oscillating sideways and vertically (4 m, 0.6 m, 240-frame period) and the Alfa turning on the spot (0.75 degrees a frame)."
+      ]
+    },
+    {
+      "id": "m7c_gate_offscreen_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/alfa_romeo/alfa_romeo.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.18, 0.21, 0.24]
+      },
+      "camera": {
+        "id": "m7c_gate_offscreen_camera_v1",
+        "position": [1.5, 2.6, 13.5],
+        "target": [13.0, 0.6, 3.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.05,
+        "far": 250.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "alfa_romeo",
+            "transform": {
+              "translation": [0.0, 0.02, 0.0]
+            }
+          },
+          {
+            "id": "porsche_930",
+            "source_asset": "porsche911930t/porsche911930t.gltf",
+            "transform": {
+              "translation": [-4.0, -0.095, 0.0]
+            }
+          },
+          {
+            "id": "porsche_911",
+            "source_asset": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+            "transform": {
+              "translation": [3.6, 0.633, 0.0]
+            }
+          },
+          {
+            "id": "ground",
+            "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+            "node": 0,
+            "transform": {
+              "translation": [0.0, 0.0, 0.0],
+              "rotation_degrees": [-90.0, 0.0, 0.0],
+              "scale": [4.0, 4.0, 0.01]
+            }
+          }
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [0.0, 0.0, 0.0],
+          "rotation_degrees": [50.0, 210.0, 0.0],
+          "color_linear_rec709": [1.0, 0.96, 0.9],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m7c_gate_offscreen",
+      "warmup_frames": 500,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf",
+          "sha256": "96f80eb8b302219aaec343920431877386cebb0ea5bf1a4a6df6e97b38456816"
+        },
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta",
+          "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf",
+          "sha256": "638964e7beb4c504e69aca647080a1e7c28aa8c9d14a46fb468652a57943775f"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf.iridium.meta",
+          "sha256": "98939f1f05767ed7e3dbb650a28d619396ca4cc163dff406dec692585426afdc"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+          "sha256": "65480c5fc8111d0abe7b04cb6d8f09c6172cc7c8504e6c924f8e1034b8ebb3de"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf.iridium.meta",
+          "sha256": "3b09ae1c183c9d7ebedea1be084c08a522bf5ce3fe6cf0c8334c2cf19e7a0736"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf.iridium.meta",
+          "sha256": "89b750362a885b49f42434c64dbb756a9f46b8d3280dccac6290842a8a8dadfd"
+        }
+      ],
+      "expected_behavior": [
+        "M7 acceptance gate: the 1975 911 930 Turbo (-x), the Alfa Romeo (centre), the 911 Carrera 4S (+x) side by side on a 32 x 24 m ground plane, one shadowed (High) directional light and a constant environment.",
+        "Off-screen: the camera at the static position turned right; the 911 Carrera 4S stays in view, the Alfa and the 930 are outside the main-camera frustum (they still enter the sun shadow map)."
+      ]
+    },
+    {
+      "id": "m7c_gate_occluded_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/alfa_romeo/alfa_romeo.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.18, 0.21, 0.24]
+      },
+      "camera": {
+        "id": "m7c_gate_occluded_camera_v1",
+        "position": [0.0, 1.7, 14.0],
+        "target": [0.0, 1.2, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 45.0,
+        "near": 0.05,
+        "far": 250.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "alfa_romeo",
+            "transform": {
+              "translation": [0.0, 0.02, 0.0]
+            }
+          },
+          {
+            "id": "porsche_930",
+            "source_asset": "porsche911930t/porsche911930t.gltf",
+            "transform": {
+              "translation": [-4.0, -0.095, 0.0]
+            }
+          },
+          {
+            "id": "porsche_911",
+            "source_asset": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+            "transform": {
+              "translation": [3.6, 0.633, 0.0]
+            }
+          },
+          {
+            "id": "ground",
+            "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+            "node": 0,
+            "transform": {
+              "translation": [0.0, 0.0, 0.0],
+              "rotation_degrees": [-90.0, 0.0, 0.0],
+              "scale": [4.0, 4.0, 0.01]
+            }
+          },
+          {
+            "id": "wall",
+            "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+            "node": 0,
+            "transform": {
+              "translation": [0.0, 3.0, 7.0],
+              "scale": [1.4, 1.0, 0.01]
+            }
+          }
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [0.0, 0.0, 0.0],
+          "rotation_degrees": [50.0, 210.0, 0.0],
+          "color_linear_rec709": [1.0, 0.96, 0.9],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m7c_gate_occluded",
+      "warmup_frames": 500,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf",
+          "sha256": "96f80eb8b302219aaec343920431877386cebb0ea5bf1a4a6df6e97b38456816"
+        },
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta",
+          "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf",
+          "sha256": "638964e7beb4c504e69aca647080a1e7c28aa8c9d14a46fb468652a57943775f"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf.iridium.meta",
+          "sha256": "98939f1f05767ed7e3dbb650a28d619396ca4cc163dff406dec692585426afdc"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+          "sha256": "65480c5fc8111d0abe7b04cb6d8f09c6172cc7c8504e6c924f8e1034b8ebb3de"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf.iridium.meta",
+          "sha256": "3b09ae1c183c9d7ebedea1be084c08a522bf5ce3fe6cf0c8334c2cf19e7a0736"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf.iridium.meta",
+          "sha256": "89b750362a885b49f42434c64dbb756a9f46b8d3280dccac6290842a8a8dadfd"
+        }
+      ],
+      "expected_behavior": [
+        "M7 acceptance gate: the 1975 911 930 Turbo (-x), the Alfa Romeo (centre), the 911 Carrera 4S (+x) side by side on a 32 x 24 m ground plane, one shadowed (High) directional light and a constant environment.",
+        "Occluded: an 11.2 x 6 m wall between the camera and the cars hides all three; the cars are inside the main-camera frustum, so only occlusion can remove them; they still enter the sun shadow map."
+      ]
+    },
+    {
+      "id": "m7c_gate_lod_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/alfa_romeo/alfa_romeo.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [0.18, 0.21, 0.24]
+      },
+      "camera": {
+        "id": "m7c_gate_lod_camera_v1",
+        "position": [0.0, 9.0, 75.0],
+        "target": [-0.2, 0.6, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "vertical_fov_degrees": 30.0,
+        "near": 0.05,
+        "far": 250.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "alfa_romeo",
+            "transform": {
+              "translation": [0.0, 0.02, 0.0]
+            }
+          },
+          {
+            "id": "porsche_930",
+            "source_asset": "porsche911930t/porsche911930t.gltf",
+            "transform": {
+              "translation": [-4.0, -0.095, 0.0]
+            }
+          },
+          {
+            "id": "porsche_911",
+            "source_asset": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+            "transform": {
+              "translation": [3.6, 0.633, 0.0]
+            }
+          },
+          {
+            "id": "ground",
+            "source_asset": "benchmarks/m5/directional-shadow-contact.gltf",
+            "node": 0,
+            "transform": {
+              "translation": [0.0, 0.0, 0.0],
+              "rotation_degrees": [-90.0, 0.0, 0.0],
+              "scale": [4.0, 4.0, 0.01]
+            }
+          }
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [0.0, 0.0, 0.0],
+          "rotation_degrees": [50.0, 210.0, 0.0],
+          "color_linear_rec709": [1.0, 0.96, 0.9],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m7c_gate_lod",
+      "warmup_frames": 500,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf",
+          "sha256": "96f80eb8b302219aaec343920431877386cebb0ea5bf1a4a6df6e97b38456816"
+        },
+        {
+          "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta",
+          "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf",
+          "sha256": "638964e7beb4c504e69aca647080a1e7c28aa8c9d14a46fb468652a57943775f"
+        },
+        {
+          "path": "porsche911930t/porsche911930t.gltf.iridium.meta",
+          "sha256": "98939f1f05767ed7e3dbb650a28d619396ca4cc163dff406dec692585426afdc"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf",
+          "sha256": "65480c5fc8111d0abe7b04cb6d8f09c6172cc7c8504e6c924f8e1034b8ebb3de"
+        },
+        {
+          "path": "models/porsche_911_carrera4s/porsche_911_carrera4s.gltf.iridium.meta",
+          "sha256": "3b09ae1c183c9d7ebedea1be084c08a522bf5ce3fe6cf0c8334c2cf19e7a0736"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf",
+          "sha256": "d1c8cb68508d8e2b43ab1bc6639d0fadffce7683429c8d2129d6c764faa9bc3e"
+        },
+        {
+          "path": "benchmarks/m5/directional-shadow-contact.gltf.iridium.meta",
+          "sha256": "89b750362a885b49f42434c64dbb756a9f46b8d3280dccac6290842a8a8dadfd"
+        }
+      ],
+      "expected_behavior": [
+        "M7 acceptance gate: the 1975 911 930 Turbo (-x), the Alfa Romeo (centre), the 911 Carrera 4S (+x) side by side on a 32 x 24 m ground plane, one shadowed (High) directional light and a constant environment.",
+        "LOD: the static scene seen from 75 m (30-degree field of view), so the cars cover a few hundred pixels each; run with LOD-cooked models and --experimental-gpu-lod-error-pixels."
+      ]
+    }
+  ]
+}

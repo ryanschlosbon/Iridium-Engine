@@ -38,6 +38,7 @@ namespace Iridium {
     class AssetCatalog;
     class AssetCatalogService;
     class AssetEnvironmentPreparationService;
+    class AssetActivityTracker;
     class AssetManager;
     class AssetModelPreparationService;
     class AssetRuntimeService;
@@ -61,6 +62,7 @@ namespace Iridium {
         AssetModelPreparationService* modelPreparation = nullptr;
         AssetEnvironmentPreparationService* environmentPreparation = nullptr;
         AssetThumbnailService* thumbnails = nullptr;
+        AssetActivityTracker* activity = nullptr;
         AssetRuntimeService* runtime = nullptr;
         const std::shared_ptr<ModelAsset>* mainModel = nullptr;
         const std::map<AssetGuid, LoadedEnvironmentAsset>* loadedEnvironments =
@@ -126,8 +128,11 @@ namespace Iridium {
         void setAntiAliasingStatus(AntiAliasingMode active, std::string diagnostic);
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
+        void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
+            std::string diagnostic);
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,
             std::string diagnostic);
+        void setEditorPreferences(const EditorPreferences& preferences);
         void setDebugView(RenderDebugView view);
         // --open-asset-viewer: opens the ready model or material asset; throws
         // when it is not one.

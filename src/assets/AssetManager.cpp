@@ -6,6 +6,7 @@
 #include "material/MaterialAuthoringPatch.h"
 #include "assets/model/MaterialPreviewPolicy.h"
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <stdexcept>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -261,6 +263,16 @@ namespace Iridium {
 
     AssetManager::~AssetManager() {
         processMaterialPreviews({});
+        // M7.9.3d: staged revisions hold shared-texture references and
+        // arenas of their own; their geometry jobs finish first.
+        for (StagedRevision& staged : stagedRevisions_)
+            discardStagedRevision(staged);
+        stagedRevisions_.clear();
+        for (const std::unique_ptr<Tasks::TaskSet>& job : backgroundJobs_) {
+            if (tasks_ != nullptr) tasks_->wait(*job);
+            else while (!job->isComplete()) std::this_thread::yield();
+        }
+        backgroundJobs_.clear();
         std::set<MaterialHandle> freedMaterials;
         std::set<TextureHandle> freedTextures;
         std::set<GeometryHandle> freedGeometry;
@@ -453,6 +465,11 @@ namespace Iridium {
 
     void AssetManager::uploadArenaToGPU(ModelAsset* asset,
         const RuntimeModelCpuData& geometry) {
+        assignModelArena(asset, geometry, allocateModelArena(geometry));
+    }
+
+    GeometryArenaAllocation AssetManager::allocateModelArena(
+        const RuntimeModelCpuData& geometry) {
         GeometryArenaAllocation allocation =
             renderBackend->allocateGeometryArena(sizeof(Vertex),
                 std::as_bytes(std::span(geometry.vertices)),
@@ -465,6 +482,64 @@ namespace Iridium {
             throw std::runtime_error(
                 "Backend returned an incomplete geometry arena allocation");
         }
+        return allocation;
+    }
+
+    GeometryArenaAllocation AssetManager::reserveModelArena(
+        const RuntimeModelCpuData& geometry) {
+        GeometryArenaAllocation allocation =
+            renderBackend->reserveGeometryArena(sizeof(Vertex), geometry.geometryArena);
+        if (!allocation.valid() || allocation.primitiveGeometry.size() !=
+                geometry.geometryArena.primitives.size()) {
+            if (!allocation.primitiveGeometry.empty())
+                renderBackend->freeGeometryArena(allocation.primitiveGeometry);
+            throw std::runtime_error(
+                "Backend returned an incomplete geometry arena reservation");
+        }
+        return allocation;
+    }
+
+    std::string AssetManager::geometryIdentityOf(const CookedArtifact& artifact) const {
+        // makeRuntimeModelCpuData reads the manifest, vertices, indices and
+        // LOD chains only; materials and texture references do not shape
+        // the arena. The schema versions and this manager's execution mode
+        // and LOD floor are the conversion's other inputs.
+        std::string identity = artifact.artifactType + "/" +
+            std::to_string(artifact.artifactSchemaVersion) + "/" +
+            std::to_string(static_cast<uint32_t>(runtimeTransparencyExecutionMode_)) + "/" +
+            std::to_string(minimumResidentLodLevel_);
+        for (const uint32_t id : { kCookedModelManifestSection, kCookedModelVertexSection,
+                 kCookedModelIndexSection, kCookedModelLodSection }) {
+            const auto found = std::ranges::find(artifact.sections, id, &CookSection::id);
+            if (found == artifact.sections.end()) {
+                if (id != kCookedModelLodSection) return {};
+                identity += "/-";
+                continue;
+            }
+            if (found->checksum.empty()) return {};
+            identity += "/" + std::to_string(id) + ":" +
+                std::to_string(found->schemaVersion) + ":" + found->checksum;
+        }
+        return identity;
+    }
+
+    AssetManager::PreparedModelGeometry AssetManager::convertModelGeometry(
+        const CookedModelProductData& product) const {
+        RuntimeModelCpuResult geometry = makeRuntimeModelCpuData(product, false,
+            runtimeTransparencyExecutionMode_);
+        if (!geometry.valid()) {
+            throw std::runtime_error(
+                "Complete cooked model geometry conversion failed.");
+        }
+        PreparedModelGeometry prepared{ .data = std::move(*geometry.data) };
+        prepared.lodResidency = applyRuntimeModelLodResidencyFloor(
+            prepared.data, minimumResidentLodLevel_);
+        return prepared;
+    }
+
+    void AssetManager::assignModelArena(ModelAsset* asset,
+        const RuntimeModelCpuData& geometry, GeometryArenaAllocation allocation,
+        bool ownsAllocation) {
         try {
             const auto assignRange = [&](SubMesh& primitive) {
                 const GeometryArenaPrimitiveIdentity identity{
@@ -494,8 +569,9 @@ namespace Iridium {
             }
         }
         catch (...) {
-            renderBackend->freeGeometryArena(
-                allocation.primitiveGeometry);
+            if (ownsAllocation)
+                renderBackend->freeGeometryArena(
+                    allocation.primitiveGeometry);
             throw;
         }
         asset->geometryArena = std::move(
@@ -512,7 +588,8 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset> AssetManager::loadModelFromCookedArtifact(
         const CookedArtifact& artifact,
-        std::span<const RuntimeMaterialBinding> materials) {
+        std::span<const RuntimeMaterialBinding> materials,
+        const CookedArtifactResolver* children) {
         if (const auto cached = cookedModelCache.find(artifact.assetGuid);
             cached != cookedModelCache.end()) {
             if (cached->second->artifactCookKey == artifact.cookKey) {
@@ -523,7 +600,7 @@ namespace Iridium {
         }
 
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             std::string message = "Cooked model artifact validation failed";
             for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
@@ -754,7 +831,8 @@ namespace Iridium {
             const CookedArtifact& artifact,
             std::span<const RuntimeTextureViewBinding>
                 textureViews,
-            const RuntimeMaterialFallbacks& fallbacks) {
+            const RuntimeMaterialFallbacks& fallbacks,
+            const CookedArtifactResolver* children) {
         if (const auto cached =
                 cookedModelCache.find(artifact.assetGuid);
             cached != cookedModelCache.end()) {
@@ -767,7 +845,7 @@ namespace Iridium {
         }
 
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             std::string message =
                 "Complete cooked model artifact validation failed";
@@ -793,17 +871,16 @@ namespace Iridium {
             std::span<const RuntimeTextureViewBinding>
                 textureViews,
             const RuntimeMaterialFallbacks& fallbacks,
-            bool notifyLoaded) {
-        RuntimeModelCpuResult geometry =
-            makeRuntimeModelCpuData(product, false,
-                runtimeTransparencyExecutionMode_);
-        if (!geometry.valid()) {
-            throw std::runtime_error(
-                "Complete cooked model geometry conversion failed.");
-        }
-        const RuntimeModelLodResidencyStats lodResidency =
-            applyRuntimeModelLodResidencyFloor(
-                *geometry.data, minimumResidentLodLevel_);
+            bool notifyLoaded,
+            PreparedModelGeometry* prepared) {
+        // M7.9.3d.2: a staged revision brings its converted geometry and its
+        // uploaded arena; the arena is freed by its owner if this throws
+        // before the model takes it. M7.9.4b: the arena may be the resident
+        // model's (borrowed), or absent (uploaded here).
+        std::optional<PreparedModelGeometry> converted;
+        if (prepared == nullptr) prepared = &converted.emplace(convertModelGeometry(product));
+        const RuntimeModelLodResidencyStats lodResidency = prepared->lodResidency;
+        RuntimeModelCpuData* geometryData = &prepared->data;
         RuntimeCanonicalMaterialResult canonical =
             makeRuntimeCanonicalMaterials(product,
                 textureViews, fallbacks, false,
@@ -849,7 +926,7 @@ namespace Iridium {
 
         ResolvedRuntimeModelCpuResult resolved =
             resolveRuntimeModelMaterials(
-                std::move(*geometry.data),
+                std::move(*geometryData),
                 runtimeBindings);
         if (!resolved.valid()) {
             for (const RuntimeMaterialBinding& binding :
@@ -896,7 +973,13 @@ namespace Iridium {
             lodResidency.withheldPrimitiveRangeCount;
         model->lodWithheldIndexBytes = lodResidency.withheldIndexBytes();
         try {
-            uploadArenaToGPU(model.get(), resolved.data->geometry);
+            if (!prepared->arena.primitiveGeometry.empty()) {
+                assignModelArena(model.get(), resolved.data->geometry,
+                    std::exchange(prepared->arena, {}), !prepared->borrowedArena);
+            } else {
+                uploadArenaToGPU(model.get(), resolved.data->geometry);
+            }
+            model->geometryIdentity = geometryIdentityOf(artifact);
         } catch (...) {
             for (const MaterialBinding& binding :
                 model->materials) {
@@ -937,7 +1020,8 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset>
         AssetManager::loadSelfContainedModelFromCookedArtifact(
-            const CookedArtifact& artifact) {
+            const CookedArtifact& artifact,
+            const CookedArtifactResolver* children) {
         if (const auto cached =
                 cookedModelCache.find(artifact.assetGuid);
             cached != cookedModelCache.end()) {
@@ -949,7 +1033,7 @@ namespace Iridium {
                 "Cooked model revision replacement is owned by M3.5 hot publish.");
         }
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model validation failed.");
@@ -961,7 +1045,10 @@ namespace Iridium {
     std::shared_ptr<ModelAsset>
         AssetManager::loadSelfContainedModelFromCookedProduct(
             const CookedArtifact& artifact,
-            const CookedModelProductData& product) {
+            const CookedModelProductData& product,
+            bool progressive,
+            PreparedModelGeometry* prepared) {
+        progressive = progressive && progressiveTextures_;
         std::vector<TextureHandle> allocatedTextures;
         const auto remember = [&allocatedTextures](
             TextureHandle texture) {
@@ -1017,24 +1104,8 @@ namespace Iridium {
                     if (existing != allocatedViews.end()) {
                         binding = existing->binding;
                     } else {
-                        TextureDesc desc{
-                            .width = view.manifest.width,
-                            .height = view.manifest.height,
-                            .format =
-                                view.manifest.storageFormat,
-                            .mipLevels =
-                                static_cast<uint32_t>(
-                                    view.manifest.mips.size()),
-                            .sampler = plan.sampler,
-                        };
-                        binding = remember(
-                            renderBackend->allocateTexture(
-                                desc, view.payload));
-                        binding.reconstructNormalZ =
-                            view.manifest.semantic ==
-                                TextureSemantic::Normal &&
-                            view.manifest.storageFormat ==
-                                TextureFormat::BC5_UNorm;
+                        binding = acquireSharedTexture(view, plan.sampler, progressive);
+                        allocatedTextures.push_back(binding.texture);
                         allocatedViews.push_back({
                             .textureViewIndex =
                                 cooked.textureViewIndex,
@@ -1056,7 +1127,7 @@ namespace Iridium {
             std::shared_ptr<ModelAsset> model =
                 loadCompleteModelFromCookedProduct(
                     artifact, product,
-                    runtimeViews, fallbacks, false);
+                    runtimeViews, fallbacks, false, prepared);
             model->ownedTextures =
                 std::move(allocatedTextures);
             model->ownsTextures = true;
@@ -1065,13 +1136,131 @@ namespace Iridium {
             }
             return model;
         } catch (...) {
-            for (TextureHandle texture :
-                allocatedTextures) {
-                if (texture.isValid()) {
-                    renderBackend->freeTexture(texture);
+            releaseModelTextures(allocatedTextures);
+            throw;
+        }
+    }
+
+    MaterialTextureBinding AssetManager::acquireSharedTexture(
+        const CookedModelTextureView& view, const SamplerDesc& sampler,
+        bool progressive, uint64_t* deferredTicket) {
+        const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
+        for (auto entry = first; entry != last; ++entry) {
+            SharedTexture& shared = sharedTextures_.at(entry->second);
+            if (shared.sampler != sampler) continue;
+            ++shared.references;
+            if (shared.deferredTicket != 0) {
+                if (deferredTicket != nullptr) {
+                    *deferredTicket = (std::max)(*deferredTicket, shared.deferredTicket);
+                } else {
+                    // Bound now: the next frame must have it.
+                    if (!renderBackend->deferredUploadsVisible(shared.deferredTicket))
+                        renderBackend->requireDeferredUploads(shared.deferredTicket);
+                    shared.deferredTicket = 0;
                 }
             }
+            return shared.binding;
+        }
+        const TextureDesc desc = sharedTextureDesc(view, sampler);
+        const uint32_t tailLevel = progressive
+            ? progressiveTextureTailLevel(desc, progressiveTailMaxDimension_)
+            : 0u;
+        TextureHandle texture;
+        uint64_t ticket = 0;
+        if (tailLevel == 0 && deferredTicket != nullptr) {
+            renderBackend->beginDeferredUploads();
+            try {
+                texture = renderBackend->allocateTexture(desc, view.payload);
+            } catch (...) {
+                (void)renderBackend->endDeferredUploads();
+                throw;
+            }
+            ticket = renderBackend->endDeferredUploads();
+            *deferredTicket = (std::max)(*deferredTicket, ticket);
+        } else if (tailLevel == 0) {
+            texture = renderBackend->allocateTexture(desc, view.payload);
+        } else {
+            const size_t streamed = static_cast<size_t>(
+                textureLevelRangeDataSize(desc, 0, tailLevel));
+            texture = renderBackend->allocateTextureLevels(desc, tailLevel,
+                std::span(view.payload).subspan(streamed));
+            try {
+                textureStreams_.push_back({ .texture = texture, .desc = desc,
+                    .levels = std::vector<std::byte>(view.payload.begin(),
+                        view.payload.begin() + static_cast<std::ptrdiff_t>(streamed)),
+                    .firstUploadedLevel = tailLevel });
+            } catch (...) {
+                renderBackend->freeTexture(texture);
+                throw;
+            }
+        }
+        return registerSharedTexture(view, sampler, texture, ticket);
+    }
+
+    TextureDesc AssetManager::sharedTextureDesc(const CookedModelTextureView& view,
+        const SamplerDesc& sampler) noexcept {
+        return TextureDesc{
+            .width = view.manifest.width,
+            .height = view.manifest.height,
+            .format = view.manifest.storageFormat,
+            .mipLevels = static_cast<uint32_t>(view.manifest.mips.size()),
+            .sampler = sampler,
+        };
+    }
+
+    MaterialTextureBinding AssetManager::registerSharedTexture(
+        const CookedModelTextureView& view, const SamplerDesc& sampler,
+        TextureHandle texture, uint64_t deferredTicket) {
+        MaterialTextureBinding binding{
+            texture,
+            SamplerHandle::fromParts(texture.getIndex(), texture.getGeneration()),
+        };
+        binding.reconstructNormalZ =
+            view.manifest.semantic == TextureSemantic::Normal &&
+            view.manifest.storageFormat == TextureFormat::BC5_UNorm;
+        try {
+            sharedTexturesByView_.emplace(view.viewKey, texture);
+            sharedTextures_.emplace(texture, SharedTexture{
+                .viewKey = view.viewKey, .sampler = sampler, .binding = binding,
+                .references = 1, .deferredTicket = deferredTicket });
+        } catch (...) {
+            std::erase_if(sharedTexturesByView_,
+                [texture](const auto& entry) { return entry.second == texture; });
+            renderBackend->freeTexture(texture);
             throw;
+        }
+        return binding;
+    }
+
+    bool AssetManager::sharedTextureResident(const CookedModelTextureView& view,
+        const SamplerDesc& sampler) const {
+        const auto [first, last] = sharedTexturesByView_.equal_range(view.viewKey);
+        return std::any_of(first, last, [&](const auto& entry) {
+            return sharedTextures_.at(entry.second).sampler == sampler;
+        });
+    }
+
+    void AssetManager::releaseModelTextures(std::span<const TextureHandle> textures) {
+        for (const TextureHandle texture : textures) {
+            if (!texture.isValid()) continue;
+            const auto shared = sharedTextures_.find(texture);
+            if (shared == sharedTextures_.end()) {
+                renderBackend->freeTexture(texture);
+                continue;
+            }
+            if (--shared->second.references != 0) continue;
+            const auto [first, last] =
+                sharedTexturesByView_.equal_range(shared->second.viewKey);
+            for (auto entry = first; entry != last; ++entry) {
+                if (entry->second == texture) {
+                    sharedTexturesByView_.erase(entry);
+                    break;
+                }
+            }
+            sharedTextures_.erase(shared);
+            std::erase_if(textureStreams_,
+                [texture](const TextureStream& stream) { return stream.texture == texture; });
+            renderBackend->freeTexture(texture);
         }
     }
 
@@ -1080,9 +1269,11 @@ namespace Iridium {
             const std::filesystem::path& path) {
         const CookedArtifact artifact =
             readCookedArtifactFile(path);
+        const std::optional<DirectoryArtifactResolver> children =
+            siblingArtifactResolver(path, artifact.cookKey);
         std::shared_ptr<ModelAsset> model =
             loadSelfContainedModelFromCookedArtifact(
-                artifact);
+                artifact, children ? &*children : nullptr);
         model->filePath =
             path.lexically_normal().string();
         return model;
@@ -1090,9 +1281,10 @@ namespace Iridium {
 
     std::shared_ptr<ModelAsset>
         AssetManager::replaceSelfContainedModelFromCookedArtifact(
-            const CookedArtifact& artifact) {
+            const CookedArtifact& artifact,
+            const CookedArtifactResolver* children) {
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact);
+            readCookedModelProduct(artifact, children);
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model replacement validation failed.");
@@ -1105,15 +1297,40 @@ namespace Iridium {
         AssetManager::replaceSelfContainedModelFromCookedProduct(
             const CookedArtifact& artifact,
             const CookedModelProductData& product) {
+        // A synchronous replacement supersedes a staged one.
+        cancelStagedRevision(artifact.assetGuid);
+        return replaceResidentModel(artifact, product);
+    }
+
+    std::shared_ptr<ModelAsset>
+        AssetManager::replaceResidentModel(
+            const CookedArtifact& artifact,
+            const CookedModelProductData& product,
+            PreparedModelGeometry* prepared) {
         const auto found =
             cookedModelCache.find(artifact.assetGuid);
         if (found == cookedModelCache.end()) {
             return loadSelfContainedModelFromCookedProduct(
-                artifact, product);
+                artifact, product, true, prepared);
         }
         std::shared_ptr<ModelAsset> stable = found->second;
         if (stable->artifactCookKey == artifact.cookKey) {
             return stable;
+        }
+
+        // M7.9.4b: a revision with the resident geometry identity keeps the
+        // resident arena: no upload and no second arena until the swap. A
+        // staged revision expecting this brings no arena; should the
+        // resident no longer match, the load below uploads one.
+        std::optional<PreparedModelGeometry> converted;
+        const bool keepArena =
+            (prepared == nullptr || prepared->arena.primitiveGeometry.empty()) &&
+            !stable->geometryIdentity.empty() && !stable->geometryArena.empty() &&
+            stable->geometryIdentity == geometryIdentityOf(artifact);
+        if (keepArena) {
+            if (prepared == nullptr) prepared = &converted.emplace(convertModelGeometry(product));
+            prepared->arena.primitiveGeometry = stable->geometryArena;
+            prepared->borrowedArena = true;
         }
 
         auto previousNode =
@@ -1125,8 +1342,10 @@ namespace Iridium {
         try {
             replacement =
                 loadSelfContainedModelFromCookedProduct(
-                    artifact, product);
+                    artifact, product, false, prepared);
         } catch (...) {
+            // The borrowed arena stays the resident model's.
+            if (keepArena) prepared->arena = {};
             onModelLoadedCallback =
                 std::move(loadedCallback);
             cookedModelCache.insert(
@@ -1152,14 +1371,11 @@ namespace Iridium {
             replacement->ownsMaterials = false;
         }
         if (replacement->ownsTextures) {
-            for (TextureHandle texture :
-                replacement->ownedTextures) {
-                if (texture.isValid()) {
-                    renderBackend->freeTexture(texture);
-                }
-            }
+            releaseModelTextures(replacement->ownedTextures);
             replacement->ownsTextures = false;
         }
+        // The kept arena is the revision's now.
+        if (keepArena) replacement->ownsGeometry = false;
         if (replacement->ownsGeometry &&
             !replacement->geometryArena.empty()) {
             renderBackend->freeGeometryArena(
@@ -1182,9 +1398,11 @@ namespace Iridium {
             const std::filesystem::path& path) {
         const CookedArtifact artifact =
             readCookedArtifactFile(path);
+        const std::optional<DirectoryArtifactResolver> children =
+            siblingArtifactResolver(path, artifact.cookKey);
         std::shared_ptr<ModelAsset> model =
             replaceSelfContainedModelFromCookedArtifact(
-                artifact);
+                artifact, children ? &*children : nullptr);
         model->filePath =
             path.lexically_normal().string();
         return model;

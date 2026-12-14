@@ -55,7 +55,7 @@ namespace Iridium {
         }
         using Buffers = std::array<VulkanBufferResource,
             VulkanFrameScheduler::FramesInFlight>;
-        Buffers transforms{}, instances{}, primitives{}, geometries{};
+        Buffers transforms{}, instances{}, primitives{}, geometries{}, addresses{};
         const auto create = [this](VulkanBufferResource& destination,
             uint64_t count, uint64_t stride) {
             destination = allocator_->createBuffer(count * stride,
@@ -77,11 +77,13 @@ namespace Iridium {
                     sizeof(GpuScenePrimitiveRecord));
                 create(geometries[frame], capacity.geometries,
                     sizeof(GpuSceneGeometryRecord));
+                create(addresses[frame], capacity.geometries,
+                    sizeof(VulkanGeometryAddresses));
             }
         }
         catch (...) {
             for (Buffers* buffers : { &transforms, &instances,
-                    &primitives, &geometries })
+                    &primitives, &geometries, &addresses })
                 for (VulkanBufferResource& buffer : *buffers)
                     allocator_->destroy(buffer);
             throw;
@@ -92,21 +94,25 @@ namespace Iridium {
         for (uint32_t frame = 0;
             frame < VulkanFrameScheduler::FramesInFlight; ++frame) {
             destroySlot({ &pendingTransformBuffers_, &pendingInstanceBuffers_,
-                &pendingPrimitiveBuffers_, &pendingGeometryBuffers_ }, frame);
+                &pendingPrimitiveBuffers_, &pendingGeometryBuffers_,
+                &pendingGeometryAddressBuffers_ }, frame);
             pendingSlots_[frame] = scheduler_->slotInFlight(frame);
             if (pendingSlots_[frame]) {
                 pendingTransformBuffers_[frame] = transforms[frame];
                 pendingInstanceBuffers_[frame] = instances[frame];
                 pendingPrimitiveBuffers_[frame] = primitives[frame];
                 pendingGeometryBuffers_[frame] = geometries[frame];
+                pendingGeometryAddressBuffers_[frame] = addresses[frame];
                 continue;
             }
             destroySlot({ &transformBuffers_, &instanceBuffers_,
-                &primitiveBuffers_, &geometryBuffers_ }, frame);
+                &primitiveBuffers_, &geometryBuffers_,
+                &geometryAddressBuffers_ }, frame);
             transformBuffers_[frame] = transforms[frame];
             instanceBuffers_[frame] = instances[frame];
             primitiveBuffers_[frame] = primitives[frame];
             geometryBuffers_[frame] = geometries[frame];
+            geometryAddressBuffers_[frame] = addresses[frame];
             if (descriptorSets_[frame] != VK_NULL_HANDLE) bindSlot(frame);
         }
         capacity_ = capacity;
@@ -129,9 +135,10 @@ namespace Iridium {
         }
         uploadRanges_.reserve((std::max)({ capacity.transforms,
             capacity.instances, capacity.primitives, capacity.geometries }));
+        addressScratch_.reserve(capacity.geometries);
     }
 
-    void VulkanGpuSceneState::destroySlot(std::array<FrameBuffers*, 4> tables,
+    void VulkanGpuSceneState::destroySlot(std::array<FrameBuffers*, 5> tables,
         uint32_t frame) noexcept {
         for (FrameBuffers* buffers : tables)
             allocator_->destroy((*buffers)[frame]);
@@ -140,15 +147,17 @@ namespace Iridium {
     bool VulkanGpuSceneState::swapRetiredSlot(uint32_t slot) {
         if (!pendingSlots_[slot]) return false;
         destroySlot({ &transformBuffers_, &instanceBuffers_,
-            &primitiveBuffers_, &geometryBuffers_ }, slot);
+            &primitiveBuffers_, &geometryBuffers_, &geometryAddressBuffers_ }, slot);
         transformBuffers_[slot] = pendingTransformBuffers_[slot];
         instanceBuffers_[slot] = pendingInstanceBuffers_[slot];
         primitiveBuffers_[slot] = pendingPrimitiveBuffers_[slot];
         geometryBuffers_[slot] = pendingGeometryBuffers_[slot];
+        geometryAddressBuffers_[slot] = pendingGeometryAddressBuffers_[slot];
         pendingTransformBuffers_[slot] = {};
         pendingInstanceBuffers_[slot] = {};
         pendingPrimitiveBuffers_[slot] = {};
         pendingGeometryBuffers_[slot] = {};
+        pendingGeometryAddressBuffers_[slot] = {};
         pendingSlots_[slot] = false;
         if (descriptorSets_[slot] != VK_NULL_HANDLE) bindSlot(slot);
         return true;
@@ -162,7 +171,7 @@ namespace Iridium {
 
     void VulkanGpuSceneState::bindSlot(uint32_t frame) {
         {
-            const std::array<VkDescriptorBufferInfo, 4> infos{{
+            const std::array<VkDescriptorBufferInfo, 5> infos{{
                 { transformBuffers_[frame].buffer, 0,
                     transformBuffers_[frame].size },
                 { instanceBuffers_[frame].buffer, 0,
@@ -171,8 +180,10 @@ namespace Iridium {
                     primitiveBuffers_[frame].size },
                 { geometryBuffers_[frame].buffer, 0,
                     geometryBuffers_[frame].size },
+                { geometryAddressBuffers_[frame].buffer, 0,
+                    geometryAddressBuffers_[frame].size },
             }};
-            std::array<VkWriteDescriptorSet, 4> writes{};
+            std::array<VkWriteDescriptorSet, 5> writes{};
             for (uint32_t binding = 0; binding < writes.size(); ++binding) {
                 writes[binding] = {
                     VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
@@ -291,6 +302,21 @@ namespace Iridium {
             geometryBuffers_[frame],
             cpuMirrors_[frame].geometries,
             uploadTelemetry_.geometryRanges);
+        // M7.11a: the address table follows the geometry records' ranges.
+        for (const GpuSceneRecordRange range : uploadRanges_) {
+            addressScratch_.clear();
+            for (uint32_t record = range.firstRecord;
+                    record < range.firstRecord + range.recordCount; ++record) {
+                addressScratch_.push_back(resolveAddresses_
+                    ? resolveAddresses_(addressSource_,
+                        scene.geometries[record].storage.x)
+                    : VulkanGeometryAddresses{});
+            }
+            allocator_->write(geometryAddressBuffers_[frame],
+                static_cast<VkDeviceSize>(range.firstRecord) *
+                    sizeof(VulkanGeometryAddresses),
+                std::as_bytes(std::span(addressScratch_)));
+        }
         if (profiler_ != nullptr) {
             uint64_t mirrorBytes = 0;
             for (const auto& mirror : cpuMirrors_)
@@ -320,9 +346,10 @@ namespace Iridium {
 
     void VulkanGpuSceneState::destroy() noexcept {
         for (FrameBuffers* buffers : { &transformBuffers_, &instanceBuffers_,
-                &primitiveBuffers_, &geometryBuffers_,
+                &primitiveBuffers_, &geometryBuffers_, &geometryAddressBuffers_,
                 &pendingTransformBuffers_, &pendingInstanceBuffers_,
-                &pendingPrimitiveBuffers_, &pendingGeometryBuffers_ })
+                &pendingPrimitiveBuffers_, &pendingGeometryBuffers_,
+                &pendingGeometryAddressBuffers_ })
             for (VulkanBufferResource& buffer : *buffers)
                 allocator_->destroy(buffer);
         pendingSlots_ = {};

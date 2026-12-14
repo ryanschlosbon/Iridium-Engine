@@ -60,10 +60,11 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityF
 // Constructor
 VkContext::VkContext(bool enableValidation, bool enableDebugUtils,
 	bool enablePipelineStatistics, GLFWwindow* window,
-	bool enableSynchronizationValidation)
+	bool enableSynchronizationValidation, bool enableDiagnosticCheckpoints)
 	: enableValidationLayers(enableValidation),
 	  synchronizationValidationRequested(
 		  enableValidation && enableSynchronizationValidation),
+	  diagnosticCheckpointsRequested(enableDiagnosticCheckpoints),
 	  requestDebugUtils(enableValidation || enableDebugUtils),
 	  pipelineStatisticsRequested(enablePipelineStatistics) {
 	// Initialize the library
@@ -481,6 +482,11 @@ void VkContext::createLogicalDevice() {
 	timelineSemaphoreEnabled = supportedVulkan12.timelineSemaphore == VK_TRUE;
 	if (timelineSemaphoreEnabled)
 		enabledVulkan12.timelineSemaphore = VK_TRUE;
+	// M7.11a: buffer device addresses (core in Vulkan 1.2) let the visibility
+	// resolve read geometry arenas directly; nothing else depends on them.
+	bufferDeviceAddressEnabled = supportedVulkan12.bufferDeviceAddress == VK_TRUE;
+	if (bufferDeviceAddressEnabled)
+		enabledVulkan12.bufferDeviceAddress = VK_TRUE;
 	// M7R R3: synchronization2 is enabled when available (core in Vulkan 1.3);
 	// barrier recording migrates to vkCmdPipelineBarrier2 incrementally.
 	synchronization2Enabled = supportedVulkan13.synchronization2 == VK_TRUE;
@@ -519,7 +525,58 @@ void VkContext::createLogicalDevice() {
 			deviceExtensions.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
 			hdrMetadataEnabled = true;
 		}
+		// M7.10.D: device-loss diagnostics. Fault reports are free until a
+		// loss; checkpoints are command-buffer breadcrumbs (opt-out switch).
+		if (strcmp(extension.extensionName, VK_EXT_DEVICE_FAULT_EXTENSION_NAME) == 0)
+			deviceFaultEnabled = true;
+		// M7.11d: per-vertex fragment inputs (the visibility raster's
+		// triangle identity without gl_PrimitiveID).
+		if (strcmp(extension.extensionName,
+				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) == 0)
+			fragmentShaderBarycentricEnabled = true;
+		if (diagnosticCheckpointsRequested && strcmp(extension.extensionName,
+				VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) == 0) {
+			deviceExtensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+			diagnosticCheckpointsEnabled = true;
+		}
     }
+	VkPhysicalDeviceFaultFeaturesEXT enabledFault{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
+	if (deviceFaultEnabled) {
+		VkPhysicalDeviceFaultFeaturesEXT supportedFault{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
+		VkPhysicalDeviceFeatures2 faultFeatures2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+		faultFeatures2.pNext = &supportedFault;
+		vkGetPhysicalDeviceFeatures2(physicalDevice, &faultFeatures2);
+		deviceFaultEnabled = supportedFault.deviceFault == VK_TRUE;
+		deviceFaultVendorBinaryEnabled = deviceFaultEnabled &&
+			supportedFault.deviceFaultVendorBinary == VK_TRUE;
+		if (deviceFaultEnabled) {
+			deviceExtensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
+			enabledFault.deviceFault = VK_TRUE;
+			enabledFault.deviceFaultVendorBinary =
+				deviceFaultVendorBinaryEnabled ? VK_TRUE : VK_FALSE;
+		}
+	}
+
+	VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR enabledBarycentric{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR };
+	if (fragmentShaderBarycentricEnabled) {
+		VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR supportedBarycentric{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR };
+		VkPhysicalDeviceFeatures2 barycentricFeatures2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+		barycentricFeatures2.pNext = &supportedBarycentric;
+		vkGetPhysicalDeviceFeatures2(physicalDevice, &barycentricFeatures2);
+		fragmentShaderBarycentricEnabled =
+			supportedBarycentric.fragmentShaderBarycentric == VK_TRUE;
+		if (fragmentShaderBarycentricEnabled) {
+			deviceExtensions.push_back(
+				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME);
+			enabledBarycentric.fragmentShaderBarycentric = VK_TRUE;
+		}
+	}
 
     // 4. Create the Logical Device
     VkDeviceCreateInfo createInfo{};
@@ -530,7 +587,16 @@ void VkContext::createLogicalDevice() {
 
     createInfo.pEnabledFeatures = &deviceFeatures;
     createInfo.pNext = descriptorIndexingEnabled || drawIndirectCountEnabled ||
-		timelineSemaphoreEnabled || vulkan13FeaturesEnabled ? &enabledVulkan12 : nullptr;
+		timelineSemaphoreEnabled || bufferDeviceAddressEnabled ||
+		vulkan13FeaturesEnabled ? &enabledVulkan12 : nullptr;
+	if (deviceFaultEnabled) {
+		enabledFault.pNext = const_cast<void*>(createInfo.pNext);
+		createInfo.pNext = &enabledFault;
+	}
+	if (fragmentShaderBarycentricEnabled) {
+		enabledBarycentric.pNext = const_cast<void*>(createInfo.pNext);
+		createInfo.pNext = &enabledBarycentric;
+	}
 
     // Pass the dynamically created list of extensions
     createInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());

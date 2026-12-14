@@ -52,11 +52,24 @@ layout(std430, set = 0, binding = 11) buffer ClusterScanScratch {
 layout(std430, set = 0, binding = 12) buffer ClusterIndirectArgs {
     uint clusterIndirectArgs[];
 };
+// M7.10.2 (PackedGpuClusterLightBounds): one record per active light, written
+// by cluster_light_bounds and read by every cluster_count/cluster_fill
+// workgroup of that light.
+struct ClusterLightBounds {
+    uvec4 minimumSlot; // minimum tile x/y, slice, light slot
+    uvec4 spanFlags;   // span x/y/z, IRIDIUM_CLUSTER_BOUNDS_* flags
+};
+layout(std430, set = 0, binding = 13) buffer ClusterLightBoundsBuffer {
+    ClusterLightBounds clusterLightBounds[];
+};
 
 const uint IRIDIUM_CLUSTER_OVERFLOW_DIRECTIONAL = 1u;
 const uint IRIDIUM_CLUSTER_OVERFLOW_PER_CLUSTER = 2u;
 const uint IRIDIUM_CLUSTER_OVERFLOW_REFERENCES = 3u;
 const uint IRIDIUM_INVALID_LIGHT_SLOT = 0xffffffffu;
+// Bounds valid (fill), and references reserved too (count).
+const uint IRIDIUM_CLUSTER_BOUNDS_FILL = 1u;
+const uint IRIDIUM_CLUSTER_BOUNDS_COUNT = 2u;
 
 const uint IRIDIUM_DIAGNOSTIC_ACTIVE = 0u;
 const uint IRIDIUM_DIAGNOSTIC_DIRECTIONAL = 1u;
@@ -158,48 +171,17 @@ uint iridiumClusterIndex(uvec3 coordinate) {
         coordinate.x;
 }
 
-void iridiumSaturatingIncrementCount(uint index) {
-    uint oldValue = atomicAdd(clusterCounts[index], 0u);
-    for (;;) {
-        if (oldValue >= clusterLimits.y + 1u) {
-            atomicMax(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW],
-                IRIDIUM_CLUSTER_OVERFLOW_PER_CLUSTER);
-            return;
-        }
-        uint newValue = min(oldValue + 1u, clusterLimits.y + 1u);
-        uint observed = atomicCompSwap(clusterCounts[index], oldValue, newValue);
-        if (observed == oldValue) {
-            if (newValue > clusterLimits.y) {
-                atomicMax(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW],
-                    IRIDIUM_CLUSTER_OVERFLOW_PER_CLUSTER);
-            }
-            return;
-        }
-        oldValue = observed;
-    }
-}
-
-bool iridiumReserveReferences(uint references) {
-    uint maximum = clusterLimits.z;
-    uint oldValue = atomicAdd(
-        clusterDiagnostics[IRIDIUM_DIAGNOSTIC_REQUESTED], 0u);
-    for (;;) {
-        if (oldValue > maximum) return false;
-        uint remaining = maximum + 1u - oldValue;
-        uint newValue = references >= remaining
-            ? maximum + 1u : oldValue + references;
-        uint observed = atomicCompSwap(
-            clusterDiagnostics[IRIDIUM_DIAGNOSTIC_REQUESTED],
-            oldValue, newValue);
-        if (observed == oldValue) {
-            if (newValue > maximum) {
-                atomicMax(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW],
-                    IRIDIUM_CLUSTER_OVERFLOW_REFERENCES);
-                return false;
-            }
-            return true;
-        }
-        oldValue = observed;
+// M7.10.9: one atomicAdd per reference (was a compare-and-swap loop that
+// saturated the count at limit + 1; its retries serialized when many lights
+// share a cluster). A count past the limit is harmless: cluster_scan reads
+// min(count, clusterLimits.y), and the per-cluster overflow is raised on the
+// same condition as before (an increment taking the count past the limit).
+// A cluster count cannot wrap: it is at most the active light count.
+void iridiumIncrementCount(uint index) {
+    uint previous = atomicAdd(clusterCounts[index], 1u);
+    if (previous >= clusterLimits.y) {
+        atomicMax(clusterDiagnostics[IRIDIUM_DIAGNOSTIC_OVERFLOW],
+            IRIDIUM_CLUSTER_OVERFLOW_PER_CLUSTER);
     }
 }
 

@@ -95,6 +95,21 @@ namespace Iridium {
         std::span<const GpuScenePrimitiveRecord> primitives,
         std::span<const GpuSceneGeometryRecord> geometries);
 
+    // M7.10.8b: the record plan's two kinds of checks, for a caller that
+    // walks the records itself (the main-opaque culler builds its commands on
+    // the GPU and needs only the verdict). The plan above is: the queue
+    // verdict; then, when it is None, InvalidPacket if any entry is invalid.
+    [[nodiscard]] GpuSceneIndirectFallbackReason gpuSceneIndirectQueueFallback(
+        size_t primitiveCount, size_t directPacketCount,
+        const GpuSceneIndirectPolicy& policy) noexcept;
+    [[nodiscard]] inline bool gpuSceneIndirectEntryValid(uint32_t primitiveIndex,
+        std::span<const GpuScenePrimitiveRecord> primitives,
+        std::span<const GpuSceneGeometryRecord> geometries) noexcept {
+        return primitiveIndex < primitives.size() &&
+            primitives[primitiveIndex].binding.y < geometries.size() &&
+            geometries[primitives[primitiveIndex].binding.y].draw.y != 0u;
+    }
+
     static_assert(sizeof(GpuSceneIndexedIndirectCommand) == 20);
     static_assert(sizeof(GpuSceneIndirectCandidate) == 32);
     static_assert(sizeof(GpuSceneShadowIndirectCandidate) == 16);

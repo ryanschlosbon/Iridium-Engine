@@ -9,6 +9,7 @@
 #include "renderer/rhi/ResourcePool.h"
 
 #include "VulkanFrameScheduler.h"
+#include "VulkanGeometryAddresses.h"
 #include "VulkanIndexedTextureTable.h"
 #include "VulkanResourceAllocator.h"
 
@@ -36,6 +37,10 @@ namespace Iridium {
         IndexFormat indexFormat = IndexFormat::UInt32;
         bool arenaAllocation = false;
         bool ownsArenaBuffers = false;
+        // M7.11a: the stream addresses a geometry record's draw refers to
+        // (vertex buffer base; the index stream's base). Zero without buffer
+        // device addresses.
+        VulkanGeometryAddresses addresses{};
     };
 
     struct VulkanTexturePayload {
@@ -47,6 +52,18 @@ namespace Iridium {
         uint32_t width = 0;
         uint32_t height = 0;
         bool retired = false;
+        // M7.9.3 progressive textures: the view over the resident levels while
+        // the finest level is not resident (null once every level is), the
+        // finest level that view starts at, and the finest level uploaded so
+        // far (ahead of the view until the next frame acquires the upload).
+        VkImageView residentView = VK_NULL_HANDLE;
+        uint32_t firstResidentLevel = 0;
+        uint32_t firstUploadedLevel = 0;
+
+        // The view material slots and editor previews sample.
+        [[nodiscard]] VkImageView sampledView() const noexcept {
+            return residentView != VK_NULL_HANDLE ? residentView : image.view;
+        }
     };
 
     struct VulkanMaterialPayload {
@@ -74,6 +91,10 @@ namespace Iridium {
             CpuProfiler* profiler = nullptr;
             // The backend's open-frame flag (growth is frame-boundary only).
             const bool* frameOpen = nullptr;
+            // M7-AF: VkPhysicalDeviceLimits::maxSamplerAnisotropy and the
+            // requested texture-quality anisotropy level.
+            float maxSamplerAnisotropy = 1.0f;
+            uint32_t textureAnisotropy = 1;
         };
 
         VulkanResourceRegistry() = default;
@@ -89,6 +110,10 @@ namespace Iridium {
             editorRelease_ = release;
         }
 
+        // M7.11a: the stream addresses of a live geometry handle (as the
+        // ADR-0014 geometry record's storage.x carries it); zero otherwise.
+        [[nodiscard]] VulkanGeometryAddresses geometryAddresses(
+            uint32_t legacyGeometryId) const noexcept;
         [[nodiscard]] GeometryVault& geometries() noexcept { return geometryVault_; }
         [[nodiscard]] const GeometryVault& geometries() const noexcept { return geometryVault_; }
         [[nodiscard]] TextureVault& textures() noexcept { return textureVault_; }
@@ -110,10 +135,26 @@ namespace Iridium {
             std::span<const std::byte> vertexBytes,
             const GeometryArenaData& arena);
         void freeGeometryArena(std::span<const GeometryHandle> primitiveGeometry);
+        GeometryArenaAllocation reserveGeometryArena(uint32_t vertexStride,
+            const GeometryArenaData& arena);
+        void uploadGeometryArenaBytes(std::span<const GeometryHandle> primitiveGeometry,
+            GeometryArenaStream stream, uint64_t byteOffset,
+            std::span<const std::byte> bytes);
 
         TextureHandle allocateTexture(const TextureDesc& desc,
             std::span<const std::byte> pixelBytes);
+        TextureHandle allocateTextureLevels(const TextureDesc& desc,
+            uint32_t firstResidentLevel, std::span<const std::byte> levelBytes);
+        void uploadTextureLevels(TextureHandle handle, uint32_t firstLevel,
+            std::span<const std::byte> levelBytes);
         void freeTexture(TextureHandle handle);
+        // M7.9.3, around VulkanUploadContext::submitAsync and recordFrameAcquires
+        // in beginFrame: level uploads enqueued before the submit are sealed,
+        // and once the frame has recorded their acquires their textures' slots
+        // move to the new levels (a mid-frame switch could sample levels the
+        // frame has not acquired).
+        void sealTextureResidency();
+        void applyTextureResidency();
 
         MaterialBinding allocateCanonicalMaterial(const CanonicalMaterialAsset& asset);
         void updateCanonicalMaterial(MaterialHandle handle,
@@ -153,6 +194,16 @@ namespace Iridium {
 
         [[nodiscard]] uint32_t acquireSampler(const SamplerDesc& desc);
         void releaseSampler(uint32_t cacheIndex) noexcept;
+        // M7-AF: between frames, applies a new texture-quality anisotropy
+        // level (clamped to the device) and returns the effective level.
+        // Live TextureQuality textures move to samplers of the new level;
+        // their descriptor slots follow through the fence-safe shadow table,
+        // and replaced samplers stay cached (in-flight frames and editor
+        // descriptors may still reference them) until shutdown.
+        uint32_t setTextureAnisotropy(uint32_t requested);
+        [[nodiscard]] uint32_t textureAnisotropy() const noexcept {
+            return textureAnisotropy_;
+        }
         [[nodiscard]] uint64_t liveSamplerCount() const noexcept;
         [[nodiscard]] uint64_t cachedSamplerCount() const noexcept {
             return samplerCache_.size();
@@ -168,16 +219,36 @@ namespace Iridium {
         void reset() noexcept;
 
     private:
+        // M7.11a: storage and device-address usage for geometry buffers when
+        // the device has buffer device addresses.
+        [[nodiscard]] VkBufferUsageFlags geometryShaderReadUsage() const noexcept;
         struct CachedSampler {
             SamplerDesc desc{};
+            // The resolved anisotropy level (1 = off) the sampler was made with.
+            uint32_t anisotropy = 1;
             VkSampler sampler = VK_NULL_HANDLE;
             uint32_t referenceCount = 0;
         };
 
+        // A failed allocation: frees its handles and buffers at once (nothing
+        // has drawn them).
+        void destroyGeometryArenaNow(const GeometryArenaAllocation& allocation) noexcept;
         void cleanupSamplerCache() noexcept;
         // Deletion-queue callback of freeTexture (R4c.1).
         static void releaseRetiredTexture(void* user,
             const VulkanDeletionArguments& arguments);
+        static void releaseEditorDescriptor(void* user,
+            const VulkanDeletionArguments& arguments);
+        struct TextureResidencySwitch {
+            TextureHandle handle;
+            VkImageView view = VK_NULL_HANDLE;
+            uint32_t firstLevel = 0;
+        };
+        [[nodiscard]] VulkanTexturePayload createTexturePayload(const TextureDesc& desc);
+        [[nodiscard]] TextureHandle registerTexture(VulkanTexturePayload& payload);
+        [[nodiscard]] VkImageView createLevelView(const VulkanImageResource& image,
+            uint32_t firstLevel) const;
+        void writeTextureSlot(TextureHandle handle, const VulkanTexturePayload& payload);
         [[nodiscard]] bool frameOpen() const noexcept {
             return frameOpen_ != nullptr && *frameOpen_;
         }
@@ -189,6 +260,8 @@ namespace Iridium {
         VulkanPipelineLibrary* pipelines_ = nullptr;
         CpuProfiler* profiler_ = nullptr;
         const bool* frameOpen_ = nullptr;
+        float maxSamplerAnisotropy_ = 1.0f;
+        uint32_t textureAnisotropy_ = 1;
         void* editorReleaseOwner_ = nullptr;
         void (*editorRelease_)(void* owner, VkDescriptorSet descriptor) = nullptr;
 
@@ -197,6 +270,8 @@ namespace Iridium {
         MaterialVault materialVault_;
         std::vector<CachedSampler> samplerCache_;
         uint64_t retiredTextureCount_ = 0;
+        std::vector<TextureResidencySwitch> pendingResidency_;
+        std::vector<TextureResidencySwitch> sealedResidency_;
         VulkanIndexedTextureTable indexedTextureTable_;
         std::array<VulkanBufferResource, VulkanFrameScheduler::FramesInFlight>
             canonicalMaterialBuffers_{};

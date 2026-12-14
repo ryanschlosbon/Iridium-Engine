@@ -1,4 +1,5 @@
 #include "material/MaterialTextureCompatibility.h"
+#include "renderer/rhi/TextureFilteringSettings.h"
 
 #include <array>
 #include <cmath>
@@ -31,6 +32,9 @@ namespace {
         CHECK(plan.sampler.addressU == SamplerAddressMode::MirroredRepeat);
         CHECK(plan.sampler.addressV == SamplerAddressMode::ClampToEdge);
         CHECK(plan.sampler.maxLod == 3);
+        // M7-AF: linear minification follows the texture-quality anisotropy.
+        CHECK(plan.sampler.anisotropy == SamplerAnisotropy::TextureQuality);
+        CHECK(plan.sampler.maxAnisotropy == 1);
 
         SourceSampler defaults{};
         const auto defaultPlan = planMaterialTextureCompatibility(defaults, 8, 4);
@@ -38,6 +42,36 @@ namespace {
         CHECK(defaultPlan.sampler.minFilter == FilterMode::Linear);
         CHECK(defaultPlan.sampler.magFilter == FilterMode::Linear);
         CHECK(defaultPlan.sampler.addressU == SamplerAddressMode::Repeat);
+        CHECK(defaultPlan.sampler.anisotropy == SamplerAnisotropy::TextureQuality);
+
+        // Authored nearest minification (pixel art) keeps fixed, unfiltered sampling.
+        SourceSampler nearest{};
+        nearest.minFilter.value = 9984;
+        const auto nearestPlan = planMaterialTextureCompatibility(nearest, 8, 4);
+        CHECK(nearestPlan.sampler.minFilter == FilterMode::Nearest);
+        CHECK(nearestPlan.sampler.anisotropy == SamplerAnisotropy::Fixed);
+        return true;
+    }
+
+    bool testTextureAnisotropyLevels() {
+        CHECK(validTextureAnisotropy(1) && validTextureAnisotropy(2) &&
+            validTextureAnisotropy(4) && validTextureAnisotropy(8) && validTextureAnisotropy(16));
+        CHECK(!validTextureAnisotropy(0) && !validTextureAnisotropy(3) &&
+            !validTextureAnisotropy(12) && !validTextureAnisotropy(32));
+        CHECK(effectiveTextureAnisotropy(16, 16.0f) == 16);
+        CHECK(effectiveTextureAnisotropy(16, 8.0f) == 8);
+        CHECK(effectiveTextureAnisotropy(8, 16.0f) == 8);
+        CHECK(effectiveTextureAnisotropy(16, 1.0f) == 1);
+        CHECK(effectiveTextureAnisotropy(16, 0.0f) == 1);
+        CHECK(effectiveTextureAnisotropy(4, 3.5f) == 3);
+        CHECK(effectiveTextureAnisotropy(0, 16.0f) == 1);
+        // The level is not part of the sampler identity (no texture duplicates).
+        SamplerDesc a{};
+        a.anisotropy = SamplerAnisotropy::TextureQuality;
+        SamplerDesc b = a;
+        CHECK(a == b);
+        b.anisotropy = SamplerAnisotropy::Fixed;
+        CHECK(!(a == b));
         return true;
     }
 
@@ -110,6 +144,7 @@ int main() {
     CHECK(testMipLayoutAndLinearData());
     CHECK(testSrgbAndNormalFiltering());
     CHECK(testInvalidInput());
+    CHECK(testTextureAnisotropyLevels());
     std::cout << "Material texture compatibility tests passed\n";
     return 0;
 }

@@ -59,8 +59,23 @@ namespace Iridium {
         uint32_t schemaVersion = 1;
         uint32_t alignment = 1;
         std::vector<std::byte> bytes;
+        // M7.9.4b: the SHA-256 of `bytes` (hex) recorded in the container,
+        // set by readCookedArtifact, which verifies it; empty for a section
+        // built in memory. The writer computes its own.
+        std::string checksum;
 
         auto operator<=>(const CookSection&) const = default;
+    };
+
+    // M7.9.1c: a separately addressed artifact that a parent product
+    // references by CookKey and artifact hash (the texture children of
+    // schema 8 models). The cooker stores children before their parent.
+    struct CookChildArtifact {
+        std::string cookKey;
+        std::string artifactHash;
+        std::vector<std::byte> bytes;
+        // Read from the cooker's own cache during the cook; no store needed.
+        bool alreadyStored = false;
     };
 
     struct CookProduct {
@@ -68,6 +83,7 @@ namespace Iridium {
         uint32_t artifactSchemaVersion = 1;
         std::vector<CookSection> sections;
         std::vector<CookDiagnostic> diagnostics;
+        std::vector<CookChildArtifact> children;
     };
 
 } // namespace Iridium

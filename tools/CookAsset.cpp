@@ -13,7 +13,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -31,6 +33,19 @@ namespace {
             .profile = "release",
             .qualityPolicy = "reference",
         };
+        // M7.9.1c: --child-artifacts on cooks schema 8 model parents whose
+        // texture views are separate DDC children (a different CookKey).
+        bool childArtifacts = false;
+        // M7.9.4 superseded-edit measurement: request a stop this many
+        // milliseconds after the command starts and report how long the cook
+        // took to return after it.
+        std::optional<uint32_t> cancelAfterMilliseconds;
+
+        [[nodiscard]] std::string featureVersion() const {
+            return childArtifacts
+                ? withChildArtifacts("m3.2-framework-v3")
+                : std::string("m3.2-framework-v3");
+        }
     };
 
     std::optional<Options> parseOptions(int argc, char** argv) {
@@ -46,6 +61,11 @@ namespace {
             else if (argument == "--platform") result.target.platform = value;
             else if (argument == "--profile") result.target.profile = value;
             else if (argument == "--quality") result.target.qualityPolicy = value;
+            else if (argument == "--child-artifacts" && (value == "on" || value == "off"))
+                result.childArtifacts = value == "on";
+            else if (argument == "--cancel-after-ms")
+                result.cancelAfterMilliseconds =
+                    static_cast<uint32_t>(std::stoul(value));
             else return std::nullopt;
         }
         if (result.source.empty() || result.ddc.empty()) return std::nullopt;
@@ -102,15 +122,54 @@ int main(int argc, char** argv) {
         std::cerr
             << "Usage: IridiumCookAsset --source path --ddc directory "
                "[--metadata path] [--asset-root path] [--platform name] "
-               "[--profile name] [--quality name]\n";
+               "[--profile name] [--quality name] [--child-artifacts on|off] "
+               "[--cancel-after-ms N]\n";
         return 1;
     }
 
     try {
         const auto commandStart = std::chrono::steady_clock::now();
+        const auto millisecondsSince = [](std::chrono::steady_clock::time_point from) {
+            return std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - from).count();
+        };
+        // The stop lands wherever the cook is at that moment; the report
+        // names the last progress stage before it.
+        std::stop_source stop;
+        std::mutex cancelMutex;
+        std::optional<std::chrono::steady_clock::time_point> cancelRequestedAt;
+        std::string stageAtCancel;
+        std::string lastStage = "start";
+        std::jthread canceller;
+        if (options->cancelAfterMilliseconds) {
+            canceller = std::jthread([&, delay = *options->cancelAfterMilliseconds](
+                                         std::stop_token finished) {
+                const auto deadline = commandStart + std::chrono::milliseconds(delay);
+                while (!finished.stop_requested() &&
+                    std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::sleep_for(std::chrono::microseconds(200));
+                if (finished.stop_requested()) return;
+                std::lock_guard lock(cancelMutex);
+                cancelRequestedAt = std::chrono::steady_clock::now();
+                stageAtCancel = lastStage;
+                stop.request_stop();
+            });
+        }
+        const auto cancellationJson = [&](nlohmann::ordered_json& output) {
+            canceller.request_stop();
+            if (canceller.joinable()) canceller.join();
+            if (!options->cancelAfterMilliseconds) return;
+            std::lock_guard lock(cancelMutex);
+            output["cancelAfterMs"] = *options->cancelAfterMilliseconds;
+            output["cancelRequested"] = cancelRequestedAt.has_value();
+            if (cancelRequestedAt) {
+                output["stageAtCancel"] = stageAtCancel;
+                output["cancelLatencyMs"] = millisecondsSince(*cancelRequestedAt);
+            }
+        };
         const auto progressMutex = std::make_shared<std::mutex>();
         const auto logProgress =
-            [commandStart, progressMutex](
+            [commandStart, progressMutex, &cancelMutex, &lastStage](
                 std::string_view stage,
                 uint64_t completed,
                 uint64_t total,
@@ -119,6 +178,10 @@ int main(int argc, char** argv) {
                     std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() -
                         commandStart).count();
+                {
+                    std::lock_guard lock(cancelMutex);
+                    lastStage = stage;
+                }
                 std::lock_guard lock(*progressMutex);
                 std::cerr << "IRIDIUM_COOK_PROGRESS stage=" << stage;
                 if (total != 0) {
@@ -168,22 +231,25 @@ int main(int argc, char** argv) {
             tryPrepareAssetCookFromReceipt(
                 registry, cache, options->assetRoot, relativeSource,
                 *metadata.metadata, options->target,
-                "m3.2-framework-v3", receiptDiagnostics);
+                options->featureVersion(), receiptDiagnostics);
         const bool usedReceipt = receipt.has_value();
         auto prepared = std::make_shared<PreparedAssetCook>(usedReceipt
             ? std::move(*receipt)
             : prepareAssetCook(
                 registry, options->assetRoot, relativeSource,
                 *metadata.metadata, options->target,
-                "m3.2-framework-v3"));
+                options->featureVersion(), stop.get_token()));
         prepared->diagnostics.insert(prepared->diagnostics.end(),
             receiptDiagnostics.begin(), receiptDiagnostics.end());
         if (!prepared->valid()) {
-            std::cout << nlohmann::ordered_json{
-                { "status", "failed" },
+            const bool cancelled = stop.stop_requested();
+            nlohmann::ordered_json output{
+                { "status", cancelled ? "cancelled" : "failed" },
                 { "diagnostics", diagnosticsJson(prepared->diagnostics) },
-            }.dump(2) << '\n';
-            return 2;
+            };
+            cancellationJson(output);
+            std::cout << output.dump(2) << '\n';
+            return cancelled ? 3 : 2;
         }
 
         logProgress("prepare", 1, 1,
@@ -200,7 +266,7 @@ int main(int argc, char** argv) {
         logProgress("ddc", 0, 1,
             "Requesting parent artifact from derived-data cache");
         DdcRequestResult result =
-            requestPreparedCook(cache, prepared).get();
+            requestPreparedCook(cache, prepared, stop.get_token()).get();
         logProgress("ddc", 1, 1,
             std::string("Parent artifact request finished: ") +
                 statusName(result.status));
@@ -224,11 +290,13 @@ int main(int argc, char** argv) {
             { "settingsHash", prepared->settingsHash },
             { "sourceHash", prepared->sourceContentHash },
             { "cookKey", prepared->cookKey },
+            { "childArtifacts", options->childArtifacts },
             { "artifactHash", result.blob
                 ? nlohmann::json(result.blob->artifactHash) : nlohmann::json(nullptr) },
             { "dependencies", nlohmann::ordered_json::array() },
             { "diagnostics", diagnosticsJson(result.diagnostics) },
         };
+        cancellationJson(output);
         for (const AssetDependency& dependency : prepared->resolvedDependencies) {
             output["dependencies"].push_back({
                 { "type", static_cast<uint32_t>(dependency.type) },

@@ -43,6 +43,10 @@ namespace Iridium {
         uint64_t value = 0;
         ProfileCounterStatus status = ProfileCounterStatus::Exact;
         ProfileCounterUnit unit = ProfileCounterUnit::Count;
+        // FNV-1a of `name`, or 0 until attachCounter first compares it
+        // (M7.12): the duplicate-name check compares strings only when
+        // hashes match.
+        uint64_t nameHash = 0;
     };
 
     struct GpuProfileRange {
@@ -143,11 +147,13 @@ namespace Iridium {
         static constexpr size_t MaxEventsPerFrame = 512;
         static constexpr size_t MaxGpuRangesPerFrame = 32;
         // Lighting, shadow, probe, transparency, residency, allocation, and M7
-        // heterogeneous directional/spot/point qualification can fill 310
-        // entries in feature-heavy frames. Keep bounded storage for every
-        // fail-visible reason and the acceptance counters that follow it without
-        // allocating in the steady frame.
-        static constexpr size_t MaxCountersPerFrame = 320;
+        // heterogeneous directional/spot/point qualification filled 328 entries
+        // in feature-heavy frames by M7.11 (the old 320 dropped the last eight,
+        // among them shadow.point.indirect.qualification_oracle). Keep bounded
+        // storage for every fail-visible reason and the acceptance counters that
+        // follow it without allocating in the steady frame; the qualification
+        // sweep fails any entry whose frames drop counters.
+        static constexpr size_t MaxCountersPerFrame = 512;
         static constexpr size_t CompletedFrameCapacity = 512;
         static constexpr size_t MaxNestedScopesPerThread = 64;
         // Exact nearest-rank statistics are retained for the complete contracted
@@ -238,6 +244,10 @@ namespace Iridium {
             uint64_t parentEventId) noexcept;
         void endEvent(CpuEventToken& token) noexcept;
         void recordNestingError() noexcept;
+        // The completed frame with `frameId`, searched newest first (M7.12:
+        // attachments target the last frame or two; an oldest-first scan of
+        // the whole ring cost microseconds per counter). Null if retired.
+        [[nodiscard]] CpuFrameProfile* findCompletedFrame(uint64_t frameId) noexcept;
         void recordCpuRunStatistics(const CpuFrameProfile& frame) noexcept;
         void recordGpuRunStatistics(const CpuFrameProfile& frame) noexcept;
         void recordWorkerRunStatistics(const CpuFrameProfile& frame) noexcept;

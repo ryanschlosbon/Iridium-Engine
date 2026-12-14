@@ -1,9 +1,12 @@
 #include "assets/cooker/CookedArtifact.h"
+#include "assets/cooker/CookedArtifactResolver.h"
+#include "assets/model/ModelProduct.h"
 #include "utils/Sha256.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -34,6 +37,28 @@ int main(int argc, char** argv) {
         }
         const std::string oldCookKey =
             decoded.artifact->cookKey;
+        // M7.9.1c: the clone is written outside any DDC, so a schema 8 model
+        // parent is exported in the self-contained schema 7 form, with its
+        // texture children (resolved beside the input) embedded again.
+        if (decoded.artifact->artifactType == "iridium.model" &&
+            decoded.artifact->artifactSchemaVersion ==
+                kReferencedCookedModelSchemaVersion) {
+            const std::optional<DirectoryArtifactResolver> children =
+                siblingArtifactResolver(inputPath, oldCookKey);
+            const CookedModelReadResult model = readCookedModelProduct(
+                *decoded.artifact, children ? &*children : nullptr);
+            if (!model.valid()) {
+                throw std::runtime_error(
+                    "Input model's texture children could not be resolved.");
+            }
+            CookProduct embedded = makeCookedModelProduct(*model.data);
+            if (hasCookErrors(embedded.diagnostics)) {
+                throw std::runtime_error("Could not embed the input model.");
+            }
+            decoded.artifact->artifactSchemaVersion =
+                embedded.artifactSchemaVersion;
+            decoded.artifact->sections = std::move(embedded.sections);
+        }
         decoded.artifact->cookKey =
             sha256(std::as_bytes(
                 std::span(label.data(),

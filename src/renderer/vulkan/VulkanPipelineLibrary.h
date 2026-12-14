@@ -29,6 +29,11 @@ namespace Iridium {
     struct VulkanPipelineRecord {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipeline gpuSceneIndirectPipeline = VK_NULL_HANDLE;
+        // M7.11b: the visibility raster with this record's raster state
+        // (cull, winding, depth), opaque and alpha-clipped; only with
+        // enableVisibility.
+        VkPipeline visibilityPipeline = VK_NULL_HANDLE;
+        VkPipeline visibilityMaskedPipeline = VK_NULL_HANDLE;
         VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
         RenderPassClass renderPass = RenderPassClass::GBuffer;
         // M9.1: forward-opaque pipelines also write velocity (2 targets);
@@ -76,6 +81,10 @@ namespace Iridium {
             GBufferLayout gBufferLayout);
         void cleanup() noexcept;
 
+        // M7.11b: G-buffer records created afterwards also get visibility
+        // raster pipelines for `target` (the payload plus D32). Before any
+        // pipeline is created.
+        void enableVisibility(const VulkanPipelineTarget& target);
         PipelineHandle getOrCreatePipeline(const PipelineStateDesc& desc);
         const VulkanPipelineRecord* get(PipelineHandle handle) const noexcept;
         std::size_t pipelineCount() const noexcept { return pipelineMap_.size(); }
@@ -88,6 +97,7 @@ namespace Iridium {
         VulkanPipelineTarget forwardOpaqueTarget_{};
         VulkanPipelineTarget transparentTarget_{};
         GBufferLayout gBufferLayout_ = GBufferLayout::CanonicalReference;
+        VulkanPipelineTarget visibilityTarget_{};
         ResourcePool<VulkanPipelineRecord, PipelineHandle> pipelineRecords_;
         std::unordered_map<PipelineStateDesc, PipelineHandle, PipelineStateDescHash> pipelineMap_;
 
@@ -95,7 +105,9 @@ namespace Iridium {
         // vertex variant; transparency uses the plain one.
         VkPipeline createPipeline(const PipelineStateDesc& desc,
             const VulkanPipelineTarget& target,
-            const char* vertexShaderPath = nullptr);
+            const char* vertexShaderPath = nullptr,
+            const char* fragmentShaderOverride = nullptr);
+        void destroyVisibilityPipelines(VulkanPipelineRecord& record) noexcept;
         VkShaderModule createShaderModule(const std::vector<char>& code) const;
         // A Forward pipeline that writes depth is forward-opaque (velocity).
         [[nodiscard]] static bool writesVelocity(const PipelineStateDesc& desc) noexcept;

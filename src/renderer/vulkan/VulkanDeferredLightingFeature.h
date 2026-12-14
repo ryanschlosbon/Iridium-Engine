@@ -50,8 +50,11 @@ namespace Iridium {
         // Per-frame inputs (submitLightingPass), valid until the drain.
         struct FrameInputs {
             glm::vec3 cameraPosition{ 0.0f };
-            glm::mat4 view{ 1.0f };
-            glm::mat4 projection{ 1.0f };
+            // M7.10.7: the view record's inverses (no per-pass inversion). The
+            // projection inverse is the raster (jittered) one: reconstruction
+            // reads jittered depth.
+            glm::mat4 inverseView{ 1.0f };
+            glm::mat4 inverseProjection{ 1.0f };
             RenderDebugView debugView = RenderDebugView::Final;
         };
 

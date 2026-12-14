@@ -458,6 +458,14 @@ namespace Iridium {
                 .diagnostics = std::move(cached.diagnostics),
             };
         } catch (const std::exception& exception) {
+            // Builders stop by throwing (M7.9.4): a stop is a cancellation,
+            // not a failure, whatever stage it landed in.
+            if (job.stopToken.stop_requested()) {
+                return {
+                    .status = DdcRequestStatus::Cancelled,
+                    .diagnostics = std::move(cached.diagnostics),
+                };
+            }
             cached.diagnostics.push_back(error("DDC_BUILD_EXCEPTION", exception.what()));
             return {
                 .status = DdcRequestStatus::Failed,

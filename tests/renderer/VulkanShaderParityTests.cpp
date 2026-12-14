@@ -439,7 +439,11 @@ namespace {
         Buffer geometries(std::span(scene.geometries), StorageUsage);
         Buffer candidates(std::span(scene.candidates), StorageUsage);
         Buffer commands(sizeof(VkDrawIndexedIndirectCommand) * candidateCount, StorageUsage);
-        Buffer counts(sizeof(uint32_t) * candidateCount, StorageUsage);
+        // M7.12: four telemetry words follow the count bins.
+        constexpr uint32_t TelemetryWords = 4u;
+        Buffer counts(sizeof(uint32_t) * (candidateCount + TelemetryWords), StorageUsage);
+        std::memset(counts.value.mapped, 0,
+            sizeof(uint32_t) * (candidateCount + TelemetryWords));
 
         PushWriter push(kernel.module());
         push.set("candidateCount", candidateCount);
@@ -449,6 +453,7 @@ namespace {
         push.set("geometryCount", static_cast<uint32_t>(scene.geometries.size()));
         push.set("countBase", 0u);
         push.set("commandBase", 0u);
+        push.set("telemetryBase", candidateCount);
         fillPush(push);
         IRIDIUM_CHECK_MSG(push.complete(), spv << " has unfilled push members");
 
@@ -462,6 +467,7 @@ namespace {
         const auto* emittedCounts = counts.as<uint32_t>();
         std::array<uint32_t, 4> lodHistogram{};
         uint32_t compared = 0, ties = 0, filtered = 0;
+        uint64_t expectedTriangles = 0u, expectedReduced = 0u;
         for (uint32_t index = 0; index < candidateCount; ++index) {
             const GpuScenePrimitiveRecord& primitive = scene.primitives[index];
             const GpuSceneInstanceRecord& instance = scene.instances[primitive.binding.x];
@@ -472,6 +478,10 @@ namespace {
             IRIDIUM_CHECK_MSG(emittedCounts[index] == (accepted ? 1u : 0u),
                 spv << " candidate " << index << " count " << emittedCounts[index]);
             if (!accepted) { ++filtered; continue; }
+            // The device telemetry sums every emitted command, ties included.
+            expectedTriangles += emitted[index].indexCount / 3u;
+            expectedReduced += emitted[index].indexCount <
+                scene.geometries[primitive.binding.y].draw.y ? 1u : 0u;
             const uint32_t selected = expectation.select(scene, index, expectation.target);
             if (expectation.select(scene, index, expectation.target * 0.999f) != selected ||
                 expectation.select(scene, index, expectation.target * 1.001f) != selected) {
@@ -498,6 +508,15 @@ namespace {
         // The sweep must exercise every level of the chain.
         for (const uint32_t levelCount : lodHistogram) IRIDIUM_CHECK(levelCount > 0u);
         IRIDIUM_CHECK(filtered >= 3u);
+        const uint32_t* telemetry = emittedCounts + candidateCount;
+        const uint64_t deviceTriangles =
+            (static_cast<uint64_t>(telemetry[1]) << 32u) | telemetry[0];
+        IRIDIUM_CHECK_MSG(deviceTriangles == expectedTriangles, spv
+            << " telemetry triangles " << deviceTriangles << ", commands "
+            << expectedTriangles);
+        IRIDIUM_CHECK_MSG(telemetry[2] == expectedReduced, spv
+            << " telemetry reduced " << telemetry[2] << ", commands " << expectedReduced);
+        IRIDIUM_CHECK(expectedReduced > 0u);
         return gpu->validationErrors() == 0u;
     }
 

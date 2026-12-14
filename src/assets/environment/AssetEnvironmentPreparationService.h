@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/AssetActivityTracker.h"
 #include "assets/AssetCatalog.h"
 #include "assets/AssetDiscovery.h"
 #include "assets/AssetImport.h"
@@ -59,6 +60,10 @@ namespace Iridium {
         [[nodiscard]] bool request(const AssetCatalogRecord& record);
         [[nodiscard]] std::vector<PreparedCatalogEnvironment> takeResults();
         [[nodiscard]] bool pending(AssetGuid assetGuid) const;
+        // Optional editor status reporting; set before the first request.
+        void setActivityTracker(AssetActivityTracker* tracker) noexcept {
+            activity_ = tracker;
+        }
         void shutdown() noexcept;
 
     private:
@@ -87,6 +92,7 @@ namespace Iridium {
         std::condition_variable cooksIdle_;
         std::stop_source stop_;
         EngineLog* log_ = nullptr;
+        AssetActivityTracker* activity_ = nullptr;
         // Declared last: drained in shutdown() before the state above goes.
         std::unique_ptr<Tasks::FunctionStrand> strand_;
     };

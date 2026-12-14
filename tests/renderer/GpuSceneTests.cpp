@@ -354,6 +354,64 @@ namespace {
         return true;
     }
 
+    // M7.9.3d / M9 contract 3: a hot model revision swap (new cook key,
+    // geometry and material handles and revisions) on a moving instance keeps
+    // its instance, its previous transform and a clear history-reset bit, so
+    // motion vectors and temporal history survive the swap.
+    bool publisherKeepsHistoryAcrossModelRevisions() {
+        GpuScenePublisher publisher({ 8, 16, 8, 16 });
+        auto input = observed("019fb73d-5a60-7000-8000-000000000080",
+            "019fb73d-5a60-7000-8000-000000000081");
+        const auto sync = [&](uint64_t serial) {
+            return publisher.synchronize(1, std::span(&input, 1), serial, 0);
+        };
+        const auto historyReset = [](const GpuScenePackedTables& tables) {
+            return (tables.instances[0].state.z & GpuSceneInstanceHistoryReset) != 0u;
+        };
+        const auto moveTo = [&](float x) {
+            input.worldTransform = glm::translate(glm::mat4(1.0f), { x, 0.0f, 0.0f });
+            ++input.observationRevision;
+        };
+        const GpuScenePackedTables first = sync(1);
+        CHECK(historyReset(first));
+        moveTo(1.0f);
+        const GpuScenePackedTables moving = sync(2);
+        CHECK(!historyReset(moving));
+
+        // Frame 3: the instance moves on while its model swaps revisions.
+        moveTo(2.0f);
+        input.identity.publishedRevision = 8;
+        input.identity.artifactCookKey = "cook-eight";
+        GpuSceneObservedPrimitive& primitive = input.primitives.front();
+        primitive.legacyGeometry = GeometryHandle::fromParts(14, 1);
+        primitive.material = MaterialHandle::fromParts(15, 1);
+        ++primitive.geometryProductRevision;
+        ++primitive.materialRevision;
+        const GpuScenePackedTables swapped = sync(3);
+        CHECK(swapped.instances.size() == 1);
+        CHECK(swapped.denseInstanceHandles[0] == first.denseInstanceHandles[0]);
+        CHECK(publisher.stats().retiredInstances == 0);
+        CHECK(!historyReset(swapped));
+        const uint32_t current = swapped.instances[0].references.x;
+        const uint32_t previous = swapped.instances[0].references.y;
+        CHECK(transformGpuScenePoint(swapped.transforms[current], {}).x == 2.0f);
+        CHECK(transformGpuScenePoint(swapped.transforms[previous], {}).x == 1.0f);
+        CHECK(swapped.primitiveRevisions != moving.primitiveRevisions);
+
+        // Swapped while still: previous stays current; history continues.
+        input.identity.publishedRevision = 9;
+        input.identity.artifactCookKey = "cook-nine";
+        primitive.legacyGeometry = GeometryHandle::fromParts(16, 1);
+        ++primitive.geometryProductRevision;
+        ++input.observationRevision;
+        (void)sync(4); // Settles frame 3's move.
+        const GpuScenePackedTables still = sync(5);
+        CHECK(still.denseInstanceHandles[0] == first.denseInstanceHandles[0]);
+        CHECK(!historyReset(still));
+        CHECK(transformGpuScenePoint(still.transforms[still.instances[0].references.y], {}).x == 2.0f);
+        return true;
+    }
+
     bool publisherIsSparseAndRevisionIsolated() {
         GpuSceneCapacity capacity{ 8, 16, 8, 16 };
         GpuScenePublisher publisher(capacity);
@@ -834,6 +892,8 @@ int main() {
         { "publisher is sparse and revision isolated",
             publisherIsSparseAndRevisionIsolated },
         { "publisher settles stopped transforms", publisherSettlesStoppedTransforms },
+        { "publisher keeps history across model revisions",
+            publisherKeepsHistoryAcrossModelRevisions },
         { "publisher retirement prevents ABA", publisherRetirementPreventsAba },
         { "publisher shares and safely revises LOD geometry", publisherLodGeometryIsSharedAndRevisionSafe },
         { "publisher revises relocated dense references",

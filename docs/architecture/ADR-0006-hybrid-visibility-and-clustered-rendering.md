@@ -2,7 +2,7 @@
 
 - Status: Accepted direction; staged implementation belongs to M2, M5, M7, and M8
 - Date: 2026-07-22
-- Last updated: 2026-07-25 (M2 cache decision)
+- Last updated: 2026-12-13 (M7.11 outcome: indexed visibility path in production)
 - Owners: Renderer, material system, geometry/GPU-scene pipeline, and RHI
 
 ## Context
@@ -114,6 +114,39 @@ faster or more robust for a device or workload.
   culling, diagnostics, memory, and tuning while making BSDF comparisons harder.
 - Require mesh shaders for visibility buffering: removes the portable indexed path
   and prevents an isolated measurement of mesh-shader benefit.
+
+## M7.11 outcome (2026-12-13)
+
+Decision point 4 is taken: the indexed visibility path is the production default
+for standard opaque surfaces (`--opaque-path auto`), with conventional deferred
+(`gbuffer`) as the fallback. Evidence is in `docs/milestones/M7-completion.md`
+(M7.11a-f).
+
+- The visibility payload is R32G32B32A32_UINT: the dense instantiated-primitive
+  index with the rasterizer's facing bit, and the triangle's three vertex indices
+  as the draw delivered them. It carries no shading values. Every LOD of a
+  primitive shares its vertex stream, so no LOD ordinal is needed. The indexed
+  raster reads per-vertex indices (`VK_KHR_fragment_shader_barycentric`);
+  `gl_PrimitiveID` cost 3 ms of 5.3 on the 256-instance stress. An M8 mesh-shader
+  emitter writes the same payload.
+- One full-screen resolve reconstructs perspective-correct barycentrics and their
+  analytic derivatives, fetches vertices through buffer device addresses, and
+  evaluates the standard surface with the G-buffer path's shared code
+  (`canonical_surface.glsl`). It writes the unchanged M2 canonical cache and
+  velocity, so clustered deferred lighting and every downstream consumer are
+  untouched. Alpha-clipped standard materials clip in the visibility raster, with
+  opacity only. Complex and transparent surfaces keep their forward paths.
+- Admission (five processes, native 4K, GPU frame): three Alfas −1.5%, 16
+  Carreras −3.3%, 256 instances −11.6%, alpha-masked Sponza −1.8%, 5/5 pairs
+  each. The cost is +128 to +255 MB of transient graph memory (the 133 MB
+  payload per frame context). Images are feature tier: analytic against quad
+  derivatives changes texture LOD on isolated pixels (at most 16 levels in 8-bit
+  output).
+- `auto` falls back to `gbuffer` on devices without buffer device addresses or
+  fragment-shader barycentrics. Identity qualification of the indirect against
+  the direct route pins `gbuffer`.
+- Decision point 5 (a fused path that bypasses the cache) remains open and needs
+  its own matched evidence.
 
 ## References
 

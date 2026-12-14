@@ -235,6 +235,8 @@ namespace Iridium {
             uint64_t profileFrameId = 0;
             std::vector<uint32_t> countCapacities;
             std::vector<uint32_t> commandOffsets;
+            // M7.12: index of the slot's first device telemetry word.
+            uint32_t telemetryBase = 0;
             bool pending = false;
         };
 

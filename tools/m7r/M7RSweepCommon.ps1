@@ -96,7 +96,7 @@ function ConvertFrom-M7RJsonOrNull([string] $text) {
 # blocks and the run summary's frame/memory blocks. Timing ranges are not recorded.
 function Read-M7RProfileSummary([string] $path) {
     $counters = @{}
-    $header = $null; $summary = $null; $frames = 0
+    $header = $null; $summary = $null; $frames = 0; $droppedCounters = 0
     foreach ($line in [System.IO.File]::ReadLines($path)) {
         if (-not $line) { continue }
         $record = $line | ConvertFrom-Json
@@ -105,6 +105,11 @@ function Read-M7RProfileSummary([string] $path) {
             'run_summary' { $summary = $record }
             'frame' {
                 $frames++
+                # Counters past the profiler's per-frame capacity are dropped; a
+                # required counter attached late then reads as absent.
+                if ($record.overflow -and $record.overflow.dropped_counters -gt $droppedCounters) {
+                    $droppedCounters = [int]$record.overflow.dropped_counters
+                }
                 foreach ($c in $record.counters) {
                     $v = [double]$c.value
                     $s = $counters[$c.name]
@@ -142,7 +147,7 @@ function Read-M7RProfileSummary([string] $path) {
         $s['cpu_range_names'] = @($summary.cpu_ranges.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object)
         $s['gpu_range_names'] = @($summary.gpu_ranges.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object)
     }
-    return [ordered]@{ frames = $frames; header = $h; summary = $s; counters = $ordered }
+    return [ordered]@{ frames = $frames; header = $h; summary = $s; counters = $ordered; droppedCounters = $droppedCounters }
 }
 
 # Parses one entry's log, profile and capture directory into its sweep record and
@@ -190,6 +195,9 @@ function Read-M7RSweepEntry($entry, [string] $entryDir, [string] $log, [int] $ex
     }
     if ($entry.Profile -ne $false -and -not $profile) { $problems += 'no profile' }
     if ($profile) {
+        if ($profile.droppedCounters -gt 0) {
+            $problems += "profile dropped up to $($profile.droppedCounters) counters a frame (CpuProfiler::MaxCountersPerFrame)"
+        }
         foreach ($name in @($entry.RequireCounters)) {
             if (-not $name) { continue }
             $c = $profile.counters[$name]

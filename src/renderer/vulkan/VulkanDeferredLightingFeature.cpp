@@ -281,8 +281,8 @@ namespace Iridium {
 
         LightingPushConstants push{};
         push.viewPos = glm::vec4(staged_.cameraPosition, 1.0f);
-        push.invView = glm::inverse(staged_.view);
-        push.invProj = glm::inverse(staged_.projection);
+        push.invView = staged_.inverseView;
+        push.invProj = staged_.inverseProjection;
         push.debugView = glm::ivec4(static_cast<int32_t>(staged_.debugView), 0, 0, 0);
 
         vkCmdPushConstants(cmd, pipeline_->getPipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT,

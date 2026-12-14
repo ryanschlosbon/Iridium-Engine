@@ -28,6 +28,16 @@ namespace Iridium {
     enum class TextureViewColorSpace : uint8_t { Linear, sRGB };
     enum class TextureTopology : uint8_t { Texture2D, Texture2DArray, Cube };
 
+    // Where a sampler's anisotropic filtering level comes from.
+    //   Fixed: `maxAnisotropy` (1 = off; clamped to the device limit).
+    //   TextureQuality: the renderer's texture-filtering quality setting
+    //     (RenderBackendConfig::textureAnisotropy, changeable between frames).
+    //     The level is resolved by the backend and is not part of the
+    //     sampler's identity, so changing it never duplicates a texture.
+    //     Material surface samplers use it; shadow compare, render-target,
+    //     post, LUT and environment samplers stay Fixed.
+    enum class SamplerAnisotropy : uint8_t { Fixed, TextureQuality };
+
     struct SamplerDesc {
         FilterMode minFilter = FilterMode::Linear;
         FilterMode magFilter = FilterMode::Linear;
@@ -38,6 +48,7 @@ namespace Iridium {
         uint32_t minLod = 0;
         uint32_t maxLod = 0;
         uint8_t maxAnisotropy = 1;
+        SamplerAnisotropy anisotropy = SamplerAnisotropy::Fixed;
         bool compareEnable = false;
         SamplerCompareOp compareOp = SamplerCompareOp::LessOrEqual;
 
@@ -148,6 +159,23 @@ namespace Iridium {
         return total * desc.arrayLayers;
     }
 
+    // Bytes of levels [firstLevel, firstLevel + levelCount) of one layer, in the
+    // upload ABI order (finest first). M7.9.3 progressive textures upload such
+    // ranges coarse to fine.
+    constexpr uint64_t textureLevelRangeDataSize(const TextureDesc& desc,
+        uint32_t firstLevel, uint32_t levelCount) noexcept {
+        uint64_t total = 0;
+        uint32_t width = desc.width;
+        uint32_t height = desc.height;
+        for (uint32_t level = 0; level < firstLevel + levelCount && level < desc.mipLevels;
+            ++level) {
+            if (level >= firstLevel) total += textureMipDataSize(desc.format, width, height);
+            width = width > 1 ? width / 2 : 1;
+            height = height > 1 ? height / 2 : 1;
+        }
+        return total;
+    }
+
     constexpr bool validTextureTopology(const TextureDesc& desc) noexcept {
         if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 ||
             desc.arrayLayers == 0) {
@@ -162,6 +190,26 @@ namespace Iridium {
             return desc.width == desc.height && desc.arrayLayers == 6;
         }
         return false;
+    }
+
+    // A texture that can be published level range by level range: one 2D layer
+    // with more than one level.
+    constexpr bool progressiveTextureTopology(const TextureDesc& desc) noexcept {
+        return validTextureTopology(desc) &&
+            desc.topology == TextureTopology::Texture2D && desc.mipLevels > 1;
+    }
+
+    // M7.9.3c: the first level of a progressive texture's tail, the finest
+    // level no larger than maxDimension; 0 (the whole texture) otherwise.
+    constexpr uint32_t progressiveTextureTailLevel(const TextureDesc& desc,
+        uint32_t maxDimension) noexcept {
+        if (!progressiveTextureTopology(desc)) return 0;
+        uint32_t level = 0;
+        while (level + 1 < desc.mipLevels &&
+            (desc.width >> level > maxDimension || desc.height >> level > maxDimension)) {
+            ++level;
+        }
+        return level;
     }
 
     static_assert(std::is_trivially_copyable_v<SamplerDesc>);

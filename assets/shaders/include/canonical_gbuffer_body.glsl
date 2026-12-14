@@ -34,17 +34,6 @@ layout(std430, set = 1, binding = 21) readonly buffer MaterialTable {
 };
 #endif
 
-#if defined(IRIDIUM_PACKED_GBUFFER)
-layout(location = 0) out vec2 outNormalF90;
-#else
-layout(location = 0) out vec4 outNormalF90;
-#endif
-layout(location = 1) out vec4 outDiffuseAo;
-layout(location = 2) out vec4 outEmissive;
-layout(location = 3) out vec4 outF0Roughness;
-layout(location = 4) out uint outMaterialFlags;
-layout(location = 5) out vec2 outVelocity;   // M9.1
-
 layout(push_constant) uniform CanonicalPushConstants {
     mat4 renderMatrix;
     uint materialIndex;
@@ -77,103 +66,15 @@ vec4 sampleMaterialTexture(PackedMaterial material, uint semantic) {
 #endif
 }
 
-vec4 sampleOrOne(PackedMaterial material, uint semantic) {
-    return packedMaterialHasTexture(material, semantic)
-        ? sampleMaterialTexture(material, semantic) : vec4(1.0);
-}
+#define IRIDIUM_SURFACE_ALPHA_CLIP 1
+#include "include/canonical_surface.glsl"
+#include "include/canonical_gbuffer_outputs.glsl"
 
 void main() {
     PackedMaterial material = materials[push.materialIndex];
     if (material.schemaVersion != MATERIAL_SCHEMA_VERSION) discard;
-
-    vec4 baseSample = sampleOrOne(material, MATERIAL_TEXTURE_BASE_COLOR);
-    float alpha = baseSample.a * material.baseColorFactor.a * fragColor.a;
-    if (material.alphaMode == 1u && alpha < material.surfaceParameters.y) discard;
-    vec3 baseColor = linearSrgbToAcesCg(baseSample.rgb *
-        material.baseColorFactor.rgb * fragColor.rgb);
-
-    vec4 mrSample = sampleOrOne(
-        material, MATERIAL_TEXTURE_METALLIC_ROUGHNESS);
-    float roughness = clamp(mrSample.g *
-        material.metallicRoughnessIorSpecular.y, 0.0, 1.0);
-    float metallic = clamp(mrSample.b *
-        material.metallicRoughnessIorSpecular.x, 0.0, 1.0);
-    float ior = max(material.metallicRoughnessIorSpecular.z, 1.0);
-    float specularWeight = material.metallicRoughnessIorSpecular.w *
-        sampleOrOne(material, 12u).a;
-    vec3 specularColor = material.specularColorNormalScale.rgb *
-        sampleOrOne(material, 13u).rgb;
-    float dielectricScalar = pow((ior - 1.0) / (ior + 1.0), 2.0);
-    vec3 dielectricF0 = linearSrgbToAcesCg(
-        dielectricScalar * specularColor) * specularWeight;
-    vec3 f0 = mix(dielectricF0, baseColor, metallic);
-    float f90 = mix(specularWeight, 1.0, metallic);
-    vec3 diffuse = baseColor * (1.0 - metallic);
-
-    if (material.workflow == 1u) {
-        vec4 diffuseSample = sampleOrOne(material, 5u);
-        vec4 specGlossSample = sampleOrOne(material, 6u);
-        diffuse = linearSrgbToAcesCg(diffuseSample.rgb *
-            material.diffuseFactor.rgb * fragColor.rgb);
-        f0 = linearSrgbToAcesCg(specGlossSample.rgb *
-            material.specularGlossinessFactorGloss.rgb);
-        f90 = 1.0;
-        roughness = 1.0 - material.specularGlossinessFactorGloss.a *
-            specGlossSample.a;
-    }
-
-    float handedness = abs(fragTangent.w) < 0.001 ? 1.0 : fragTangent.w;
-    MaterialTangentFrame frame = materialBuildTangentFrame(fragNormal,
-        fragTangent.xyz, handedness, material.doubleSided != 0u, gl_FrontFacing);
-    if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_NORMAL)) {
-        vec3 encodedNormal = sampleMaterialTexture(
-            material, MATERIAL_TEXTURE_NORMAL).rgb;
-        if (packedMaterialReconstructNormalZ(
-            material, MATERIAL_TEXTURE_NORMAL))
-            encodedNormal =
-                materialReconstructEncodedNormalZ(
-                    encodedNormal);
-        frame.normal = materialApplyTangentNormal(frame,
-            encodedNormal,
-            packedMaterialScalar(material, MATERIAL_TEXTURE_NORMAL));
-    }
-
-    float ao = 1.0;
-    if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_OCCLUSION)) {
-        float sampledAo = sampleMaterialTexture(
-            material, MATERIAL_TEXTURE_OCCLUSION).r;
-        ao = mix(1.0, sampledAo,
-            packedMaterialScalar(material, MATERIAL_TEXTURE_OCCLUSION));
-    }
-
-    vec3 emissive = material.emissiveFactorStrength.rgb *
-        material.emissiveFactorStrength.a;
-    if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_EMISSIVE))
-        emissive *= sampleMaterialTexture(
-            material, MATERIAL_TEXTURE_EMISSIVE).rgb;
-
-#if defined(IRIDIUM_PACKED_GBUFFER)
-    vec3 octNormal = frame.normal / (abs(frame.normal.x) + abs(frame.normal.y) +
-        abs(frame.normal.z));
-    if (octNormal.z < 0.0) {
-        octNormal.xy = (1.0 - abs(octNormal.yx)) * sign(octNormal.xy);
-    }
-    outNormalF90 = octNormal.xy;
-#else
-    outNormalF90 = vec4(frame.normal, f90);
-#endif
-    outDiffuseAo = vec4(diffuse, ao);
-    outEmissive = vec4(linearSrgbToAcesCg(emissive), 0.0);
-    outF0Roughness = vec4(f0, clamp(roughness, 0.0, 1.0));
-    uint packedFlags = (push.materialIndex & 0x000fffffu) |
-        ((material.featureFlags & 0x000003ffu) << 20u) |
-        ((material.closureClass & 0x3u) << 30u);
-#if defined(IRIDIUM_PACKED_GBUFFER)
-    // Q/C intentionally exercise the frozen 16-bit metadata proposal. The
-    // reference comparison rejects any source that cannot survive this truncation.
-    outMaterialFlags = packedFlags & 0xffffu;
-#else
-    outMaterialFlags = packedFlags;
-#endif
-    outVelocity = iridiumMotionVector();
+    CanonicalSurface surface = canonicalEvaluateSurface(material, fragColor,
+        fragNormal, fragTangent, gl_FrontFacing);
+    canonicalWriteGBuffer(surface, material, push.materialIndex,
+        iridiumMotionVector());
 }

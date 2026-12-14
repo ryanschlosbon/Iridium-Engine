@@ -55,6 +55,17 @@ namespace Iridium {
 
     } // namespace
 
+    std::string withChildArtifacts(std::string cookerFeatureVersion) {
+        if (!requestsChildArtifacts(cookerFeatureVersion)) {
+            cookerFeatureVersion += kChildArtifactsFeatureSuffix;
+        }
+        return cookerFeatureVersion;
+    }
+
+    bool requestsChildArtifacts(std::string_view cookerFeatureVersion) noexcept {
+        return cookerFeatureVersion.ends_with(kChildArtifactsFeatureSuffix);
+    }
+
     PreparedAssetCook prepareAssetCook(
         const ImporterRegistry& registry,
         const std::filesystem::path& assetRoot,
@@ -68,6 +79,7 @@ namespace Iridium {
             .context = {
                 .assetGuid = metadata.assetGuid,
                 .subassets = metadata.subassets,
+                .childArtifacts = requestsChildArtifacts(cookerFeatureVersion),
             },
             .target = target,
             .cookerFeatureVersion = std::move(cookerFeatureVersion),
@@ -120,7 +132,22 @@ namespace Iridium {
                     !dependency.contentHash.empty()) {
                     // A pinned embedded/library tool identity is already resolved.
                     // The importer implementation version and this exact content
-                    // identity both participate in the cook key.
+                    // identity both participate in the cook key. An importer that
+                    // declares its pinned tools must emit only those, because
+                    // cook receipts are keyed by the declaration.
+                    const std::vector<PinnedToolIdentity>& declared =
+                        result.importer->descriptor().pinnedTools;
+                    if (!declared.empty() &&
+                        std::ranges::find(declared, PinnedToolIdentity{
+                            dependency.location, dependency.contentHash }) ==
+                            declared.end()) {
+                        result.diagnostics.push_back({
+                            .code = "COOK_TOOL_IDENTITY_UNDECLARED",
+                            .field = dependency.location,
+                            .message = "Importer emitted a pinned tool identity "
+                                "its descriptor does not declare.",
+                        });
+                    }
                     continue;
                 }
                 if (dependency.type == AssetDependencyType::SourceFile ||
@@ -183,7 +210,54 @@ namespace Iridium {
 
     namespace {
 
-        CookedArtifactBlob buildPreparedArtifactWithCache(
+        std::string firstErrorMessage(std::string message,
+            const std::vector<CookDiagnostic>& diagnostics) {
+            for (const CookDiagnostic& diagnostic : diagnostics) {
+                if (diagnostic.severity == CookDiagnosticSeverity::Error) {
+                    message += ": " + diagnostic.code + " " + diagnostic.message;
+                }
+            }
+            return message;
+        }
+
+        // M7.9.1c: children are stored before the parent (whose store follows
+        // this builder), so a stored parent always had its children stored.
+        void storeChildArtifacts(DerivedDataCache& cache,
+            const std::vector<CookChildArtifact>& children,
+            const AssetCookContext& context, std::stop_token stopToken) {
+            uint64_t stored = 0;
+            const auto total = static_cast<uint64_t>(children.size());
+            for (const CookChildArtifact& child : children) {
+                if (stopToken.stop_requested()) {
+                    throw std::runtime_error("Child artifact store was cancelled.");
+                }
+                if (!child.alreadyStored) {
+                    const std::vector<CookDiagnostic> diagnostics =
+                        cache.storeAtomic(child.cookKey, CookedArtifactBlob{
+                            .bytes = child.bytes,
+                            .artifactHash = child.artifactHash,
+                        });
+                    if (hasCookErrors(diagnostics)) {
+                        throw std::runtime_error(firstErrorMessage(
+                            "Child artifact " + child.cookKey + " could not be stored",
+                            diagnostics));
+                    }
+                    ++stored;
+                }
+            }
+            if (context.progress && total != 0) {
+                context.progress({
+                    .stage = "artifact",
+                    .completed = 0,
+                    .total = 1,
+                    .detail = "Stored " + std::to_string(stored) + " of " +
+                        std::to_string(total) + " child artifacts (" +
+                        std::to_string(total - stored) + " already cached)",
+                });
+            }
+        }
+
+        PreparedArtifactSet buildPreparedArtifactWithCache(
             const PreparedAssetCook& prepared,
             DerivedDataCache* derivedDataCache,
             std::stop_token stopToken) {
@@ -202,13 +276,27 @@ namespace Iridium {
                 prepared.source, prepared.settings, prepared.target,
                 context, stopToken);
             if (hasCookErrors(product.diagnostics)) {
-                std::string message = "Importer cook failed";
-                for (const CookDiagnostic& diagnostic : product.diagnostics) {
-                    if (diagnostic.severity == CookDiagnosticSeverity::Error) {
-                        message += ": " + diagnostic.code + " " + diagnostic.message;
-                    }
+                throw std::runtime_error(firstErrorMessage(
+                    "Importer cook failed", product.diagnostics));
+            }
+            if (!product.children.empty() && !context.childArtifacts) {
+                throw std::logic_error(
+                    "Importer emitted child artifacts that the cook did not request.");
+            }
+            PreparedArtifactSet result;
+            if (derivedDataCache) {
+                storeChildArtifacts(*derivedDataCache, product.children,
+                    context, stopToken);
+            }
+            else {
+                result.children.reserve(product.children.size());
+                for (CookChildArtifact& child : product.children) {
+                    result.children.emplace_back(std::move(child.cookKey),
+                        CookedArtifactBlob{
+                            .bytes = std::move(child.bytes),
+                            .artifactHash = std::move(child.artifactHash),
+                        });
                 }
-                throw std::runtime_error(message);
             }
             if (context.progress) {
                 context.progress({
@@ -217,7 +305,7 @@ namespace Iridium {
                     .detail = "Serializing parent cooked artifact",
                 });
             }
-            CookedArtifactBlob result = serializeCookedArtifact({
+            result.parent = serializeCookedArtifact({
                 .assetGuid = prepared.assetGuid,
                 .artifactType = std::move(product.artifactType),
                 .artifactSchemaVersion = product.artifactSchemaVersion,
@@ -242,8 +330,19 @@ namespace Iridium {
     CookedArtifactBlob buildPreparedArtifact(
         const PreparedAssetCook& prepared,
         std::stop_token stopToken) {
-        return buildPreparedArtifactWithCache(
+        PreparedArtifactSet set = buildPreparedArtifactWithCache(
             prepared, nullptr, stopToken);
+        if (!set.children.empty()) {
+            throw std::logic_error(
+                "The cook produced child artifacts; use buildPreparedArtifactSet.");
+        }
+        return std::move(set.parent);
+    }
+
+    PreparedArtifactSet buildPreparedArtifactSet(
+        const PreparedAssetCook& prepared,
+        std::stop_token stopToken) {
+        return buildPreparedArtifactWithCache(prepared, nullptr, stopToken);
     }
 
     std::shared_future<DdcRequestResult> requestPreparedCook(
@@ -283,7 +382,7 @@ namespace Iridium {
                 std::stop_token token) {
                 if (token.stop_requested()) return CookedArtifactBlob{};
                 return buildPreparedArtifactWithCache(
-                    *prepared, &cache, token);
+                    *prepared, &cache, token).parent;
             };
         }
 
@@ -320,6 +419,45 @@ namespace Iridium {
         const std::string cookKey = prepared->cookKey;
         return cache.resolve(cookKey, stopToken,
             preparedCookBuilder(std::move(prepared), cache));
+    }
+
+    DdcRequestResult rebuildPreparedCook(
+        DerivedDataCache& cache,
+        const PreparedAssetCook& prepared,
+        std::stop_token stopToken) {
+        if (!prepared.valid()) return invalidPreparedCookResult(&prepared);
+        try {
+            CookedArtifactBlob parent = buildPreparedArtifactWithCache(
+                prepared, &cache, stopToken).parent;
+            if (stopToken.stop_requested()) {
+                return { .status = DdcRequestStatus::Cancelled };
+            }
+            std::vector<CookDiagnostic> diagnostics =
+                cache.storeAtomic(prepared.cookKey, parent);
+            if (hasCookErrors(diagnostics)) {
+                return {
+                    .status = DdcRequestStatus::Failed,
+                    .diagnostics = std::move(diagnostics),
+                };
+            }
+            return {
+                .status = DdcRequestStatus::Built,
+                .blob = std::move(parent),
+                .diagnostics = std::move(diagnostics),
+            };
+        }
+        catch (const std::exception& exception) {
+            if (stopToken.stop_requested()) {
+                return { .status = DdcRequestStatus::Cancelled };
+            }
+            return {
+                .status = DdcRequestStatus::Failed,
+                .diagnostics = { CookDiagnostic{
+                    .code = "COOK_REBUILD_EXCEPTION",
+                    .message = exception.what(),
+                } },
+            };
+        }
     }
 
 } // namespace Iridium

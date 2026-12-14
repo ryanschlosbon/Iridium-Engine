@@ -182,6 +182,14 @@ namespace Iridium {
             "--benchmark-manifest requires a path",
             [&q](std::string_view value) { q.benchmarkManifest = std::string(value); },
             true);
+        addValueOption(registry, owner, "--benchmark-model-artifact", "PATH",
+            "Load a further cooked model for a multi-model fixture (repeatable; "
+            "matched to its source by asset identity)",
+            "--benchmark-model-artifact requires a path",
+            [&q](std::string_view value) {
+                q.benchmarkModelArtifacts.emplace_back(std::string(value));
+            },
+            true);
         addValueOption(registry, owner, "--weighted-oit-order-seed", "N",
             "Deterministically permute OIT draws for qualification; 0 preserves production order",
             "--weighted-oit-order-seed requires an unsigned integer",
@@ -304,6 +312,13 @@ namespace Iridium {
         addSwitch(registry, owner, "--qualification-exposure-trace",
             "Read back each frame's adapted exposure and histogram summary (auto-exposure); print IRIDIUM_EXPOSURE lines",
             [&q] { q.exposureTrace = true; });
+        addValueOption(registry, owner, "--qualification-simulate-device-lost-report", "N",
+            "Write a device-loss report (IRIDIUM_DEVICE_LOST) for a fabricated VK_ERROR_DEVICE_LOST at backend frame N; the device is not lost and the run continues",
+            "--qualification-simulate-device-lost-report requires a frame index",
+            [&q](std::string_view value) {
+                q.simulateDeviceLostReportFrame = parseUnsigned(value,
+                    "--qualification-simulate-device-lost-report");
+            });
         addSwitch(registry, owner, "--validate-depth-pyramid-capture",
             "Read back live depth and verify every pyramid mip",
             [&q, &c] {
@@ -326,6 +341,32 @@ namespace Iridium {
                         "--gpu-lod-minimum-resident-level requires 0..15");
                 }
                 q.gpuLodMinimumResidentLevel = static_cast<uint32_t>(level);
+            });
+        addSwitch(registry, owner, "--progressive-publication",
+            "Stream texture mip levels after a model's first publication",
+            [&q] { q.progressivePublication = true; });
+        addValueOption(registry, owner, "--texture-stream-budget-mib", "N",
+            "Texture level streaming bytes per frame (MiB, >= 1)",
+            "--texture-stream-budget-mib requires a positive integer",
+            [&q](std::string_view value) {
+                q.textureStreamBudgetMib =
+                    parseUnsigned(value, "--texture-stream-budget-mib");
+                if (q.textureStreamBudgetMib == 0u ||
+                    q.textureStreamBudgetMib > 65536u) {
+                    throw std::invalid_argument(
+                        "--texture-stream-budget-mib requires 1..65536");
+                }
+            });
+        addValueOption(registry, owner, "--texture-stream-budget-us", "N",
+            "Texture level streaming CPU time per frame (microseconds)",
+            "--texture-stream-budget-us requires a positive integer",
+            [&q](std::string_view value) {
+                q.textureStreamBudgetMicroseconds =
+                    parseUnsigned(value, "--texture-stream-budget-us");
+                if (q.textureStreamBudgetMicroseconds == 0u) {
+                    throw std::invalid_argument(
+                        "--texture-stream-budget-us requires a positive integer");
+                }
             });
 
         const std::string ownerName(owner);
@@ -374,6 +415,10 @@ namespace Iridium {
             if (q.benchmarkHoldFrame && q.benchmarkId.empty()) {
                 throw std::invalid_argument(
                     "--benchmark-hold-frame requires --benchmark");
+            }
+            if (!q.benchmarkModelArtifacts.empty() && q.benchmarkId.empty()) {
+                throw std::invalid_argument(
+                    "--benchmark-model-artifact requires --benchmark");
             }
         }, AppCli::kValidateLightGenerators + 20);
     }
