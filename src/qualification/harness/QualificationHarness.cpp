@@ -552,6 +552,8 @@ namespace Iridium {
                 lens.exposureInfluence = (*options_.physicalCamera)[3];
                 context.requests.freeCameraLens = lens;
             }
+            context.requests.outputScreenshot = isMeasuredFrame &&
+                options_.outputScreenshotFrame == measured;
             return;
         }
         case FrameBeginPhase::BackendFrameOpened:

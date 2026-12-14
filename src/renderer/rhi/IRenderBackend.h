@@ -17,9 +17,11 @@
 #include "GpuScene.h"
 #include "GeometryArena.h"
 #include "DepthPyramid.h"
+#include "OutputScreenshot.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -195,6 +197,26 @@ namespace Iridium {
 
         // Submits the command buffers to the GPU and presents to the monitor
         virtual FrameStatus endFrame() = 0;
+
+        // M9c C3 (product screenshots, OutputScreenshot.h). Reads back the
+        // display output (before the UI) of the next submitFrame: the open
+        // frame when called between beginFrame and submitFrame. One
+        // screenshot at a time: false (with a diagnostic) while another is
+        // requested, in flight or not yet released, or when unsupported.
+        [[nodiscard]] virtual bool requestOutputScreenshot(uint64_t requestId,
+            std::string& diagnostic) {
+            (void)requestId;
+            diagnostic = "Screenshots are not supported by this backend.";
+            return false;
+        }
+        // The requested screenshot once its frame's GPU work has completed
+        // (seen at a later beginFrame; never waits). Returned once; its pixels
+        // stay valid until releaseOutputScreenshot.
+        [[nodiscard]] virtual std::optional<OutputScreenshotImage>
+            takeOutputScreenshot() { return std::nullopt; }
+        // Frees a taken screenshot's pixels (or cancels a request whose
+        // frame was never submitted). Main thread.
+        virtual void releaseOutputScreenshot(uint64_t requestId) { (void)requestId; }
 
         // ==============================================================================
         // 3. RESOURCE MANAGEMENT (The Vault Doors)

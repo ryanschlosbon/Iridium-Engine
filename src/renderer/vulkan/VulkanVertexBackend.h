@@ -40,6 +40,7 @@
 #include "VulkanTemporalAntiAliasingFeature.h"
 #include "VulkanWeightedOitFeature.h"
 #include "VulkanHookPasses.h"
+#include "VulkanScreenshotFeature.h"
 #include "VulkanShadowFeature.h"
 #include "VulkanLocalShadowFeature.h"
 #include "VulkanReflectionProbeFeature.h"
@@ -119,6 +120,8 @@ namespace Iridium {
         VulkanWeightedOitFeature oit_;
         // R3c.4: validation readback, scene-color and final capture hooks.
         VulkanHookPasses hooks_;
+        // M9c C3: product screenshots (a final-capture-hook reader).
+        VulkanScreenshotFeature screenshot_;
         FrameTopologyPreparation frameTopologyPrewarm_{};
 
         // G-Buffer Raw Images
@@ -247,10 +250,10 @@ namespace Iridium {
         void collectIndirectViewValidations(uint32_t frameIndex);
 
         // Feature owners in registration (and graph) order.
-        [[nodiscard]] std::array<IVulkanFeature*, 15> features() noexcept {
+        [[nodiscard]] std::array<IVulkanFeature*, 16> features() noexcept {
             return { &shadows_, &localShadows_, &probes_, &opaque_,
                 &clusterLighting_, &lighting_, &forward_, &layered_, &taa_, &exposure_,
-                &bloom_, &output_, &oit_, &hooks_, &ui_ };
+                &bloom_, &output_, &oit_, &hooks_, &ui_, &screenshot_ };
         }
         // Between frames, after every slot retired (resize, transport and
         // topology changes): release and recreate the graph, the frame
@@ -411,6 +414,17 @@ namespace Iridium {
                 const ShadowCasterSubmission& shadowCasters,
                 const DirectionalShadowCascadePlan& plan) override;
         FrameStatus endFrame() override;
+        // M9c C3: VulkanScreenshotFeature.
+        [[nodiscard]] bool requestOutputScreenshot(uint64_t requestId,
+            std::string& diagnostic) override {
+            return screenshot_.request(requestId, diagnostic);
+        }
+        [[nodiscard]] std::optional<OutputScreenshotImage> takeOutputScreenshot() override {
+            return screenshot_.take();
+        }
+        void releaseOutputScreenshot(uint64_t requestId) override {
+            screenshot_.release(requestId);
+        }
 
         // Resource Allocation
         GeometryHandle allocateGeometry(const GeometryDesc& desc,

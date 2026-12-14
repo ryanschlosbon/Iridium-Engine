@@ -143,6 +143,8 @@ namespace Iridium {
         // M9c C1d: the free camera's lens and true camera settings for this frame
         // (evidence runs; otherwise the editor's).
         std::optional<CameraComponent> freeCameraLens;
+        // M9c C3: File > Save Screenshot, made by an observer (evidence runs).
+        bool outputScreenshot = false;
     };
 
     struct AppCamera {

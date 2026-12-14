@@ -368,6 +368,13 @@ namespace Iridium {
                 }
                 q.physicalCamera = v;
             });
+        addValueOption(registry, owner, "--qualification-output-screenshot", "FRAME",
+            "Evidence runs: the editor's Save Screenshot command at measured frame FRAME (files in out/screenshots/; M9c)",
+            "--qualification-output-screenshot requires a frame index",
+            [&q](std::string_view value) {
+                q.outputScreenshotFrame = parseUnsigned(value,
+                    "--qualification-output-screenshot");
+            });
         addSwitch(registry, owner, "--qualification-exposure-trace",
             "Read back each frame's adapted exposure and histogram summary (auto-exposure); print IRIDIUM_EXPOSURE lines",
             [&q] { q.exposureTrace = true; });

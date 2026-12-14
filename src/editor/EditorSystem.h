@@ -101,6 +101,9 @@ public:
     [[nodiscard]] Iridium::RenderDebugView getDebugView() const;
     void drawColorValidationOverlay() const;
     [[nodiscard]] bool consumeOutputSettings(EditorOutputSettings& settings);
+    // M9c C3: File > Save Screenshot or the viewport button, once per click.
+    [[nodiscard]] bool consumeScreenshotRequest() noexcept;
+    void setScreenshotStatus(std::string status);
     // Edit > Preferences: the edited preferences, once per edit.
     [[nodiscard]] bool consumePreferences(Iridium::EditorPreferences& preferences);
     void setPreferences(const Iridium::EditorPreferences& preferences);

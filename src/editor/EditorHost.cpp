@@ -406,6 +406,7 @@ namespace Iridium {
                 requests.preferences = preferences;
             requests.requestedSceneExtent =
                 editor.requestedRenderExtent();
+            requests.saveScreenshot = editor.consumeScreenshotRequest();
             requests.view = viewState(aspect, inputs.renderExtent,
                 inputs.measuredFrameCount);
         }
@@ -435,6 +436,10 @@ namespace Iridium {
     ViewportGridOverlay EditorHost::viewportGridOverlay(const glm::mat4& view,
         const glm::mat4& projection) const {
         return editor_->viewportGridOverlay(view, projection);
+    }
+
+    void EditorHost::setScreenshotStatus(std::string status) {
+        if (editor_) editor_->setScreenshotStatus(std::move(status));
     }
 
     void EditorHost::viewRendered(uint32_t renderView) {

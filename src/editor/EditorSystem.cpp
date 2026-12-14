@@ -4,6 +4,7 @@
 #include "panels/core/InspectorPanel.h"
 #include "panels/core/ViewPortPanel.h"
 #include "panels/menus/MenuBarPanel.h"
+#include <utility>
 #include "panels/windows/PreferencesPanel.h"
 #include "panels/windows/ProjectSettingsPanel.h"
 #include "panels/windows/ProfilerPanel.h"
@@ -168,6 +169,20 @@ bool EditorSystem::consumePreferences(Iridium::EditorPreferences& preferences) {
 
 void EditorSystem::setPreferences(const Iridium::EditorPreferences& preferences) {
     uiState.preferences = preferences;
+}
+
+bool EditorSystem::consumeScreenshotRequest() noexcept {
+    const bool requested = uiState.screenshotRequested ||
+        viewportPanel.screenshotRequested;
+    uiState.screenshotRequested = false;
+    viewportPanel.screenshotRequested = false;
+    viewportPanel.hdrOutput = uiState.outputSettings.effectiveTransport !=
+        Iridium::Color::OutputTransport::SdrSrgb;
+    return requested;
+}
+
+void EditorSystem::setScreenshotStatus(std::string status) {
+    viewportPanel.screenshotStatus = std::move(status);
 }
 
 bool EditorSystem::consumeOutputSettings(EditorOutputSettings& settings) {
