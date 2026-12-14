@@ -1,6 +1,8 @@
 #include "scene/runtime/CoreComponentRegistry.h"
 #include "scene/runtime/CoreComponentIds.h"
+#include "scene/components/CameraComponent.h"
 #include "scene/components/MeshComponent.h"
+#include "scene/runtime/CameraComponentFields.h"
 
 #include <initializer_list>
 #include <string_view>
@@ -208,6 +210,12 @@ namespace Iridium {
             property("apply_visibility", PropertyValueType::Boolean, 6,
                 false, false, true),
         }, callbacks.bakedLightingSet));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        const CameraComponent cameraDefaults{};
+        status = add(descriptor(CoreCameraComponentId, "CAM1",
+            componentFieldProperties(cameraComponentFields(), &cameraDefaults),
+            callbacks.camera));
         if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();

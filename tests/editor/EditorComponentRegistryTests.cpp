@@ -348,7 +348,7 @@ namespace {
         CHECK(core);
         if (!core) return;
         const auto descriptors = core.registry.descriptors();
-        CHECK(descriptors.size() == 8);
+        CHECK(descriptors.size() == 9);
         CHECK(descriptors[0].id == id(Iridium::CoreNameComponentId));
         CHECK(descriptors[1].id == id(Iridium::CoreTransformComponentId));
         CHECK(descriptors[2].id == id(Iridium::CoreRelationshipComponentId));
@@ -389,6 +389,11 @@ namespace {
         CHECK(descriptors[6].properties.size() == 3);
         CHECK(descriptors[7].addable && !descriptors[7].required);
         CHECK(descriptors[7].properties.size() == 4);
+        CHECK(descriptors[8].id == id(Iridium::CoreCameraComponentId));
+        CHECK(descriptors[8].addable && !descriptors[8].required);
+        CHECK(descriptors[8].properties.size() == 23);
+        CHECK(descriptors[8].properties[7].id.value() == "physical_enabled");
+        CHECK(descriptors[8].properties[7].displayName == "Use camera settings");
 
         const Iridium::RuntimeComponentCallbacks callbacks{
             .resolveReferences = resolveReferences,
@@ -405,6 +410,7 @@ namespace {
         runtimeCallbacks.sky = callbacks;
         runtimeCallbacks.reflectionProbe = callbacks;
         runtimeCallbacks.bakedLightingSet = callbacks;
+        runtimeCallbacks.camera = callbacks;
         auto runtime = Iridium::createRuntimeSceneComponentRegistry(
             runtimeCallbacks);
         CHECK(runtime);

@@ -1,5 +1,9 @@
 #include "scene/authoring/CoreComponentCodecs.h"
 
+#include "scene/authoring/ComponentFieldJson.h"
+#include "scene/runtime/CameraComponentFields.h"
+#include "scene/runtime/CoreComponentIds.h"
+
 #include <string_view>
 #include <utility>
 
@@ -121,6 +125,9 @@ namespace Iridium {
             binding("apply_probe_volumes", "applyProbeVolumes"),
             binding("apply_visibility", "applyVisibility"),
         }, callbacks.bakedLightingSet));
+        if (!status) return { std::move(registry), std::move(status) };
+        status = add(codec(CoreCameraComponentId, 8,
+            componentFieldBindings(cameraComponentFields()), callbacks.camera));
         if (!status) return { std::move(registry), std::move(status) };
         status = registry.freezeAndValidate(runtimeRegistry);
         return { std::move(registry), std::move(status) };

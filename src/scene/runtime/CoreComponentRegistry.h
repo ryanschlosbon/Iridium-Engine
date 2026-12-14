@@ -20,6 +20,7 @@ namespace Iridium {
         RuntimeComponentCallbacks sky;
         RuntimeComponentCallbacks reflectionProbe;
         RuntimeComponentCallbacks bakedLightingSet;
+        RuntimeComponentCallbacks camera;
     };
 
     struct CoreRuntimeRegistryResult {

@@ -5,6 +5,8 @@
 #include "renderer/rhi/Mesh.h"
 #include "scene/Components.h"
 #include "scene/SceneIdentityMap.h"
+#include "scene/authoring/ComponentFieldJson.h"
+#include "scene/runtime/CameraComponentFields.h"
 #include "scene/runtime/CookedComponentIO.h"
 #include "scene/runtime/CoreComponentIds.h"
 #include "scene/runtime/SceneReferenceState.h"
@@ -1100,6 +1102,10 @@ namespace Iridium {
             return { resolve, validate, encode, decode };
         }
 
+        // M9c C1: field-table components share one adapter template.
+        using CameraAdapter = FieldTableComponentAdapter<CameraComponent,
+            cameraComponentFields, cameraComponentValid>;
+
     } // namespace
 
     CoreSceneRegistryBundle createCoreSceneRegistryBundle() {
@@ -1123,6 +1129,7 @@ namespace Iridium {
             .bakedLightingSet = runtimeCallbacks(resolveNone,
                 validateBakedLightingSetRuntime, encodeBakedLightingSet,
                 decodeBakedLightingSet),
+            .camera = CameraAdapter::runtimeCallbacks(),
         };
         CoreRuntimeRegistryResult runtime =
             createRuntimeSceneComponentRegistry(runtimeCallbacksValue);
@@ -1141,6 +1148,7 @@ namespace Iridium {
                 deserializeReflectionProbe, validateReflectionProbeSource },
             .bakedLightingSet = { serializeBakedLightingSet,
                 deserializeBakedLightingSet, validateBakedLightingSetSource },
+            .camera = CameraAdapter::sourceCallbacks(),
         };
         sourceCallbacks.mesh.currentSourceVersion = 2;
         sourceCallbacks.mesh.migrations = { { 1, 2, migrateMeshV1 } };

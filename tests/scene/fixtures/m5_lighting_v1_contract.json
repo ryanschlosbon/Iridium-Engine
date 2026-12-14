@@ -47,5 +47,13 @@
     "cookKey": "8c5863cf7ef68a694b00c1677671e107558315cb3dc5078a8b12e8525e0d29b6",
     "artifactSha256": "8023225908880e422bd6bfe07bcdc7b56c3d853cc93c1951d5f6e4c7f7b536ff",
     "artifactBytes": 2196
+  },
+  "m9c_c1Supersession": {
+    "contract": "M9c-C1-camera-and-post-process-components",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "a86f55552b9e7eb2f71b557ec71f6b0005d7776bda7f5f611b7d75a92f3e0062",
+    "cookKey": "626f1f2ba36dfb9724f32a12503f55d92b79f9982075e1d69b4fe405fbc5810e",
+    "artifactSha256": "bda07bc64aeaf8a9801b5907aa8e6c148a838fb67ae1f4d9069e33b2e51fda05",
+    "artifactBytes": 2316
   }
 }

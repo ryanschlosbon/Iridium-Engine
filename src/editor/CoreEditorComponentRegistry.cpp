@@ -1,5 +1,9 @@
 #include "editor/CoreEditorComponentRegistry.h"
 
+#include "editor/EditorComponentFields.h"
+#include "scene/components/CameraComponent.h"
+#include "scene/runtime/CameraComponentFields.h"
+
 #include "scene/components/LightComponent.h"
 #include "scene/components/MeshComponent.h"
 #include "scene/components/NameComponent.h"
@@ -193,6 +197,14 @@ namespace Iridium {
             &BakedLightingSetComponent::specularIntensity, false, false, 1.0f,
             0.0f, 64.0f));
         status = add(std::move(bakedLighting));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        auto camera = editorComponentDescriptor<CameraComponent>(
+            CoreCameraComponentId, "Camera", 8, 620.0f, true, false, true);
+        const CameraComponent cameraDefaults{};
+        appendComponentFieldProperties(camera, cameraComponentFields(),
+            &cameraDefaults);
+        status = add(std::move(camera));
         if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();

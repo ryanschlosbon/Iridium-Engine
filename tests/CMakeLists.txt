@@ -610,6 +610,7 @@ iridium_add_test(SceneAssetReferenceTests
 # --- scene ---------------------------------------------------------------------------
 foreach(_scene_test IN ITEMS
         AtomicSourceSceneFileTests
+        CameraComponentTests
         CookedSceneTests
         CoreComponentRegistryTests
         CoreSceneComponentAdaptersTests
