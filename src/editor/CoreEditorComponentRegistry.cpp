@@ -3,6 +3,8 @@
 #include "editor/EditorComponentFields.h"
 #include "scene/components/CameraComponent.h"
 #include "scene/runtime/CameraComponentFields.h"
+#include "scene/components/PostProcessComponents.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 
 #include "scene/components/LightComponent.h"
 #include "scene/components/MeshComponent.h"
@@ -205,6 +207,25 @@ namespace Iridium {
         appendComponentFieldProperties(camera, cameraComponentFields(),
             &cameraDefaults);
         status = add(std::move(camera));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        // M9c C1c: post-process volume and effect components (field tables).
+        const auto addFieldTable = [&](auto descriptor, const auto& defaults,
+            std::span<const ComponentField> fields) {
+            appendComponentFieldProperties(descriptor, fields, &defaults);
+            return add(std::move(descriptor));
+        };
+        status = addFieldTable(editorComponentDescriptor<PostProcessVolumeComponent>(
+            CorePostProcessVolumeComponentId, "Post-Process Volume", 9, 300.0f,
+            true, false, true), PostProcessVolumeComponent{}, postProcessVolumeFields());
+        if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostExposureComponent>(
+            CorePostExposureComponentId, "Post: Exposure", 10, 420.0f,
+            true, false, true), PostExposureComponent{}, postExposureFields());
+        if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostBloomComponent>(
+            CorePostBloomComponentId, "Post: Bloom", 11, 320.0f,
+            true, false, true), PostBloomComponent{}, postBloomFields());
         if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();

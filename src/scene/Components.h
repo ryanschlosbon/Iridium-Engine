@@ -11,3 +11,4 @@
 #include "components/ReflectionProbeComponent.h"
 #include "components/BakedLightingSetComponent.h"
 #include "components/CameraComponent.h"
+#include "components/PostProcessComponents.h"

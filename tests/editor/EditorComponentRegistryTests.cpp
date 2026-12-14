@@ -348,7 +348,7 @@ namespace {
         CHECK(core);
         if (!core) return;
         const auto descriptors = core.registry.descriptors();
-        CHECK(descriptors.size() == 9);
+        CHECK(descriptors.size() == 12);
         CHECK(descriptors[0].id == id(Iridium::CoreNameComponentId));
         CHECK(descriptors[1].id == id(Iridium::CoreTransformComponentId));
         CHECK(descriptors[2].id == id(Iridium::CoreRelationshipComponentId));
@@ -411,6 +411,9 @@ namespace {
         runtimeCallbacks.reflectionProbe = callbacks;
         runtimeCallbacks.bakedLightingSet = callbacks;
         runtimeCallbacks.camera = callbacks;
+        runtimeCallbacks.postProcessVolume = callbacks;
+        runtimeCallbacks.postExposure = callbacks;
+        runtimeCallbacks.postBloom = callbacks;
         auto runtime = Iridium::createRuntimeSceneComponentRegistry(
             runtimeCallbacks);
         CHECK(runtime);

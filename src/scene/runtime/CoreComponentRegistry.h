@@ -21,6 +21,9 @@ namespace Iridium {
         RuntimeComponentCallbacks reflectionProbe;
         RuntimeComponentCallbacks bakedLightingSet;
         RuntimeComponentCallbacks camera;
+        RuntimeComponentCallbacks postProcessVolume;
+        RuntimeComponentCallbacks postExposure;
+        RuntimeComponentCallbacks postBloom;
     };
 
     struct CoreRuntimeRegistryResult {

@@ -98,6 +98,9 @@ namespace Iridium {
         // M9.5: the frame clock (seconds) the per-view time delta derives
         // from (simulated time under deterministic content).
         double timeSeconds = 0.0;
+        // M9c C1c: the scene view's post-process volume overrides (ignored for
+        // the asset preview, which renders with the project defaults).
+        PostProcessOverrides postOverrides{};
     };
 
     struct RenderExtractionInputs {

@@ -7,6 +7,7 @@ add_library(iridium_scene STATIC
         runtime/CameraComponentFields.cpp
         runtime/ComponentFieldTable.cpp
         runtime/ComponentIdentity.cpp
+        runtime/PostProcessComponentFields.cpp
         runtime/CookedComponentIO.cpp
         runtime/CookedScene.cpp
         runtime/CoreComponentRegistry.cpp

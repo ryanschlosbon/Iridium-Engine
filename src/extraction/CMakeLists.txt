@@ -7,6 +7,7 @@
 add_library(iridium_render_extraction STATIC
         GpuSceneObservation.cpp
         ParallelDrawSort.cpp
+        PostProcessResolve.cpp
         PreviousTransformCache.cpp
         RenderExtractor.cpp
         TransparentFrustumCulling.cpp

@@ -26,6 +26,7 @@
 // Disabled, nothing is declared and nothing is created; "bloom-hook" keeps
 // its place (the M7R topology), and the output binds a fallback it never reads.
 
+#include "renderer/rhi/PostProcessOverrides.h"
 #include "VulkanExposureFeature.h"
 #include "VulkanFeatureContext.h"
 #include "VulkanFrameScheduler.h"
@@ -73,7 +74,15 @@ namespace Iridium {
 
         // Before create(); also between frames (enabled changes need a graph
         // rebuild, which the backend performs; the rest applies next frame).
-        void configure(const BloomSettings& settings) noexcept { settings_ = settings; }
+        void configure(const BloomSettings& settings) noexcept {
+            settings_ = settings;
+            frameSettings_ = settings;
+        }
+        // M9c C1c: this frame's post-process volume overrides of the (non-graph)
+        // bloom settings; the pass and the output composite use the result.
+        void applyFrameOverrides(const PostProcessOverrides& overrides) noexcept {
+            frameSettings_ = overrides.apply(settings_);
+        }
         // The exposure that puts the threshold in exposed units: the adapted
         // state in Auto mode, the manual multiplier otherwise.
         void setExposureSource(const VulkanExposureFeature* exposure) noexcept {
@@ -85,7 +94,7 @@ namespace Iridium {
             return settings_.enabled ? (std::clamp)(settings_.levels, 1u, BloomMaximumLevels) : 0u;
         }
         [[nodiscard]] Composite composite() const noexcept {
-            return { settings_.intensity, settings_.threshold > 0.0f };
+            return { frameSettings_.intensity, frameSettings_.threshold > 0.0f };
         }
 
         void create(const VulkanFeatureContext& context) override;
@@ -104,6 +113,7 @@ namespace Iridium {
 
         const VulkanFeatureContext* context_ = nullptr;
         BloomSettings settings_{};
+        BloomSettings frameSettings_{};
         bool temporalResolve_ = false;
         const VulkanExposureFeature* exposure_ = nullptr;
         RenderGraph::GraphResourceId exposureState_{};

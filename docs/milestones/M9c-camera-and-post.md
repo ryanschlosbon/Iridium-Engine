@@ -299,9 +299,12 @@ final-capture-hook, ui, hdr10-encode-present (unchanged)
   - Shape: `Global`, `Box` (half extents) or `Sphere` (radius).
   - Blending: `blend_distance_m` (falloff), `blend_weight` (0–1), `priority`,
     `enabled`.
-  - Settings blocks, each a fixed group of fields plus one per-field override mask
-    (`Int32` bitmask per group, because the registry has no vec4 or nested-optional
-    type):
+  - **As built (C1c):** settings are separate **effect components** on the volume
+    entity (or on a camera entity, as the camera's own look). They are
+    `iridium.component.post_exposure` (`PEX1`) and `post_bloom` (`PBL1`) now, with
+    grading, DoF, motion-blur and lens components arriving with their slices. Each
+    field, or each tightly coupled pair (EV100 limits, threshold and knee, percentiles),
+    has its own `override_*` switch instead of a bitmask. The groups planned:
 
     | Group | Fields |
     |---|---|
@@ -324,8 +327,18 @@ final-capture-hook, ui, hdr10-encode-present (unchanged)
   4. For each volume, w = blend_weight × influence. Each overridden field becomes
      lerp(current, volume, w).
   5. Enums and booleans switch at w ≥ 0.5. LUT assets blend by weight inside the bake.
-  6. Write the result into a new `RenderFrame::post` block (`ResolvedPostSettings`,
-     plain data, fixed size).
+  6. Write the result into a new `RenderFrame::post` block.
+     - **As built (C1c):** `PostProcessOverrides`, one affine `PostOverride`
+       (`base × scale + offset`) per field. A chain of lerps is affine in its start
+       value, so extraction resolves volumes without knowing the project defaults.
+     - The backend applies the result to its current settings: exposure and bloom
+       `applyFrameOverrides`; the display exposure EV is applied in `finalizeView`.
+     - With no volume the transform is the identity, bit for bit, and editor edits to
+       project defaults apply at once.
+     - Volumes fade *outside* their shape over the blend distance (full weight
+       inside). They use the entity's rigid frame (scale ignored, as for reflection
+       probes).
+     - The asset preview always gets the identity.
 - **Cost.** The volume list is cached through the component write journal, so steady
   frames iterate a flat array with no allocation. The target is < 5 µs for 64 volumes.
 - **Project defaults** stay in `project.settings.json`. Volumes override them;
@@ -848,6 +861,8 @@ Same shape as C7:
 | 2026-12-14 | **L-aces2 merged** (`c335c41`, merge `2a7ee8c`): `src/renderer/color/Aces2.*`, `Aces2Tests`, and `IridiumAces2Oracle`.<ul><li>**Oracle, re-run by the lead from the main checkout.** Every node of both pinned LUTs, encoded error:<ul><li>SDR: max 7.1e-6, p99 6.7e-6, mean 5.3e-6;</li><li>HDR PQ: max 6.7e-5, p99 6.0e-8, mean 7.5e-9;</li><li>tolerances 1.96e-3 and 9.8e-4, so both pass by more than 10x;</li><li>no region is worse: neutral axis, beyond the input clamp (HDR bit-exact), gamut boundary, inside gamut.</li></ul>The residuals are OCIO's fast-pow in its display encoders, not the ACES 2 maths.</li><li>**Matched precision choices:** float32 throughout; OCIO's table construction (360+2 hue entries, reach, cusp and upper-hull-gamma searches); the interval-normalised hue weight; the moncurve sRGB form (the oracle's, not IEC); sign-mirrored PQ (4,624 negative-blue HDR nodes).</li><li>**Interface:** `Aces2DisplayParameters` (peak 1–10,000 nits, limiting and encoding primaries, D60 sim, linear scale); an immutable, thread-safe `Aces2OutputTransform` (tables shared on copy); `evaluate` gives display-linear with 1.0 = 100 nits.</li><li>**Cost** (Release, one thread): 305–456 ns per node; one 128³ LUT in 0.77 s (SDR) or 0.96 s (HDR); construction 3.5 ms. A task-system bake should take about 0.05–0.1 s (to be measured in C3's bake job, D-C3b).</li><li>**Other peaks and gamuts** have no oracle. They are sanity-tested: finite, monotonic, neutral, bounded by peak, mid grey and white rising with peak, hostile inputs, determinism and threads.</li><li>`THIRD_PARTY_NOTICES.md` created: the ACES licence verbatim (owner-approved), an OpenColorIO acknowledgement (reading aid and LUT baker; no code copied or linked), and the pending bc7e/ImGui entries for M14.</li><li>Release 129/129.</li></ul> | `out/m9c/aces2_oracle_report.json` (prune on C3 acceptance) |
 
 | 2026-12-14 | **L-colour merged** (`0787eca`, merge `a1cbfab`).<ul><li>**`ColorScience`** (double precision): primaries and white matrices, Bradford/CAT02, CIELAB and ΔE 2000, ICtCp and ΔE ITP, OKLab/OKLCh, ACEScct/ACEScc, HLG. Tested against:<ul><li>Sharma et al. 2005 (all 34 pairs);</li><li>the S-2014-004 AP0/AP1 matrices;</li><li>Lindbloom's Bradford matrix;</li><li>colour-science ICtCp vectors;</li><li>Ottosson's OKLab table.</li></ul></li><li>**`IridiumColorEval`** (tools-side `EvalOperator` interface) implements measurements a–e and the plumbing for f. Lead re-run: `report.json` is byte-identical to the lane's.</li><li>**Baseline, pinned ACES 2:**<ul><li>chart grey-anchored ΔE ITP mean 16.0 (HDR), ΔE 2000 2.40 (SDR);</li><li>luminance-matched ΔE ITP 6.49 / ΔE 2000 1.66;</li><li>displayed diffuse white 100.5 nits (HDR) and 44 nits (SDR), against reference whites of 203 / 100;</li><li>saturated patches +12–24% chroma;</li><li>hue drift at full AP1 saturation up to 12° (ICtCp);</li><li>neutral axis exact;</li><li>HDR/SDR agreement mean ΔE ITP 24.5 (ACES 2's SDR and HDR tone scales are not proportional by design).</li></ul></li><li>**Finding: four exactly-black nodes in the pinned SDR LUT** at extreme green inputs (about +9.5 stops; for example ACEScg (83, 169, 83)), next to neighbours near 1.0. An exposure ramp in the output pass dips to black there. L-aces2 reproduces every node to 7e-6, so the engine ACES 2 gives the same output: an edge case of the transform as implemented (OCIO and ours), not a bake corruption. **C3 work item:** the engine bake must not produce non-finite or collapsed outputs; investigate the cause and define a fallback before gate 1.</li><li>**Also:** 4,623 HDR nodes hold negative PQ codes (output just outside Rec.2020). The sampler clamps after interpolation, so neighbours are pulled down; C3's LUT-precision study covers it.</li><li>**Decision (lead; the owner may revise at gate 2):** operator comparisons headline the **grey-anchored** and **luminance-matched** chart metrics. Absolute ΔE stays reported, but it mostly measures where an operator places diffuse white, which is a tone-scale choice the breakdown discusses separately.</li><li>JMh hue (from `Aces2`) and section f's direct comparisons join in C3. Release 130/130.</li></ul> | `out/m9c/color/baseline-pinned-main/` |
+
+| 2026-12-14 | **C1c accepted** (post-process volumes, first effect components).<ul><li>**Components** (field tables, v1): `post_process_volume` (`PPV1`: shape Global/Box/Sphere, box half extents, sphere radius, blend distance, blend weight, priority), `post_exposure` (`PEX1`: compensation, EV100 limits, speeds, percentiles, centre weight) and `post_bloom` (`PBL1`: intensity, radius, threshold and knee, tint), each with override switches. The `m9c_c1` supersession is amended (manifest `9a067cca…`).</li><li>**Resolve:** `PostProcessResolver` (`src/extraction/PostProcessResolve.*`), called by the orchestrator once per scene view at the camera position.<ul><li>Ascending priority, ties by UUID then entity index.</li><li>The camera's own effect components apply last at weight 1 (the active camera arrives in C1b).</li><li>The result is the affine `PostProcessOverrides` in `RenderFrame::post` (see the design section).</li></ul></li><li>**Graph-shaping settings** (exposure mode, bloom on/off and levels) stay project-level by design.</li><li>**Fix found by the tests:** the editor registry accepts ranges on scalars only, so vec3 fields no longer pass their table range to the inspector (validation on load and cook still applies it).</li><li>**Tests:** `PostProcessResolveTests` covers identity bit-exactness, box/sphere/global weights with rigid frames, priority order and partial overrides, determinism across creation order, and camera effects last. Release and Debug 131/131.</li><li>**Refactor tier:** frozen `m9c-c1c-vis` and `m9c-c1c-gb` (sync validation) are byte-identical to `m9c-c0-*` except F4-woit (within its class), with 0 messages and 0 hazards.</li><li>**Timing pair deferred** to the end of C1, as one pair for C1a–C1d, because it needs the second monitor (owner asked first). The no-volume path costs one empty pool lookup and two struct copies per frame.</li></ul> | `out/m7r/captures/m9c-c1c-*` |
 
 ## Completion report
 

@@ -941,7 +941,10 @@ namespace Iridium {
         const RenderDebugView debugView = view.debugView;
         renderBackend->setEnvironmentLightingSettings(assetPreviewActive
             ? view.previewEnvironmentSettings : inputs.sceneEnvironmentSettings);
-        const float viewExposure = assetPreviewActive ? view.previewExposureEv : inputs.manualExposureEv;
+        const PostProcessOverrides postOverrides =
+            assetPreviewActive ? PostProcessOverrides{} : inputs.postOverrides;
+        const float viewExposure = assetPreviewActive ? view.previewExposureEv :
+            postOverrides.exposureEv.apply(static_cast<float>(inputs.manualExposureEv));
         // M9 G2: the retained view's History context. Set 0 is the scene view
         // (identity 1), set 1 the asset preview (identity sessionSerial + 2).
         lastViewMotion_ = viewMotion_.update({
@@ -989,6 +992,7 @@ namespace Iridium {
             .debugView = debugView,
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
                 static_cast<float>(inputs.peakNits) },
+            .post = postOverrides,
         };
     }
 

@@ -16,6 +16,7 @@
 // after beginFrame because shadow-caster revisions, queried while the frame
 // is extracted, read the slot's published mirror.
 
+#include "renderer/rhi/PostProcessOverrides.h"
 #include "DrawPacket.h"
 #include "GpuScene.h"
 #include "GpuSceneVisibility.h"
@@ -226,6 +227,10 @@ namespace Iridium {
         float viewDeltaSeconds = 0.0f;
         RenderDebugView debugView = RenderDebugView::Final;
         RenderFrameOutputSettings output{};
+        // M9c C1c: post-process volume overrides resolved for this view (identity
+        // with no volume, and for the asset preview). The output's exposure EV
+        // already includes them.
+        PostProcessOverrides post{};
         // Not visible unless the editor supplies one.
         ViewportGridOverlay gridOverlay{};
 

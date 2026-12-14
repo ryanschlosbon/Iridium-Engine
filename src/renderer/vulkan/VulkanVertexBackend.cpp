@@ -1541,6 +1541,8 @@ namespace Iridium {
         stageComplete(RenderFrameStage::Lighting);
         // M9.5: auto-exposure adapts over the view's time, with the manual EV
         // as compensation; its passes drain with the output transform.
+        exposure_.applyFrameOverrides(frame.post);   // M9c C1c volumes
+        bloom_.applyFrameOverrides(frame.post);
         exposure_.stage({ frame.viewDeltaSeconds, output_.manualExposure() });
         // M9.2: TAA pre-exposes with the output's manual EV, or (M9.5) with
         // last frame's adapted exposure; its pass drains with the output.

@@ -1,0 +1,25 @@
+#pragma once
+
+#include "scene/runtime/ComponentFieldTable.h"
+
+#include <span>
+
+namespace Iridium {
+
+    struct PostProcessVolumeComponent;
+    struct PostExposureComponent;
+    struct PostBloomComponent;
+
+    // Field tables (schema v1, M9c C1c) of the post-process volume and the effect
+    // components; registry, source codec, cooked encoding and editor descriptors all
+    // come from them.
+    [[nodiscard]] std::span<const ComponentField> postProcessVolumeFields();
+    [[nodiscard]] std::span<const ComponentField> postExposureFields();
+    [[nodiscard]] std::span<const ComponentField> postBloomFields();
+
+    [[nodiscard]] bool postProcessVolumeValid(const PostProcessVolumeComponent& value);
+    // Field ranges plus minimum <= maximum EV100 and low < high percentile.
+    [[nodiscard]] bool postExposureValid(const PostExposureComponent& value);
+    [[nodiscard]] bool postBloomValid(const PostBloomComponent& value);
+
+} // namespace Iridium

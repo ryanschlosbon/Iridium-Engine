@@ -1,0 +1,72 @@
+#pragma once
+
+#include <cstdint>
+
+#include <glm/glm.hpp>
+
+namespace Iridium {
+
+    // M9c C1c: post-process volumes and effect components. Renderer-neutral
+    // authoring data; no ImGui or renderer types.
+    //
+    // A PostProcessVolumeComponent says where and how strongly an entity's effect
+    // components apply: everywhere (Global) or inside a box or sphere around the
+    // entity's transform, fading over blendDistanceMeters outside the shape, scaled
+    // by blendWeight. Volumes blend in ascending priority (ties by entity UUID), each
+    // overridden field moving toward the volume's value by its weight.
+    //
+    // Effect components (exposure, bloom; grading, depth of field, motion blur and
+    // lens components arrive with their slices) sit on a volume entity or on a camera
+    // entity (the camera's own look, applied after every volume at full weight). Each
+    // field has its own override switch: a volume changes only what it overrides and
+    // leaves everything else at the project default or the volumes below it.
+    enum class PostProcessVolumeShape : int32_t {
+        Global = 0,
+        Box = 1,
+        Sphere = 2,
+    };
+
+    struct PostProcessVolumeComponent {
+        bool enabled = true;
+        PostProcessVolumeShape shape = PostProcessVolumeShape::Global;
+        glm::vec3 boxHalfExtentsMeters{ 5.0f };
+        float sphereRadiusMeters = 5.0f;
+        float blendDistanceMeters = 1.0f;
+        float blendWeight = 1.0f;
+        int32_t priority = 0;
+    };
+
+    // Auto-exposure and exposure compensation (the project's Display exposure EV is
+    // the compensation in Auto mode and the exposure in Manual mode).
+    struct PostExposureComponent {
+        bool overrideCompensation = false;
+        float compensationEv = 0.0f;
+        bool overrideLimits = false;
+        float minimumEv100 = -10.0f;
+        float maximumEv100 = 20.0f;
+        bool overrideSpeeds = false;
+        float speedUpEvPerSecond = 2.0f;
+        float speedDownEvPerSecond = 1.0f;
+        bool overridePercentiles = false;
+        float lowPercentile = 0.10f;
+        float highPercentile = 0.90f;
+        bool overrideCentreWeight = false;
+        float centreWeight = 0.0f;
+    };
+
+    // Bloom amount and shape (whether bloom runs at all, and its level count, stay
+    // project settings: they shape the render graph, which a camera move never
+    // rebuilds).
+    struct PostBloomComponent {
+        bool overrideIntensity = false;
+        float intensity = 0.04f;
+        bool overrideRadius = false;
+        float radius = 0.6f;
+        bool overrideThreshold = false;
+        float threshold = 0.0f;
+        float knee = 0.0f;
+        bool overrideTint = false;
+        glm::vec3 tint{ 1.0f };
+    };
+
+} // namespace Iridium

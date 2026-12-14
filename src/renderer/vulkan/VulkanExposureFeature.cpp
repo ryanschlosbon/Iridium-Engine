@@ -214,7 +214,7 @@ void VulkanExposureFeature::executeHistogram(void* owner, VulkanPassContext& con
         writes.data(), 0, nullptr);
 
     const VkExtent2D extent = self.context_->frameTargets.extent();
-    const AutoExposureSettings& settings = self.settings_;
+    const AutoExposureSettings& settings = self.frameSettings_;
     const float minimum = log2LuminanceOfEv100(settings.histogramMinEv100);
     const float span = settings.histogramMaxEv100 - settings.histogramMinEv100;
     HistogramPushConstants push{};
@@ -255,7 +255,7 @@ void VulkanExposureFeature::executeAdapt(void* owner, VulkanPassContext& context
         writes.data(), 0, nullptr);
 
     const VkExtent2D extent = self.context_->frameTargets.extent();
-    const AutoExposureSettings& settings = self.settings_;
+    const AutoExposureSettings& settings = self.frameSettings_;
     AdaptPushConstants push{};
     push.range = { log2LuminanceOfEv100(settings.histogramMinEv100),
         (settings.histogramMaxEv100 - settings.histogramMinEv100) /

@@ -66,8 +66,8 @@ namespace Iridium {
                 property.valueType = PropertyValueType::Float32x3;
                 property.defaultValue = value;
                 property.valueSize = sizeof(value);
-                property.minimum = field.minimum;
-                property.maximum = field.maximum;
+                // The editor registry accepts ranges on scalars only; the table
+                // range still validates vectors on load and cook.
                 break;
             }
             }

@@ -306,6 +306,11 @@ iridium_add_test(PreviousTransformCacheTests
         SOURCES renderer/PreviousTransformCacheTests.cpp
         LIBS iridium_render_extraction)
 
+# M9c C1c: post-process volume resolution.
+iridium_add_test(PostProcessResolveTests
+        SOURCES renderer/PostProcessResolveTests.cpp
+        LIBS iridium_render_extraction)
+
 # M7.10.1: conservative transparent frustum culling (whole-owner bound,
 # instance batches, culled previous-transform keys, residency demand).
 iridium_add_test(TransparentFrustumCullingTests

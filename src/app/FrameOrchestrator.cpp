@@ -459,6 +459,7 @@ namespace Iridium {
             // of wall time, so captures are reproducible.
             .timeSeconds = policy_.deterministicContent
                 ? static_cast<double>(applicationFrameIndex) / 60.0 : glfwGetTime(),
+            .postOverrides = postResolver_.resolve(sceneWorld_, camera_.position),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(

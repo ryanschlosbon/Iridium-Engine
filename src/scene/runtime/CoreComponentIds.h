@@ -22,5 +22,11 @@ namespace Iridium {
         "iridium.component.baked_lighting_set";
     inline constexpr std::string_view CoreCameraComponentId =
         "iridium.component.camera";
+    inline constexpr std::string_view CorePostProcessVolumeComponentId =
+        "iridium.component.post_process_volume";
+    inline constexpr std::string_view CorePostExposureComponentId =
+        "iridium.component.post_exposure";
+    inline constexpr std::string_view CorePostBloomComponentId =
+        "iridium.component.post_bloom";
 
 } // namespace Iridium

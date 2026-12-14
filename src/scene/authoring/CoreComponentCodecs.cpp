@@ -2,6 +2,7 @@
 
 #include "scene/authoring/ComponentFieldJson.h"
 #include "scene/runtime/CameraComponentFields.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 #include "scene/runtime/CoreComponentIds.h"
 
 #include <string_view>
@@ -128,6 +129,16 @@ namespace Iridium {
         if (!status) return { std::move(registry), std::move(status) };
         status = add(codec(CoreCameraComponentId, 8,
             componentFieldBindings(cameraComponentFields()), callbacks.camera));
+        if (!status) return { std::move(registry), std::move(status) };
+        status = add(codec(CorePostProcessVolumeComponentId, 9,
+            componentFieldBindings(postProcessVolumeFields()),
+            callbacks.postProcessVolume));
+        if (!status) return { std::move(registry), std::move(status) };
+        status = add(codec(CorePostExposureComponentId, 10,
+            componentFieldBindings(postExposureFields()), callbacks.postExposure));
+        if (!status) return { std::move(registry), std::move(status) };
+        status = add(codec(CorePostBloomComponentId, 11,
+            componentFieldBindings(postBloomFields()), callbacks.postBloom));
         if (!status) return { std::move(registry), std::move(status) };
         status = registry.freezeAndValidate(runtimeRegistry);
         return { std::move(registry), std::move(status) };

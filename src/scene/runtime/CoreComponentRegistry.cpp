@@ -3,6 +3,8 @@
 #include "scene/components/CameraComponent.h"
 #include "scene/components/MeshComponent.h"
 #include "scene/runtime/CameraComponentFields.h"
+#include "scene/components/PostProcessComponents.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 
 #include <initializer_list>
 #include <string_view>
@@ -216,6 +218,22 @@ namespace Iridium {
         status = add(descriptor(CoreCameraComponentId, "CAM1",
             componentFieldProperties(cameraComponentFields(), &cameraDefaults),
             callbacks.camera));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        const PostProcessVolumeComponent volumeDefaults{};
+        status = add(descriptor(CorePostProcessVolumeComponentId, "PPV1",
+            componentFieldProperties(postProcessVolumeFields(), &volumeDefaults),
+            callbacks.postProcessVolume));
+        if (!status) return { std::move(registry), std::move(status) };
+        const PostExposureComponent exposureDefaults{};
+        status = add(descriptor(CorePostExposureComponentId, "PEX1",
+            componentFieldProperties(postExposureFields(), &exposureDefaults),
+            callbacks.postExposure));
+        if (!status) return { std::move(registry), std::move(status) };
+        const PostBloomComponent bloomDefaults{};
+        status = add(descriptor(CorePostBloomComponentId, "PBL1",
+            componentFieldProperties(postBloomFields(), &bloomDefaults),
+            callbacks.postBloom));
         if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();

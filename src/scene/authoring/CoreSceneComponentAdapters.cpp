@@ -7,6 +7,7 @@
 #include "scene/SceneIdentityMap.h"
 #include "scene/authoring/ComponentFieldJson.h"
 #include "scene/runtime/CameraComponentFields.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 #include "scene/runtime/CookedComponentIO.h"
 #include "scene/runtime/CoreComponentIds.h"
 #include "scene/runtime/SceneReferenceState.h"
@@ -1105,6 +1106,12 @@ namespace Iridium {
         // M9c C1: field-table components share one adapter template.
         using CameraAdapter = FieldTableComponentAdapter<CameraComponent,
             cameraComponentFields, cameraComponentValid>;
+        using PostProcessVolumeAdapter = FieldTableComponentAdapter<
+            PostProcessVolumeComponent, postProcessVolumeFields, postProcessVolumeValid>;
+        using PostExposureAdapter = FieldTableComponentAdapter<
+            PostExposureComponent, postExposureFields, postExposureValid>;
+        using PostBloomAdapter = FieldTableComponentAdapter<
+            PostBloomComponent, postBloomFields, postBloomValid>;
 
     } // namespace
 
@@ -1130,6 +1137,9 @@ namespace Iridium {
                 validateBakedLightingSetRuntime, encodeBakedLightingSet,
                 decodeBakedLightingSet),
             .camera = CameraAdapter::runtimeCallbacks(),
+            .postProcessVolume = PostProcessVolumeAdapter::runtimeCallbacks(),
+            .postExposure = PostExposureAdapter::runtimeCallbacks(),
+            .postBloom = PostBloomAdapter::runtimeCallbacks(),
         };
         CoreRuntimeRegistryResult runtime =
             createRuntimeSceneComponentRegistry(runtimeCallbacksValue);
@@ -1149,6 +1159,9 @@ namespace Iridium {
             .bakedLightingSet = { serializeBakedLightingSet,
                 deserializeBakedLightingSet, validateBakedLightingSetSource },
             .camera = CameraAdapter::sourceCallbacks(),
+            .postProcessVolume = PostProcessVolumeAdapter::sourceCallbacks(),
+            .postExposure = PostExposureAdapter::sourceCallbacks(),
+            .postBloom = PostBloomAdapter::sourceCallbacks(),
         };
         sourceCallbacks.mesh.currentSourceVersion = 2;
         sourceCallbacks.mesh.migrations = { { 1, 2, migrateMeshV1 } };
