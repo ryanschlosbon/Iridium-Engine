@@ -124,6 +124,13 @@ namespace Iridium {
         // when VK_EXT_memory_budget is enabled. Called once per frame.
         void beginFrame() noexcept;
 
+        // Whether any memory type has every flag in `properties` (M7.12:
+        // host-cached readback buffers, where the device offers them).
+        [[nodiscard]] bool hasMemoryType(
+            VkMemoryPropertyFlags properties) const noexcept {
+            return legacyMemoryTypeIndex(memoryProperties_, ~0u, properties)
+                .has_value();
+        }
         // Newly created resources begin in ResourceState::Undefined.
         [[nodiscard]] VulkanBufferResource createBuffer(
             VkDeviceSize size,

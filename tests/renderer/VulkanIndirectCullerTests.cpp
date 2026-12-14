@@ -9,6 +9,7 @@
 // written out by hand from the binning rules.
 #include "renderer/vulkan/VulkanIndirectViewCuller.h"
 #include "renderer/vulkan/VulkanOpaqueIndirectCuller.h"
+#include "renderer/vulkan/VulkanReflectionProbeCapturePass.h"
 
 #include <array>
 #include <bit>
@@ -366,6 +367,14 @@ namespace {
         return std::memcmp(actual, expected, bytes) == 0;
     }
 
+    // M7.12: the compaction shaders' last push word is the index of the
+    // first device telemetry word, the view's count capacity (resize(64)).
+    constexpr uint32_t DirectionalTelemetryBase = 64u * kDirectionalShadowLayerCount;
+    constexpr uint32_t SpotTelemetryBase = 64u * 64u;
+    constexpr uint32_t PointTelemetryBase = 64u * 192u;
+    constexpr uint32_t ProbeTelemetryBase =
+        64u * VulkanReflectionProbeCapturePass::MaximumFaceRecords;
+
     std::string pushLine(uint64_t layout, std::initializer_list<uint32_t> values) {
         std::ostringstream out;
         out << "push L" << layout << " stages=" << VK_SHADER_STAGE_COMPUTE_BIT
@@ -466,11 +475,14 @@ namespace {
             "pipe 1 " + std::to_string(0x52),
             "sets 1 L" + std::to_string(0x51) + " first=0 [96,97," +
                 std::to_string(rig.set(0)) + "] dyn=[]",
-            pushLine(0x51, { 10, 10, 10, 10, 6, 1, 2 * 6, 2 * 10, 0 }),
+            pushLine(0x51, { 10, 10, 10, 10, 6, 1, 2 * 6, 2 * 10, 0,
+                DirectionalTelemetryBase }),
             "dispatch 1 1 1",
-            pushLine(0x51, { 10, 10, 10, 10, 6, 4, 0, 0, 0 }),
+            pushLine(0x51, { 10, 10, 10, 10, 6, 4, 0, 0, 0,
+                DirectionalTelemetryBase }),
             "dispatch 1 1 1",
-            pushLine(0x51, { 10, 10, 10, 10, 6, 6, 6, 10, 0 }),
+            pushLine(0x51, { 10, 10, 10, 10, 6, 6, 6, 10, 0,
+                DirectionalTelemetryBase }),
             "dispatch 1 1 1",
             "end",
             // R3b.7: the compute -> indirect barrier is the graph executor's.
@@ -553,7 +565,8 @@ namespace {
         // no in-pass compute -> indirect barrier).
         CHECK(rig.context.recorder.log.size() == 7u);
         CHECK(rig.context.recorder.log[4] == pushLine(0x51,
-            { 10, 10, 10, 10, 6, 0, 0, 0, std::bit_cast<uint32_t>(2.0f) }));
+            { 10, 10, 10, 10, 6, 0, 0, 0, std::bit_cast<uint32_t>(2.0f),
+                DirectionalTelemetryBase }));
         rig.culler.collect(0u);
         rig.context.recorder.log.clear();
 
@@ -623,9 +636,9 @@ namespace {
                 "pipe 1 " + std::to_string(0x52),
                 "sets 1 L" + std::to_string(0x51) + " first=0 [96,97," +
                     std::to_string(rig.set(1)) + "] dyn=[]",
-                pushLine(0x51, { 10, 10, 10, 10, 6, 3, 0, 0, 0 }),
+                pushLine(0x51, { 10, 10, 10, 10, 6, 3, 0, 0, 0, SpotTelemetryBase }),
                 "dispatch 1 1 1",
-                pushLine(0x51, { 10, 10, 10, 10, 6, 1, 6, 10, 0 }),
+                pushLine(0x51, { 10, 10, 10, 10, 6, 1, 6, 10, 0, SpotTelemetryBase }),
                 "dispatch 1 1 1",
                 "end",
             };
@@ -649,7 +662,7 @@ namespace {
             CHECK(log[1] == "range gpu.shadow.point.compact");
             for (uint32_t face = 0; face < 6u; ++face) {
                 CHECK(log[4u + face * 2u] == pushLine(0x51, { 10, 10, 10, 10, 6,
-                    12u + face, face * 6u, face * 10u, 0, 512 }));
+                    12u + face, face * 6u, face * 10u, 0, 512, PointTelemetryBase }));
                 CHECK(log[5u + face * 2u] == "dispatch 1 1 1");
             }
             CHECK(rig.culler.workIndex(17u) == 5u);
@@ -683,7 +696,7 @@ namespace {
             "sets 1 L" + std::to_string(0x51) + " first=1 [97," +
                 std::to_string(rig.set(0)) + "] dyn=[]",
             pushLine(0x51, { 10, 10, 10, 10, 6, 7, 2 * 6, 2 * 10,
-                std::bit_cast<uint32_t>(8.0f), 0 }),
+                std::bit_cast<uint32_t>(8.0f), 0, ProbeTelemetryBase }),
             "dispatch 1 1 1",
             DrawBarrier,
         };

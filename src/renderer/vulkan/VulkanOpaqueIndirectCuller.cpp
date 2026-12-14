@@ -173,7 +173,8 @@ namespace Iridium {
                         sizeof(GpuSceneIndexedIndirectCommand),
                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-                buffers.counts[frame] = resources.createBuffer(resources.user,
+                // M7.12: GPU-written, CPU-read every frame (collect).
+                buffers.counts[frame] = resources.readbackBuffer(
                     static_cast<uint64_t>(capacity) * sizeof(uint32_t),
                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -186,8 +187,8 @@ namespace Iridium {
                         resources.user, static_cast<uint64_t>(capacity) *
                             sizeof(DepthPyramidDeviceQuery),
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-                    occlusionResults[frame] = resources.createBuffer(
-                        resources.user, static_cast<uint64_t>(capacity) *
+                    occlusionResults[frame] = resources.readbackBuffer(
+                        static_cast<uint64_t>(capacity) *
                             sizeof(DepthPyramidDeviceResult),
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 }
@@ -195,8 +196,8 @@ namespace Iridium {
                     const uint32_t resultCapacity =
                         !config_.depthOcclusionRejection || depthOcclusionOracle
                         ? capacity : 1u;
-                    gpuSceneOcclusionResults[frame] = resources.createBuffer(
-                        resources.user, static_cast<uint64_t>(resultCapacity) *
+                    gpuSceneOcclusionResults[frame] = resources.readbackBuffer(
+                        static_cast<uint64_t>(resultCapacity) *
                             sizeof(DepthPyramidDeviceResult),
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 }

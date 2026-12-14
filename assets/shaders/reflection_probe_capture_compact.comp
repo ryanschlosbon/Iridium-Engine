@@ -1,4 +1,6 @@
 #version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
@@ -61,7 +63,11 @@ layout(push_constant) uniform Parameters {
     uint commandBase;
     float lodErrorPixels;
     uint reserved;
+    // M7.12: first of three telemetry words after the count bins.
+    uint telemetryBase;
 } parameters;
+
+#include "include/indirect_view_telemetry.glsl"
 
 bool finiteValue(float value) { return !isnan(value) && !isinf(value); }
 bool finite3(vec3 value) {
@@ -165,4 +171,7 @@ void main() {
     commands.values[parameters.commandBase + candidate.commandBase +
         commandIndex] = IndexedCommand(geometry.draw.y, 1u,
             geometry.draw.x, int(geometry.draw.z), candidate.primitiveIndex);
+    recordIndirectViewTelemetry(parameters.telemetryBase, geometry.draw.y / 3u,
+        geometry.draw.y < geometries.values[primitive.binding.y].draw.y
+            ? 1u : 0u);
 }

@@ -73,10 +73,15 @@ foreach(_shader_source IN LISTS IRIDIUM_SHADER_SOURCES)
     set(_shader_options)
     if(_shader_name STREQUAL "cluster_sort.comp" OR
             _shader_name STREQUAL "cluster_sort_prepare.comp" OR
-            _shader_name STREQUAL "cluster_light_bounds.comp")
-        # Subgroup shuffles and (M7.10.9) the light-bounds subgroup reservation
-        # require SPIR-V 1.3; the renderer already creates a Vulkan 1.3 device,
-        # while older shaders retain their frozen target.
+            _shader_name STREQUAL "cluster_light_bounds.comp" OR
+            _shader_name STREQUAL "directional_shadow_compact.comp" OR
+            _shader_name STREQUAL "spot_shadow_compact.comp" OR
+            _shader_name STREQUAL "point_shadow_compact.comp" OR
+            _shader_name STREQUAL "reflection_probe_capture_compact.comp")
+        # Subgroup shuffles, (M7.10.9) the light-bounds subgroup reservation
+        # and (M7.12) the compaction views' subgroup-reduced telemetry require
+        # SPIR-V 1.3; the renderer already creates a Vulkan 1.3 device, while
+        # older shaders retain their frozen target.
         list(APPEND _shader_options --target-env=vulkan1.1)
     endif()
     if(_shader_name STREQUAL "visibility_resolve.frag")

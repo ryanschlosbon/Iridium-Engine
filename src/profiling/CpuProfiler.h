@@ -43,6 +43,10 @@ namespace Iridium {
         uint64_t value = 0;
         ProfileCounterStatus status = ProfileCounterStatus::Exact;
         ProfileCounterUnit unit = ProfileCounterUnit::Count;
+        // FNV-1a of `name`, or 0 until attachCounter first compares it
+        // (M7.12): the duplicate-name check compares strings only when
+        // hashes match.
+        uint64_t nameHash = 0;
     };
 
     struct GpuProfileRange {
@@ -240,6 +244,10 @@ namespace Iridium {
             uint64_t parentEventId) noexcept;
         void endEvent(CpuEventToken& token) noexcept;
         void recordNestingError() noexcept;
+        // The completed frame with `frameId`, searched newest first (M7.12:
+        // attachments target the last frame or two; an oldest-first scan of
+        // the whole ring cost microseconds per counter). Null if retired.
+        [[nodiscard]] CpuFrameProfile* findCompletedFrame(uint64_t frameId) noexcept;
         void recordCpuRunStatistics(const CpuFrameProfile& frame) noexcept;
         void recordGpuRunStatistics(const CpuFrameProfile& frame) noexcept;
         void recordWorkerRunStatistics(const CpuFrameProfile& frame) noexcept;
