@@ -166,6 +166,10 @@ InspectorPanel::InspectorPanel(
         [this](Iridium::EditorComponentDrawContext& context) {
             drawBakedLightingSetComponent(context);
         };
+    callbacks.camera =
+        [this](Iridium::EditorComponentDrawContext& context) {
+            drawCameraComponent(context);
+        };
     auto drawers = Iridium::createCoreEditorComponentDrawerRegistry(
         componentRegistry_, std::move(callbacks));
     if (!drawers) {

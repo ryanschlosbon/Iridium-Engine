@@ -311,11 +311,12 @@ namespace {
         callbacks.sky = noop;
         callbacks.reflectionProbe = noop;
         callbacks.bakedLightingSet = noop;
+        callbacks.camera = noop;
         auto drawers = Iridium::createCoreEditorComponentDrawerRegistry(
             components.registry, std::move(callbacks));
         CHECK(drawers);
         if (!drawers) return;
-        CHECK(drawers.registry.descriptors().size() == 7);
+        CHECK(drawers.registry.descriptors().size() == 8);
         CHECK(drawers.registry.find(id(Iridium::CoreTransformComponentId)) !=
             nullptr);
         CHECK(drawers.registry.find(id(Iridium::CoreRelationshipComponentId)) !=
@@ -336,6 +337,7 @@ namespace {
         missing.sky = noop;
         missing.reflectionProbe = noop;
         missing.bakedLightingSet = noop;
+        missing.camera = noop;
         const auto rejected =
             Iridium::createCoreEditorComponentDrawerRegistry(
                 components.registry, std::move(missing));

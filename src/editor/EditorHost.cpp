@@ -383,6 +383,8 @@ namespace Iridium {
         CpuScope editorScope(cpuProfiler_, "cpu.editor.build");
         bridge_->beginUI();
         const float aspect = inputs.aspect;
+        editor.getViewportPanel().activeSceneCamera = inputs.activeSceneCamera;
+        editor.getViewportPanel().viewedSceneCamera = inputs.viewedSceneCamera;
         if (!inputs.fullscreenScenePresentation) {
             glm::mat4 sceneProjection = glm::perspective(glm::radians(inputs.verticalFovDegrees), aspect, inputs.nearPlane, inputs.farPlane);
             sceneProjection[1][1] *= -1.0f;

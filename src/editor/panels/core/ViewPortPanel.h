@@ -41,6 +41,9 @@ public:
     // the free camera's field of view; the true settings are off by default and,
     // when enabled, drive exposure like a scene camera's). Session state.
     Iridium::CameraComponent editorCameraLens{};
+    // M9c C1e: set by the editor host each frame for the camera gizmos.
+    Entity activeSceneCamera{};
+    Entity viewedSceneCamera{};
 
     // Application.cpp will read these to figure out what the mouse is doing!
     bool isHovered = false;

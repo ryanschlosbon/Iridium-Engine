@@ -104,6 +104,10 @@ namespace Iridium {
         // Benchmark presentation: the lit scene full-window, no editor UI.
         bool fullscreenScenePresentation = false;
         bool colorValidationOverlay = false;
+        // M9c C1e: the scene's active camera (highlighted by the camera gizmos) and
+        // the camera the view renders through (null: the free camera).
+        Entity activeSceneCamera{};
+        Entity viewedSceneCamera{};
     };
 
     struct EditorViewSelection {

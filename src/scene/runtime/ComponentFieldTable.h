@@ -55,6 +55,15 @@ namespace Iridium {
     [[nodiscard]] bool decodeComponentFields(std::span<const ComponentField> fields,
         void* value, CookedComponentReader& reader);
 
+    // Field-wise equality (padding never compared).
+    [[nodiscard]] bool componentFieldsEqual(std::span<const ComponentField> fields,
+        const void* lhs, const void* rhs);
+    // Copies into `target` every field that differs between `before` and `after`
+    // (an edit applied to other selected components without touching the fields
+    // the user did not change).
+    void copyChangedComponentFields(std::span<const ComponentField> fields,
+        const void* before, const void* after, void* target);
+
     template <typename T>
     [[nodiscard]] const std::byte* componentFieldAddress(
         const T& value, const ComponentField& field) {

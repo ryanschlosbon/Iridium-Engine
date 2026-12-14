@@ -236,6 +236,24 @@ namespace {
         return true;
     }
 
+    bool multiSelectEditsOnlyChangedFields() {
+        const auto fields = Iridium::cameraComponentFields();
+        Iridium::CameraComponent before{};
+        Iridium::CameraComponent after = before;
+        CHECK(Iridium::componentFieldsEqual(fields, &before, &after));
+        after.apertureFNumber = 8.0f;
+        after.physicalEnabled = true;
+        CHECK(!Iridium::componentFieldsEqual(fields, &before, &after));
+        // Another selected camera keeps its own focal length and ISO.
+        Iridium::CameraComponent other{};
+        other.focalLengthMm = 85.0f;
+        other.iso = 800.0f;
+        Iridium::copyChangedComponentFields(fields, &before, &after, &other);
+        CHECK(other.apertureFNumber == 8.0f && other.physicalEnabled);
+        CHECK(other.focalLengthMm == 85.0f && other.iso == 800.0f);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -244,6 +262,7 @@ int main() {
         std::pair{ "domains", domainsAreEnforced },
         std::pair{ "round trip and cook", roundTripsAndCooksDeterministically },
         std::pair{ "physical math", physicalMathMatchesReferences },
+        std::pair{ "multi-select edits only changed fields", multiSelectEditsOnlyChangedFields },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

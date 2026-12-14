@@ -124,6 +124,8 @@ namespace Iridium {
         result.status = add(CoreBakedLightingSetComponentId,
             std::move(callbacks.bakedLightingSet));
         if (!result.status) return result;
+        result.status = add(CoreCameraComponentId, std::move(callbacks.camera));
+        if (!result.status) return result;
         result.status = result.registry.freezeAndValidate(components);
         return result;
     }

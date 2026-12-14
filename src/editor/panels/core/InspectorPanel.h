@@ -80,6 +80,9 @@ private:
         Iridium::EditorComponentDrawContext& context);
     void drawBakedLightingSetComponent(
         Iridium::EditorComponentDrawContext& context);
+    // M9c C1e (InspectorCameraDrawer.cpp).
+    void drawCameraComponent(
+        Iridium::EditorComponentDrawContext& context);
     static void drawRelationshipComponent(
         const RelationshipComponent& relationship);
     void resetEditActivity() noexcept;

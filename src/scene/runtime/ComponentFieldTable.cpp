@@ -97,6 +97,40 @@ namespace Iridium {
         return true;
     }
 
+    namespace {
+        [[nodiscard]] size_t fieldSize(ComponentFieldKind kind) {
+            switch (kind) {
+            case ComponentFieldKind::Boolean: return sizeof(bool);
+            case ComponentFieldKind::Int32:
+            case ComponentFieldKind::Enum: return sizeof(int32_t);
+            case ComponentFieldKind::Float32: return sizeof(float);
+            case ComponentFieldKind::Float32x3: return 3 * sizeof(float);
+            }
+            return 0;
+        }
+    } // namespace
+
+    bool componentFieldsEqual(std::span<const ComponentField> fields,
+        const void* lhs, const void* rhs) {
+        for (const ComponentField& field : fields) {
+            if (std::memcmp(static_cast<const std::byte*>(lhs) + field.offset,
+                    static_cast<const std::byte*>(rhs) + field.offset,
+                    fieldSize(field.kind)) != 0) return false;
+        }
+        return true;
+    }
+
+    void copyChangedComponentFields(std::span<const ComponentField> fields,
+        const void* before, const void* after, void* target) {
+        for (const ComponentField& field : fields) {
+            const size_t size = fieldSize(field.kind);
+            const auto* from = static_cast<const std::byte*>(after) + field.offset;
+            if (std::memcmp(static_cast<const std::byte*>(before) + field.offset,
+                    from, size) != 0)
+                std::memcpy(static_cast<std::byte*>(target) + field.offset, from, size);
+        }
+    }
+
     bool encodeComponentFields(std::span<const ComponentField> fields,
         const void* value, CookedComponentWriter& writer) {
         for (const ComponentField& field : fields) {

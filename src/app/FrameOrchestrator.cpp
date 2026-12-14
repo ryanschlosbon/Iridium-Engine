@@ -428,8 +428,8 @@ namespace Iridium {
             .farPlane = camera_.farPlane,
         };
         Entity viewCamera{};
+        const Entity active = selectActiveCamera(sceneWorld_);
         if (preBuildView.viewThroughSceneCamera) {
-            const Entity active = selectActiveCamera(sceneWorld_);
             const auto* transforms = registry.findPool<TransformComponent>();
             if (!active.isNull() && transforms && transforms->has(active) &&
                 renderCameraFromEntity(registry.getComponent<CameraComponent>(active),
@@ -456,6 +456,8 @@ namespace Iridium {
             .measuredFrameCount = measuredFrameCount_,
             .fullscreenScenePresentation = policy_.fullscreenScenePresentation,
             .colorValidationOverlay = policy_.colorValidationOverlay,
+            .activeSceneCamera = active,
+            .viewedSceneCamera = viewCamera,
         });
         applyEditorFrameRequests(editorRequests);
         // The editor state after this frame's build: what extraction reads.
