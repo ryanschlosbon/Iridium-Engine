@@ -3,17 +3,18 @@
 ## Header
 
 - **Milestone:** M7 — GPU Scene and Indirect Visibility, completion slices M7.9–M7.12
-- **Status:** Approved by the owner 2026-10-07. **Phase 1 complete; at the owner checkpoint**
-  (2026-10-07). Report: `docs/performance/M7C-owner-cases-phase1-2026-10-07.md`.
+- **Status:** **Complete (2026-12-14); submitted for owner acceptance.** M7.9–M7.12 done;
+  M7.8 carried to its post-M8 resumption. See "Completion report". Phase-1 report:
+  `docs/performance/M7C-owner-cases-phase1-2026-10-07.md`.
 - **Lead:** one Claude Code lead session for all four slices
   (`docs/milestones/M7-completion-task-lead-prompt.md`)
 - **Branch / PR:** `m7-completion` from `main` (`8a9a601`); one PR into `main`
-- **Last updated:** 2026-10-07
+- **Last updated:** 2026-12-14
 - **Parent plan:** `docs/milestones/M7-gpu-scene-indirect-visibility.md`. This document
   supersedes that plan's M7.9–M7.12 slice text, which is linked from its header. The
   parent keeps the candidate register, invariants, M7.0–M7.8 history and decision log.
 - **Entry hand-off:** `docs/milestones/M9-to-M7.9-handoff.md`
-- **Exit hand-off (to write):** `docs/milestones/M7-to-M9c-handoff.md`
+- **Exit hand-off:** `docs/milestones/M7-to-M9c-handoff.md`
 - **Governing ADRs:** ADR-0003, ADR-0005/0012 (transparency), ADR-0006, ADR-0007
   (photometric lights), ADR-0014, ADR-0015, ADR-0016, ADR-0017. ADR-0008/0009 apply
   where local shadows change.
@@ -623,7 +624,17 @@ oversized-model cases (FRAME_BUDGET "Import, cooking, and publication").
 
 ## Open questions for the owner
 
-None open. The two-car scene was never saved, so PC3 is the reference approximation
+At M7.12 (2026-12-14), for acceptance:
+
+1. Accept the gate with its frame-time criterion partly met: on the three-car gate scene
+   the visibility default is 3.8–7.9% slower on GPU than the direct CPU route, while it
+   wins on the owner cases and dense scenes (completion report, gate table).
+2. The bc7e eye check of M7.9.2c (930 stickers and plastics, Alfa plastics) is recorded
+   as pending: done, or still wanted?
+3. Admit the progressive-publication budget defaults (64 MiB, 1 ms), which are on and
+   measured neutral?
+
+Earlier: none open. The two-car scene was never saved, so PC3 is the reference approximation
 (owner, 2026-10-07).
 
 ## Decision log
@@ -3968,14 +3979,406 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
   - **Classification:** production default, feature tier, with `gbuffer`
     as the supported fallback.
 
+- **2026-12-14 — M7.12a: acceptance gate scene (lead).**
+  - **What it does:** the M7 acceptance gate on three high-fidelity cars at
+    once (the 911 930 Turbo, the Alfa and the Carrera 4S) on a shadowed
+    ground plane, in five cases: static, moving (camera oscillation, the
+    Alfa rotating), off-screen (only the Carrera in the frustum), occluded
+    (a wall hides all three, which stay inside the frustum) and LOD (far
+    camera, LOD cooks of all three, the accepted workload-selectable GPU
+    LOD route at 2 px).
+  - **Tooling:**
+    - `assets/m7c-gate-manifest.v1.json` (content hashes only), written by
+      `tools/m7r/Generate-GateManifest.py`.
+    - `tools/m7r/New-LodMetadata.py` writes the LOD-cook metadata variant of
+      a model; it reproduces the hand-made Alfa file byte for byte. New
+      cooks `porsche911-lod` (28 LOD chains) and `porsche930-lod` (45).
+    - Owner-case keys `G-*` and timing routes `T-G-*` in `M7RFixtures.ps1`.
+    - `Run-TimingPair.ps1` gains `-ArgsA`/`-ArgsB` and `-WindowMonitor`.
+    - Fixed: the gate loop variable `$case` shadowed `Run-PublishMatrix.ps1`'s
+      `-Case` parameter (PowerShell names are case-insensitive), so the
+      publication matrix silently skipped every case.
+  - **Images (native 4K, sync validation 0 messages):**
+    - The indirect G-buffer route equals the direct CPU route byte for byte
+      (`scene` and `final-sdr`) on static, moving, off-screen and occluded:
+      no popping, and off-screen and occluded cars still reach the sun
+      shadow map.
+    - LOD case: 1,604 pixels (0.019%) differ from direct LOD0, at most 115
+      levels, all on the cars (expected).
+    - Visibility against G-buffer (`final-sdr`): 1,471 / 1,400 / 310 / 0 /
+      207 pixels on static / moving / off-screen / occluded / LOD, at most
+      24 levels (the 11b/11d texture-LOD differences).
+    - Evidence: `out/m7r/captures/m7c-712-gate-{default,gbuffer,direct}`.
+
+- **2026-12-14 — M7.12b: TAA-on qualification fixtures (lead).**
+  - Sweep entries T01–T05 on the product route (TAA, auto-exposure, bloom),
+    captured at `scene-resolved` frame 24: dense static (Alfa ×3),
+    heterogeneous object motion with shadows, the Carrera's glass
+    (reactive coverage), and the dense scene on the G-buffer path (T04)
+    and the direct route (T05, `MatchCapture` T04).
+  - **Envelope:** exact. Three runs (`out/m7r/sweeps/m7c-712-taa-r1..r3`)
+    gave byte-identical captures, so no tolerance class is needed. T05
+    equals T04: the direct route equals automatic with TAA on.
+  - Microsecond profile counters (`*_us.*`) are volatile sweep fields.
+
+- **2026-12-14 — M7.12: recook, residency and publication re-check on the
+  visibility default (lead).**
+  - **Recook matrix** (`python tools/m7r/Run-RecookMatrix.py --label
+    m7c-712`; `out/m7r/recook/m7c-712/summary.md`): every case passes for
+    `alfa-lod` and `porsche930`.
+    - Material-only, policy-only and one-primitive edits write only the
+      parent model (alfa-lod one-primitive also one LOD entry: 112 reused,
+      1 generated). One texture writes one texture child. A geometry
+      setting rebuilds the 113 LOD entries and no textures. Unchanged
+      recooks are cache hits (0.15–0.78 s).
+    - Superseded-cook cancellation latency 5.6–200.7 ms. A cancel at 2,266
+      ms landed at the artifact stage and that cook completed (178 ms);
+      the newest cook afterwards reuses the stored children.
+  - **Publication matrix** (`Run-PublishMatrix.ps1 -Validation
+    -CaptureFrame 300`; `out/m7r/publish/m7c-712-pub-validation`): 15/15
+    exit 0, no validation messages. Staged and synchronous publication
+    capture identically in every case; revise-0 equals the unrevised
+    capture (resident geometry kept, M7.9.4b).
+
+- **2026-12-14 — M7.12: gate timing and owner cases (lead).**
+  - **Gate admission** (`out/m9/timing/m7c-712-gate`; five processes,
+    500 + 10,000 frames, visible borderless window on the second monitor,
+    preflight quiet). A is the direct CPU route
+    (`--reference-direct-gbuffer --opaque-path gbuffer`); B is the default
+    (GPU-driven, visibility path). GPU frame, median of run medians:
+
+    | Case | A ms | B ms | B−A | Pairs favouring B |
+    |---|---:|---:|---:|---:|
+    | static | 1.6032 | 1.6785 | +4.69% | 0/5 |
+    | moving | 1.8432 | 1.9234 | +4.35% | 0/5 |
+    | off-screen | 1.1763 | 1.2213 | +3.83% | 0/5 |
+    | occluded | 1.5279 | 1.6484 | +7.88% | 0/5 |
+    | LOD | 0.8163 | 0.8169 | +0.07% | 0/5 |
+
+    - **GPU cause:** the visibility resolve shades every covered pixel, and
+      this scene is mostly a large, cheaply shaded ground plane or, when
+      occluded, a full-screen wall. Visibility raster + resolve against the
+      G-buffer raster it replaces: static 0.100 + 0.201 against 0.198 ms;
+      occluded 0.129 + 0.258 against 0.284 ms; LOD 0.036 + 0.053 against
+      0.053 ms. The refraction-pyramid pass is 0.024 ms lower on B (the
+      unexplained 11e effect). The GPU-scene frustum compaction itself costs
+      0.01 ms. On dense content the visibility path wins
+      (11e/11f: −1.5% to −11.6%), so this is the expected trade-off of
+      ADR-0006's resolve, not a regression of the GPU-driven submission.
+      The fused raster/resolve (ADR-0006 decision point 5) is its remedy.
+    - **CPU cause:** moving non-wait CPU was +0.206 ms (+22%). All of it was
+      unscoped work at the start of the frame, traced to the indirect view
+      cullers' readback: fixed in M7.12c below.
+    - Zero steady allocations on both sides; graph memory +255 MB (the
+      visibility payload, two frame contexts), persistent unchanged.
+  - **Owner cases** (`out/m7r/timing/m7c-712-owner`; Run-TimingPair
+    A,B,B,A, 500 + 2,000 frames, product route, visible window on the
+    second monitor; A `--opaque-path gbuffer`, B default, same build). GPU
+    frame, mean of the two run medians per side:
+
+    | Route | A (G-buffer) ms | B (visibility) ms | B−A |
+    |---|---:|---:|---:|
+    | PC1 16× Carrera, all visible | 1.772 | 1.718 | −3.1% |
+    | PC1 16× Carrera, half off | 1.432 | 1.387 | −3.2% |
+    | PC1 16× Carrera, all off | 0.792 | 0.835 | +5.4% |
+    | PC1 16× Alfa | 1.688 | 1.572 | −6.9% |
+    | PC1 256-instance stress | 5.975 | 5.306 | −11.2% |
+    | PC2 glass far / mid / near / fill | 2.161 / 2.746 / 3.164 / 3.576 | 2.124 / 2.752 / 3.276 / 3.570 | −1.7 / +0.2 / +3.5 / −0.2% |
+    | PC3 no local light | 1.790 | 1.764 | −1.5% |
+    | PC3 point 10 m | 3.168 | 3.347 | see below |
+    | PC3 point 10 m Ultra | 4.956 | 4.689 | −5.4% |
+    | PC3 spot 10 m | 2.754 | 2.734 | −0.7% |
+
+    - The all-off cases pay the resolve's fixed cost on an empty screen
+      (+0.03 ms resolve, +0.01 ms raster).
+    - PC3 point 10 m and 20 m are bimodal (frame-time modes near 3.15 and
+      3.5 ms), so two-run medians follow the mode mix: per pass, visibility
+      raster + resolve (0.292 ms) against the G-buffer raster (0.253 ms) is
+      +0.04 ms, offset by the refraction-pyramid difference (−0.043 ms).
+    - **Point-light cost by pass** (B, PC3 point 10 m against no light):
+      +1.49 ms GPU, of which sorted glass +0.69, deferred +0.40,
+      forward-opaque +0.25, clusters +0.05. Unshadowed the light costs
+      +0.16 ms, so about 1.33 ms is filtered point-shadow sampling (M7.10.6b
+      and the narrow-penumbra work); the cube raster itself is cached.
+    - Zero steady allocations on every run.
+  - **Against phase 1** (cross-session; phase 1 used the hidden window
+    before its present cost appeared, and the M7.10–M7.11 work since):
+
+    | Case | Phase-1 A `1758e0d` | Phase-1 B | Now (visibility default) |
+    |---|---:|---:|---:|
+    | PC2 glass far / near / fill, GPU | 4.246 / 6.173 / 6.215 | 2.328 / 3.977 / 4.236 | 2.124 / 3.276 / 3.570 |
+    | PC3 point 10 m, GPU | 5.387 | 3.427 | 3.25–3.35 (bimodal) |
+    | PC3 point 10 m Ultra, GPU | 6.263 | 4.297 | 4.689 |
+    | PC3 no local light, GPU | 2.947 | 2.943 | 1.764 |
+    | PC1 16× Carrera all visible, wall | 2.352 | 2.350 | 1.782 |
+    | PC1 16× Carrera half off, wall | 2.557 | 1.762 | 1.433 |
+    | PC1 16× Carrera all off, wall | 0.698 | 0.698 | 0.858 |
+    | PC1 256 stress, wall | 8.255 | 7.501 | 5.419 |
+
+    - The all-off case is 0.16 ms slower than phase 1. The visibility path
+      accounts for 0.04 ms; the G-buffer path today is 0.815 ms. The
+      remaining 0.12 ms is not attributed from these runs (different
+      sessions and presentation mode).
+
+- **2026-12-14 — M7.12c: GPU-driven readback cost (lead; refactor tier;
+  owner approved the fix).**
+  - **Cause:** at the start of every frame the shadow and probe view
+    cullers read every emitted indirect command back from write-combined
+    host memory (156 µs in the moving gate case), only to fill the
+    `*.lod.device_triangles` and `*.lod.device_reduced_commands` counters.
+    The opaque culler's count-bin reads cost another 29 µs, and the
+    profiler's `attachCounter` scanned its 512-frame ring oldest-first and
+    string-compared every counter (about 4.6 µs per counter).
+  - **Changes:**
+    - The four compaction shaders sum triangles and reduced-LOD commands
+      on the device (subgroup-reduced atomics, 64-bit triangle carry;
+      `include/indirect_view_telemetry.glsl`) into three words after the
+      count bins. The last push word is the first word's index (push words
+      10/10/11/11); these shaders now target SPIR-V 1.3.
+    - Count bins and occlusion results, which the CPU reads every frame,
+      use host-cached memory where the device has it
+      (`VulkanCullerResources::createReadbackBuffer`,
+      `VulkanResourceAllocator::hasMemoryType`).
+    - `CpuProfiler` finds the frame newest-first and compares counter
+      names by an FNV-1a hash first (profiled runs only, both routes).
+  - **Evidence:**
+    - Full qualification sweep `m7c-712-sweep` 41/41. Against the last
+      full sweep on the same code before the change (`m7c-711f-sweep2`),
+      27/28 captures are byte-identical; X02 (woit-order) varies within
+      its tolerance class. T01–T05 equal the m7c-712-taa runs; the gate
+      scenes are byte-identical (10/10, validation clean).
+    - Device telemetry equals the old CPU count (3,725,424 triangles, gate
+      moving). `VulkanShaderParityTests` checks telemetry against the
+      emitted commands.
+    - Debug and Release ctest 127/127.
+    - Timing pair (`out/m7r/timing/m7c-712-fix-pair`; A = `cb8552f` in a
+      temporary worktree, B = the change; A,B,B,A, 500 + 10,000 frames,
+      visible window on the second monitor, main display asleep):
+
+      | Route | Non-wait CPU A → B (ms) | GPU A → B (ms) |
+      |---|---|---|
+      | T-G-moving | 1.095 → **0.901** | 1.861 → 1.867 (+0.3%) |
+      | T-G-static | 0.879 → 0.855 | 1.638 → 1.645 (+0.4%) |
+      | T-PC3-point-r10 | 0.673 → 0.660 | 2.662 → 2.671 (+0.3%) |
+      | T-F6-probecap | 0.408 → 0.397 | 1.150 → 1.154 (+0.4%) |
+      | T-PC1-stress256 | 3.964 → 4.130 (noise) | 5.053 → 5.079 (+0.5%) |
+
+    - Stress non-wait CPU is noise: one B run is high, the start-of-frame
+      cost fell (−0.019 ms) and the increase sits in stages the change does
+      not touch (editor build, present, extraction).
+    - **GPU trade-off:** +0.006 to +0.026 ms. On the stress route the
+      opaque frustum compaction is +0.013 ms (its atomics now target
+      host-cached memory); the gate's directional compaction is +0.007 ms
+      (telemetry). Device-local count bins with a small copy-back would
+      remove this and likely speed compaction; carried to the hand-off.
+  - **Classification:** accepted, refactor tier (images unchanged).
+
 ## Completion report
 
-To be written at M7.12, following AGENTS.md:
-- owner-case before/after;
-- the classification of every candidate, with evidence;
-- cook, residency and recook results;
-- the visibility-buffer decision;
-- memory and VRAM;
-- images;
-- ADR changes;
-- remaining risks.
+Written 2026-12-14 at M7.12 (branch `m7-completion`, through `dd5718f` plus this
+document change). M7.9–M7.12 are complete. **M7.8 Virtual Shadow Maps is carried,
+not dropped:** it resumes after M8 on meshlet caster submission (owner schedule
+2026-10-02), with conventional-map shadow stepping assigned to it (owner,
+2026-12-06). Exit hand-off: `docs/milestones/M7-to-M9c-handoff.md`.
+
+### Outcome against the objective
+
+| Objective | Result | Evidence |
+|---|---|---|
+| Instances cost in proportion to visible work | Met for frustum visibility. An off-screen car records no transparent work (M7.10.1/1b) and no opaque commands (GPU-scene compaction). Occlusion culling (M7.6 Hi-Z) stays workload-selectable and off by default, so a car behind a wall is still drawn (gate occluded case). | PC1 table below; gate (M7.12) |
+| Glass close to the camera costs only what it needs | Met. The 2.4 ms windshield draw was local-memory spills in the complex-material lobe loops (M7.10.4/4b, Nsight). | PC2 4.25–6.22 → 2.12–3.57 ms GPU |
+| A bright point light costs only its influence; edits do not re-render what they cannot change | Met for range and intensity: cluster assignment was serial per light (M7.10.2, M7.10.9), and cost no longer depends on either. Light edits invalidate only shadow geometry and probes in reach (M7.10.5). Point/spot acne and caliper squares fixed (M7.10.6/6b). **Open:** on PC3 a shadowed point light costs +1.49 ms GPU (unshadowed +0.16 ms); about 1.33 ms is shadow filtering in sorted glass (+0.63), deferred (+0.37) and forward-opaque (+0.23), from the higher-quality filters of M7.10.6b and the narrow-penumbra work. | PC3 5.39 → 3.25–3.35 ms GPU |
+| Edits recook only dependent products; oversized models appear progressively | Met (M7.9.4 edit-case matrix, every row Met; re-checked on the visibility default in M7.12). | Cook and residency section |
+| Indexed visibility/material resolve measured, with a production decision | Taken: production default (`--opaque-path auto`), G-buffer as fallback (owner, M7.11f). | Visibility section |
+| Acceptance gate; M7.8 carried; M9c hand-off | Gate run (M7.12); M7.8 carried; hand-off written. | M7.12 entries; hand-off |
+
+### ROADMAP acceptance gate, criterion by criterion
+
+| Criterion (ROADMAP M7) | Result |
+|---|---|
+| CPU preparation and submission scale with changed data and visible batches | Met: GPU compaction with no host plan (M7.10.8b), transparent frustum culling (PC1 half-off non-wait CPU 2.44 → 0.97 ms), zero steady allocations. |
+| Fixed native-4K three-asset scene; static, moving, off-screen, occluded, LOD; presentation wait separated | Met: `assets/m7c-gate-manifest.v1.json`, five-process admission with a visible window (presentation is reported separately and is not CPU work). |
+| Measured frame-time and submission reduction without popping or missing casters | **Partly met.** Submission: on the moving gate case recorded draws 2,046 → 1,266 and submitted triangles 4.93 M → 1.20 M; images identical between the direct and indirect G-buffer routes, shadows included. Frame time: reduced on the owner cases and dense scenes (below and the 11e/11f admissions), but **on the gate scene itself the default is 3.8–7.9% slower on GPU than the direct CPU route** (visibility resolve on a large, cheap ground plane), with CPU at parity after M7.12c. **Owner judgement requested.** |
+| Material-only and one-primitive recooks hit unaffected children; deterministic parents; bounded memory; responsive cancel | Met (M7.9.4 matrix; M7.12 re-check). |
+| Oversized models visible progressively without an upload hitch or corruption | Met for uploads (worst staged tick 1.78 ms for the 239 MB 930); the +7 present spike in large stagings remains open. |
+| Visibility path resolves correct surface and motion data and shows a representative-scene benefit before production; packed deferred stays as fallback | Met (11b–11f; owner decision; `gbuffer` fallback). |
+
+### Owner cases, before and after
+
+GPU frame (ms), product route (TAA, auto-exposure, bloom), native 4K. "Before" is
+phase-1 A (`1758e0d`, the start of M7 completion); "after" is the visibility
+default at M7.12 (`m7c-712-owner`, before the M7.12c CPU fix, which does not move
+GPU time by more than 0.5%). Cross-session; phase 1 used the hidden window.
+
+| Case | Before | After | Change |
+|---|---:|---:|---:|
+| PC2 glass far (~4% of screen) | 4.246 | 2.124 | −50% |
+| PC2 glass mid (~24%) | 5.429 | 2.752 | −49% |
+| PC2 glass near (~58%) | 6.173 | 3.276 | −47% |
+| PC2 glass fill (~95%) | 6.215 | 3.570 | −43% |
+| PC3 no local light | 2.947 | 1.764 | −40% |
+| PC3 point light 10 m | 5.387 | 3.25–3.35 (bimodal) | −38 to −40% |
+| PC3 point light 40 m | 5.708 | 3.254 | −43% |
+| PC3 point 10 m, unshadowed | 5.056 | 1.918 | −62% |
+| PC3 point 10 m, Ultra | 6.263 | 4.689 | −25% |
+| PC3 spot 10 m | 5.604 | 2.734 | −51% |
+
+PC1 (many objects), wall frame and non-wait CPU (ms):
+
+| Case | Wall before → after | Non-wait CPU before → after |
+|---|---|---|
+| 16× Carrera, all visible | 2.352 → 1.782 | 2.186 → 1.286 |
+| 16× Carrera, half off-frustum | 2.557 → 1.433 | 2.436 → 0.968 |
+| 16× Carrera, all off-frustum | 0.698 → 0.858 | 0.260 → 0.265 |
+| 16× Alfa | 2.545 → 1.609 | 0.847 → 0.701 |
+| 256-instance stress | 8.255 → 5.419 | 7.938 → 4.138 |
+
+- The all-off case is the one regression: +0.16 ms wall, of which 0.04 ms is the
+  visibility resolve's fixed cost on an empty screen. The rest is not attributed
+  from cross-session runs (the G-buffer path measures 0.815 ms today).
+- The owner's original reports: three cars at about 180 FPS (M6), and a point light
+  taking about 300 → 220 FPS. The three-car gate scene now measures 1.68 ms GPU
+  (static) and three Alfas (T-F1) 0.80 ms. On PC3 the point light takes the GPU frame
+  from 1.76 to 3.25 ms (about 570 → 310 FPS of GPU time): faster in absolute terms
+  than phase 1, but the light's relative cost is back, now as shadow filtering rather
+  than cluster assignment (see risks).
+
+### Candidate classification
+
+From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
+
+| Candidate | Classification | Evidence |
+|---|---|---|
+| Persistent GPU scene, dirty updates | Production (M7.2) | parent plan |
+| Hot/cold draw-data split | Production for GPU-scene records (ADR-0014, M7.1) | parent plan |
+| Indexed indirect-count, geometry arenas | Production (M7.3/M7.4) | parent plan |
+| Frustum culling | Production: opaque (M7.4), transparent conservative (M7.10.1/1b) | C: M7.10.1 |
+| Screen-error LOD and hysteresis | Workload-selectable, LOD0 default (M7.5); works on the visibility path (11d) | parent plan; gate LOD case |
+| Previous-frame Hi-Z occlusion | Workload-selectable, default off (M7.6) | parent plan |
+| Independent main/shadow/probe visibility | Production (M7.7) | parent plan |
+| UInt16 indices; cache/fetch reorder | Production (M7.3) | parent plan |
+| Compact standard vertex | Deferred; needs its own ADR (M8 or visibility era) | M7.9.3e |
+| Position-only shadow fetch | Production; a separate position buffer rejected | parent plan |
+| Shadow/probe LOD thresholds | Experimental, not promoted | parent plan |
+| Virtual Shadow Maps (M7.8) | **Carried** to post-M8, default off, compiling | parent plan; owner 2026-12-06 |
+| Cluster assignment | Production: parallel (M7.10.2), subgroup reservation (M7.10.9) | C: M7.10.2, M7.10.9 |
+| Steady-allocation removal | Production; zero steady allocations on every run | all pairs |
+| Per-view derived math | Production (M7.10.7) | C: M7.10.7 |
+| Opaque plan cost (GPU compaction, no host plan) | Production (M7.10.8b) | C: M7.10.8b |
+| Parallel command recording | Deferred: recording is 0.014–0.044 ms; the plan was the cost | C: M7.10.8 |
+| R5c.4e CPU classification | Kept whole (M7.10.10); revisit trigger now met, see risks | C: M7.10.10 |
+| DirectXMath | Rejected (ceiling 0.05–0.11 ms on stress) | C: M7.10.11 |
+| GLM SIMD | Not pursued (ABI layout risk) | C: M7.10.11 |
+| LTCG/PGO | Not adopted (owner condition not met) | C: M7.10.11 |
+| AVX2 tier, SoA kernel, conditional depth prepass, async compute | Not attempted; open | C: M7.10.11 |
+| Hybrid-core scheduling; async I/O | Not attempted; no trace shows the bottleneck | digest |
+| Shadow-geometry revisions, probe revision scope | Production (M7.10.5) | C: M7.10.5 |
+| Perceptual "Auto" light range | Not built: cost proved range-independent after M7.10.2 | phase-1 report |
+| Point/spot receiver bias; bilinear point compares | Production, feature tier (M7.10.6/6b, admitted 2026-12-01) | C: M7.10.6b admission |
+| Narrow-penumbra filters (directional, spot, point) | Production, feature tier (owner 2026-12-06) | C: shadow filter entries |
+| GPU device-loss diagnostics | Production; checkpoints on by default (owner), +0.5–1.3% | C: M7.10.D |
+| Indexed visibility/material resolve | **Production default**, G-buffer fallback (M7.11f) | Visibility section |
+| GPU-driven readback telemetry | Production (M7.12c, refactor) | M7.12c |
+| bc7e BC7 encoder | Adopted (owner): veryfast iterate, veryslow production | C: BC7 spike |
+| Kaiser mip filter (C1) and sRGB table (B1) | Production (owner accepted) | C: M7.9.2d/2e |
+| Normal variance → roughness (C2) | Opt-in, off: failed the ground-truth check | C: M7.9.2f |
+| Progressive texture publication; staged revisions and first publication; deferred uploads; texture parts | Production (M7.9.3c–e, M7.9.4b–d) | C: M7.9.3–4 |
+| Demand-ordered streaming, texture eviction, sub-level parts, second transfer queue | Deferred | C: M7.9.3c, 4c, 4d |
+| VRS, mesh shaders, RT shadows | Deferred to M9b/M8/M11 as planned | parent plan |
+
+### Cook, residency and recook
+
+- **Recook (Alfa, warm):** material-only 12.6 → 4.4 s, one primitive 12.3 → 4.6 s, one
+  texture 13.0 → 4.4 s, geometry setting 14.2 → 7.3 s (M7.9.0 → M7.9.1b); a binary
+  parsed intermediate (688 → 200 MB over 43 models); schema 8 parents reference
+  texture children (Alfa parent 74.5 → 54.8 MB).
+- **Cold cooks:** the 930 went from 141–152 s to 7.5–8.0 s (job graph M7.9.2a/b plus
+  bc7e M7.9.2c); BC7 work 11,500 → 140 CPU-s for production quality.
+- **Edit-case matrix (M7.9.4):** every case Met. Material/policy edits write only the
+  parent and keep the resident arena; one texture writes one child; unchanged recooks
+  are cache hits; superseded cooks cancel in 3.6–200 ms; the 239 MB 930 publishes
+  staged with a 1.78 ms worst tick (synchronous publication: a 33–46 ms frame).
+- **M7.12 re-check on the visibility default:** recook matrix all pass; publication
+  matrix 15/15 with staged equal to synchronous captures and revise-0 equal to
+  unrevised.
+
+### Visibility-buffer decision
+
+- **Decision (owner, 2026-12-13):** `--opaque-path auto` is the default and selects the
+  visibility path when the device has buffer device addresses and fragment-shader
+  barycentrics; `gbuffer` is the supported fallback. ADR-0006 "M7.11 outcome":
+  decision point 4 taken, point 5 (fused raster/resolve) open.
+- **Admission (five-process GPU frame):** three Alfas −1.54%, 16 Carreras −3.29%, 256
+  Alfas −11.58%, Sponza nave −1.81%, all 5/5 pairs.
+- **Where it loses:** scenes dominated by large, cheaply shaded surfaces (the M7.12 gate:
+  +3.8% to +7.9%, 0.045–0.120 ms) and empty screens (+0.04 ms), because the resolve
+  shades every covered pixel. The fused path is the remedy.
+
+### Memory and VRAM
+
+- Visibility payload: a 133 MB 4K transient per frame context, +255 MB committed graph
+  memory on the car routes (+127.5 MB on Sponza; not reconciled). Persistent memory
+  unchanged.
+- Cluster light bounds: a 2 MiB transient per slot. Culled glass keeps its transparency
+  targets resident.
+- Staged revisions held a second arena until the swap; M7.9.4b removes it for unchanged
+  geometry.
+- Texture formats and sizes unchanged by the encoder and mip-filter work. No eviction
+  yet.
+
+### Images
+
+- Refactor slices were byte-identical on the frozen set (F4-woit within its class) and
+  owner sets. Feature changes and their image deltas: point/spot shadows (M7.10.6/6b,
+  F5 only), narrow-penumbra filters, the Kaiser mip filter (distance detail, owner
+  accepted), bc7e (under 1% of pixels, max 28/255) and the visibility path (isolated
+  texture-LOD pixels, at most 24 levels; temporal tmRMSE within 0.0001).
+- The M7.12 gate images (three cars, five cases) are identical between the direct and
+  indirect G-buffer routes, including shadows of off-screen and occluded cars.
+
+### Verification at M7.12
+
+- Debug and Release ctest 127/127.
+- Full qualification sweep `m7c-712-sweep` 41/41, including T01–T05 (TAA-on, exact
+  envelope) and the visibility oracles.
+- Gate admission (`m7c-712-gate`), owner cases (`m7c-712-owner`), the M7.12c timing pair
+  (`m7c-712-fix-pair`), recook (`m7c-712`) and publication (`m7c-712-pub-validation`)
+  matrices, all validation-clean with zero steady allocations.
+
+### ADR changes
+
+- ADR-0006: "M7.11 outcome (2026-12-13)" section; status line unchanged.
+- No other ADR changed during M7 completion. ADR-0018 (HDR-referenced colour,
+  Proposed 2026-12-14) is not an M7 change; it targets M9c.
+
+### Remaining risks and carried work
+
+- **M7.8 VSM** carried (above). Its last checkpoint: the GPU residency reference was
+  rejected (10.5 ms); page raster and sampling not started.
+- **Visibility path:** fused raster/resolve (decision point 5); the T-F1 p99 +3.1%;
+  bandwidth and material-coherence measurements never reported; the 11a timing pair
+  never run; the refraction-pyramid timing drop (0.024–0.054 ms) unexplained and not
+  credited.
+- **Point-shadow filtering cost:** +1.33 ms on PC3 at native 4K (of +1.49 ms for the
+  light); sorted glass evaluates the filtered cube shadow per layer (+0.63 ms). A
+  cheaper filter for glass, or shadow evaluation shared across layers, is the
+  candidate; VSM (M7.8) changes the local-shadow representation anyway. Not fixed in
+  M7; recorded so it is not lost.
+- **M7.12c follow-up:** device-local count bins with a small copy-back (removes the
+  +0.006–0.026 ms GPU trade-off).
+- **R5c.4e revisit trigger met:** M7.11 is now the default. Forward-opaque and the
+  selection highlight still read CPU visibility, so re-evaluate when M8 touches them.
+- **Occlusion:** Hi-Z stays off by default, so hidden instances are drawn.
+- **Owner decisions still open:** the bc7e eye check of M7.9.2c (930 stickers and
+  plastics, Alfa plastics) is recorded as pending; admitting the 64 MiB / 1 ms
+  streaming budget defaults is the owner's call (they are on and measured neutral).
+- **Residency limits:** the parent is rewritten per edit; a one-primitive edit
+  re-uploads the whole arena; one transfer queue; an 8K level 0 is one 67 MB part; the
+  +7 present spike (8.3–8.9 ms) during large stagings is open; no DDC eviction.
+- **Environment:** hidden-window MAILBOX present costs about 2.2 ms on this machine, so
+  timing uses a visible window on the second monitor; the TaskSystemTests flake
+  (background FIFO admission) recurs without a fix; device loss (nvlddmkm 153) is
+  unexplained, with checkpoints on by default until a release decision; MSVC is pinned
+  to 14.44 because 14.52 miscompiles `TaskRange`.
+- **Notices:** bc7e's Apache-2.0 licence and NOTICE must ship (a third-party notices
+  file is needed before M14).

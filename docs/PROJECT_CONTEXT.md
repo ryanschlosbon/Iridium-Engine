@@ -1,39 +1,32 @@
 # Iridium Engine Project Context
 
-## Current direction (2026-10-06, read first)
+## Current direction (2026-12-14, read first)
 
 Claude Code took over from Codex on 2026-10-02.
 
-- **M9 temporal rendering and core post-processing is accepted** (2026-10-06,
-  branch `m9-temporal`, PR #8; completion report in
-  `docs/milestones/M9-temporal-and-post.md`; hand-off
-  `docs/milestones/M9-to-M7.9-handoff.md`).
-- **Product defaults are now** native TAA, GPU auto-exposure (the manual EV is
-  compensation) and subtle bloom (4% scatter, no threshold). Measurement tools pin
-  the M7R route (`--anti-aliasing none --exposure manual --bloom off`) through
-  `Get-M7REngineBaseArgs`, so the frozen set (`out/m7r/captures/m9-g8` hashes) and
-  older baselines stay comparable.
-- **The engine now has:**
-  - per-view, reset-policy graph History;
-  - matrix jitter, kept out of culling, Hi-Z, shadows, probes and LOD;
-  - an RG16F velocity target with previous transforms;
-  - a native TAA tuned against 64-phase references in motion;
-  - a revealage-alpha reactive mask;
-  - histogram auto-exposure;
-  - a dual-filter bloom;
-  - the vendor-neutral SR input contract (`TemporalUpscaleInputs`).
-- **Cost** (five-process native 4K): TAA about 0.25 ms of its 0.40 ms row; post
-  (bloom, exposure, output) about 0.22 ms of its 0.50 ms row. The heaviest timing
-  route is 3.95 ms GPU with everything on.
-- **Next:** M7.9–M7.12 under one lead (`docs/milestones/M7-completion-task-lead-prompt.md`),
-  starting with the owner performance cases (many objects, close to glass, bright
-  point light), then M9c. Then M8, resumed M7.8 Virtual
-  Shadow Maps, M10, **M9b** (DLSS/FSR/XeSS providers and dynamic resolution, before
-  M11) and M11.
-- **Watch:** `VulkanVertexBackend.cpp` is at 2,474 of its 2,500-line cap, so move code
-  into feature owners before adding to it.
-- Evidence tiers, the 6.94 ms budget, the M7R CPU baseline and the M9 admission are in
-  `docs/performance/FRAME_BUDGET.md`.
+- **M7 completion (M7.9–M7.12) is done and submitted for owner acceptance**
+  (2026-12-14, branch `m7-completion`, PR #12; completion report in
+  `docs/milestones/M7-completion.md`; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
+  **M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption.
+- **The opaque default is the indexed visibility path** (`--opaque-path auto`; packed
+  deferred `gbuffer` is the fallback; ADR-0006 "M7.11 outcome"). Opaque, shadow and
+  probe commands compact on the GPU; transparent work is frustum-culled; edits recook
+  only dependent products; oversized models publish progressively.
+- **Product defaults** stay native TAA, GPU auto-exposure and subtle bloom (M9).
+  Measurement tools pin `--anti-aliasing none --exposure manual --bloom off` through
+  `Get-M7REngineBaseArgs`.
+- **Timing protocol:** hidden-window presentation costs about 2.2 ms a frame on the
+  reference machine, so timing uses a visible borderless window on the second monitor
+  (`-WindowMonitor 'Generic PnP'`). Ask the owner before covering a screen.
+- **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
+  case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
+  scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
+- **Next:** M9c camera and post-process stack (when M7 is accepted), then M8, resumed
+  M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule).
+  ADR-0018 (HDR-referenced colour, Proposed) proposes M9c as its home.
+- **Watch:** `VulkanVertexBackend.cpp` is 1,974 of its 2,500-line cap.
+- Evidence tiers, the 6.94 ms budget, the M7R CPU baseline, the M9 admission and the M7
+  completion outcome are in `docs/performance/FRAME_BUDGET.md`.
 - Third-party content is never committed; it lives in the local asset library
   (below).
 - The history below is a dated record; prefer ROADMAP.md and the active plan for

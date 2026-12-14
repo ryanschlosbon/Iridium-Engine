@@ -498,10 +498,18 @@ Acceptance gate: the sample car windows and headlights render predictably, norma
 
 ### M7 - GPU scene and indirect visibility
 
-Status: `In Progress` — **M7.9–M7.12 ready (2026-10-07)** under one lead
-(`docs/milestones/M7-completion-task-lead-prompt.md`; execution plan
-`docs/milestones/M7-completion.md`, draft awaiting owner approval, branch
-`m7-completion`), starting with the owner performance cases below.
+Status: `In Progress` — **M7.9–M7.12 complete (2026-12-14); submitted for owner
+acceptance** (execution plan and completion report `docs/milestones/M7-completion.md`,
+branch `m7-completion`, PR #12; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
+**M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption and owns
+conventional-map shadow stepping. Outcome: the indexed visibility path is the production
+default (`--opaque-path auto`, packed deferred as fallback); opaque, shadow and probe
+commands compact on the GPU; transparent work is frustum-culled; owner cases at native
+4K: glass close-up 6.2 → 3.6 ms GPU, a 10 m point light 5.4 → 3.3 ms, 16 cars half
+off-screen 2.56 → 1.43 ms wall, the 256-instance stress 8.3 → 5.4 ms; edits recook only
+dependent products and oversized models publish progressively. Gate caveat for the owner:
+on the three-car gate scene the default is 3.8–7.9% slower on GPU than the direct CPU
+route (visibility resolve on a large cheap ground plane) while submitting far less work.
 Earlier: **paused 2026-10-02 at the M7.8 checkpoint** for M7R
 architecture consolidation and the M9 temporal/post pull-forward (see Program
 schedule). M7.0-M7.7 accepted; M7.8 Virtual Shadow Map work is retained default-off
@@ -947,6 +955,10 @@ stages, requested/visible/recorded work and VRAM, not title FPS:
   influence radius derived from intensity (more clusters and shaded pixels per
   light), point-shadow cube faces and caster counts within that radius, and any
   per-light work that should be bounded by an authored or perceptual cutoff instead.
+  *Measured (M7 completion):* the range is authored, not intensity-derived; the cost
+  scaled with range through serial cluster assignment (fixed in M7.10.2/M7.10.9).
+  At M7.12 a shadowed point light still costs about +1.5 ms on PC3, mostly filtered
+  point-shadow sampling (carried; see the completion report).
 
 Acceptance gate: CPU render preparation and submission scale primarily with changed
 data and visible batches rather than total source draws. A fixed native-4K scene with
@@ -1124,7 +1136,9 @@ Dependencies: M9 (accepted). Consumer: the M11 RT tier.
 
 ### M9c - Camera and post-process stack
 
-Status: `Proposed` (owner decision 2026-10-07: scheduled after M7.9-M7.12, before M8)
+Status: `Proposed` (owner decision 2026-10-07: scheduled after M7.9-M7.12, before M8).
+Becomes `Ready` when M7 is accepted; entry hand-off `docs/milestones/M7-to-M9c-handoff.md`.
+ADR-0018 (Proposed) would refine deliverable 2.
 
 Dependencies: M4 scene/editor identity and transactions, M9 motion vectors, depth,
 TAA, auto-exposure and bloom, ADR-0002 (one output transform).

@@ -2,6 +2,12 @@
 
 ## Header
 
+**2026-12-14 — M7.9–M7.12 complete, submitted for owner acceptance.** The completion
+report (outcome, owner cases, candidate classification from this plan's register, the
+visibility decision and remaining risks) is in `docs/milestones/M7-completion.md`; the
+exit hand-off went to M9c, not M8 (owner schedule 2026-10-07):
+`docs/milestones/M7-to-M9c-handoff.md`. M7.8 stays carried to its post-M8 resumption.
+
 **2026-10-07 — M7 completion:** M7.9–M7.12 execute under the focused plan
 `docs/milestones/M7-completion.md` (branch `m7-completion`). It supersedes this plan's
 M7.9–M7.12 slice text and records the 2026-10-07 audit corrections. This plan keeps
@@ -25,7 +31,7 @@ validation evidence, and the required mixed-class composition regression slice.
   workload-selectable; M7.8 resumes after M8, M7.9-M7.12 after M9
 - **Lead:** fresh M7 milestone-lead task; one integration owner for GPU-scene,
   visibility, geometry, residency, and shadow-path coherence
-- **Last updated:** 2026-10-02
+- **Last updated:** 2026-12-14 (header note only)
 - **Reference system:** RTX 4090, Core i9-14900K, 64 GB DDR5-6000, fast NVMe,
   native or temporally reconstructed 4K HDR
 - **Target:** more than 100 FPS in fully dressed active gameplay scenes while
