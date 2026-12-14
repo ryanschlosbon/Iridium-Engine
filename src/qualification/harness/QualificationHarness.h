@@ -187,6 +187,12 @@ namespace Iridium {
             const ApplicationConfig& config, uint64_t measuredFrameIndex) const;
         void setCaptureFrame(CaptureArtifactMetadata& metadata,
             uint64_t captureId) const;
+        // The display fields (profile, transfer, paper white, peak) of the
+        // effective output transport; they also define how the M9c C2 HDR
+        // screenshot files are converted.
+        void setCaptureDisplay(CaptureArtifactMetadata& metadata,
+            const ApplicationConfig& config,
+            Color::OutputTransport effectiveOutputTransport) const;
         void exportCpuProfile(const AppShutdownContext& context,
             const SystemProfile& systemProfile,
             const std::vector<CaptureArtifactPaths>& captureArtifacts) const;
@@ -194,7 +200,7 @@ namespace Iridium {
         // Capture sequences (M9 G6c): write every completed readback's image
         // now (pixels are not retained); sidecars are committed at Finalize.
         void streamCompletedCaptures(const ApplicationConfig& config,
-            bool waitForPending);
+            const IRenderBackend& backend, bool waitForPending);
         void verifyCaptureSequence() const;
         void discardStreamedCaptures() noexcept;
 

@@ -52,7 +52,7 @@ namespace Iridium {
         if (options_.captureFrameRange) {
             // M9 G6c: the remaining sequence readbacks, then exactly the
             // requested frames, in order.
-            streamCompletedCaptures(context.config, true);
+            streamCompletedCaptures(context.config, backend, true);
             verifyCaptureSequence();
         }
         if (options_.exposureTrace) {

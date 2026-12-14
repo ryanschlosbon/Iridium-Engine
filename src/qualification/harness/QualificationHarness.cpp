@@ -482,7 +482,7 @@ namespace Iridium {
             // Between frames: write the sequence captures whose slots have
             // retired, so at most the frames in flight hold capture pixels.
             if (options_.captureFrameRange) {
-                streamCompletedCaptures(context.config, false);
+                streamCompletedCaptures(context.config, context.backend, false);
             }
             {
                 // M7.9.4: harness time in an event frame, apart from the
@@ -615,9 +615,18 @@ namespace Iridium {
     }
 
     void QualificationHarness::streamCompletedCaptures(
-        const ApplicationConfig& config, bool waitForPending) {
+        const ApplicationConfig& config, const IRenderBackend& backend,
+        bool waitForPending) {
         std::vector<FrameCapture> captures =
             backend_->collectFrameCaptures(waitForPending);
+        // M9c C2: HDR screenshot files are converted as the images are
+        // written, so they need the effective transport now.
+        const bool hdrFiles = std::ranges::any_of(options_.captureImageFormats,
+            [](CaptureImageFormat format) { return format != CaptureImageFormat::Pfm; });
+        const std::optional<Color::OutputTransport> effectiveTransport = hdrFiles &&
+            !captures.empty()
+            ? std::optional(backend.getRuntimeInfo().effectiveOutputTransportMode)
+            : std::nullopt;
         // Slots drain in slot order at the final wait; write in frame order.
         std::ranges::sort(captures, {}, &FrameCapture::captureId);
         for (FrameCapture& capture : captures) {
@@ -629,6 +638,8 @@ namespace Iridium {
             CaptureArtifactMetadata naming{};
             naming.requireSpatialSignal = options_.requireCaptureSignal;
             setCaptureNaming(naming, config, capture.captureId);
+            if (effectiveTransport)
+                setCaptureDisplay(naming, config, *effectiveTransport);
             PendingCaptureImage image = writeCaptureImage(
                 options_.captureDirectory, capture, naming);
             capture.pixels = {};

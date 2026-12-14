@@ -214,6 +214,12 @@ iridium_add_test(ImageComparisonTests
         SOURCES capture/ImageComparisonTests.cpp
         LIBS iridium_capture)
 
+# M9c C2: JPEG XR / PNG-PQ HDR screenshots; SceneColor is the PQ and
+# primaries reference, stb_image an independent 16-bit PNG decoder.
+iridium_add_test(HdrImageWritersTests
+        SOURCES capture/HdrImageWritersTests.cpp
+        LIBS iridium_capture iridium_color iridium_vendor_stb)
+
 # M9 G6d temporal metrics tool library; iridium_capture supplies the engine's PFM/TGA
 # writers and readers for the round-trip checks.
 iridium_add_test(TemporalMetricsTests

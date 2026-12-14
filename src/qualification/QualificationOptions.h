@@ -11,6 +11,7 @@
 // passes them through AppRunPolicy::routing, so production code never reads
 // this struct.
 
+#include "capture/HdrImageWriters.h"
 #include "core/cli/CliOptionRegistry.h"
 #include "core/types/FrameCapture.h"
 #include "material/TransparencyPolicy.h"
@@ -130,6 +131,11 @@ namespace Iridium {
         std::optional<CaptureFrameRange> captureFrameRange;
         bool requireCaptureSignal = false;
         FrameCapturePoint capturePoint = FrameCapturePoint::SceneLinear;
+        // M9c C2 --capture-format LIST: the files of each capture, unique, in
+        // canonical order (pfm, jxr, png-pq). The PFM is always written and
+        // stays the hashed image; jxr and png-pq are HDR screenshots written
+        // beside it for final-output captures of an HDR transport.
+        std::vector<CaptureImageFormat> captureImageFormats{ CaptureImageFormat::Pfm };
         std::filesystem::path captureDirectory;
         std::filesystem::path cpuProfileOutput;
         std::string cacheState = "unspecified";
