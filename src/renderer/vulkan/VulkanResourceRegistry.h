@@ -91,6 +91,10 @@ namespace Iridium {
             CpuProfiler* profiler = nullptr;
             // The backend's open-frame flag (growth is frame-boundary only).
             const bool* frameOpen = nullptr;
+            // M7-AF: VkPhysicalDeviceLimits::maxSamplerAnisotropy and the
+            // requested texture-quality anisotropy level.
+            float maxSamplerAnisotropy = 1.0f;
+            uint32_t textureAnisotropy = 1;
         };
 
         VulkanResourceRegistry() = default;
@@ -190,6 +194,16 @@ namespace Iridium {
 
         [[nodiscard]] uint32_t acquireSampler(const SamplerDesc& desc);
         void releaseSampler(uint32_t cacheIndex) noexcept;
+        // M7-AF: between frames, applies a new texture-quality anisotropy
+        // level (clamped to the device) and returns the effective level.
+        // Live TextureQuality textures move to samplers of the new level;
+        // their descriptor slots follow through the fence-safe shadow table,
+        // and replaced samplers stay cached (in-flight frames and editor
+        // descriptors may still reference them) until shutdown.
+        uint32_t setTextureAnisotropy(uint32_t requested);
+        [[nodiscard]] uint32_t textureAnisotropy() const noexcept {
+            return textureAnisotropy_;
+        }
         [[nodiscard]] uint64_t liveSamplerCount() const noexcept;
         [[nodiscard]] uint64_t cachedSamplerCount() const noexcept {
             return samplerCache_.size();
@@ -210,6 +224,8 @@ namespace Iridium {
         [[nodiscard]] VkBufferUsageFlags geometryShaderReadUsage() const noexcept;
         struct CachedSampler {
             SamplerDesc desc{};
+            // The resolved anisotropy level (1 = off) the sampler was made with.
+            uint32_t anisotropy = 1;
             VkSampler sampler = VK_NULL_HANDLE;
             uint32_t referenceCount = 0;
         };
@@ -244,6 +260,8 @@ namespace Iridium {
         VulkanPipelineLibrary* pipelines_ = nullptr;
         CpuProfiler* profiler_ = nullptr;
         const bool* frameOpen_ = nullptr;
+        float maxSamplerAnisotropy_ = 1.0f;
+        uint32_t textureAnisotropy_ = 1;
         void* editorReleaseOwner_ = nullptr;
         void (*editorRelease_)(void* owner, VkDescriptorSet descriptor) = nullptr;
 

@@ -1842,11 +1842,18 @@ namespace {
     // M7C P1 owner cases (local third-party content, verified by hash): PC1
     // instance grids, PC2 glass camera series, PC3 two-model composition; and
     // the M7.10.6 PC4 local-shadow receiver cases (local light only) and the
-    // M7.10.6b caliper cases.
+    // M7.10.6b caliper cases; and the M7-AF grazing-angle views of the 930's
+    // ground lettering (one instance, the directional light only).
     bool testM7cOwnerCasesFixtureContract() {
         const BenchmarkManifest manifest = loadBenchmarkManifest(
             m7cOwnerCasesManifestPath());
-        CHECK(manifest.fixtures.size() == 32);
+        CHECK(manifest.fixtures.size() == 35);
+        for (const char* view : { "low", "mid", "standing" }) {
+            const BenchmarkFixture& fixture = findBenchmarkFixture(manifest,
+                std::string("m7c_af_930_ground_") + view + "_v1");
+            CHECK(benchmarkInstanceCount(fixture.sceneFactory.instanceGrid) == 1);
+            CHECK(fixture.lights.size() == 1);
+        }
         for (const BenchmarkFixture& fixture : manifest.fixtures) {
             CHECK(fixture.id.starts_with("m7c_"));
             CHECK(fixture.warmupFrames == 500 && fixture.measuredFrames == 2000);

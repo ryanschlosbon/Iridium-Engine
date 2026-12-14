@@ -11,8 +11,10 @@ Claude Code took over from Codex on 2026-10-02.
   deferred `gbuffer` is the fallback; ADR-0006 "M7.11 outcome"). Opaque, shadow and
   probe commands compact on the GPU; transparent work is frustum-culled; edits recook
   only dependent products; oversized models publish progressively.
-- **Product defaults** stay native TAA, GPU auto-exposure and subtle bloom (M9).
-  Measurement tools pin `--anti-aliasing none --exposure manual --bloom off` through
+- **Product defaults** stay native TAA, GPU auto-exposure and subtle bloom (M9), plus
+  16x anisotropic filtering of material textures (M7-AF, 2026-12-14; Project Settings >
+  Textures, `--texture-anisotropy`, changeable between frames). Measurement tools pin
+  `--anti-aliasing none --exposure manual --bloom off --texture-anisotropy 1` through
   `Get-M7REngineBaseArgs`.
 - **Timing protocol:** hidden-window presentation costs about 2.2 ms a frame on the
   reference machine, so timing uses a visible borderless window on the second monitor

@@ -88,6 +88,11 @@ namespace Iridium {
         editor_->setBloomStatus(active, std::move(diagnostic));
     }
 
+    void EditorHost::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
+        std::string diagnostic) {
+        editor_->setTextureAnisotropyStatus(requested, effective, std::move(diagnostic));
+    }
+
     void EditorHost::setDebugView(RenderDebugView view) {
         editor_->setDebugView(view);
     }

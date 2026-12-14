@@ -43,7 +43,7 @@ $probeSceneCapture = @{ Frame = 4; Point = 'scene' }
 $probeSdr = @{ Frame = 4; Point = 'final-sdr' }
 $lodRoute = @('--experimental-gpu-lod-error-pixels', '2', '--gpu-lod-max-level', '15')
 $hizRoute = @('--experimental-depth-pyramid', '--experimental-depth-occlusion-rejection')
-$productRoute = @('--anti-aliasing', 'taa', '--exposure', 'auto', '--bloom', 'on')
+$productRoute = @('--anti-aliasing', 'taa', '--exposure', 'auto', '--bloom', 'on', '--texture-anisotropy', '16')
 $taaResolved = @{ Frame = 24; Point = 'scene-resolved' }
 # Probe validation scene: the M7.7 compact/direct probe-capture qualification setup. Probe
 # entries use 0 warm-up frames: the realtime probe captures in the first frames and then is

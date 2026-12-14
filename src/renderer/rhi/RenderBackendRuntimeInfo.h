@@ -56,6 +56,10 @@ namespace Iridium {
         std::string textureBindingMode;
         // M7.11f: the opaque path in use ("gbuffer" or "visibility").
         std::string opaquePath;
+        // M7-AF: the applied material-texture anisotropy level (1 = off) and
+        // the device's maxSamplerAnisotropy it is clamped to.
+        uint32_t textureAnisotropy = 1;
+        float maxSamplerAnisotropy = 1.0f;
         bool renderGraphEnabled = false;
         uint64_t renderGraphTopologyHash = 0;
         uint32_t renderGraphPassCount = 0;

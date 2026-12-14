@@ -4,6 +4,7 @@
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ShadowTypes.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
+#include "renderer/rhi/TextureFilteringSettings.h"
 #include "assets/AssetBrowserModel.h"
 #include "editor/EditorPreferences.h"
 
@@ -27,6 +28,11 @@ struct EditorOutputSettings {
     // M9.4: the active bloom settings, and why the last switch failed.
     Iridium::BloomSettings bloom{};
     std::string bloomDiagnostic;
+    // M7-AF: requested and applied material texture anisotropy (1 = off),
+    // and why the last switch failed or was clamped.
+    uint32_t textureAnisotropy = Iridium::DefaultTextureAnisotropy;
+    uint32_t effectiveTextureAnisotropy = Iridium::DefaultTextureAnisotropy;
+    std::string textureAnisotropyDiagnostic;
     // M9.8: TAA tuning (applies live).
     Iridium::TemporalAntiAliasingTuning taaTuning{};
     // M9.5: the active exposure mode and auto-exposure settings.

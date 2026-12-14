@@ -221,6 +221,9 @@ namespace Iridium {
         info.textureBindingMode =
             "indexed_views_separate_samplers";
         info.opaquePath = opaque_.visibilityEnabled() ? "visibility" : "gbuffer";
+        info.textureAnisotropy = resources_.textureAnisotropy();
+        info.maxSamplerAnisotropy =
+            vkContext->getPhysicalDeviceProperties().limits.maxSamplerAnisotropy;
         const VulkanGraphStats graphStats = renderGraph_.stats();
         info.renderGraphEnabled = true;
         info.renderGraphTopologyHash = graphStats.topologyHash;

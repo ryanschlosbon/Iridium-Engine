@@ -375,6 +375,30 @@ for quality, size in (('high', 512), ('ultra', 1024)):
          'along the spoke shadows on the caliper.'],
         grid_boxes(P911, [1, 1, 1], [0, 0, 0]))
 
+# --- AF anisotropic filtering (M7-AF) -------------------------------------------------------
+# Owner note (M7.12, 2026-12-14): the 930's ground lettering ("911 turbo / PORSCHE / 1975")
+# blurs quickly at steep angles and distance. It is on the model's blended ground decal
+# ('material_0', y = 0.118, u = 0 at x = -1.558 to u = 1 at x = +1.558, v = 0 at z = 3.341
+# to v = 1 at z = -2.892, a mipmapped linear sampler): beside the +x flank at x ~ 1.09-1.31,
+# z ~ -0.1..0.85. The cameras stand about 6 m behind it, outside the flank, at three eye
+# heights, so the lettering is seen at roughly 4, 9 and 15 degrees above the ground.
+AF_TEXT = (1.2, 0.118, 0.4)
+AF_CAMERAS = {
+    'low': ((1.8, 0.6, 6.4), 3.6),
+    'mid': ((1.9, 1.1, 6.4), 8.3),
+    'standing': ((2.1, 1.7, 6.4), 14.2),
+}
+for name, (pos, elevation) in AF_CAMERAS.items():
+    fid = f'm7c_af_930_ground_{name}_v1'
+    add(fid, P930, camera(fid.replace('_v1', '_camera_v1'), pos, AF_TEXT, 30.0),
+        {'kind': 'instanced_grid', 'instance_grid': [1, 1, 1], 'instance_spacing': [0.0, 0.0, 0.0]},
+        [SUN],
+        [f'AF grazing texture: the 1975 Porsche 911 930 Turbo; the camera about 6 m behind the ground lettering '
+         f'beside its right flank, about {elevation:.0f} degrees above the ground.',
+         'One unshadowed directional light and a constant environment. Trilinear-only sampling blurs the '
+         'lettering along the view direction; anisotropic filtering keeps it legible.'],
+        grid_boxes(P930, [1, 1, 1], [0, 0, 0]))
+
 manifest = {
     'schema_version': 1,
     'generator': 'Iridium Engine M7.P1 owner-case fixture generator v1',

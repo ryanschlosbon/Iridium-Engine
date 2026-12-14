@@ -50,6 +50,7 @@ namespace {
         authored.bloom.threshold = 1.5f;
         authored.bloom.tint = { 1.0f, 0.8f, 0.6f };
         authored.bloom.karis = BloomKarisMode::On;
+        authored.textureAnisotropy = 4;
         authored.manualExposureEv = 1.25;
         authored.paperWhiteNits = 240.0;
         authored.shadowSettings.qualityProfile = ShadowQualityProfile::High;
@@ -68,6 +69,7 @@ namespace {
         CHECK(loaded.exposureMode == ExposureMode::Manual);
         CHECK(loaded.autoExposureSettings == authored.autoExposureSettings);
         CHECK(loaded.bloom == authored.bloom);
+        CHECK(loaded.textureAnisotropy == 4u);
         CHECK(loaded.manualExposureEv == authored.manualExposureEv);
         CHECK(loaded.paperWhiteNits == authored.paperWhiteNits);
         CHECK(loaded.shadowSettings.qualityProfile == ShadowQualityProfile::High);
@@ -83,7 +85,8 @@ namespace {
             std::ofstream stream(path, std::ios::binary | std::ios::trunc);
             stream << R"({ "schema_version": 1, "future_section": { "x": 1 },
                 "bloom": { "intensity": 0.2, "radius": "not a number", "unknown": true },
-                "exposure": { "mode": "sideways" } })";
+                "exposure": { "mode": "sideways" },
+                "texture_filtering": { "anisotropy": 3 } })";
         }
         ApplicationConfig config{};
         const ApplicationConfig defaults{};
@@ -93,6 +96,8 @@ namespace {
         CHECK(config.bloom.radius == defaults.bloom.radius);       // wrong type: kept
         CHECK(config.exposureMode == defaults.exposureMode);       // unknown name: kept
         CHECK(config.antiAliasing == defaults.antiAliasing);       // missing: kept
+        CHECK(config.textureAnisotropy == defaults.textureAnisotropy); // invalid level: kept
+        CHECK(defaults.textureAnisotropy == DefaultTextureAnisotropy);
 
         // A missing file is not an error and changes nothing.
         ApplicationConfig untouched{};

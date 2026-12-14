@@ -14,6 +14,7 @@
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "renderer/rhi/ShadowSettings.h"
+#include "renderer/rhi/TextureFilteringSettings.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "material/TransparencyPolicy.h"
 
@@ -82,6 +83,10 @@ namespace Iridium {
         // M9.4: bloom (--bloom off|on) and its settings (--bloom-settings). On
         // since M9.7 (owner decision: subtle, 4% scatter, no threshold).
         BloomSettings bloom{ .enabled = true };
+        // M7-AF: material texture anisotropic filtering (--texture-anisotropy
+        // 1|2|4|8|16; project setting texture_filtering.anisotropy). 16x is
+        // the product default; measurement tools pin 1 (the M7R route).
+        uint32_t textureAnisotropy = DefaultTextureAnisotropy;
         uint32_t temporalJitterSequenceLength = 8;
         // M7R R4d: --upload-queue auto|graphics|legacy-blocking.
         UploadQueueMode uploadQueue = UploadQueueMode::Auto;

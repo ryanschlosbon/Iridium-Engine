@@ -34,15 +34,17 @@ completion report. Headline: glass close-up 6.2 → 3.6 ms GPU, a 10 m point lig
    culling, Hi-Z, clustering, LOD, shadows, probes or layered rects; History through
    `createHistory`; one output transform with bloom and exposure in scene-linear AP1 before
    it.
-3. **Measurement route versus product route.** Product defaults are TAA, auto-exposure and
-   bloom on. Measurement tools pin `--anti-aliasing none --exposure manual --bloom off`
+3. **Measurement route versus product route.** Product defaults are TAA, auto-exposure,
+   bloom on and 16x material-texture anisotropy (M7-AF). Measurement tools pin
+   `--anti-aliasing none --exposure manual --bloom off --texture-anisotropy 1`
    (`Get-M7REngineBaseArgs`); a later flag wins. M9c features must be off on the pinned route
    until admitted, so the TAA-off identity stays byte-identical.
 4. **Image baselines.**
    - Default (visibility) route: `out/m7r/captures/m7c-711d-vis` hashes; forced `gbuffer`:
      `m7c-711d-default` (the 11f default matched both).
-   - Qualification sweep: `out/m7r/sweeps/m7c-712-sweep` (41 entries, including T01–T05,
-     the TAA-on `scene-resolved` fixtures with an exact envelope). Compare with
+   - Qualification sweep: `out/m7r/sweeps/m7c-712-sweep` (41 entries), with T01–T05 (the
+     product-route `scene-resolved` fixtures with an exact envelope) superseded by
+     `m7c-af-sweep-t`: until M7-AF the sweep's pins overrode their TAA flags. Compare with
      `Compare-QualificationSweep.ps1`; X02 and F4-woit vary within their `woit-order` class.
    - TAA motion references: `out/m9/motion/ref64` (regenerated on the G-buffer path in 11f;
      use `Run-MotionEvaluation.ps1 -ReferenceExtraArgs`).
@@ -95,7 +97,8 @@ completion report. Headline: glass close-up 6.2 → 3.6 ms GPU, a 10 m point lig
 | Device-local count bins | M7.12c left +0.006–0.026 ms GPU; device-local bins with a small copy-back. | M8 |
 | Occlusion | Hi-Z is workload-selectable, off by default: hidden instances draw. | M8 |
 | R5c.4e classification | Its revisit trigger (M7.11 default) is met; forward-opaque and the selection highlight still read CPU visibility. | M8 |
-| Anisotropic filtering | No material sampler enables it (`SamplerDesc::maxAnisotropy` is 1 everywhere), so textures at grazing angles blur early (owner saw it on the 930 ground text). Feature-tier follow-up. | Follow-up slice |
+| Anisotropic filtering | Done in M7-AF (2026-12-14): material samplers follow a texture-quality setting, 16x by default, changeable between frames; the measurement route pins 1. See the M7 completion report, "Post-acceptance follow-ups". | Done |
+| Visibility path at 16K | At 15360×8640 the visibility path loses the device in its first frame (pre-existing, seen at M7-AF); supersampled references use `--opaque-path gbuffer`. | Unassigned |
 | Residency | Parent rewritten per edit; one-primitive edit re-uploads the arena; one transfer queue; the +7 present spike in large stagings; no DDC eviction. | Later residency work |
 | TaskSystemTests flake | Background FIFO admission; recurs, passes alone. | Unassigned |
 | Device loss (nvlddmkm 153) | Unexplained; checkpoints on by default until a release decision. | Before release |

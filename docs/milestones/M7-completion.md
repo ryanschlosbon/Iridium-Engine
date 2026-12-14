@@ -4387,3 +4387,97 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
   to 14.44 because 14.52 miscompiles `TaskRange`.
 - **Notices:** bc7e's Apache-2.0 licence and NOTICE must ship (a third-party notices
   file is needed before M14).
+
+## Post-acceptance follow-ups
+
+### M7-AF — material texture anisotropic filtering (2026-12-14)
+
+- **Finding (owner, M7.12):** the 930's ground lettering blurs quickly at steep angles
+  and distance. No material sampler enabled anisotropic filtering: `SamplerDesc::maxAnisotropy`
+  defaulted to 1 everywhere, although the device enables `samplerAnisotropy`. Grazing
+  textures were filtered trilinearly only.
+- **Behaviour:** material texture samplers follow a texture-quality anisotropy setting
+  (1, 2, 4, 8 or 16; clamped to `maxSamplerAnisotropy`, 16 on the RTX 4090). The product
+  default is 16x. It can be set from Project Settings > Textures (persisted as
+  `texture_filtering.anisotropy` in `project.settings.json`) or `--texture-anisotropy`.
+  It changes between frames, in the editor or a running game, with no graph rebuild or
+  texture re-upload.
+- **Architecture:**
+  - RHI: `SamplerDesc::anisotropy` (`SamplerAnisotropy::Fixed` uses `maxAnisotropy`;
+    `TextureQuality` follows the setting). The level is not part of the sampler's
+    identity, so the M7.9 shared-texture cache (view key + sampler) never duplicates a
+    texture when the level changes.
+  - `TextureFilteringSettings.h` holds the default, validation and device clamp.
+  - `IRenderBackend::setTextureAnisotropy` and `RenderBackendRuntimeInfo::textureAnisotropy`
+    (applied level) and `maxSamplerAnisotropy`.
+  - Only `planMaterialTextureCompatibility` marks samplers `TextureQuality`, and only for
+    linear minification; authored nearest (pixel art) stays fixed. Shadow compare,
+    render-target and post, depth-pyramid, LUT, environment, thumbnail and fallback
+    samplers are unchanged.
+  - Vulkan: the sampler cache keys on (descriptor, resolved level). A switch creates the
+    new-level samplers first (so a failure leaves every texture on the old level), then
+    moves live textures and rewrites only the sampler half of their descriptor slots
+    through the fence-safe shadow table (`VulkanIndexedTextureTable::replaceSampler`; a
+    slot showing the fallback keeps it). Replaced samplers stay cached until shutdown,
+    because frames in flight and editor thumbnail descriptors may still reference them.
+  - The visibility resolve samples with explicit gradients (`textureGrad`), which honours
+    anisotropy, so both opaque paths, forward, transparency, shadow alpha-masks and probe
+    captures get it.
+- **Measurement route (owner, 2026-12-14):** `Get-M7REngineBaseArgs` pins
+  `--texture-anisotropy 1`, so the frozen sets stay byte-identical; the sweep's product
+  route uses 16. Run reports and capture sidecars name `_texture_anisotropy_N` in their
+  quality settings only when it is on.
+- **Fixtures:** `m7c_af_930_ground_{low,mid,standing}_v1` (owner-case manifest; tool keys
+  `AF-930-ground-*`): the 930's lettering seen at about 4, 9 and 15 degrees above the
+  ground from about 6 m.
+- **Evidence:**
+  - Debug and Release builds. ctest: Debug 125/127, Release 124/127. The failures are
+    `CookSceneCliTests` and the `EngineOracle.shadow_indirect` tests: the cook-receipt
+    path exceeds MAX_PATH in a `.claude/worktrees` checkout (known environment issue).
+  - Pinned route, frozen set with sync validation (`m7c-af-frozen`, F5-hetero final-SDR
+    rerun as `m7c-af-f5` from a short path): 22/24 byte-identical to `m7c-711f-base`, 0
+    validation messages. F4-woit differs run to run as always and two runs of this build
+    are inside the woit-order envelope; the baseline's woit images were pruned, so a
+    cross-build envelope check was not possible.
+  - Owner cases, final SDR, off against 16x (`m7c-af-owner-off`, `m7c-af-owner-16x`; crops
+    in `out/m7r/captures/m7c-af-compare`): 38 of 42 change. The four identical are the
+    views with no textured surface on screen. Changed pixels: Sponza nave 55% (11.6%
+    by more than 2 levels), PC4 graze 15%, PC3 9%, 930 grazing views 4–6%, glass cases
+    0.7–5%, PC1 0.03–1.8%.
+  - Validation at 16x (`m7c-af-validation`: AF-930-ground-mid, PC1-911-n1-all,
+    VB-sponza-nave, PC2-glass-mid, G-static): 0 messages.
+  - **Ground truth.** Rendered at 15360×8640 with anisotropy off and averaged 4x4 to 4K in
+    linear light (`--opaque-path gbuffer`; see the finding below). Compared with off and
+    16x at 4K, scene-linear:
+
+    | View | Lettering crop per-pixel RMSE off / 16x | 8×8 block MAE off / 16x | Changed blocks closer with 16x (whole frame) |
+    |---|---|---|---|
+    | low (~4°) | 0.0120 / 0.0056 | 0.00092 / 0.00020 | 69% |
+    | mid (~8°) | 0.0117 / 0.0044 | 0.00092 / 0.00008 | 71% |
+    | standing (~14°) | 0.0091 / 0.0038 | 0.00079 / 0.00010 | 68% |
+
+    The lettering is legible at 16x and matches the reference; the fine grain 16x shows in
+    the decal's tyre-shadow edge is in the reference too (texture detail, not aliasing).
+    Whole-frame per-pixel RMSE over changed pixels is mixed (±5%), driven by speculars and
+    unanti-aliased geometry edges common to both.
+  - Five-process admission (`out/m9/timing/m7c-af-admission`): at most +0.025 ms GPU
+    (930 grazing route, +2.2%), +0.004 to +0.006 ms on F1 and 16 Carreras, none on F5,
+    F7 and Sponza; CPU, memory and counters unchanged (FRAME_BUDGET "M7-AF").
+  - Qualification sweep `m7c-af-sweep`: 41/41 pass, 0 validation messages. Against
+    `m7c-712-sweep` every entry is identical except O04 (profiler range-name order) and
+    T03 (the owner-case manifest hash: the AF fixtures were added).
+  - **Sweep bug found and fixed (pre-existing since M9.7):** `Run-QualificationSweep.ps1`
+    appended the pinned route after each entry's own flags, and the later flag wins, so
+    T01–T05 (added at M7.12 as the TAA sweep entries) ran with TAA off, manual
+    exposure and bloom off; their M7.12 images were the pinned route. The pins now come
+    first. `m7c-af-sweep-t` reruns T01–T05 on the real product route (TAA, auto-exposure,
+    bloom, 16x): 5/5 pass, 0 validation messages, T05 still matches T04. It is the new
+    baseline for those five entries; the other 36 entries do not override the pins and
+    are unaffected.
+- **Finding (pre-existing, not this slice):** at 15360×8640 the visibility path loses the
+  device in its first frame (`read-invalid` fault, last passes gbuffer and probe cluster).
+  The M7.12 build (`32c8e46`) fails the same way on PC3-nolight; `--opaque-path gbuffer`
+  renders. Likely an index or size overflow in the visibility payload at about 133 M
+  pixels. Supersampled references use the gbuffer path until it is fixed.
+- **Classification:** feature tier, admitted pending owner acceptance; 16x is the product
+  default.

@@ -3,6 +3,7 @@
 #include "VulkanGBufferLayout.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/rhi/MaterialTableCapacity.h"
+#include "renderer/rhi/TextureFilteringSettings.h"
 #include "renderer/rhi/LightUploadPlanner.h"
 #include "renderer/rhi/GpuSceneUploadPlanner.h"
 #include "renderer/rhi/Mesh.h"
@@ -180,6 +181,9 @@ namespace Iridium {
             .pipelines = &pipelineLibrary,
             .profiler = cpuProfiler_,
             .frameOpen = &frameOpen_,
+            .maxSamplerAnisotropy =
+                vkContext->getPhysicalDeviceProperties().limits.maxSamplerAnisotropy,
+            .textureAnisotropy = config.textureAnisotropy,
         });
         featureContext_.emplace(VulkanFeatureContext{
             .vk = *vkContext,
@@ -1147,6 +1151,30 @@ namespace Iridium {
         bloom_.configure(settings);
         if (bloom_.graphLevels() == previousLevels) return true;
         return rebuildFrameTargets([&] { bloom_.configure(previous); }, diagnostic, "Bloom");
+    }
+
+    bool VulkanVertexBackend::setTextureAnisotropy(uint32_t level,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Texture anisotropy can only change between frames of an initialized backend";
+            return false;
+        }
+        if (!validTextureAnisotropy(level)) {
+            diagnostic = "Texture anisotropy must be 1, 2, 4, 8 or 16";
+            return false;
+        }
+        // Material slots move to samplers of the new level through the
+        // fence-safe descriptor shadow; frames in flight keep the old ones.
+        try {
+            const uint32_t applied = resources_.setTextureAnisotropy(level);
+            if (applied != level)
+                diagnostic = "Clamped to the device limit (" + std::to_string(applied) + "x)";
+            return true;
+        } catch (const std::exception& exception) {
+            diagnostic = std::string("Texture anisotropy switch failed: ") + exception.what();
+            return false;
+        }
     }
 
     bool VulkanVertexBackend::setExposure(ExposureMode mode,

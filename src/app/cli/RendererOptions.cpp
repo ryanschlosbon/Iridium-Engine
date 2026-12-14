@@ -426,6 +426,19 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("--bloom requires off or on");
             });
 
+        addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
+            "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
+            "--texture-anisotropy requires 1, 2, 4, 8 or 16",
+            [&c](std::string_view value) {
+                uint32_t level = 0;
+                const auto [end, error] =
+                    std::from_chars(value.data(), value.data() + value.size(), level);
+                if (error != std::errc{} || end != value.data() + value.size() ||
+                    !validTextureAnisotropy(level))
+                    throw std::invalid_argument("--texture-anisotropy requires 1, 2, 4, 8 or 16");
+                c.textureAnisotropy = level;
+            });
+
         addValueOption(registry, owner, "--bloom-settings", "INTENSITY,THRESHOLD,KNEE,LEVELS,KARIS",
             "Bloom tuning for evidence runs: scatter 0-1, scene-linear threshold and knee (0: none), 1-8 levels, Karis prefilter 0 off|1 on|2 auto (off with TAA)",
             "--bloom-settings requires five comma-separated numbers",

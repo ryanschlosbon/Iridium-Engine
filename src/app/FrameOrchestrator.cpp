@@ -66,6 +66,8 @@ namespace Iridium {
         editorHost_.setTemporalAntiAliasingTuning(
             config_.taaTuning.value_or(TemporalAntiAliasingTuning{}));
         editorHost_.setBloomStatus(config_.bloom, {});
+        editorHost_.setTextureAnisotropyStatus(config_.textureAnisotropy,
+            renderRuntimeInfo_.textureAnisotropy, {});
         editorHost_.setExposureStatus(config_.exposureMode,
             config_.autoExposureSettings.value_or(AutoExposureSettings{}), {});
         editorHost_.setEditorPreferences(config_.editorPreferences);
@@ -278,6 +280,8 @@ namespace Iridium {
             }
             if (outputSettings.bloom != config_.bloom)
                 pendingBloom_ = outputSettings.bloom;
+            if (outputSettings.textureAnisotropy != config_.textureAnisotropy)
+                pendingTextureAnisotropy_ = outputSettings.textureAnisotropy;
             if (outputSettings.exposureMode != config_.exposureMode ||
                 outputSettings.autoExposure !=
                     config_.autoExposureSettings.value_or(AutoExposureSettings{}))
@@ -509,6 +513,11 @@ namespace Iridium {
             const BloomSettings requested = *pendingBloom_;
             pendingBloom_.reset();
             if (switchBloom(requested)) return;
+        }
+        if (pendingTextureAnisotropy_) {
+            const uint32_t requested = *pendingTextureAnisotropy_;
+            pendingTextureAnisotropy_.reset();
+            switchTextureAnisotropy(requested);
         }
         if (pendingExposure_) {
             const PendingExposure requested = *pendingExposure_;
@@ -779,6 +788,17 @@ namespace Iridium {
             std::cerr << "Bloom switch failed: " << diagnostic << '\n';
         editorHost_.setBloomStatus(config_.bloom, std::move(diagnostic));
         return topology;
+    }
+
+    void FrameOrchestrator::switchTextureAnisotropy(uint32_t requested) {
+        std::string diagnostic;
+        if (renderBackend->setTextureAnisotropy(requested, diagnostic))
+            config_.textureAnisotropy = requested;
+        else
+            std::cerr << "Texture anisotropy switch failed: " << diagnostic << '\n';
+        renderRuntimeInfo_ = renderBackend->getRuntimeInfo();
+        editorHost_.setTextureAnisotropyStatus(config_.textureAnisotropy,
+            renderRuntimeInfo_.textureAnisotropy, std::move(diagnostic));
     }
 
     bool FrameOrchestrator::switchExposure(ExposureMode mode,

@@ -141,6 +141,7 @@ namespace {
         field("bloom.settings", exact(c.bloom.intensity) + "/" + exact(c.bloom.threshold) +
             "/" + exact(c.bloom.knee) + "/" + exact(c.bloom.levels) + "/" +
             exact(static_cast<int>(c.bloom.karis)));
+        field("textureAnisotropy", exact(c.textureAnisotropy));
         field("uploadQueue", exact(enumValue(c.uploadQueue)));
         flag("gpuCrashCheckpoints", c.gpuCrashCheckpoints);
         flag("aliasPoison", c.aliasPoison);
@@ -568,6 +569,14 @@ namespace {
                 "--bloom requires off or on",
                 { { "yes", "--bloom requires off or on" },
                   { "", "--bloom requires off or on" } } },
+            // M7-AF; 16x by default, so the row selects off.
+            { "--texture-anisotropy", G, "1", {}, [](C& c) { c.textureAnisotropy = 1u; },
+                "--texture-anisotropy requires 1, 2, 4, 8 or 16",
+                { { "3", "--texture-anisotropy requires 1, 2, 4, 8 or 16" },
+                  { "32", "--texture-anisotropy requires 1, 2, 4, 8 or 16" },
+                  { "0", "--texture-anisotropy requires 1, 2, 4, 8 or 16" },
+                  { "16x", "--texture-anisotropy requires 1, 2, 4, 8 or 16" },
+                  { "", "--texture-anisotropy requires 1, 2, 4, 8 or 16" } } },
             { "--bloom-settings", G, "0.1,2,0.5,5,0", {}, [](C& c) {
                 c.bloom.intensity = 0.1f; c.bloom.threshold = 2.0f; c.bloom.knee = 0.5f;
                 c.bloom.levels = 5u; c.bloom.karis = BloomKarisMode::Off; },
@@ -802,8 +811,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 114);
-        CHECK(registry.options().size() == 114);
+        CHECK(table.size() == 115);
+        CHECK(registry.options().size() == 115);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -898,7 +907,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 42);
+        CHECK(ownerCounts[G] == 43);
         CHECK(ownerCounts[Q] == 53);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -950,7 +959,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 114);
+        CHECK(optionLines(usage).size() == 115);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -969,7 +978,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 61);
+        CHECK(registry.options().size() == 62);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

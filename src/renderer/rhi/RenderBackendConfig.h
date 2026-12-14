@@ -176,6 +176,9 @@ namespace Iridium {
         AutoExposureSettings autoExposure{};
         // M9.4: off until admission; enabled adds post.bloom.
         BloomSettings bloom{};
+        // M7-AF: anisotropic filtering level of material textures (1 = off,
+        // the M7R route; powers of two up to 16, clamped to the device).
+        uint32_t textureAnisotropy = 1;
         CpuProfiler* cpuProfiler = nullptr;
         bool enableGpuProfiling = false;
         bool enableTransparentPipelineStatistics = false;

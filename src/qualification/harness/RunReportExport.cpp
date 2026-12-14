@@ -174,6 +174,10 @@ namespace Iridium {
             std::to_string(config.experimentalDepthOcclusionRejection);
         captureMetadata.qualitySettings += "_occlusion_oracle_" +
             std::to_string(options_.depthOcclusionQualificationOracle);
+        // M7-AF: named only when on, so the pinned (off) route's metadata is unchanged.
+        if (runtimeInfo_.textureAnisotropy > 1)
+            captureMetadata.qualitySettings += "_texture_anisotropy_" +
+                std::to_string(runtimeInfo_.textureAnisotropy);
         captureMetadata.qualitySettings += "_fixture_lights_" +
             std::to_string(benchmark_
                 ? benchmark_->lights.size() : 0u);
@@ -444,6 +448,10 @@ namespace Iridium {
             std::to_string(config.experimentalDepthOcclusionRejection);
         metadata.qualitySettings += "_occlusion_oracle_" +
             std::to_string(options_.depthOcclusionQualificationOracle);
+        // M7-AF: named only when on, so the pinned (off) route's metadata is unchanged.
+        if (runtimeInfo_.textureAnisotropy > 1)
+            metadata.qualitySettings += "_texture_anisotropy_" +
+                std::to_string(runtimeInfo_.textureAnisotropy);
         metadata.qualitySettings += "_fixture_lights_" +
             std::to_string(benchmark_
                 ? benchmark_->lights.size() : 0u);

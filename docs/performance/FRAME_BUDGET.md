@@ -304,6 +304,28 @@ completion report.
 on the second monitor (`--window-monitor`, `-WindowMonitor`), with the display state
 held constant through a run.
 
+### M7-AF material-texture anisotropic filtering admission (2026-12-14)
+
+Material texture samplers follow a texture-quality anisotropy setting (product default
+16x; the measurement route pins 1). Five fresh native-4K Release processes per side
+(A = off, B = 16x, same build), visible window on the second monitor, 500 + 10,000
+frames (`out/m9/timing/m7c-af-admission`):
+
+| Route | GPU frame A → B (ms) | B − A |
+|---|---|---|
+| T-F1-all (three Alfas) | 0.801 → 0.805 | +0.004 (+0.5%) |
+| T-PC1-911-n16-all | 1.343 → 1.348 | +0.006 (+0.4%) |
+| T-AF-930-ground-mid (grazing ground decal) | 1.161 → 1.186 | +0.025 (+2.2%) |
+| T-VB-sponza-nave | 2.079 → 2.059 | noise (A spread 2.00–2.11) |
+| T-F5-hetero, T-F7-stack | 0.950 → 0.950, 1.625 → 1.624 | none |
+
+The cost sits in the passes that sample material textures at grazing angles: forward
+opaque +0.023 ms and sorted transparency +0.011 ms on the 930 route, visibility resolve
++0.005 (F1) and +0.012 ms (Sponza). CPU, memory (sampler objects only) and counters are
+unchanged. At most 0.025 ms of the 6.94 ms budget, for the largest texture-fidelity gain
+measured at grazing angles (lettering error against a 4x4-supersampled reference 2.2–2.7x
+lower per pixel).
+
 ## Evidence tiers (owner decision, 2026-10-02)
 
 | Change type | Required evidence |

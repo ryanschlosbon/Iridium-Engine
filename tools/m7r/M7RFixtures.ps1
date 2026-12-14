@@ -120,6 +120,11 @@ $M7COwnerCases = @(
     foreach ($quality in @('high', 'ultra')) {
         @{ Key = "PC4-caliper-$quality"; Id = "m7c_pc4_caliper_$($quality)_v1"; Manifest = $m7c; Model = 'porsche911'; Args = @() }
     }
+    # M7-AF anisotropic filtering: the 930's ground lettering seen at about 4, 9 and 15
+    # degrees above the ground (compare --texture-anisotropy 1 with 16 via -ExtraArgs).
+    foreach ($view in @('low', 'mid', 'standing')) {
+        @{ Key = "AF-930-ground-$view"; Id = "m7c_af_930_ground_$($view)_v1"; Manifest = $m7c; Model = 'porsche930'; Args = @() }
+    }
     # M7.12 acceptance gate (assets/m7c-gate-manifest.v1.json, tools/m7r/Generate-GateManifest.py):
     # the 930, the Alfa and the Carrera on a shadowed ground plane. The LOD case uses the
     # LOD cooks and the accepted workload-selectable GPU LOD route.
@@ -249,9 +254,11 @@ function Get-M7RPipelineCacheArgs([string] $exe, [string] $mode) {
 
 # M9.7: the product defaults are TAA, Auto exposure and bloom. Measurement routes (frozen
 # set, timing, sweeps, digests, admission baselines) pin the M7R route explicitly so
-# their results stay comparable: TAA off, Manual exposure, bloom off. A tool or side that
-# wants a feature passes it afterwards (a later option wins). Executables that predate a
-# flag do not receive it (they cannot run the feature anyway).
+# their results stay comparable: TAA off, Manual exposure, bloom off. M7-AF (owner,
+# 2026-12-14): material texture anisotropy (product default 16x) is pinned to 1 (off) the
+# same way, so the frozen sets stay byte-identical. A tool or side that wants a feature
+# passes it afterwards (a later option wins). Executables that predate a flag do not
+# receive it (they cannot run the feature anyway).
 $M7RRouteSupport = @{}
 function Get-M7RRouteArgs([string] $exe) {
     if (-not $M7RRouteSupport.ContainsKey($exe)) {
@@ -259,7 +266,8 @@ function Get-M7RRouteArgs([string] $exe) {
         $M7RRouteSupport[$exe] = @(
             $(if ($usage -match '--anti-aliasing') { '--anti-aliasing'; 'none' })
             $(if ($usage -match '--exposure ') { '--exposure'; 'manual' })
-            $(if ($usage -match '--bloom ') { '--bloom'; 'off' }))
+            $(if ($usage -match '--bloom ') { '--bloom'; 'off' })
+            $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' }))
     }
     return $M7RRouteSupport[$exe]
 }

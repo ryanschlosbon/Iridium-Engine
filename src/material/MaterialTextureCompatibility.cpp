@@ -88,6 +88,10 @@ namespace Iridium {
         }
         result.mipLevels = usesMipmaps ? completeMipLevelCount(width, height) : 1;
         result.sampler.maxLod = result.mipLevels - 1;
+        // M7-AF: linearly minified surfaces follow the renderer's texture
+        // anisotropy setting; authored nearest minification stays as is.
+        if (result.sampler.minFilter == FilterMode::Linear)
+            result.sampler.anisotropy = SamplerAnisotropy::TextureQuality;
         return result;
     }
 

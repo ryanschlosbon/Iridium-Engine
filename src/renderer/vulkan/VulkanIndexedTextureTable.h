@@ -32,6 +32,10 @@ namespace Iridium {
         void write(uint32_t viewIndex, VkImageView view,
             uint32_t samplerIndex, VkSampler sampler);
         void writeFallback(uint32_t viewIndex, uint32_t samplerIndex);
+        // M7-AF: replaces the sampler in `samplerIndex` only while the slot
+        // still holds `previous` (a slot showing the fallback keeps it).
+        // Frame sets pick it up at their next fence-safe synchronization.
+        void replaceSampler(uint32_t samplerIndex, VkSampler previous, VkSampler replacement);
         void bindMaterialBuffer(
             uint32_t frameIndex, VkBuffer buffer, VkDeviceSize size);
 

@@ -212,6 +212,13 @@ void EditorSystem::setBloomStatus(const Iridium::BloomSettings& active,
     uiState.outputSettings.bloomDiagnostic = std::move(diagnostic);
 }
 
+void EditorSystem::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
+    std::string diagnostic) {
+    uiState.outputSettings.textureAnisotropy = requested;
+    uiState.outputSettings.effectiveTextureAnisotropy = effective;
+    uiState.outputSettings.textureAnisotropyDiagnostic = std::move(diagnostic);
+}
+
 bool EditorSystem::consumeShadowSettings(
     Iridium::ProjectShadowSettings& settings) {
     if (!uiState.shadowSettingsChanged) return false;

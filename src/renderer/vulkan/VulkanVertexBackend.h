@@ -373,6 +373,8 @@ namespace Iridium {
         }
         [[nodiscard]] bool setExposure(ExposureMode mode,
             const AutoExposureSettings& settings, std::string& diagnostic) override;
+        [[nodiscard]] bool setTextureAnisotropy(
+            uint32_t level, std::string& diagnostic) override;
         [[nodiscard]] bool setBloom(
             const BloomSettings& settings, std::string& diagnostic) override;
         [[nodiscard]] RenderBackendCapabilities getCapabilities() const override;

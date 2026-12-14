@@ -104,6 +104,13 @@ namespace Iridium {
         // settings remain active.
         [[nodiscard]] virtual bool setBloom(
             const BloomSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M7-AF): the anisotropic filtering level of material
+        // textures (1, 2, 4, 8 or 16; clamped to the device limit, see
+        // RenderBackendRuntimeInfo::textureAnisotropy). Applies from the next
+        // frame without a graph change or texture re-upload. On failure the
+        // previous level remains active.
+        [[nodiscard]] virtual bool setTextureAnisotropy(
+            uint32_t level, std::string& diagnostic) = 0;
         // Between frames: applies the exposure mode and auto-exposure
         // settings. Settings take effect next frame; a mode change declares
         // or removes the exposure passes (graph topology). On failure the

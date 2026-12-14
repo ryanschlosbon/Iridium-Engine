@@ -4,6 +4,7 @@
 #include "VulkanUploadContext.h"
 #include "VulkanVertexUtils.h"
 #include "renderer/rhi/MaterialTableCapacity.h"
+#include "renderer/rhi/TextureFilteringSettings.h"
 #include "profiling/CpuProfiler.h"
 
 #include <algorithm>
@@ -20,6 +21,9 @@ namespace Iridium {
         pipelines_ = services.pipelines;
         profiler_ = services.profiler;
         frameOpen_ = services.frameOpen;
+        maxSamplerAnisotropy_ = services.maxSamplerAnisotropy;
+        textureAnisotropy_ = effectiveTextureAnisotropy(
+            services.textureAnisotropy, maxSamplerAnisotropy_);
     }
 
     void VulkanResourceRegistry::bindMaterialDescriptors(
@@ -855,9 +859,15 @@ namespace Iridium {
     }
 
     uint32_t VulkanResourceRegistry::acquireSampler(const SamplerDesc& desc) {
+        // M7-AF: texture-quality samplers take the current setting; fixed
+        // ones their own level. Both are clamped to the device limit.
+        const uint32_t anisotropy =
+            desc.anisotropy == SamplerAnisotropy::TextureQuality
+                ? textureAnisotropy_
+                : effectiveTextureAnisotropy(desc.maxAnisotropy, maxSamplerAnisotropy_);
         for (uint32_t index = 0; index < samplerCache_.size(); ++index) {
             CachedSampler& cached = samplerCache_[index];
-            if (cached.desc == desc) {
+            if (cached.desc == desc && cached.anisotropy == anisotropy) {
                 ++cached.referenceCount;
                 return index;
             }
@@ -899,10 +909,8 @@ namespace Iridium {
         samplerInfo.addressModeW = toVkAddressMode(desc.addressW);
         samplerInfo.minLod = static_cast<float>(desc.minLod);
         samplerInfo.maxLod = static_cast<float>(desc.maxLod);
-        samplerInfo.anisotropyEnable = desc.maxAnisotropy > 1
-            ? VK_TRUE : VK_FALSE;
-        samplerInfo.maxAnisotropy =
-            static_cast<float>(std::max<uint8_t>(1, desc.maxAnisotropy));
+        samplerInfo.anisotropyEnable = anisotropy > 1 ? VK_TRUE : VK_FALSE;
+        samplerInfo.maxAnisotropy = static_cast<float>(anisotropy);
         samplerInfo.compareEnable = desc.compareEnable ? VK_TRUE : VK_FALSE;
         samplerInfo.compareOp = toVkCompareOp(desc.compareOp);
 
@@ -913,6 +921,7 @@ namespace Iridium {
         }
         samplerCache_.push_back(CachedSampler{
             .desc = desc,
+            .anisotropy = anisotropy,
             .sampler = sampler,
             .referenceCount = 1,
         });
@@ -927,6 +936,50 @@ namespace Iridium {
         if (cached.referenceCount > 0) {
             --cached.referenceCount;
         }
+    }
+
+    uint32_t VulkanResourceRegistry::setTextureAnisotropy(uint32_t requested) {
+        if (frameOpen())
+            throw std::logic_error("Texture anisotropy can only change between frames");
+        const uint32_t previousLevel = textureAnisotropy_;
+        const uint32_t level = effectiveTextureAnisotropy(requested, maxSamplerAnisotropy_);
+        if (level == previousLevel) return level;
+
+        // Create every replacement sampler first, so a failed vkCreateSampler
+        // leaves all textures on the previous level.
+        textureAnisotropy_ = level;
+        std::vector<uint32_t> replacements;
+        try {
+            for (size_t index = 0; index < samplerCache_.size(); ++index) {
+                const CachedSampler cached = samplerCache_[index];
+                if (cached.referenceCount == 0 || cached.anisotropy != previousLevel ||
+                    cached.desc.anisotropy != SamplerAnisotropy::TextureQuality)
+                    continue;
+                replacements.push_back(acquireSampler(cached.desc));
+            }
+        } catch (...) {
+            for (const uint32_t replacement : replacements) releaseSampler(replacement);
+            textureAnisotropy_ = previousLevel;
+            throw;
+        }
+
+        textureVault_.forEachIndexed([&](TextureHandle handle, VulkanTexturePayload& payload) {
+            if (payload.retired || payload.samplerCacheIndex >= samplerCache_.size()) return;
+            const CachedSampler& current = samplerCache_[payload.samplerCacheIndex];
+            if (current.desc.anisotropy != SamplerAnisotropy::TextureQuality ||
+                current.anisotropy == level)
+                return;
+            const SamplerDesc desc = current.desc;
+            const VkSampler previous = payload.sampler;
+            const uint32_t replacement = acquireSampler(desc); // cached above: no creation
+            releaseSampler(payload.samplerCacheIndex);
+            payload.samplerCacheIndex = replacement;
+            payload.sampler = samplerCache_[replacement].sampler;
+            if (indexedTextureTable_.active())
+                indexedTextureTable_.replaceSampler(handle.getIndex(), previous, payload.sampler);
+        });
+        for (const uint32_t replacement : replacements) releaseSampler(replacement);
+        return level;
     }
 
     void VulkanResourceRegistry::cleanupSamplerCache() noexcept {

@@ -128,6 +128,8 @@ namespace Iridium {
         void setAntiAliasingStatus(AntiAliasingMode active, std::string diagnostic);
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
+        void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
+            std::string diagnostic);
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,
             std::string diagnostic);
         void setEditorPreferences(const EditorPreferences& preferences);

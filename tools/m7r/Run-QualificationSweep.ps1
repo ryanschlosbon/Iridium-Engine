@@ -59,7 +59,9 @@ try {
     foreach ($entry in $selected) {
         $entryDir = Join-Path $outDir $entry.Key
         New-Item -ItemType Directory -Force $entryDir | Out-Null
-        $arguments = @(Get-M7RSweepArguments $entry $inputs $entryDir) + $cacheArgs + @($ExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
+        # The pinned route first, so an entry's own flags (the product route of T01-T05)
+        # win; before M7-AF the pins came last and silently overrode them.
+        $arguments = $cacheArgs + @(Get-M7RSweepArguments $entry $inputs $entryDir) + @($ExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
         $log = Join-Path $entryDir 'engine.log'
         $commandLine = Format-M7RCommandLine $exePath $arguments
         Set-Content -Encoding utf8 (Join-Path $entryDir 'command.txt') $commandLine
