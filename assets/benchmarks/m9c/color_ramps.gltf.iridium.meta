@@ -1,0 +1,5276 @@
+{
+  "schemaVersion": 1,
+  "assetGuid": "01a1c000-0002-7000-8000-6f291fe58266",
+  "assetType": "iridium.model",
+  "importer": {
+    "id": "iridium.gltf-model",
+    "version": 7
+  },
+  "settings": {
+    "schemaVersion": 2,
+    "values": {
+      "bake_node_transforms": true,
+      "generate_missing_tangents": true,
+      "import_scale": 1.0,
+      "preserve_rt_geometry": true,
+      "transparency_execution_mode": "classified",
+      "transparency_policies": {}
+    }
+  },
+  "subassets": [
+    {
+      "guid": "01a1c000-0002-7001-8000-0ad99fa4fbdd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/0"
+    },
+    {
+      "guid": "01a1c000-0002-7002-8000-438d5b731245",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/1"
+    },
+    {
+      "guid": "01a1c000-0002-700b-8000-977c40220c6a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/10"
+    },
+    {
+      "guid": "01a1c000-0002-7065-8000-6522b3a2143b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/100"
+    },
+    {
+      "guid": "01a1c000-0002-7066-8000-21ff6d6c6af7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/101"
+    },
+    {
+      "guid": "01a1c000-0002-7067-8000-c6dd3731cc10",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/102"
+    },
+    {
+      "guid": "01a1c000-0002-7068-8000-3c86341e7458",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/103"
+    },
+    {
+      "guid": "01a1c000-0002-7069-8000-e95b5d27f224",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/104"
+    },
+    {
+      "guid": "01a1c000-0002-706a-8000-91391e45ae5f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/105"
+    },
+    {
+      "guid": "01a1c000-0002-706b-8000-a6b0c3f34395",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/106"
+    },
+    {
+      "guid": "01a1c000-0002-706c-8000-bf6d06895b5b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/107"
+    },
+    {
+      "guid": "01a1c000-0002-706d-8000-8131f30b79da",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/108"
+    },
+    {
+      "guid": "01a1c000-0002-706e-8000-eeae3b72c3d9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/109"
+    },
+    {
+      "guid": "01a1c000-0002-700c-8000-59525736037d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/11"
+    },
+    {
+      "guid": "01a1c000-0002-706f-8000-13fe4aff4729",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/110"
+    },
+    {
+      "guid": "01a1c000-0002-7070-8000-14111b73eec0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/111"
+    },
+    {
+      "guid": "01a1c000-0002-7071-8000-4a965a956560",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/112"
+    },
+    {
+      "guid": "01a1c000-0002-7072-8000-7b059ae6eb86",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/113"
+    },
+    {
+      "guid": "01a1c000-0002-7073-8000-f372d3697647",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/114"
+    },
+    {
+      "guid": "01a1c000-0002-7074-8000-62f2e68dd1b1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/115"
+    },
+    {
+      "guid": "01a1c000-0002-7075-8000-66bf9dbd4fb1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/116"
+    },
+    {
+      "guid": "01a1c000-0002-7076-8000-8f0a8ea43c47",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/117"
+    },
+    {
+      "guid": "01a1c000-0002-7077-8000-00d5bd69f5eb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/118"
+    },
+    {
+      "guid": "01a1c000-0002-7078-8000-68dced06cc6b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/119"
+    },
+    {
+      "guid": "01a1c000-0002-700d-8000-f21c343097b0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/12"
+    },
+    {
+      "guid": "01a1c000-0002-7079-8000-00333438af1e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/120"
+    },
+    {
+      "guid": "01a1c000-0002-707a-8000-f112df62d4ed",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/121"
+    },
+    {
+      "guid": "01a1c000-0002-707b-8000-169dd1d7352e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/122"
+    },
+    {
+      "guid": "01a1c000-0002-707c-8000-abc4f32538ce",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/123"
+    },
+    {
+      "guid": "01a1c000-0002-707d-8000-71f4377c1397",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/124"
+    },
+    {
+      "guid": "01a1c000-0002-707e-8000-9d472a01217a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/125"
+    },
+    {
+      "guid": "01a1c000-0002-707f-8000-f27eceb46ebb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/126"
+    },
+    {
+      "guid": "01a1c000-0002-7080-8000-886aede05e84",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/127"
+    },
+    {
+      "guid": "01a1c000-0002-7081-8000-4f9c05bce0f1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/128"
+    },
+    {
+      "guid": "01a1c000-0002-7082-8000-5ab63b458bd6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/129"
+    },
+    {
+      "guid": "01a1c000-0002-700e-8000-49963098002b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/13"
+    },
+    {
+      "guid": "01a1c000-0002-7083-8000-27d6d4c6bffd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/130"
+    },
+    {
+      "guid": "01a1c000-0002-7084-8000-ed5724e6ee75",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/131"
+    },
+    {
+      "guid": "01a1c000-0002-7085-8000-f7edb161e2d1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/132"
+    },
+    {
+      "guid": "01a1c000-0002-7086-8000-901d70ae0f02",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/133"
+    },
+    {
+      "guid": "01a1c000-0002-7087-8000-11cc118fee96",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/134"
+    },
+    {
+      "guid": "01a1c000-0002-7088-8000-bbfefec6eea3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/135"
+    },
+    {
+      "guid": "01a1c000-0002-7089-8000-52197500bef1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/136"
+    },
+    {
+      "guid": "01a1c000-0002-708a-8000-72a586f6f3d5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/137"
+    },
+    {
+      "guid": "01a1c000-0002-708b-8000-57394eabc045",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/138"
+    },
+    {
+      "guid": "01a1c000-0002-708c-8000-37e8eb87fc30",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/139"
+    },
+    {
+      "guid": "01a1c000-0002-700f-8000-b0db0ef667cd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/14"
+    },
+    {
+      "guid": "01a1c000-0002-708d-8000-8b206dc6dd28",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/140"
+    },
+    {
+      "guid": "01a1c000-0002-708e-8000-25e311604c00",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/141"
+    },
+    {
+      "guid": "01a1c000-0002-708f-8000-81f233311049",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/142"
+    },
+    {
+      "guid": "01a1c000-0002-7090-8000-7ff52f39d9f6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/143"
+    },
+    {
+      "guid": "01a1c000-0002-7091-8000-7d3aa36127a9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/144"
+    },
+    {
+      "guid": "01a1c000-0002-7092-8000-1c3655ba37b1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/145"
+    },
+    {
+      "guid": "01a1c000-0002-7093-8000-0ce053e6b059",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/146"
+    },
+    {
+      "guid": "01a1c000-0002-7094-8000-f1cbe91335f4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/147"
+    },
+    {
+      "guid": "01a1c000-0002-7095-8000-96d83b4fa5c1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/148"
+    },
+    {
+      "guid": "01a1c000-0002-7096-8000-25f5fac8f864",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/149"
+    },
+    {
+      "guid": "01a1c000-0002-7010-8000-5f8699fb1fe2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/15"
+    },
+    {
+      "guid": "01a1c000-0002-7097-8000-63c6390f14f0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/150"
+    },
+    {
+      "guid": "01a1c000-0002-7098-8000-33a18bce26fc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/151"
+    },
+    {
+      "guid": "01a1c000-0002-7099-8000-c2a2af7475c1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/152"
+    },
+    {
+      "guid": "01a1c000-0002-709a-8000-79f30872dd6d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/153"
+    },
+    {
+      "guid": "01a1c000-0002-709b-8000-95e6ef4316eb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/154"
+    },
+    {
+      "guid": "01a1c000-0002-709c-8000-4f2540198bd0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/155"
+    },
+    {
+      "guid": "01a1c000-0002-709d-8000-cf11afc8b4ca",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/156"
+    },
+    {
+      "guid": "01a1c000-0002-709e-8000-9b98d9b62668",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/157"
+    },
+    {
+      "guid": "01a1c000-0002-709f-8000-442a2851f0a2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/158"
+    },
+    {
+      "guid": "01a1c000-0002-70a0-8000-a27540b65acb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/159"
+    },
+    {
+      "guid": "01a1c000-0002-7011-8000-f221d309fc87",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/16"
+    },
+    {
+      "guid": "01a1c000-0002-70a1-8000-ca85bf93d275",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/160"
+    },
+    {
+      "guid": "01a1c000-0002-70a2-8000-ffa91357e5d3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/161"
+    },
+    {
+      "guid": "01a1c000-0002-70a3-8000-a8874dd67317",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/162"
+    },
+    {
+      "guid": "01a1c000-0002-70a4-8000-7de7e9f23418",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/163"
+    },
+    {
+      "guid": "01a1c000-0002-70a5-8000-0a49b02c9db6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/164"
+    },
+    {
+      "guid": "01a1c000-0002-70a6-8000-db5eb4f07116",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/165"
+    },
+    {
+      "guid": "01a1c000-0002-70a7-8000-ee9f56ba7274",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/166"
+    },
+    {
+      "guid": "01a1c000-0002-70a8-8000-f0473c2b9a77",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/167"
+    },
+    {
+      "guid": "01a1c000-0002-70a9-8000-e990be959988",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/168"
+    },
+    {
+      "guid": "01a1c000-0002-70aa-8000-050cc47e49e7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/169"
+    },
+    {
+      "guid": "01a1c000-0002-7012-8000-f5a113343a3a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/17"
+    },
+    {
+      "guid": "01a1c000-0002-70ab-8000-d10cd5fb7ae1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/170"
+    },
+    {
+      "guid": "01a1c000-0002-70ac-8000-eaa140185d95",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/171"
+    },
+    {
+      "guid": "01a1c000-0002-70ad-8000-7b084ccc3d97",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/172"
+    },
+    {
+      "guid": "01a1c000-0002-70ae-8000-a8934137846a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/173"
+    },
+    {
+      "guid": "01a1c000-0002-70af-8000-42aa22aa1633",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/174"
+    },
+    {
+      "guid": "01a1c000-0002-70b0-8000-2bb09c90950b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/175"
+    },
+    {
+      "guid": "01a1c000-0002-70b1-8000-a31e7735b318",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/176"
+    },
+    {
+      "guid": "01a1c000-0002-70b2-8000-0f9d48380264",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/177"
+    },
+    {
+      "guid": "01a1c000-0002-70b3-8000-f2d6f5efab40",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/178"
+    },
+    {
+      "guid": "01a1c000-0002-70b4-8000-f44b054eeb2d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/179"
+    },
+    {
+      "guid": "01a1c000-0002-7013-8000-e8cb6ba89b9c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/18"
+    },
+    {
+      "guid": "01a1c000-0002-70b5-8000-69b68a2df149",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/180"
+    },
+    {
+      "guid": "01a1c000-0002-70b6-8000-dec0d1014794",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/181"
+    },
+    {
+      "guid": "01a1c000-0002-70b7-8000-95f5ace81d5a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/182"
+    },
+    {
+      "guid": "01a1c000-0002-70b8-8000-f501b14e4030",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/183"
+    },
+    {
+      "guid": "01a1c000-0002-70b9-8000-8d1ed02c1169",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/184"
+    },
+    {
+      "guid": "01a1c000-0002-70ba-8000-f6d08c75ac62",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/185"
+    },
+    {
+      "guid": "01a1c000-0002-70bb-8000-ead7cdd97208",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/186"
+    },
+    {
+      "guid": "01a1c000-0002-70bc-8000-4598fb0872b3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/187"
+    },
+    {
+      "guid": "01a1c000-0002-70bd-8000-3f535e56d47a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/188"
+    },
+    {
+      "guid": "01a1c000-0002-70be-8000-ae5ced24f66a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/189"
+    },
+    {
+      "guid": "01a1c000-0002-7014-8000-ba664b7f5849",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/19"
+    },
+    {
+      "guid": "01a1c000-0002-70bf-8000-21db202fa8cd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/190"
+    },
+    {
+      "guid": "01a1c000-0002-70c0-8000-9b7f0d150f3c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/191"
+    },
+    {
+      "guid": "01a1c000-0002-70c1-8000-8fbfceec7134",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/192"
+    },
+    {
+      "guid": "01a1c000-0002-70c2-8000-5bfc80b907ed",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/193"
+    },
+    {
+      "guid": "01a1c000-0002-70c3-8000-56a155d8bb3b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/194"
+    },
+    {
+      "guid": "01a1c000-0002-70c4-8000-16dd73987286",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/195"
+    },
+    {
+      "guid": "01a1c000-0002-70c5-8000-55212d3f5bc4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/196"
+    },
+    {
+      "guid": "01a1c000-0002-70c6-8000-dfcef8f923fa",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/197"
+    },
+    {
+      "guid": "01a1c000-0002-70c7-8000-4c7b6626f1bc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/198"
+    },
+    {
+      "guid": "01a1c000-0002-70c8-8000-795b0da9355c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/199"
+    },
+    {
+      "guid": "01a1c000-0002-7003-8000-e0a55800fcb9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/2"
+    },
+    {
+      "guid": "01a1c000-0002-7015-8000-87e90a8a5817",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/20"
+    },
+    {
+      "guid": "01a1c000-0002-70c9-8000-5e5fe4575529",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/200"
+    },
+    {
+      "guid": "01a1c000-0002-70ca-8000-174da39de4d5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/201"
+    },
+    {
+      "guid": "01a1c000-0002-70cb-8000-215b0c5427ed",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/202"
+    },
+    {
+      "guid": "01a1c000-0002-70cc-8000-8f2089430a48",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/203"
+    },
+    {
+      "guid": "01a1c000-0002-70cd-8000-0ea4da631c99",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/204"
+    },
+    {
+      "guid": "01a1c000-0002-70ce-8000-f277e1b8748a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/205"
+    },
+    {
+      "guid": "01a1c000-0002-70cf-8000-ac17b6ee3500",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/206"
+    },
+    {
+      "guid": "01a1c000-0002-70d0-8000-2fe1ff359106",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/207"
+    },
+    {
+      "guid": "01a1c000-0002-70d1-8000-224cde969af9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/208"
+    },
+    {
+      "guid": "01a1c000-0002-70d2-8000-8d8acf9c9ee7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/209"
+    },
+    {
+      "guid": "01a1c000-0002-7016-8000-3a8b58b184de",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/21"
+    },
+    {
+      "guid": "01a1c000-0002-70d3-8000-027d992c81d1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/210"
+    },
+    {
+      "guid": "01a1c000-0002-70d4-8000-cad093581e58",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/211"
+    },
+    {
+      "guid": "01a1c000-0002-70d5-8000-0386d18487bf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/212"
+    },
+    {
+      "guid": "01a1c000-0002-70d6-8000-b9de9b9192cf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/213"
+    },
+    {
+      "guid": "01a1c000-0002-70d7-8000-e140a2a14782",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/214"
+    },
+    {
+      "guid": "01a1c000-0002-70d8-8000-2594760633aa",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/215"
+    },
+    {
+      "guid": "01a1c000-0002-70d9-8000-7f5d6c5feb06",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/216"
+    },
+    {
+      "guid": "01a1c000-0002-70da-8000-f972391361ce",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/217"
+    },
+    {
+      "guid": "01a1c000-0002-70db-8000-e052db47e5cb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/218"
+    },
+    {
+      "guid": "01a1c000-0002-70dc-8000-c664a8d01671",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/219"
+    },
+    {
+      "guid": "01a1c000-0002-7017-8000-a59e1fd1e2b4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/22"
+    },
+    {
+      "guid": "01a1c000-0002-70dd-8000-c6c79a5a930a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/220"
+    },
+    {
+      "guid": "01a1c000-0002-70de-8000-17efab4a6708",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/221"
+    },
+    {
+      "guid": "01a1c000-0002-70df-8000-2959471f1414",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/222"
+    },
+    {
+      "guid": "01a1c000-0002-70e0-8000-d8d6979e7c1a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/223"
+    },
+    {
+      "guid": "01a1c000-0002-70e1-8000-91ee4ad6bc32",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/224"
+    },
+    {
+      "guid": "01a1c000-0002-70e2-8000-7bccbe9da6e7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/225"
+    },
+    {
+      "guid": "01a1c000-0002-70e3-8000-fd6b94991ae1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/226"
+    },
+    {
+      "guid": "01a1c000-0002-70e4-8000-1e05eb1307ac",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/227"
+    },
+    {
+      "guid": "01a1c000-0002-70e5-8000-42ac40449747",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/228"
+    },
+    {
+      "guid": "01a1c000-0002-70e6-8000-2a0db5169987",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/229"
+    },
+    {
+      "guid": "01a1c000-0002-7018-8000-5d8500ee707a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/23"
+    },
+    {
+      "guid": "01a1c000-0002-70e7-8000-4860e8bbad62",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/230"
+    },
+    {
+      "guid": "01a1c000-0002-70e8-8000-ecd039a221a7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/231"
+    },
+    {
+      "guid": "01a1c000-0002-70e9-8000-ee2a2198ef8a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/232"
+    },
+    {
+      "guid": "01a1c000-0002-70ea-8000-5d42cd04144b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/233"
+    },
+    {
+      "guid": "01a1c000-0002-70eb-8000-54fe7b92ada3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/234"
+    },
+    {
+      "guid": "01a1c000-0002-70ec-8000-1e14af0a4d7b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/235"
+    },
+    {
+      "guid": "01a1c000-0002-70ed-8000-c67f92241661",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/236"
+    },
+    {
+      "guid": "01a1c000-0002-70ee-8000-3f188f5f2886",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/237"
+    },
+    {
+      "guid": "01a1c000-0002-70ef-8000-4048af74c7f6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/238"
+    },
+    {
+      "guid": "01a1c000-0002-70f0-8000-4552bfd29320",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/239"
+    },
+    {
+      "guid": "01a1c000-0002-7019-8000-1beb9017b705",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/24"
+    },
+    {
+      "guid": "01a1c000-0002-70f1-8000-7041c83b1871",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/240"
+    },
+    {
+      "guid": "01a1c000-0002-70f2-8000-fe8c130abaa0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/241"
+    },
+    {
+      "guid": "01a1c000-0002-70f3-8000-73faf103b1dc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/242"
+    },
+    {
+      "guid": "01a1c000-0002-70f4-8000-2379c2645447",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/243"
+    },
+    {
+      "guid": "01a1c000-0002-70f5-8000-d246e188abb1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/244"
+    },
+    {
+      "guid": "01a1c000-0002-70f6-8000-e69ab82e5a5d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/245"
+    },
+    {
+      "guid": "01a1c000-0002-70f7-8000-7742ca74c995",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/246"
+    },
+    {
+      "guid": "01a1c000-0002-70f8-8000-118efbe1af18",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/247"
+    },
+    {
+      "guid": "01a1c000-0002-70f9-8000-845e7b6ca701",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/248"
+    },
+    {
+      "guid": "01a1c000-0002-70fa-8000-cc2b7547e7f0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/249"
+    },
+    {
+      "guid": "01a1c000-0002-701a-8000-a3cf74de3af4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/25"
+    },
+    {
+      "guid": "01a1c000-0002-70fb-8000-5b708574e064",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/250"
+    },
+    {
+      "guid": "01a1c000-0002-70fc-8000-3529358a763e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/251"
+    },
+    {
+      "guid": "01a1c000-0002-70fd-8000-c426a023df29",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/252"
+    },
+    {
+      "guid": "01a1c000-0002-70fe-8000-293dab2ab34e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/253"
+    },
+    {
+      "guid": "01a1c000-0002-70ff-8000-ace4b2126b7b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/254"
+    },
+    {
+      "guid": "01a1c000-0002-7100-8000-76a077f734e2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/255"
+    },
+    {
+      "guid": "01a1c000-0002-7101-8000-54ccc04503a9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/256"
+    },
+    {
+      "guid": "01a1c000-0002-7102-8000-b24ddc645679",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/257"
+    },
+    {
+      "guid": "01a1c000-0002-7103-8000-2fe74e66f1aa",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/258"
+    },
+    {
+      "guid": "01a1c000-0002-7104-8000-a8d83b203e33",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/259"
+    },
+    {
+      "guid": "01a1c000-0002-701b-8000-0840788a91c8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/26"
+    },
+    {
+      "guid": "01a1c000-0002-7105-8000-fb1a02d80e01",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/260"
+    },
+    {
+      "guid": "01a1c000-0002-7106-8000-f67a3d2dd8ff",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/261"
+    },
+    {
+      "guid": "01a1c000-0002-7107-8000-31e6b9a7a0ff",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/262"
+    },
+    {
+      "guid": "01a1c000-0002-7108-8000-3a50e045cea6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/263"
+    },
+    {
+      "guid": "01a1c000-0002-7109-8000-a5fef81f58f1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/264"
+    },
+    {
+      "guid": "01a1c000-0002-710a-8000-4a5ad2cbb42c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/265"
+    },
+    {
+      "guid": "01a1c000-0002-710b-8000-a6b9631c6ead",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/266"
+    },
+    {
+      "guid": "01a1c000-0002-710c-8000-56120f5b8844",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/267"
+    },
+    {
+      "guid": "01a1c000-0002-710d-8000-aabaf99f0a1e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/268"
+    },
+    {
+      "guid": "01a1c000-0002-710e-8000-c7da7f673789",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/269"
+    },
+    {
+      "guid": "01a1c000-0002-701c-8000-04ec43501c09",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/27"
+    },
+    {
+      "guid": "01a1c000-0002-710f-8000-d4527f70c037",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/270"
+    },
+    {
+      "guid": "01a1c000-0002-7110-8000-d956f91909fb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/271"
+    },
+    {
+      "guid": "01a1c000-0002-7111-8000-7a2cc49339ae",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/272"
+    },
+    {
+      "guid": "01a1c000-0002-7112-8000-47fc179af70a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/273"
+    },
+    {
+      "guid": "01a1c000-0002-7113-8000-3ad067bb611f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/274"
+    },
+    {
+      "guid": "01a1c000-0002-7114-8000-625009bb8327",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/275"
+    },
+    {
+      "guid": "01a1c000-0002-7115-8000-12540d91bccf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/276"
+    },
+    {
+      "guid": "01a1c000-0002-7116-8000-3f826c16113b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/277"
+    },
+    {
+      "guid": "01a1c000-0002-7117-8000-40b6d746c716",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/278"
+    },
+    {
+      "guid": "01a1c000-0002-7118-8000-17fbe73f4186",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/279"
+    },
+    {
+      "guid": "01a1c000-0002-701d-8000-984f97adc571",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/28"
+    },
+    {
+      "guid": "01a1c000-0002-7119-8000-93c3eb335f16",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/280"
+    },
+    {
+      "guid": "01a1c000-0002-711a-8000-c1c8b41c0f41",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/281"
+    },
+    {
+      "guid": "01a1c000-0002-711b-8000-3427cae7b324",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/282"
+    },
+    {
+      "guid": "01a1c000-0002-711c-8000-8bf760cc0d7d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/283"
+    },
+    {
+      "guid": "01a1c000-0002-711d-8000-bbb91b1996e6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/284"
+    },
+    {
+      "guid": "01a1c000-0002-711e-8000-9ecca4264e5c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/285"
+    },
+    {
+      "guid": "01a1c000-0002-711f-8000-80f3d89cb293",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/286"
+    },
+    {
+      "guid": "01a1c000-0002-7120-8000-72ff1c6fd8b2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/287"
+    },
+    {
+      "guid": "01a1c000-0002-7121-8000-83caa1035628",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/288"
+    },
+    {
+      "guid": "01a1c000-0002-7122-8000-27ad51fd5218",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/289"
+    },
+    {
+      "guid": "01a1c000-0002-701e-8000-09633b03de8f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/29"
+    },
+    {
+      "guid": "01a1c000-0002-7123-8000-e6cddd60197b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/290"
+    },
+    {
+      "guid": "01a1c000-0002-7124-8000-77061e2cc88f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/291"
+    },
+    {
+      "guid": "01a1c000-0002-7125-8000-93820617544c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/292"
+    },
+    {
+      "guid": "01a1c000-0002-7126-8000-784cc45b69b6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/293"
+    },
+    {
+      "guid": "01a1c000-0002-7127-8000-feecb54ad10a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/294"
+    },
+    {
+      "guid": "01a1c000-0002-7128-8000-ebb6976e97ac",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/295"
+    },
+    {
+      "guid": "01a1c000-0002-7129-8000-7c7518f63819",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/296"
+    },
+    {
+      "guid": "01a1c000-0002-712a-8000-b51b6f29d792",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/297"
+    },
+    {
+      "guid": "01a1c000-0002-712b-8000-0e8ec20bde70",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/298"
+    },
+    {
+      "guid": "01a1c000-0002-712c-8000-8e485c404c3b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/299"
+    },
+    {
+      "guid": "01a1c000-0002-7004-8000-511f47a40e1a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/3"
+    },
+    {
+      "guid": "01a1c000-0002-701f-8000-f11a3685267e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/30"
+    },
+    {
+      "guid": "01a1c000-0002-712d-8000-6fd3bf2b2ab9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/300"
+    },
+    {
+      "guid": "01a1c000-0002-712e-8000-452bc6d283ed",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/301"
+    },
+    {
+      "guid": "01a1c000-0002-712f-8000-54fba10724ce",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/302"
+    },
+    {
+      "guid": "01a1c000-0002-7130-8000-eaa774614db0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/303"
+    },
+    {
+      "guid": "01a1c000-0002-7131-8000-aa29cf215987",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/304"
+    },
+    {
+      "guid": "01a1c000-0002-7132-8000-278ca4ea8ca0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/305"
+    },
+    {
+      "guid": "01a1c000-0002-7133-8000-ae42191993e6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/306"
+    },
+    {
+      "guid": "01a1c000-0002-7134-8000-923725678bb9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/307"
+    },
+    {
+      "guid": "01a1c000-0002-7135-8000-d4d06ca6d6b8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/308"
+    },
+    {
+      "guid": "01a1c000-0002-7136-8000-8ae2644ed032",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/309"
+    },
+    {
+      "guid": "01a1c000-0002-7020-8000-981995bc188a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/31"
+    },
+    {
+      "guid": "01a1c000-0002-7137-8000-95f3057da723",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/310"
+    },
+    {
+      "guid": "01a1c000-0002-7138-8000-54bcc6aa5bce",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/311"
+    },
+    {
+      "guid": "01a1c000-0002-7139-8000-4acf7683e6d8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/312"
+    },
+    {
+      "guid": "01a1c000-0002-713a-8000-5ab9653f4796",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/313"
+    },
+    {
+      "guid": "01a1c000-0002-713b-8000-b4fef3a59e5b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/314"
+    },
+    {
+      "guid": "01a1c000-0002-713c-8000-397747cd1226",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/315"
+    },
+    {
+      "guid": "01a1c000-0002-713d-8000-73d9f1a97ef2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/316"
+    },
+    {
+      "guid": "01a1c000-0002-713e-8000-3f8a86004ec4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/317"
+    },
+    {
+      "guid": "01a1c000-0002-713f-8000-5f009c11d485",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/318"
+    },
+    {
+      "guid": "01a1c000-0002-7140-8000-bf37322901cf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/319"
+    },
+    {
+      "guid": "01a1c000-0002-7021-8000-9d1a6d5d4cb2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/32"
+    },
+    {
+      "guid": "01a1c000-0002-7141-8000-9d654c4e3e32",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/320"
+    },
+    {
+      "guid": "01a1c000-0002-7142-8000-a92f4314bee1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/321"
+    },
+    {
+      "guid": "01a1c000-0002-7143-8000-71d8c8102dff",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/322"
+    },
+    {
+      "guid": "01a1c000-0002-7144-8000-7438ba4e6939",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/323"
+    },
+    {
+      "guid": "01a1c000-0002-7145-8000-60fac3b6602f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/324"
+    },
+    {
+      "guid": "01a1c000-0002-7146-8000-587e14d0176c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/325"
+    },
+    {
+      "guid": "01a1c000-0002-7147-8000-7c22ce49a774",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/326"
+    },
+    {
+      "guid": "01a1c000-0002-7148-8000-78148eb1c64d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/327"
+    },
+    {
+      "guid": "01a1c000-0002-7149-8000-75d3c3badd62",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/328"
+    },
+    {
+      "guid": "01a1c000-0002-714a-8000-08bc366b2552",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/329"
+    },
+    {
+      "guid": "01a1c000-0002-7022-8000-d1a5fc561a00",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/33"
+    },
+    {
+      "guid": "01a1c000-0002-714b-8000-082309be44f3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/330"
+    },
+    {
+      "guid": "01a1c000-0002-714c-8000-54374ba2cba6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/331"
+    },
+    {
+      "guid": "01a1c000-0002-714d-8000-d34836ba659a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/332"
+    },
+    {
+      "guid": "01a1c000-0002-714e-8000-4e99da46c9c4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/333"
+    },
+    {
+      "guid": "01a1c000-0002-714f-8000-89e243995252",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/334"
+    },
+    {
+      "guid": "01a1c000-0002-7150-8000-b01e6212e831",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/335"
+    },
+    {
+      "guid": "01a1c000-0002-7151-8000-cccad3c9bb9e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/336"
+    },
+    {
+      "guid": "01a1c000-0002-7152-8000-1b157558c943",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/337"
+    },
+    {
+      "guid": "01a1c000-0002-7153-8000-2eed4727b453",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/338"
+    },
+    {
+      "guid": "01a1c000-0002-7154-8000-d90ce9460a77",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/339"
+    },
+    {
+      "guid": "01a1c000-0002-7023-8000-3e31fda98578",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/34"
+    },
+    {
+      "guid": "01a1c000-0002-7155-8000-69c67456292d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/340"
+    },
+    {
+      "guid": "01a1c000-0002-7156-8000-67dc9e1df850",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/341"
+    },
+    {
+      "guid": "01a1c000-0002-7157-8000-7fd285abf4d4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/342"
+    },
+    {
+      "guid": "01a1c000-0002-7158-8000-3dd83f15d01f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/343"
+    },
+    {
+      "guid": "01a1c000-0002-7159-8000-7a99e347b1c0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/344"
+    },
+    {
+      "guid": "01a1c000-0002-715a-8000-ca07e022837b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/345"
+    },
+    {
+      "guid": "01a1c000-0002-715b-8000-5e236d9ed16c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/346"
+    },
+    {
+      "guid": "01a1c000-0002-715c-8000-2b642d4e0ff4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/347"
+    },
+    {
+      "guid": "01a1c000-0002-715d-8000-ae3cf9c1cba5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/348"
+    },
+    {
+      "guid": "01a1c000-0002-715e-8000-5038949d0c12",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/349"
+    },
+    {
+      "guid": "01a1c000-0002-7024-8000-3cf0e359d26e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/35"
+    },
+    {
+      "guid": "01a1c000-0002-715f-8000-d841caff5ded",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/350"
+    },
+    {
+      "guid": "01a1c000-0002-7160-8000-ed42fc5b5f25",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/351"
+    },
+    {
+      "guid": "01a1c000-0002-7161-8000-716026f97401",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/352"
+    },
+    {
+      "guid": "01a1c000-0002-7162-8000-de3abf084853",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/353"
+    },
+    {
+      "guid": "01a1c000-0002-7163-8000-3da3214ce9c1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/354"
+    },
+    {
+      "guid": "01a1c000-0002-7164-8000-7c6bf35f1d64",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/355"
+    },
+    {
+      "guid": "01a1c000-0002-7165-8000-76498acdd8cc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/356"
+    },
+    {
+      "guid": "01a1c000-0002-7166-8000-74d092d7bc59",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/357"
+    },
+    {
+      "guid": "01a1c000-0002-7167-8000-a0334bc5b909",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/358"
+    },
+    {
+      "guid": "01a1c000-0002-7168-8000-2faa82f14e71",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/359"
+    },
+    {
+      "guid": "01a1c000-0002-7025-8000-ab2608a43885",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/36"
+    },
+    {
+      "guid": "01a1c000-0002-7169-8000-c84854704e8e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/360"
+    },
+    {
+      "guid": "01a1c000-0002-716a-8000-05cb6d0aaa27",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/361"
+    },
+    {
+      "guid": "01a1c000-0002-716b-8000-3c5ebc9cb200",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/362"
+    },
+    {
+      "guid": "01a1c000-0002-716c-8000-99cccd7d070f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/363"
+    },
+    {
+      "guid": "01a1c000-0002-716d-8000-f648987d6823",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/364"
+    },
+    {
+      "guid": "01a1c000-0002-716e-8000-3697b5690411",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/365"
+    },
+    {
+      "guid": "01a1c000-0002-716f-8000-1b303bc95792",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/366"
+    },
+    {
+      "guid": "01a1c000-0002-7170-8000-88892b420fcc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/367"
+    },
+    {
+      "guid": "01a1c000-0002-7171-8000-d0da2e4dfd27",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/368"
+    },
+    {
+      "guid": "01a1c000-0002-7172-8000-df62ed7b6117",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/369"
+    },
+    {
+      "guid": "01a1c000-0002-7026-8000-ad804b658361",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/37"
+    },
+    {
+      "guid": "01a1c000-0002-7173-8000-d22320289be8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/370"
+    },
+    {
+      "guid": "01a1c000-0002-7174-8000-8e80f3575e4d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/371"
+    },
+    {
+      "guid": "01a1c000-0002-7175-8000-7ec0ab53622f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/372"
+    },
+    {
+      "guid": "01a1c000-0002-7176-8000-d8677fde5393",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/373"
+    },
+    {
+      "guid": "01a1c000-0002-7177-8000-47526eb0d256",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/374"
+    },
+    {
+      "guid": "01a1c000-0002-7178-8000-277602a926ba",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/375"
+    },
+    {
+      "guid": "01a1c000-0002-7179-8000-021e11d8166e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/376"
+    },
+    {
+      "guid": "01a1c000-0002-717a-8000-ac58b11f3ec9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/377"
+    },
+    {
+      "guid": "01a1c000-0002-717b-8000-e26e6015fb5f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/378"
+    },
+    {
+      "guid": "01a1c000-0002-717c-8000-f402b0b90695",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/379"
+    },
+    {
+      "guid": "01a1c000-0002-7027-8000-cc2dd0ed06e8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/38"
+    },
+    {
+      "guid": "01a1c000-0002-717d-8000-5308e757176b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/380"
+    },
+    {
+      "guid": "01a1c000-0002-717e-8000-9a11c28c6101",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/381"
+    },
+    {
+      "guid": "01a1c000-0002-717f-8000-c20f15bfc2b6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/382"
+    },
+    {
+      "guid": "01a1c000-0002-7180-8000-49efd1d47537",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/383"
+    },
+    {
+      "guid": "01a1c000-0002-7181-8000-d432c1e45143",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/384"
+    },
+    {
+      "guid": "01a1c000-0002-7182-8000-8e02fbf97eb6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/385"
+    },
+    {
+      "guid": "01a1c000-0002-7183-8000-06c3a0aa5350",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/386"
+    },
+    {
+      "guid": "01a1c000-0002-7184-8000-2047aeba6e77",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/387"
+    },
+    {
+      "guid": "01a1c000-0002-7185-8000-4d63ddb83b66",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/388"
+    },
+    {
+      "guid": "01a1c000-0002-7186-8000-e855d007a6d0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/389"
+    },
+    {
+      "guid": "01a1c000-0002-7028-8000-507eff17a9fd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/39"
+    },
+    {
+      "guid": "01a1c000-0002-7187-8000-85f8acdd0eb7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/390"
+    },
+    {
+      "guid": "01a1c000-0002-7188-8000-3df35edb669c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/391"
+    },
+    {
+      "guid": "01a1c000-0002-7189-8000-4fc5e9dcff8d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/392"
+    },
+    {
+      "guid": "01a1c000-0002-718a-8000-ff6291e0c8c5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/393"
+    },
+    {
+      "guid": "01a1c000-0002-718b-8000-58e3d63a77de",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/394"
+    },
+    {
+      "guid": "01a1c000-0002-718c-8000-347f1af35a24",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/395"
+    },
+    {
+      "guid": "01a1c000-0002-718d-8000-4b1eb23cd3bd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/396"
+    },
+    {
+      "guid": "01a1c000-0002-718e-8000-00e678501b60",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/397"
+    },
+    {
+      "guid": "01a1c000-0002-718f-8000-b707fea36f7b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/398"
+    },
+    {
+      "guid": "01a1c000-0002-7190-8000-6083a810ff1d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/399"
+    },
+    {
+      "guid": "01a1c000-0002-7005-8000-ccb137ef6420",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/4"
+    },
+    {
+      "guid": "01a1c000-0002-7029-8000-65324e1a9d4c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/40"
+    },
+    {
+      "guid": "01a1c000-0002-7191-8000-6aa1aa9c5ad2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/400"
+    },
+    {
+      "guid": "01a1c000-0002-7192-8000-1106c88858d7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/401"
+    },
+    {
+      "guid": "01a1c000-0002-7193-8000-cbe5768e4801",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/402"
+    },
+    {
+      "guid": "01a1c000-0002-7194-8000-094f9f61b208",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/403"
+    },
+    {
+      "guid": "01a1c000-0002-7195-8000-a6cf108fd2cf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/404"
+    },
+    {
+      "guid": "01a1c000-0002-7196-8000-c3ea140131c3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/405"
+    },
+    {
+      "guid": "01a1c000-0002-7197-8000-149351dd12a4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/406"
+    },
+    {
+      "guid": "01a1c000-0002-7198-8000-2175dc5395e4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/407"
+    },
+    {
+      "guid": "01a1c000-0002-7199-8000-8f8297eb6526",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/408"
+    },
+    {
+      "guid": "01a1c000-0002-719a-8000-670a5e66d4eb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/409"
+    },
+    {
+      "guid": "01a1c000-0002-702a-8000-32ae2387781c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/41"
+    },
+    {
+      "guid": "01a1c000-0002-719b-8000-499dc5d42eb1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/410"
+    },
+    {
+      "guid": "01a1c000-0002-719c-8000-b298d0e0b867",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/411"
+    },
+    {
+      "guid": "01a1c000-0002-719d-8000-99b66f178905",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/412"
+    },
+    {
+      "guid": "01a1c000-0002-719e-8000-13ee552e6831",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/413"
+    },
+    {
+      "guid": "01a1c000-0002-719f-8000-7981647ff2be",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/414"
+    },
+    {
+      "guid": "01a1c000-0002-71a0-8000-4905cc58ebfd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/415"
+    },
+    {
+      "guid": "01a1c000-0002-71a1-8000-82f66137e417",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/416"
+    },
+    {
+      "guid": "01a1c000-0002-71a2-8000-468c8bcb84a8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/417"
+    },
+    {
+      "guid": "01a1c000-0002-71a3-8000-eae906ee2d9e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/418"
+    },
+    {
+      "guid": "01a1c000-0002-71a4-8000-ba37b5dacdf2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/419"
+    },
+    {
+      "guid": "01a1c000-0002-702b-8000-8ad266fa3452",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/42"
+    },
+    {
+      "guid": "01a1c000-0002-71a5-8000-2a9bed397386",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/420"
+    },
+    {
+      "guid": "01a1c000-0002-71a6-8000-08bcc4a43a2b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/421"
+    },
+    {
+      "guid": "01a1c000-0002-71a7-8000-126bad1b5401",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/422"
+    },
+    {
+      "guid": "01a1c000-0002-71a8-8000-f772a68e9403",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/423"
+    },
+    {
+      "guid": "01a1c000-0002-71a9-8000-e3856a43b946",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/424"
+    },
+    {
+      "guid": "01a1c000-0002-71aa-8000-1a556c24a03b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/425"
+    },
+    {
+      "guid": "01a1c000-0002-71ab-8000-e85c5ab07436",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/426"
+    },
+    {
+      "guid": "01a1c000-0002-71ac-8000-ff92039cef42",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/427"
+    },
+    {
+      "guid": "01a1c000-0002-71ad-8000-70eec5212b24",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/428"
+    },
+    {
+      "guid": "01a1c000-0002-71ae-8000-0d499a259633",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/429"
+    },
+    {
+      "guid": "01a1c000-0002-702c-8000-79defd68452b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/43"
+    },
+    {
+      "guid": "01a1c000-0002-71af-8000-a3366c05cd11",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/430"
+    },
+    {
+      "guid": "01a1c000-0002-71b0-8000-3d7f54eef2cb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/431"
+    },
+    {
+      "guid": "01a1c000-0002-71b1-8000-1b80643a8b93",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/432"
+    },
+    {
+      "guid": "01a1c000-0002-71b2-8000-000284904d46",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/433"
+    },
+    {
+      "guid": "01a1c000-0002-71b3-8000-387719c35ff7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/434"
+    },
+    {
+      "guid": "01a1c000-0002-71b4-8000-22d60f5751bc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/435"
+    },
+    {
+      "guid": "01a1c000-0002-71b5-8000-5d3c1760d36a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/436"
+    },
+    {
+      "guid": "01a1c000-0002-71b6-8000-0de172b1308b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/437"
+    },
+    {
+      "guid": "01a1c000-0002-71b7-8000-96827c20d718",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/438"
+    },
+    {
+      "guid": "01a1c000-0002-71b8-8000-18e09830edcc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/439"
+    },
+    {
+      "guid": "01a1c000-0002-702d-8000-45eab234b49f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/44"
+    },
+    {
+      "guid": "01a1c000-0002-71b9-8000-79cb25c433a9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/440"
+    },
+    {
+      "guid": "01a1c000-0002-71ba-8000-2ff94e93781e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/441"
+    },
+    {
+      "guid": "01a1c000-0002-71bb-8000-b2f3500992a5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/442"
+    },
+    {
+      "guid": "01a1c000-0002-71bc-8000-e239c0158fb1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/443"
+    },
+    {
+      "guid": "01a1c000-0002-71bd-8000-0a1b0266c625",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/444"
+    },
+    {
+      "guid": "01a1c000-0002-71be-8000-ae15cbb22dea",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/445"
+    },
+    {
+      "guid": "01a1c000-0002-71bf-8000-c6c49453f511",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/446"
+    },
+    {
+      "guid": "01a1c000-0002-71c0-8000-f6760c1d86d0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/447"
+    },
+    {
+      "guid": "01a1c000-0002-71c1-8000-c6456ffa89fc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/448"
+    },
+    {
+      "guid": "01a1c000-0002-71c2-8000-640acfa34577",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/449"
+    },
+    {
+      "guid": "01a1c000-0002-702e-8000-a5219a2885bb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/45"
+    },
+    {
+      "guid": "01a1c000-0002-71c3-8000-4f4eeab717ab",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/450"
+    },
+    {
+      "guid": "01a1c000-0002-71c4-8000-37edad076d4d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/451"
+    },
+    {
+      "guid": "01a1c000-0002-71c5-8000-c424b9c40d84",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/452"
+    },
+    {
+      "guid": "01a1c000-0002-71c6-8000-a49b6797765b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/453"
+    },
+    {
+      "guid": "01a1c000-0002-71c7-8000-1d6ea694a11c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/454"
+    },
+    {
+      "guid": "01a1c000-0002-71c8-8000-56b260aea306",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/455"
+    },
+    {
+      "guid": "01a1c000-0002-71c9-8000-274fef188479",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/456"
+    },
+    {
+      "guid": "01a1c000-0002-71ca-8000-50a6fee13b43",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/457"
+    },
+    {
+      "guid": "01a1c000-0002-71cb-8000-fcba649f2614",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/458"
+    },
+    {
+      "guid": "01a1c000-0002-71cc-8000-f4eaec07e8a2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/459"
+    },
+    {
+      "guid": "01a1c000-0002-702f-8000-2b5d36acae58",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/46"
+    },
+    {
+      "guid": "01a1c000-0002-71cd-8000-a864b60df7eb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/460"
+    },
+    {
+      "guid": "01a1c000-0002-71ce-8000-13a30a364028",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/461"
+    },
+    {
+      "guid": "01a1c000-0002-71cf-8000-b517af30cd89",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/462"
+    },
+    {
+      "guid": "01a1c000-0002-71d0-8000-b1e1596ed64d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/463"
+    },
+    {
+      "guid": "01a1c000-0002-71d1-8000-5d3c36177756",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/464"
+    },
+    {
+      "guid": "01a1c000-0002-71d2-8000-a354407038c5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/465"
+    },
+    {
+      "guid": "01a1c000-0002-71d3-8000-1a263ee070d4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/466"
+    },
+    {
+      "guid": "01a1c000-0002-71d4-8000-30feccdbfe92",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/467"
+    },
+    {
+      "guid": "01a1c000-0002-71d5-8000-11c2f773dee4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/468"
+    },
+    {
+      "guid": "01a1c000-0002-71d6-8000-4ce7436a4411",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/469"
+    },
+    {
+      "guid": "01a1c000-0002-7030-8000-b0f221d5da6e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/47"
+    },
+    {
+      "guid": "01a1c000-0002-71d7-8000-16f4b2a2fc41",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/470"
+    },
+    {
+      "guid": "01a1c000-0002-71d8-8000-6981ff6d39db",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/471"
+    },
+    {
+      "guid": "01a1c000-0002-71d9-8000-a39f949fbebf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/472"
+    },
+    {
+      "guid": "01a1c000-0002-71da-8000-02f9fe4de9a9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/473"
+    },
+    {
+      "guid": "01a1c000-0002-71db-8000-f4f9a4365b43",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/474"
+    },
+    {
+      "guid": "01a1c000-0002-71dc-8000-cc855f88e0db",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/475"
+    },
+    {
+      "guid": "01a1c000-0002-71dd-8000-f976b0eb79b5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/476"
+    },
+    {
+      "guid": "01a1c000-0002-71de-8000-fc230934c601",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/477"
+    },
+    {
+      "guid": "01a1c000-0002-71df-8000-9ad87c48ce28",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/478"
+    },
+    {
+      "guid": "01a1c000-0002-71e0-8000-727d0ebaee37",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/479"
+    },
+    {
+      "guid": "01a1c000-0002-7031-8000-6b3eb5f3e2bd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/48"
+    },
+    {
+      "guid": "01a1c000-0002-71e1-8000-944360bafb13",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/480"
+    },
+    {
+      "guid": "01a1c000-0002-71e2-8000-8cb4b9e21456",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/481"
+    },
+    {
+      "guid": "01a1c000-0002-71e3-8000-13a2d60031e4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/482"
+    },
+    {
+      "guid": "01a1c000-0002-71e4-8000-36139d418e5f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/483"
+    },
+    {
+      "guid": "01a1c000-0002-71e5-8000-098701c5f50e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/484"
+    },
+    {
+      "guid": "01a1c000-0002-71e6-8000-bceffe5eb2a2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/485"
+    },
+    {
+      "guid": "01a1c000-0002-71e7-8000-f0c8711e420c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/486"
+    },
+    {
+      "guid": "01a1c000-0002-71e8-8000-23bda4b44137",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/487"
+    },
+    {
+      "guid": "01a1c000-0002-71e9-8000-9ab39a223160",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/488"
+    },
+    {
+      "guid": "01a1c000-0002-71ea-8000-4e2cea0e74f6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/489"
+    },
+    {
+      "guid": "01a1c000-0002-7032-8000-8440b61b5211",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/49"
+    },
+    {
+      "guid": "01a1c000-0002-71eb-8000-196458e1a505",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/490"
+    },
+    {
+      "guid": "01a1c000-0002-71ec-8000-7944091c284e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/491"
+    },
+    {
+      "guid": "01a1c000-0002-71ed-8000-df9c92dcfef1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/492"
+    },
+    {
+      "guid": "01a1c000-0002-71ee-8000-d996948269da",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/493"
+    },
+    {
+      "guid": "01a1c000-0002-71ef-8000-479e1ebb646d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/494"
+    },
+    {
+      "guid": "01a1c000-0002-71f0-8000-c6f6b898217f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/495"
+    },
+    {
+      "guid": "01a1c000-0002-71f1-8000-613cbee444db",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/496"
+    },
+    {
+      "guid": "01a1c000-0002-71f2-8000-58213135947b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/497"
+    },
+    {
+      "guid": "01a1c000-0002-71f3-8000-9e1c184dffcf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/498"
+    },
+    {
+      "guid": "01a1c000-0002-71f4-8000-f70d9ce53e87",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/499"
+    },
+    {
+      "guid": "01a1c000-0002-7006-8000-c2d2d0daf454",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/5"
+    },
+    {
+      "guid": "01a1c000-0002-7033-8000-71692e07a923",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/50"
+    },
+    {
+      "guid": "01a1c000-0002-71f5-8000-63ef55f8f41d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/500"
+    },
+    {
+      "guid": "01a1c000-0002-71f6-8000-d3210e424025",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/501"
+    },
+    {
+      "guid": "01a1c000-0002-71f7-8000-42bf448e5449",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/502"
+    },
+    {
+      "guid": "01a1c000-0002-71f8-8000-9176b275ef76",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/503"
+    },
+    {
+      "guid": "01a1c000-0002-71f9-8000-29f066c078c2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/504"
+    },
+    {
+      "guid": "01a1c000-0002-71fa-8000-8dd9ee84a4b3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/505"
+    },
+    {
+      "guid": "01a1c000-0002-71fb-8000-c92957275ab8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/506"
+    },
+    {
+      "guid": "01a1c000-0002-71fc-8000-0fc4c532bc76",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/507"
+    },
+    {
+      "guid": "01a1c000-0002-71fd-8000-cec98e1ceb50",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/508"
+    },
+    {
+      "guid": "01a1c000-0002-71fe-8000-174e2708b4e9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/509"
+    },
+    {
+      "guid": "01a1c000-0002-7034-8000-1985e4e3a7b4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/51"
+    },
+    {
+      "guid": "01a1c000-0002-71ff-8000-224db710933d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/510"
+    },
+    {
+      "guid": "01a1c000-0002-7200-8000-4b3f76b6e6d1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/511"
+    },
+    {
+      "guid": "01a1c000-0002-7201-8000-5579803655d7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/512"
+    },
+    {
+      "guid": "01a1c000-0002-7202-8000-268c77c76a39",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/513"
+    },
+    {
+      "guid": "01a1c000-0002-7203-8000-f0e19c353d23",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/514"
+    },
+    {
+      "guid": "01a1c000-0002-7204-8000-4f63408f1e2e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/515"
+    },
+    {
+      "guid": "01a1c000-0002-7205-8000-03de6e7d5f74",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/516"
+    },
+    {
+      "guid": "01a1c000-0002-7206-8000-e0bf0da41a1e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/517"
+    },
+    {
+      "guid": "01a1c000-0002-7207-8000-8b08be3eef14",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/518"
+    },
+    {
+      "guid": "01a1c000-0002-7208-8000-ce3c032d7b57",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/519"
+    },
+    {
+      "guid": "01a1c000-0002-7035-8000-7f791affde64",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/52"
+    },
+    {
+      "guid": "01a1c000-0002-7209-8000-1d63c71d5245",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/520"
+    },
+    {
+      "guid": "01a1c000-0002-720a-8000-963859ac59af",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/521"
+    },
+    {
+      "guid": "01a1c000-0002-720b-8000-65d975005ff4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/522"
+    },
+    {
+      "guid": "01a1c000-0002-720c-8000-da7b4330b8e9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/523"
+    },
+    {
+      "guid": "01a1c000-0002-720d-8000-16552f391e1b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/524"
+    },
+    {
+      "guid": "01a1c000-0002-7036-8000-48b889cee7f4",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/53"
+    },
+    {
+      "guid": "01a1c000-0002-7037-8000-d7ceed4651d9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/54"
+    },
+    {
+      "guid": "01a1c000-0002-7038-8000-62c58349410a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/55"
+    },
+    {
+      "guid": "01a1c000-0002-7039-8000-06fa332dd714",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/56"
+    },
+    {
+      "guid": "01a1c000-0002-703a-8000-dcf73efc7ab1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/57"
+    },
+    {
+      "guid": "01a1c000-0002-703b-8000-6745caec72b5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/58"
+    },
+    {
+      "guid": "01a1c000-0002-703c-8000-42d493d5c1f2",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/59"
+    },
+    {
+      "guid": "01a1c000-0002-7007-8000-df9de1aaa800",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/6"
+    },
+    {
+      "guid": "01a1c000-0002-703d-8000-b0424168e1c9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/60"
+    },
+    {
+      "guid": "01a1c000-0002-703e-8000-90ccaf73d17a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/61"
+    },
+    {
+      "guid": "01a1c000-0002-703f-8000-e1ec3c20d70b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/62"
+    },
+    {
+      "guid": "01a1c000-0002-7040-8000-87c7cdfd2770",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/63"
+    },
+    {
+      "guid": "01a1c000-0002-7041-8000-cdce6c0b7a99",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/64"
+    },
+    {
+      "guid": "01a1c000-0002-7042-8000-0722d3e6d71c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/65"
+    },
+    {
+      "guid": "01a1c000-0002-7043-8000-1b22e0c23c37",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/66"
+    },
+    {
+      "guid": "01a1c000-0002-7044-8000-b4b7c88aa99a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/67"
+    },
+    {
+      "guid": "01a1c000-0002-7045-8000-1866c8bb9ffb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/68"
+    },
+    {
+      "guid": "01a1c000-0002-7046-8000-305ee1d19a0d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/69"
+    },
+    {
+      "guid": "01a1c000-0002-7008-8000-18f11b9bbae0",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/7"
+    },
+    {
+      "guid": "01a1c000-0002-7047-8000-eb830c6b9cdb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/70"
+    },
+    {
+      "guid": "01a1c000-0002-7048-8000-4434e55ab75b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/71"
+    },
+    {
+      "guid": "01a1c000-0002-7049-8000-9c95e2ba0046",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/72"
+    },
+    {
+      "guid": "01a1c000-0002-704a-8000-eecea8c746b1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/73"
+    },
+    {
+      "guid": "01a1c000-0002-704b-8000-db7f69c1f14c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/74"
+    },
+    {
+      "guid": "01a1c000-0002-704c-8000-534fd1f0e366",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/75"
+    },
+    {
+      "guid": "01a1c000-0002-704d-8000-bd69235e17a1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/76"
+    },
+    {
+      "guid": "01a1c000-0002-704e-8000-36cd4221ba61",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/77"
+    },
+    {
+      "guid": "01a1c000-0002-704f-8000-b697b4183c51",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/78"
+    },
+    {
+      "guid": "01a1c000-0002-7050-8000-8ce3d6a1759b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/79"
+    },
+    {
+      "guid": "01a1c000-0002-7009-8000-6169cdc2e72e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/8"
+    },
+    {
+      "guid": "01a1c000-0002-7051-8000-d5a4c02d5ab3",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/80"
+    },
+    {
+      "guid": "01a1c000-0002-7052-8000-09dd4d967f4e",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/81"
+    },
+    {
+      "guid": "01a1c000-0002-7053-8000-9ce5fc1274ef",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/82"
+    },
+    {
+      "guid": "01a1c000-0002-7054-8000-5aaa3f2273d6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/83"
+    },
+    {
+      "guid": "01a1c000-0002-7055-8000-ad8da0536785",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/84"
+    },
+    {
+      "guid": "01a1c000-0002-7056-8000-c7caf89e2e5f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/85"
+    },
+    {
+      "guid": "01a1c000-0002-7057-8000-913684eb14ef",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/86"
+    },
+    {
+      "guid": "01a1c000-0002-7058-8000-34b87659b98c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/87"
+    },
+    {
+      "guid": "01a1c000-0002-7059-8000-48d8e97e0276",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/88"
+    },
+    {
+      "guid": "01a1c000-0002-705a-8000-97041ef8f0cc",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/89"
+    },
+    {
+      "guid": "01a1c000-0002-700a-8000-3879f7992413",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/9"
+    },
+    {
+      "guid": "01a1c000-0002-705b-8000-ac2e0558dea1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/90"
+    },
+    {
+      "guid": "01a1c000-0002-705c-8000-ac26e6daef44",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/91"
+    },
+    {
+      "guid": "01a1c000-0002-705d-8000-654efbdab626",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/92"
+    },
+    {
+      "guid": "01a1c000-0002-705e-8000-2bc5fb923217",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/93"
+    },
+    {
+      "guid": "01a1c000-0002-705f-8000-204115b2c1e9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/94"
+    },
+    {
+      "guid": "01a1c000-0002-7060-8000-623fe3189ac9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/95"
+    },
+    {
+      "guid": "01a1c000-0002-7061-8000-200c137ea0f5",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/96"
+    },
+    {
+      "guid": "01a1c000-0002-7062-8000-9d86d7f3ec0a",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/97"
+    },
+    {
+      "guid": "01a1c000-0002-7063-8000-1959566fedaf",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/98"
+    },
+    {
+      "guid": "01a1c000-0002-7064-8000-1edeb9d57cfe",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/99"
+    },
+    {
+      "guid": "01a1c000-0002-720e-8000-933a9e9c7df0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/0"
+    },
+    {
+      "guid": "01a1c000-0002-720f-8000-61921ba07065",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/1"
+    },
+    {
+      "guid": "01a1c000-0002-7218-8000-38e4f92d0faf",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/10"
+    },
+    {
+      "guid": "01a1c000-0002-7272-8000-d48e9402dff9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/100"
+    },
+    {
+      "guid": "01a1c000-0002-7273-8000-570c7e49e049",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/101"
+    },
+    {
+      "guid": "01a1c000-0002-7274-8000-ba22b7b1f324",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/102"
+    },
+    {
+      "guid": "01a1c000-0002-7275-8000-92fee9943ae6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/103"
+    },
+    {
+      "guid": "01a1c000-0002-7276-8000-d33c359ad4c8",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/104"
+    },
+    {
+      "guid": "01a1c000-0002-7277-8000-f39944b6d09a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/105"
+    },
+    {
+      "guid": "01a1c000-0002-7278-8000-2da5aab61678",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/106"
+    },
+    {
+      "guid": "01a1c000-0002-7279-8000-06f39acc9a60",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/107"
+    },
+    {
+      "guid": "01a1c000-0002-727a-8000-e43fe9a45151",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/108"
+    },
+    {
+      "guid": "01a1c000-0002-727b-8000-ba7d2b0f6341",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/109"
+    },
+    {
+      "guid": "01a1c000-0002-7219-8000-9a6972b55720",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/11"
+    },
+    {
+      "guid": "01a1c000-0002-727c-8000-1fad48914925",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/110"
+    },
+    {
+      "guid": "01a1c000-0002-727d-8000-4483b552531d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/111"
+    },
+    {
+      "guid": "01a1c000-0002-727e-8000-26370c82f71c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/112"
+    },
+    {
+      "guid": "01a1c000-0002-727f-8000-9054c068f683",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/113"
+    },
+    {
+      "guid": "01a1c000-0002-7280-8000-5b0f44df2460",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/114"
+    },
+    {
+      "guid": "01a1c000-0002-7281-8000-8630cd65b12d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/115"
+    },
+    {
+      "guid": "01a1c000-0002-7282-8000-64b5edc025c6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/116"
+    },
+    {
+      "guid": "01a1c000-0002-7283-8000-eede8b9861bc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/117"
+    },
+    {
+      "guid": "01a1c000-0002-7284-8000-61482444c5b6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/118"
+    },
+    {
+      "guid": "01a1c000-0002-7285-8000-b0c0e9c6c8a4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/119"
+    },
+    {
+      "guid": "01a1c000-0002-721a-8000-12f793130ab2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/12"
+    },
+    {
+      "guid": "01a1c000-0002-7286-8000-b57881eb5730",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/120"
+    },
+    {
+      "guid": "01a1c000-0002-7287-8000-5ac4c4be1f50",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/121"
+    },
+    {
+      "guid": "01a1c000-0002-7288-8000-c082d2a8c14b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/122"
+    },
+    {
+      "guid": "01a1c000-0002-7289-8000-04be7493a265",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/123"
+    },
+    {
+      "guid": "01a1c000-0002-728a-8000-1bfca47f26d5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/124"
+    },
+    {
+      "guid": "01a1c000-0002-728b-8000-c785532c0c8b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/125"
+    },
+    {
+      "guid": "01a1c000-0002-728c-8000-e9b7f9f735a3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/126"
+    },
+    {
+      "guid": "01a1c000-0002-728d-8000-8b3d047d40dd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/127"
+    },
+    {
+      "guid": "01a1c000-0002-728e-8000-4cb44ea2703f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/128"
+    },
+    {
+      "guid": "01a1c000-0002-728f-8000-c36b9e56ba1f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/129"
+    },
+    {
+      "guid": "01a1c000-0002-721b-8000-0cc7bbdd1187",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/13"
+    },
+    {
+      "guid": "01a1c000-0002-7290-8000-17379b206f63",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/130"
+    },
+    {
+      "guid": "01a1c000-0002-7291-8000-89f28244419b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/131"
+    },
+    {
+      "guid": "01a1c000-0002-7292-8000-91aaa7bcdbf1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/132"
+    },
+    {
+      "guid": "01a1c000-0002-7293-8000-f9d9a89a30ea",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/133"
+    },
+    {
+      "guid": "01a1c000-0002-7294-8000-ce54a7a10009",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/134"
+    },
+    {
+      "guid": "01a1c000-0002-7295-8000-700c2cfa2cef",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/135"
+    },
+    {
+      "guid": "01a1c000-0002-7296-8000-622824441923",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/136"
+    },
+    {
+      "guid": "01a1c000-0002-7297-8000-39887e201558",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/137"
+    },
+    {
+      "guid": "01a1c000-0002-7298-8000-40acb7aec9d7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/138"
+    },
+    {
+      "guid": "01a1c000-0002-7299-8000-0e8abc0423dc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/139"
+    },
+    {
+      "guid": "01a1c000-0002-721c-8000-e2e7fe8004d0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/14"
+    },
+    {
+      "guid": "01a1c000-0002-729a-8000-e72477a6cc6c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/140"
+    },
+    {
+      "guid": "01a1c000-0002-729b-8000-8c12c7792a57",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/141"
+    },
+    {
+      "guid": "01a1c000-0002-729c-8000-0f18ca0ce891",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/142"
+    },
+    {
+      "guid": "01a1c000-0002-729d-8000-7b79572b748b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/143"
+    },
+    {
+      "guid": "01a1c000-0002-729e-8000-ff08308b07d6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/144"
+    },
+    {
+      "guid": "01a1c000-0002-729f-8000-21a921201ed1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/145"
+    },
+    {
+      "guid": "01a1c000-0002-72a0-8000-970dba40b5d6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/146"
+    },
+    {
+      "guid": "01a1c000-0002-72a1-8000-358507b9d435",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/147"
+    },
+    {
+      "guid": "01a1c000-0002-72a2-8000-2a1c26397379",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/148"
+    },
+    {
+      "guid": "01a1c000-0002-72a3-8000-d726266a4ee3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/149"
+    },
+    {
+      "guid": "01a1c000-0002-721d-8000-c77ff47f9597",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/15"
+    },
+    {
+      "guid": "01a1c000-0002-72a4-8000-4d6699afd175",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/150"
+    },
+    {
+      "guid": "01a1c000-0002-72a5-8000-6327a9117aa6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/151"
+    },
+    {
+      "guid": "01a1c000-0002-72a6-8000-32123e146573",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/152"
+    },
+    {
+      "guid": "01a1c000-0002-72a7-8000-0b6f23c90051",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/153"
+    },
+    {
+      "guid": "01a1c000-0002-72a8-8000-ba880d2b9129",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/154"
+    },
+    {
+      "guid": "01a1c000-0002-72a9-8000-995b2ae174c1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/155"
+    },
+    {
+      "guid": "01a1c000-0002-72aa-8000-77cd6c442d75",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/156"
+    },
+    {
+      "guid": "01a1c000-0002-72ab-8000-8dfcc4a02aa4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/157"
+    },
+    {
+      "guid": "01a1c000-0002-72ac-8000-1b9aaf3afcf0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/158"
+    },
+    {
+      "guid": "01a1c000-0002-72ad-8000-dffd6840072b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/159"
+    },
+    {
+      "guid": "01a1c000-0002-721e-8000-524d14e982a0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/16"
+    },
+    {
+      "guid": "01a1c000-0002-72ae-8000-d5c4d1b026e7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/160"
+    },
+    {
+      "guid": "01a1c000-0002-72af-8000-d9f34535e8a7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/161"
+    },
+    {
+      "guid": "01a1c000-0002-72b0-8000-92bae8b04436",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/162"
+    },
+    {
+      "guid": "01a1c000-0002-72b1-8000-4dbfd5a3b7ee",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/163"
+    },
+    {
+      "guid": "01a1c000-0002-72b2-8000-2e6545a22544",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/164"
+    },
+    {
+      "guid": "01a1c000-0002-72b3-8000-dd755655718c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/165"
+    },
+    {
+      "guid": "01a1c000-0002-72b4-8000-99399836aa58",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/166"
+    },
+    {
+      "guid": "01a1c000-0002-72b5-8000-2a95000f8fd7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/167"
+    },
+    {
+      "guid": "01a1c000-0002-72b6-8000-477c101ede40",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/168"
+    },
+    {
+      "guid": "01a1c000-0002-72b7-8000-1fa2d63b5417",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/169"
+    },
+    {
+      "guid": "01a1c000-0002-721f-8000-c7146dabbbe9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/17"
+    },
+    {
+      "guid": "01a1c000-0002-72b8-8000-ee43277a7dbe",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/170"
+    },
+    {
+      "guid": "01a1c000-0002-72b9-8000-95fc4e310579",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/171"
+    },
+    {
+      "guid": "01a1c000-0002-72ba-8000-d5582e4ec38c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/172"
+    },
+    {
+      "guid": "01a1c000-0002-72bb-8000-4bee1833bf87",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/173"
+    },
+    {
+      "guid": "01a1c000-0002-72bc-8000-251e20f6263b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/174"
+    },
+    {
+      "guid": "01a1c000-0002-72bd-8000-7807c5ef783f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/175"
+    },
+    {
+      "guid": "01a1c000-0002-72be-8000-4a2d575f65e0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/176"
+    },
+    {
+      "guid": "01a1c000-0002-72bf-8000-47026a27648a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/177"
+    },
+    {
+      "guid": "01a1c000-0002-72c0-8000-85cbc21a0429",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/178"
+    },
+    {
+      "guid": "01a1c000-0002-72c1-8000-623e6b1c77d4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/179"
+    },
+    {
+      "guid": "01a1c000-0002-7220-8000-c469da6fd0be",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/18"
+    },
+    {
+      "guid": "01a1c000-0002-72c2-8000-1fedf0005afa",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/180"
+    },
+    {
+      "guid": "01a1c000-0002-72c3-8000-136d9841b31c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/181"
+    },
+    {
+      "guid": "01a1c000-0002-72c4-8000-d2a1bbe4eec8",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/182"
+    },
+    {
+      "guid": "01a1c000-0002-72c5-8000-e91e77654308",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/183"
+    },
+    {
+      "guid": "01a1c000-0002-72c6-8000-4800fdf2ed05",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/184"
+    },
+    {
+      "guid": "01a1c000-0002-72c7-8000-73cb95350668",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/185"
+    },
+    {
+      "guid": "01a1c000-0002-72c8-8000-b3dc19926562",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/186"
+    },
+    {
+      "guid": "01a1c000-0002-72c9-8000-94e032b01304",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/187"
+    },
+    {
+      "guid": "01a1c000-0002-72ca-8000-f4dcfe13b78a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/188"
+    },
+    {
+      "guid": "01a1c000-0002-72cb-8000-8003ff6453be",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/189"
+    },
+    {
+      "guid": "01a1c000-0002-7221-8000-7d0551623803",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/19"
+    },
+    {
+      "guid": "01a1c000-0002-72cc-8000-5620081efc9f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/190"
+    },
+    {
+      "guid": "01a1c000-0002-72cd-8000-0a04c0732701",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/191"
+    },
+    {
+      "guid": "01a1c000-0002-72ce-8000-f6a6e17a2618",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/192"
+    },
+    {
+      "guid": "01a1c000-0002-72cf-8000-ae399e827782",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/193"
+    },
+    {
+      "guid": "01a1c000-0002-72d0-8000-c6c23f6b102d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/194"
+    },
+    {
+      "guid": "01a1c000-0002-72d1-8000-4397be756a50",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/195"
+    },
+    {
+      "guid": "01a1c000-0002-72d2-8000-254c70dc70c1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/196"
+    },
+    {
+      "guid": "01a1c000-0002-72d3-8000-281b7d767ccd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/197"
+    },
+    {
+      "guid": "01a1c000-0002-72d4-8000-b64705b7b871",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/198"
+    },
+    {
+      "guid": "01a1c000-0002-72d5-8000-83cccdabcc53",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/199"
+    },
+    {
+      "guid": "01a1c000-0002-7210-8000-1783effcc1ce",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/2"
+    },
+    {
+      "guid": "01a1c000-0002-7222-8000-39449d9f43fd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/20"
+    },
+    {
+      "guid": "01a1c000-0002-72d6-8000-546122806261",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/200"
+    },
+    {
+      "guid": "01a1c000-0002-72d7-8000-291e8b6b72b4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/201"
+    },
+    {
+      "guid": "01a1c000-0002-72d8-8000-edc08377d371",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/202"
+    },
+    {
+      "guid": "01a1c000-0002-72d9-8000-25b98de60bc2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/203"
+    },
+    {
+      "guid": "01a1c000-0002-72da-8000-96b4f74d4949",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/204"
+    },
+    {
+      "guid": "01a1c000-0002-72db-8000-5ebdbd55e738",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/205"
+    },
+    {
+      "guid": "01a1c000-0002-72dc-8000-3b6ea34dc54a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/206"
+    },
+    {
+      "guid": "01a1c000-0002-72dd-8000-e8e191f9e157",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/207"
+    },
+    {
+      "guid": "01a1c000-0002-72de-8000-41f6645be1dc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/208"
+    },
+    {
+      "guid": "01a1c000-0002-72df-8000-a6592c2d4057",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/209"
+    },
+    {
+      "guid": "01a1c000-0002-7223-8000-ecb16c20b1ac",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/21"
+    },
+    {
+      "guid": "01a1c000-0002-72e0-8000-be15c2b1a646",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/210"
+    },
+    {
+      "guid": "01a1c000-0002-72e1-8000-53b0417ec20f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/211"
+    },
+    {
+      "guid": "01a1c000-0002-72e2-8000-36b041f51f23",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/212"
+    },
+    {
+      "guid": "01a1c000-0002-72e3-8000-1dc457610900",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/213"
+    },
+    {
+      "guid": "01a1c000-0002-72e4-8000-89d5bab27ed3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/214"
+    },
+    {
+      "guid": "01a1c000-0002-72e5-8000-92dd36e368d1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/215"
+    },
+    {
+      "guid": "01a1c000-0002-72e6-8000-f8848d707254",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/216"
+    },
+    {
+      "guid": "01a1c000-0002-72e7-8000-4654caddf981",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/217"
+    },
+    {
+      "guid": "01a1c000-0002-72e8-8000-d3202bab7e10",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/218"
+    },
+    {
+      "guid": "01a1c000-0002-72e9-8000-3827c88ab0e0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/219"
+    },
+    {
+      "guid": "01a1c000-0002-7224-8000-6951eac68836",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/22"
+    },
+    {
+      "guid": "01a1c000-0002-72ea-8000-c678624b5e28",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/220"
+    },
+    {
+      "guid": "01a1c000-0002-72eb-8000-9805853359ba",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/221"
+    },
+    {
+      "guid": "01a1c000-0002-72ec-8000-14d7617c4d65",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/222"
+    },
+    {
+      "guid": "01a1c000-0002-72ed-8000-057921180f84",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/223"
+    },
+    {
+      "guid": "01a1c000-0002-72ee-8000-33d05ee3c8a1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/224"
+    },
+    {
+      "guid": "01a1c000-0002-72ef-8000-37d20287d873",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/225"
+    },
+    {
+      "guid": "01a1c000-0002-72f0-8000-2413aa35a43c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/226"
+    },
+    {
+      "guid": "01a1c000-0002-72f1-8000-6d14814c9896",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/227"
+    },
+    {
+      "guid": "01a1c000-0002-72f2-8000-ef10573fdedb",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/228"
+    },
+    {
+      "guid": "01a1c000-0002-72f3-8000-fbbbe15f0105",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/229"
+    },
+    {
+      "guid": "01a1c000-0002-7225-8000-56285820cd93",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/23"
+    },
+    {
+      "guid": "01a1c000-0002-72f4-8000-6ceda2eaa041",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/230"
+    },
+    {
+      "guid": "01a1c000-0002-72f5-8000-8b3d95d01442",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/231"
+    },
+    {
+      "guid": "01a1c000-0002-72f6-8000-4a6aebde2250",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/232"
+    },
+    {
+      "guid": "01a1c000-0002-72f7-8000-ef70833b9580",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/233"
+    },
+    {
+      "guid": "01a1c000-0002-72f8-8000-578fb7fc9924",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/234"
+    },
+    {
+      "guid": "01a1c000-0002-72f9-8000-b793386be021",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/235"
+    },
+    {
+      "guid": "01a1c000-0002-72fa-8000-374632a8e695",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/236"
+    },
+    {
+      "guid": "01a1c000-0002-72fb-8000-84a6deecf9e9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/237"
+    },
+    {
+      "guid": "01a1c000-0002-72fc-8000-15f2858601c7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/238"
+    },
+    {
+      "guid": "01a1c000-0002-72fd-8000-525b7c01f28b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/239"
+    },
+    {
+      "guid": "01a1c000-0002-7226-8000-05b90058d56f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/24"
+    },
+    {
+      "guid": "01a1c000-0002-72fe-8000-23343eda7db6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/240"
+    },
+    {
+      "guid": "01a1c000-0002-72ff-8000-2db59b89cff0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/241"
+    },
+    {
+      "guid": "01a1c000-0002-7300-8000-ac3ec1115f9b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/242"
+    },
+    {
+      "guid": "01a1c000-0002-7301-8000-8a4e31b2a537",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/243"
+    },
+    {
+      "guid": "01a1c000-0002-7302-8000-f0d3781099d6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/244"
+    },
+    {
+      "guid": "01a1c000-0002-7303-8000-edd857cc2256",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/245"
+    },
+    {
+      "guid": "01a1c000-0002-7304-8000-efc252c34903",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/246"
+    },
+    {
+      "guid": "01a1c000-0002-7305-8000-eb111ef0eb4f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/247"
+    },
+    {
+      "guid": "01a1c000-0002-7306-8000-93fb3246d67c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/248"
+    },
+    {
+      "guid": "01a1c000-0002-7307-8000-e7cf7cea220d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/249"
+    },
+    {
+      "guid": "01a1c000-0002-7227-8000-be4fddbb968e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/25"
+    },
+    {
+      "guid": "01a1c000-0002-7308-8000-d8192a3f55d9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/250"
+    },
+    {
+      "guid": "01a1c000-0002-7309-8000-077bdec79bdb",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/251"
+    },
+    {
+      "guid": "01a1c000-0002-730a-8000-c9558c806ff5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/252"
+    },
+    {
+      "guid": "01a1c000-0002-730b-8000-1dc0c06032b9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/253"
+    },
+    {
+      "guid": "01a1c000-0002-730c-8000-4e6531923275",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/254"
+    },
+    {
+      "guid": "01a1c000-0002-730d-8000-820afb7c3b21",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/255"
+    },
+    {
+      "guid": "01a1c000-0002-730e-8000-2b3b95d20a8a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/256"
+    },
+    {
+      "guid": "01a1c000-0002-730f-8000-4e35ddef876b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/257"
+    },
+    {
+      "guid": "01a1c000-0002-7310-8000-b628e40af772",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/258"
+    },
+    {
+      "guid": "01a1c000-0002-7311-8000-74f6677ebaf9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/259"
+    },
+    {
+      "guid": "01a1c000-0002-7228-8000-64f9f495eae3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/26"
+    },
+    {
+      "guid": "01a1c000-0002-7312-8000-e045c4c8a988",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/260"
+    },
+    {
+      "guid": "01a1c000-0002-7313-8000-e20b31cb4b19",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/261"
+    },
+    {
+      "guid": "01a1c000-0002-7314-8000-23760cca96c3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/262"
+    },
+    {
+      "guid": "01a1c000-0002-7315-8000-d119c4a95700",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/263"
+    },
+    {
+      "guid": "01a1c000-0002-7316-8000-8de127f8595a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/264"
+    },
+    {
+      "guid": "01a1c000-0002-7317-8000-d4932b110357",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/265"
+    },
+    {
+      "guid": "01a1c000-0002-7318-8000-fb981aa3e4aa",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/266"
+    },
+    {
+      "guid": "01a1c000-0002-7319-8000-275b447b667a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/267"
+    },
+    {
+      "guid": "01a1c000-0002-731a-8000-5931d532ab89",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/268"
+    },
+    {
+      "guid": "01a1c000-0002-731b-8000-544ac5b7e3b4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/269"
+    },
+    {
+      "guid": "01a1c000-0002-7229-8000-5cf73eb1c4f5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/27"
+    },
+    {
+      "guid": "01a1c000-0002-731c-8000-6faf3f36cc66",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/270"
+    },
+    {
+      "guid": "01a1c000-0002-731d-8000-2971f06ebec8",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/271"
+    },
+    {
+      "guid": "01a1c000-0002-731e-8000-ad1e264ef99e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/272"
+    },
+    {
+      "guid": "01a1c000-0002-731f-8000-22e5c1d612e6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/273"
+    },
+    {
+      "guid": "01a1c000-0002-7320-8000-235c5dfbba2c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/274"
+    },
+    {
+      "guid": "01a1c000-0002-7321-8000-f3bfd6215dc7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/275"
+    },
+    {
+      "guid": "01a1c000-0002-7322-8000-c426c046d318",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/276"
+    },
+    {
+      "guid": "01a1c000-0002-7323-8000-7271d099ace5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/277"
+    },
+    {
+      "guid": "01a1c000-0002-7324-8000-2383515c84cc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/278"
+    },
+    {
+      "guid": "01a1c000-0002-7325-8000-a12c71321699",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/279"
+    },
+    {
+      "guid": "01a1c000-0002-722a-8000-7758180ffc65",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/28"
+    },
+    {
+      "guid": "01a1c000-0002-7326-8000-112c6085b75b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/280"
+    },
+    {
+      "guid": "01a1c000-0002-7327-8000-5e1eeacb1d1f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/281"
+    },
+    {
+      "guid": "01a1c000-0002-7328-8000-1f5a1db77415",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/282"
+    },
+    {
+      "guid": "01a1c000-0002-7329-8000-d0d86bab9acc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/283"
+    },
+    {
+      "guid": "01a1c000-0002-732a-8000-f2db98cc6615",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/284"
+    },
+    {
+      "guid": "01a1c000-0002-732b-8000-074bfe9a0f45",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/285"
+    },
+    {
+      "guid": "01a1c000-0002-732c-8000-3b1b0df164f8",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/286"
+    },
+    {
+      "guid": "01a1c000-0002-732d-8000-1923b45a88ce",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/287"
+    },
+    {
+      "guid": "01a1c000-0002-732e-8000-4747525ef35e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/288"
+    },
+    {
+      "guid": "01a1c000-0002-732f-8000-41f6383c9b79",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/289"
+    },
+    {
+      "guid": "01a1c000-0002-722b-8000-de60fe856386",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/29"
+    },
+    {
+      "guid": "01a1c000-0002-7330-8000-a4b33164efcd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/290"
+    },
+    {
+      "guid": "01a1c000-0002-7331-8000-c793a89d33db",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/291"
+    },
+    {
+      "guid": "01a1c000-0002-7332-8000-bf466bb78f35",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/292"
+    },
+    {
+      "guid": "01a1c000-0002-7333-8000-3166e12b8527",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/293"
+    },
+    {
+      "guid": "01a1c000-0002-7334-8000-c394ba93a1cd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/294"
+    },
+    {
+      "guid": "01a1c000-0002-7335-8000-c952c771ad72",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/295"
+    },
+    {
+      "guid": "01a1c000-0002-7336-8000-3092d87e842d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/296"
+    },
+    {
+      "guid": "01a1c000-0002-7337-8000-f3c9749da767",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/297"
+    },
+    {
+      "guid": "01a1c000-0002-7338-8000-81afd91bd54b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/298"
+    },
+    {
+      "guid": "01a1c000-0002-7339-8000-f7a7aa1a25dd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/299"
+    },
+    {
+      "guid": "01a1c000-0002-7211-8000-400ac9cba7bd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/3"
+    },
+    {
+      "guid": "01a1c000-0002-722c-8000-65aa83a724ac",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/30"
+    },
+    {
+      "guid": "01a1c000-0002-733a-8000-7fd54ab7fa14",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/300"
+    },
+    {
+      "guid": "01a1c000-0002-733b-8000-8890d19fb020",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/301"
+    },
+    {
+      "guid": "01a1c000-0002-733c-8000-617ebca2cbc3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/302"
+    },
+    {
+      "guid": "01a1c000-0002-733d-8000-2547e63444e4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/303"
+    },
+    {
+      "guid": "01a1c000-0002-733e-8000-07bf71d37a70",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/304"
+    },
+    {
+      "guid": "01a1c000-0002-733f-8000-3cc2740bbf94",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/305"
+    },
+    {
+      "guid": "01a1c000-0002-7340-8000-27c913cf76a8",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/306"
+    },
+    {
+      "guid": "01a1c000-0002-7341-8000-4e28018d4d2b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/307"
+    },
+    {
+      "guid": "01a1c000-0002-7342-8000-ddb04f3bd218",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/308"
+    },
+    {
+      "guid": "01a1c000-0002-7343-8000-74167528da70",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/309"
+    },
+    {
+      "guid": "01a1c000-0002-722d-8000-0a5e89a0cd15",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/31"
+    },
+    {
+      "guid": "01a1c000-0002-7344-8000-914e5b9c73f7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/310"
+    },
+    {
+      "guid": "01a1c000-0002-7345-8000-66000067ace0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/311"
+    },
+    {
+      "guid": "01a1c000-0002-7346-8000-4d47de9b2006",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/312"
+    },
+    {
+      "guid": "01a1c000-0002-7347-8000-14998e1eb37b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/313"
+    },
+    {
+      "guid": "01a1c000-0002-7348-8000-3d2b0d3e2983",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/314"
+    },
+    {
+      "guid": "01a1c000-0002-7349-8000-23c5d6770f04",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/315"
+    },
+    {
+      "guid": "01a1c000-0002-734a-8000-5f325f7042a7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/316"
+    },
+    {
+      "guid": "01a1c000-0002-734b-8000-8aa8b582fa9a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/317"
+    },
+    {
+      "guid": "01a1c000-0002-734c-8000-9e62514d5071",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/318"
+    },
+    {
+      "guid": "01a1c000-0002-734d-8000-d2bb22142557",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/319"
+    },
+    {
+      "guid": "01a1c000-0002-722e-8000-136b132f9ba2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/32"
+    },
+    {
+      "guid": "01a1c000-0002-734e-8000-5df3824b61ef",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/320"
+    },
+    {
+      "guid": "01a1c000-0002-734f-8000-c4aeff741bbd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/321"
+    },
+    {
+      "guid": "01a1c000-0002-7350-8000-b9615ebf8bd2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/322"
+    },
+    {
+      "guid": "01a1c000-0002-7351-8000-56d3ffcc1cd3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/323"
+    },
+    {
+      "guid": "01a1c000-0002-7352-8000-8325a7baf55a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/324"
+    },
+    {
+      "guid": "01a1c000-0002-7353-8000-083742f120fc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/325"
+    },
+    {
+      "guid": "01a1c000-0002-7354-8000-ad7ed78c3af7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/326"
+    },
+    {
+      "guid": "01a1c000-0002-7355-8000-b97f2f1898c0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/327"
+    },
+    {
+      "guid": "01a1c000-0002-7356-8000-53745f43c2f7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/328"
+    },
+    {
+      "guid": "01a1c000-0002-7357-8000-b4082d6a83da",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/329"
+    },
+    {
+      "guid": "01a1c000-0002-722f-8000-7172140fda6d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/33"
+    },
+    {
+      "guid": "01a1c000-0002-7358-8000-76dc8424d0de",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/330"
+    },
+    {
+      "guid": "01a1c000-0002-7359-8000-f8b4ec13038f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/331"
+    },
+    {
+      "guid": "01a1c000-0002-735a-8000-b4d5db3ff627",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/332"
+    },
+    {
+      "guid": "01a1c000-0002-735b-8000-544f9d8ab413",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/333"
+    },
+    {
+      "guid": "01a1c000-0002-735c-8000-a08c0995e0c1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/334"
+    },
+    {
+      "guid": "01a1c000-0002-735d-8000-c5ff13091440",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/335"
+    },
+    {
+      "guid": "01a1c000-0002-735e-8000-a7143a02f25d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/336"
+    },
+    {
+      "guid": "01a1c000-0002-735f-8000-ef11e087b073",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/337"
+    },
+    {
+      "guid": "01a1c000-0002-7360-8000-a3d572571277",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/338"
+    },
+    {
+      "guid": "01a1c000-0002-7361-8000-e785cc1a3093",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/339"
+    },
+    {
+      "guid": "01a1c000-0002-7230-8000-56067fa185c2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/34"
+    },
+    {
+      "guid": "01a1c000-0002-7362-8000-d1978f0b0b29",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/340"
+    },
+    {
+      "guid": "01a1c000-0002-7363-8000-523a79153bec",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/341"
+    },
+    {
+      "guid": "01a1c000-0002-7364-8000-4c17db802a48",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/342"
+    },
+    {
+      "guid": "01a1c000-0002-7365-8000-028eb2e444a4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/343"
+    },
+    {
+      "guid": "01a1c000-0002-7366-8000-12c24ea57a96",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/344"
+    },
+    {
+      "guid": "01a1c000-0002-7367-8000-0f0b6a760192",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/345"
+    },
+    {
+      "guid": "01a1c000-0002-7368-8000-e19cc1e5b55e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/346"
+    },
+    {
+      "guid": "01a1c000-0002-7369-8000-0d60224c8e3a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/347"
+    },
+    {
+      "guid": "01a1c000-0002-736a-8000-bbf19bca7b5b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/348"
+    },
+    {
+      "guid": "01a1c000-0002-736b-8000-c7e12b21da8a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/349"
+    },
+    {
+      "guid": "01a1c000-0002-7231-8000-ad10b6069434",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/35"
+    },
+    {
+      "guid": "01a1c000-0002-736c-8000-879e80fd06a7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/350"
+    },
+    {
+      "guid": "01a1c000-0002-736d-8000-dd52cea66e7e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/351"
+    },
+    {
+      "guid": "01a1c000-0002-736e-8000-308bb6451e3b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/352"
+    },
+    {
+      "guid": "01a1c000-0002-736f-8000-c4300a9cd759",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/353"
+    },
+    {
+      "guid": "01a1c000-0002-7370-8000-3fb6cfdc0445",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/354"
+    },
+    {
+      "guid": "01a1c000-0002-7371-8000-9ccbecad38b0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/355"
+    },
+    {
+      "guid": "01a1c000-0002-7372-8000-183be5b36ecc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/356"
+    },
+    {
+      "guid": "01a1c000-0002-7373-8000-80f7bc75a119",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/357"
+    },
+    {
+      "guid": "01a1c000-0002-7374-8000-ef6f144b6938",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/358"
+    },
+    {
+      "guid": "01a1c000-0002-7375-8000-6ccfea93b07f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/359"
+    },
+    {
+      "guid": "01a1c000-0002-7232-8000-3fc1ad4ab94d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/36"
+    },
+    {
+      "guid": "01a1c000-0002-7376-8000-f8e455546d92",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/360"
+    },
+    {
+      "guid": "01a1c000-0002-7377-8000-11348c1e03fc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/361"
+    },
+    {
+      "guid": "01a1c000-0002-7378-8000-072753cee96b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/362"
+    },
+    {
+      "guid": "01a1c000-0002-7379-8000-7245ae75c0bf",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/363"
+    },
+    {
+      "guid": "01a1c000-0002-737a-8000-c1f3d6e5beb2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/364"
+    },
+    {
+      "guid": "01a1c000-0002-737b-8000-2170e8f1c521",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/365"
+    },
+    {
+      "guid": "01a1c000-0002-737c-8000-951858681035",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/366"
+    },
+    {
+      "guid": "01a1c000-0002-737d-8000-2439b215f85a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/367"
+    },
+    {
+      "guid": "01a1c000-0002-737e-8000-8cc160908e6c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/368"
+    },
+    {
+      "guid": "01a1c000-0002-737f-8000-d14abe591fe9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/369"
+    },
+    {
+      "guid": "01a1c000-0002-7233-8000-29533994259d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/37"
+    },
+    {
+      "guid": "01a1c000-0002-7380-8000-4a424fe8d586",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/370"
+    },
+    {
+      "guid": "01a1c000-0002-7381-8000-c8971efaa211",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/371"
+    },
+    {
+      "guid": "01a1c000-0002-7382-8000-720b3cf221f0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/372"
+    },
+    {
+      "guid": "01a1c000-0002-7383-8000-ffc4b55d85d3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/373"
+    },
+    {
+      "guid": "01a1c000-0002-7384-8000-d7fa85404bfa",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/374"
+    },
+    {
+      "guid": "01a1c000-0002-7385-8000-69a312f48834",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/375"
+    },
+    {
+      "guid": "01a1c000-0002-7386-8000-3fab8d27f5fb",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/376"
+    },
+    {
+      "guid": "01a1c000-0002-7387-8000-a3a198f982af",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/377"
+    },
+    {
+      "guid": "01a1c000-0002-7388-8000-32ecbf9e2635",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/378"
+    },
+    {
+      "guid": "01a1c000-0002-7389-8000-d2579f189426",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/379"
+    },
+    {
+      "guid": "01a1c000-0002-7234-8000-7351fc993238",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/38"
+    },
+    {
+      "guid": "01a1c000-0002-738a-8000-526f704b5163",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/380"
+    },
+    {
+      "guid": "01a1c000-0002-738b-8000-e944f0ad6853",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/381"
+    },
+    {
+      "guid": "01a1c000-0002-738c-8000-314d5f755065",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/382"
+    },
+    {
+      "guid": "01a1c000-0002-738d-8000-d64367dca189",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/383"
+    },
+    {
+      "guid": "01a1c000-0002-738e-8000-d7f8d27e4f2d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/384"
+    },
+    {
+      "guid": "01a1c000-0002-738f-8000-ccbf4ea71489",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/385"
+    },
+    {
+      "guid": "01a1c000-0002-7390-8000-e9a60b9e5ae0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/386"
+    },
+    {
+      "guid": "01a1c000-0002-7391-8000-a7b8f157565f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/387"
+    },
+    {
+      "guid": "01a1c000-0002-7392-8000-810b1657fc62",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/388"
+    },
+    {
+      "guid": "01a1c000-0002-7393-8000-db021f14f0e1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/389"
+    },
+    {
+      "guid": "01a1c000-0002-7235-8000-768f95c0cca3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/39"
+    },
+    {
+      "guid": "01a1c000-0002-7394-8000-b7f18b7257ea",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/390"
+    },
+    {
+      "guid": "01a1c000-0002-7395-8000-2fdf1b4c20ba",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/391"
+    },
+    {
+      "guid": "01a1c000-0002-7396-8000-d09813fefe69",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/392"
+    },
+    {
+      "guid": "01a1c000-0002-7397-8000-f42683763d2c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/393"
+    },
+    {
+      "guid": "01a1c000-0002-7398-8000-5dbd97a40fc6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/394"
+    },
+    {
+      "guid": "01a1c000-0002-7399-8000-d0589e7ac87d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/395"
+    },
+    {
+      "guid": "01a1c000-0002-739a-8000-f7159cc80c9d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/396"
+    },
+    {
+      "guid": "01a1c000-0002-739b-8000-f97afd6061cc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/397"
+    },
+    {
+      "guid": "01a1c000-0002-739c-8000-a4ba942d86c0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/398"
+    },
+    {
+      "guid": "01a1c000-0002-739d-8000-707d7d0f25fd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/399"
+    },
+    {
+      "guid": "01a1c000-0002-7212-8000-7d7a2b397537",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/4"
+    },
+    {
+      "guid": "01a1c000-0002-7236-8000-6aaf79fdff99",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/40"
+    },
+    {
+      "guid": "01a1c000-0002-739e-8000-34d637bf8dce",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/400"
+    },
+    {
+      "guid": "01a1c000-0002-739f-8000-c14864ffafdd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/401"
+    },
+    {
+      "guid": "01a1c000-0002-73a0-8000-50049e39f3d5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/402"
+    },
+    {
+      "guid": "01a1c000-0002-73a1-8000-6b757b32033d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/403"
+    },
+    {
+      "guid": "01a1c000-0002-73a2-8000-85d2612850b6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/404"
+    },
+    {
+      "guid": "01a1c000-0002-73a3-8000-87d38227657e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/405"
+    },
+    {
+      "guid": "01a1c000-0002-73a4-8000-847c54b29968",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/406"
+    },
+    {
+      "guid": "01a1c000-0002-73a5-8000-7e8c9b443dcf",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/407"
+    },
+    {
+      "guid": "01a1c000-0002-73a6-8000-3f2f0f850351",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/408"
+    },
+    {
+      "guid": "01a1c000-0002-73a7-8000-9bfe8c2ba6c1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/409"
+    },
+    {
+      "guid": "01a1c000-0002-7237-8000-8774709cf168",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/41"
+    },
+    {
+      "guid": "01a1c000-0002-73a8-8000-102cbc166097",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/410"
+    },
+    {
+      "guid": "01a1c000-0002-73a9-8000-837ea543a75c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/411"
+    },
+    {
+      "guid": "01a1c000-0002-73aa-8000-d8b3bc25e69d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/412"
+    },
+    {
+      "guid": "01a1c000-0002-73ab-8000-b8d912c56153",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/413"
+    },
+    {
+      "guid": "01a1c000-0002-73ac-8000-5ffa03f47c68",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/414"
+    },
+    {
+      "guid": "01a1c000-0002-73ad-8000-7a292b0e4339",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/415"
+    },
+    {
+      "guid": "01a1c000-0002-73ae-8000-8648cad220db",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/416"
+    },
+    {
+      "guid": "01a1c000-0002-73af-8000-4ca1c97c9e52",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/417"
+    },
+    {
+      "guid": "01a1c000-0002-73b0-8000-db9dd0851c82",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/418"
+    },
+    {
+      "guid": "01a1c000-0002-73b1-8000-2b887d8f5e7f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/419"
+    },
+    {
+      "guid": "01a1c000-0002-7238-8000-5adec3c6f7a1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/42"
+    },
+    {
+      "guid": "01a1c000-0002-73b2-8000-d63af640dea0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/420"
+    },
+    {
+      "guid": "01a1c000-0002-73b3-8000-c1f947a3738e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/421"
+    },
+    {
+      "guid": "01a1c000-0002-73b4-8000-857517b808d4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/422"
+    },
+    {
+      "guid": "01a1c000-0002-73b5-8000-67fc85df095c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/423"
+    },
+    {
+      "guid": "01a1c000-0002-73b6-8000-98ed7ecc2af0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/424"
+    },
+    {
+      "guid": "01a1c000-0002-73b7-8000-d7bef653bd58",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/425"
+    },
+    {
+      "guid": "01a1c000-0002-73b8-8000-341b7fed0d7e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/426"
+    },
+    {
+      "guid": "01a1c000-0002-73b9-8000-79e745d6f00f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/427"
+    },
+    {
+      "guid": "01a1c000-0002-73ba-8000-5559b0513a84",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/428"
+    },
+    {
+      "guid": "01a1c000-0002-73bb-8000-b559b86d3b50",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/429"
+    },
+    {
+      "guid": "01a1c000-0002-7239-8000-80160ac1263c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/43"
+    },
+    {
+      "guid": "01a1c000-0002-73bc-8000-54984f56f6dc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/430"
+    },
+    {
+      "guid": "01a1c000-0002-73bd-8000-34a573594024",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/431"
+    },
+    {
+      "guid": "01a1c000-0002-73be-8000-f5975f488ec6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/432"
+    },
+    {
+      "guid": "01a1c000-0002-73bf-8000-e3f09f36a755",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/433"
+    },
+    {
+      "guid": "01a1c000-0002-73c0-8000-9cc8f335abdf",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/434"
+    },
+    {
+      "guid": "01a1c000-0002-73c1-8000-523e1a325d1a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/435"
+    },
+    {
+      "guid": "01a1c000-0002-73c2-8000-9af8d150028a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/436"
+    },
+    {
+      "guid": "01a1c000-0002-73c3-8000-df26e5b90add",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/437"
+    },
+    {
+      "guid": "01a1c000-0002-73c4-8000-25409f53e55d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/438"
+    },
+    {
+      "guid": "01a1c000-0002-73c5-8000-c0a268879865",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/439"
+    },
+    {
+      "guid": "01a1c000-0002-723a-8000-a20e3ef1e7d5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/44"
+    },
+    {
+      "guid": "01a1c000-0002-73c6-8000-e400fe06f00e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/440"
+    },
+    {
+      "guid": "01a1c000-0002-73c7-8000-2d04c3304705",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/441"
+    },
+    {
+      "guid": "01a1c000-0002-73c8-8000-dfdbcec7ea13",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/442"
+    },
+    {
+      "guid": "01a1c000-0002-73c9-8000-35868bcc8f47",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/443"
+    },
+    {
+      "guid": "01a1c000-0002-73ca-8000-d13a103e795a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/444"
+    },
+    {
+      "guid": "01a1c000-0002-73cb-8000-bfc984f949aa",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/445"
+    },
+    {
+      "guid": "01a1c000-0002-73cc-8000-6c9ab670eaa4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/446"
+    },
+    {
+      "guid": "01a1c000-0002-73cd-8000-af08febfb5f4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/447"
+    },
+    {
+      "guid": "01a1c000-0002-73ce-8000-cef73dd96f4c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/448"
+    },
+    {
+      "guid": "01a1c000-0002-73cf-8000-0536d7bd09cc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/449"
+    },
+    {
+      "guid": "01a1c000-0002-723b-8000-2a4d42b30bdc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/45"
+    },
+    {
+      "guid": "01a1c000-0002-73d0-8000-06641c3887c5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/450"
+    },
+    {
+      "guid": "01a1c000-0002-73d1-8000-e5b86aa4fcd1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/451"
+    },
+    {
+      "guid": "01a1c000-0002-73d2-8000-42c9e917f718",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/452"
+    },
+    {
+      "guid": "01a1c000-0002-73d3-8000-0eb6f271155b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/453"
+    },
+    {
+      "guid": "01a1c000-0002-73d4-8000-72417f01cd0b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/454"
+    },
+    {
+      "guid": "01a1c000-0002-73d5-8000-6575a78ed456",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/455"
+    },
+    {
+      "guid": "01a1c000-0002-73d6-8000-49e4268a92b4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/456"
+    },
+    {
+      "guid": "01a1c000-0002-73d7-8000-549335762167",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/457"
+    },
+    {
+      "guid": "01a1c000-0002-73d8-8000-65dcb009e981",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/458"
+    },
+    {
+      "guid": "01a1c000-0002-73d9-8000-afb4c8695c2f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/459"
+    },
+    {
+      "guid": "01a1c000-0002-723c-8000-7e4adfc05a91",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/46"
+    },
+    {
+      "guid": "01a1c000-0002-73da-8000-4d80ac3c126b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/460"
+    },
+    {
+      "guid": "01a1c000-0002-73db-8000-5503ef45c6d0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/461"
+    },
+    {
+      "guid": "01a1c000-0002-73dc-8000-6ebf2acb101f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/462"
+    },
+    {
+      "guid": "01a1c000-0002-73dd-8000-8739ef519878",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/463"
+    },
+    {
+      "guid": "01a1c000-0002-73de-8000-ae860c1bb180",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/464"
+    },
+    {
+      "guid": "01a1c000-0002-73df-8000-971ddc8f4d65",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/465"
+    },
+    {
+      "guid": "01a1c000-0002-73e0-8000-cc1fc342923c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/466"
+    },
+    {
+      "guid": "01a1c000-0002-73e1-8000-c7e2e410b09f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/467"
+    },
+    {
+      "guid": "01a1c000-0002-73e2-8000-2fc304b34e11",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/468"
+    },
+    {
+      "guid": "01a1c000-0002-73e3-8000-e1f326f6577a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/469"
+    },
+    {
+      "guid": "01a1c000-0002-723d-8000-969ce5970520",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/47"
+    },
+    {
+      "guid": "01a1c000-0002-73e4-8000-6619a25366a7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/470"
+    },
+    {
+      "guid": "01a1c000-0002-73e5-8000-a023f860681c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/471"
+    },
+    {
+      "guid": "01a1c000-0002-73e6-8000-50a9c83e2595",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/472"
+    },
+    {
+      "guid": "01a1c000-0002-73e7-8000-cce0883662e3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/473"
+    },
+    {
+      "guid": "01a1c000-0002-73e8-8000-e4d2b68d208a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/474"
+    },
+    {
+      "guid": "01a1c000-0002-73e9-8000-aac99f514456",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/475"
+    },
+    {
+      "guid": "01a1c000-0002-73ea-8000-07cd91f37f08",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/476"
+    },
+    {
+      "guid": "01a1c000-0002-73eb-8000-2cf0e6789dd2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/477"
+    },
+    {
+      "guid": "01a1c000-0002-73ec-8000-011f3689728a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/478"
+    },
+    {
+      "guid": "01a1c000-0002-73ed-8000-c6aff5b147f4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/479"
+    },
+    {
+      "guid": "01a1c000-0002-723e-8000-90cde7dcf1d1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/48"
+    },
+    {
+      "guid": "01a1c000-0002-73ee-8000-6840c36c7a3d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/480"
+    },
+    {
+      "guid": "01a1c000-0002-73ef-8000-a57e174681fb",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/481"
+    },
+    {
+      "guid": "01a1c000-0002-73f0-8000-0b75d4bb5b04",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/482"
+    },
+    {
+      "guid": "01a1c000-0002-73f1-8000-af10259d0aea",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/483"
+    },
+    {
+      "guid": "01a1c000-0002-73f2-8000-75fe29b892e8",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/484"
+    },
+    {
+      "guid": "01a1c000-0002-73f3-8000-8798368689a4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/485"
+    },
+    {
+      "guid": "01a1c000-0002-73f4-8000-80542851bd6d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/486"
+    },
+    {
+      "guid": "01a1c000-0002-73f5-8000-2dc7af69c94d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/487"
+    },
+    {
+      "guid": "01a1c000-0002-73f6-8000-7ac45d179f29",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/488"
+    },
+    {
+      "guid": "01a1c000-0002-73f7-8000-59e921a215d6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/489"
+    },
+    {
+      "guid": "01a1c000-0002-723f-8000-cbdf630e3468",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/49"
+    },
+    {
+      "guid": "01a1c000-0002-73f8-8000-9ce99287306f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/490"
+    },
+    {
+      "guid": "01a1c000-0002-73f9-8000-03e770e21e8d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/491"
+    },
+    {
+      "guid": "01a1c000-0002-73fa-8000-6e78f41924b0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/492"
+    },
+    {
+      "guid": "01a1c000-0002-73fb-8000-f83f7007b22e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/493"
+    },
+    {
+      "guid": "01a1c000-0002-73fc-8000-b363526692b5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/494"
+    },
+    {
+      "guid": "01a1c000-0002-73fd-8000-11b55d2ab9db",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/495"
+    },
+    {
+      "guid": "01a1c000-0002-73fe-8000-b406244b7310",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/496"
+    },
+    {
+      "guid": "01a1c000-0002-73ff-8000-1824c727bd75",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/497"
+    },
+    {
+      "guid": "01a1c000-0002-7400-8000-502f3a54dc5d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/498"
+    },
+    {
+      "guid": "01a1c000-0002-7401-8000-f6459a1368a7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/499"
+    },
+    {
+      "guid": "01a1c000-0002-7213-8000-e713bd3eb3e4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/5"
+    },
+    {
+      "guid": "01a1c000-0002-7240-8000-b3109f0f57fe",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/50"
+    },
+    {
+      "guid": "01a1c000-0002-7402-8000-f0051ddff600",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/500"
+    },
+    {
+      "guid": "01a1c000-0002-7403-8000-3cfec195cf58",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/501"
+    },
+    {
+      "guid": "01a1c000-0002-7404-8000-66d139f667fa",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/502"
+    },
+    {
+      "guid": "01a1c000-0002-7405-8000-6fc1b8cf0312",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/503"
+    },
+    {
+      "guid": "01a1c000-0002-7406-8000-e33e1fac048e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/504"
+    },
+    {
+      "guid": "01a1c000-0002-7407-8000-94649f466b90",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/505"
+    },
+    {
+      "guid": "01a1c000-0002-7408-8000-6b76fa2f6f39",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/506"
+    },
+    {
+      "guid": "01a1c000-0002-7409-8000-3f1087c1619c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/507"
+    },
+    {
+      "guid": "01a1c000-0002-740a-8000-902f04bda123",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/508"
+    },
+    {
+      "guid": "01a1c000-0002-740b-8000-33a8b519f4f3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/509"
+    },
+    {
+      "guid": "01a1c000-0002-7241-8000-7ed4e73e9bc9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/51"
+    },
+    {
+      "guid": "01a1c000-0002-740c-8000-e7ad78d0183a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/510"
+    },
+    {
+      "guid": "01a1c000-0002-740d-8000-c76876a3bfb5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/511"
+    },
+    {
+      "guid": "01a1c000-0002-740e-8000-5a57fa86d3b0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/512"
+    },
+    {
+      "guid": "01a1c000-0002-740f-8000-3977c0c4e49f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/513"
+    },
+    {
+      "guid": "01a1c000-0002-7410-8000-452351711373",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/514"
+    },
+    {
+      "guid": "01a1c000-0002-7411-8000-e38a1a35c42e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/515"
+    },
+    {
+      "guid": "01a1c000-0002-7412-8000-0a53c2bdc0cd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/516"
+    },
+    {
+      "guid": "01a1c000-0002-7413-8000-bd40401a1f86",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/517"
+    },
+    {
+      "guid": "01a1c000-0002-7414-8000-6e733b583af3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/518"
+    },
+    {
+      "guid": "01a1c000-0002-7415-8000-2f21dace99fe",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/519"
+    },
+    {
+      "guid": "01a1c000-0002-7242-8000-0417a2c17d76",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/52"
+    },
+    {
+      "guid": "01a1c000-0002-7416-8000-557e50490f01",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/520"
+    },
+    {
+      "guid": "01a1c000-0002-7417-8000-9b178506be57",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/521"
+    },
+    {
+      "guid": "01a1c000-0002-7418-8000-703daae04dd5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/522"
+    },
+    {
+      "guid": "01a1c000-0002-7419-8000-f8f1bcb6bdc0",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/523"
+    },
+    {
+      "guid": "01a1c000-0002-741a-8000-e23b5c7a580e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/524"
+    },
+    {
+      "guid": "01a1c000-0002-7243-8000-b117b8021521",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/53"
+    },
+    {
+      "guid": "01a1c000-0002-7244-8000-a73d5a33c8d9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/54"
+    },
+    {
+      "guid": "01a1c000-0002-7245-8000-c09b99e4a4e7",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/55"
+    },
+    {
+      "guid": "01a1c000-0002-7246-8000-ae904ae2ac5e",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/56"
+    },
+    {
+      "guid": "01a1c000-0002-7247-8000-5e4cd3ed5186",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/57"
+    },
+    {
+      "guid": "01a1c000-0002-7248-8000-8d32f1ec4287",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/58"
+    },
+    {
+      "guid": "01a1c000-0002-7249-8000-4655f2a56cbc",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/59"
+    },
+    {
+      "guid": "01a1c000-0002-7214-8000-0566b86d064d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/6"
+    },
+    {
+      "guid": "01a1c000-0002-724a-8000-75044b131ae6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/60"
+    },
+    {
+      "guid": "01a1c000-0002-724b-8000-b39f36675c51",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/61"
+    },
+    {
+      "guid": "01a1c000-0002-724c-8000-de0937b55821",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/62"
+    },
+    {
+      "guid": "01a1c000-0002-724d-8000-32a170343fb5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/63"
+    },
+    {
+      "guid": "01a1c000-0002-724e-8000-62d8a14492ef",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/64"
+    },
+    {
+      "guid": "01a1c000-0002-724f-8000-943e4028a1af",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/65"
+    },
+    {
+      "guid": "01a1c000-0002-7250-8000-a8ec0d84636c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/66"
+    },
+    {
+      "guid": "01a1c000-0002-7251-8000-c10481079cd9",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/67"
+    },
+    {
+      "guid": "01a1c000-0002-7252-8000-e28137097526",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/68"
+    },
+    {
+      "guid": "01a1c000-0002-7253-8000-01c2d00b0d19",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/69"
+    },
+    {
+      "guid": "01a1c000-0002-7215-8000-f31642f9e326",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/7"
+    },
+    {
+      "guid": "01a1c000-0002-7254-8000-0a1eb7db5a6d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/70"
+    },
+    {
+      "guid": "01a1c000-0002-7255-8000-4df0f13bcf60",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/71"
+    },
+    {
+      "guid": "01a1c000-0002-7256-8000-9e894560e0eb",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/72"
+    },
+    {
+      "guid": "01a1c000-0002-7257-8000-b9aae3380098",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/73"
+    },
+    {
+      "guid": "01a1c000-0002-7258-8000-d8894b8d8f63",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/74"
+    },
+    {
+      "guid": "01a1c000-0002-7259-8000-b79662918f04",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/75"
+    },
+    {
+      "guid": "01a1c000-0002-725a-8000-3e6cc00d4e00",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/76"
+    },
+    {
+      "guid": "01a1c000-0002-725b-8000-f1a569365979",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/77"
+    },
+    {
+      "guid": "01a1c000-0002-725c-8000-52086c97ff99",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/78"
+    },
+    {
+      "guid": "01a1c000-0002-725d-8000-e7fd22c2446f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/79"
+    },
+    {
+      "guid": "01a1c000-0002-7216-8000-a7c56797c77a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/8"
+    },
+    {
+      "guid": "01a1c000-0002-725e-8000-6cbfcd356458",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/80"
+    },
+    {
+      "guid": "01a1c000-0002-725f-8000-a0fd8c27de91",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/81"
+    },
+    {
+      "guid": "01a1c000-0002-7260-8000-f26fdbacc793",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/82"
+    },
+    {
+      "guid": "01a1c000-0002-7261-8000-d76c369a5dd1",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/83"
+    },
+    {
+      "guid": "01a1c000-0002-7262-8000-c028cb3e9097",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/84"
+    },
+    {
+      "guid": "01a1c000-0002-7263-8000-76058b6d35b3",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/85"
+    },
+    {
+      "guid": "01a1c000-0002-7264-8000-e297ca2f5e63",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/86"
+    },
+    {
+      "guid": "01a1c000-0002-7265-8000-e364fdc36f44",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/87"
+    },
+    {
+      "guid": "01a1c000-0002-7266-8000-91bd0b31fed2",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/88"
+    },
+    {
+      "guid": "01a1c000-0002-7267-8000-14c424552608",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/89"
+    },
+    {
+      "guid": "01a1c000-0002-7217-8000-367bc6a4a90b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/9"
+    },
+    {
+      "guid": "01a1c000-0002-7268-8000-7d3681c8a707",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/90"
+    },
+    {
+      "guid": "01a1c000-0002-7269-8000-b5273d4aa274",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/91"
+    },
+    {
+      "guid": "01a1c000-0002-726a-8000-e2a0537bd976",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/92"
+    },
+    {
+      "guid": "01a1c000-0002-726b-8000-86184e5c4d25",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/93"
+    },
+    {
+      "guid": "01a1c000-0002-726c-8000-fad4d2070349",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/94"
+    },
+    {
+      "guid": "01a1c000-0002-726d-8000-e8364339fab4",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/95"
+    },
+    {
+      "guid": "01a1c000-0002-726e-8000-d85619c89273",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/96"
+    },
+    {
+      "guid": "01a1c000-0002-726f-8000-099c7cc4b6e6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/97"
+    },
+    {
+      "guid": "01a1c000-0002-7270-8000-d9be3fd58530",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/98"
+    },
+    {
+      "guid": "01a1c000-0002-7271-8000-04a6e4f8ab53",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/99"
+    }
+  ],
+  "tags": [
+    "m9c-c2-color-fixture",
+    "tracked"
+  ]
+}
