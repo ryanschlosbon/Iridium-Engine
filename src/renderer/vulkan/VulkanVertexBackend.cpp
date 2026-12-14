@@ -514,9 +514,9 @@ namespace Iridium {
             throw std::invalid_argument(
                 "ACES 2 output LUT must be the pinned 128^3 RGBA32F asset.");
         }
-        scheduler.waitForAllFrames();
-        for (uint32_t frame = 0; frame < VulkanFrameScheduler::FramesInFlight; ++frame)
-            shadows_.collectVirtualShadowRequests(frame);
+        // M9c C3: no frame drain. The output feature rewrites each frame slot's
+        // LUT binding as that slot next records; the caller frees the previous
+        // LUT through the deletion queue (destroyed after its last frame).
         output_.setLut(lutHandle);
     }
 

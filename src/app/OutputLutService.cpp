@@ -1,0 +1,200 @@
+#include "app/OutputLutService.h"
+
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <stdexcept>
+
+namespace Iridium {
+    namespace {
+
+        // The pinned LUTs' shaper (assets/color/*.json): log2 offset over
+        // [2^-10, 2^16], 128 nodes per axis.
+        constexpr uint32_t LutSize = 128;
+        constexpr float MinimumLog2 = -10.0f;
+        constexpr float MaximumLog2 = 16.0f;
+
+        [[nodiscard]] bool samePrimaries(const Color::ColourPrimaries& a,
+            const Color::ColourPrimaries& b) noexcept {
+            const auto same = [](Color::Chromaticity x, Color::Chromaticity y) {
+                return x.x == y.x && x.y == y.y;
+            };
+            return same(a.red, b.red) && same(a.green, b.green) &&
+                same(a.blue, b.blue) && same(a.white, b.white);
+        }
+
+        [[nodiscard]] Color::Aces2DisplayParameters parametersOf(
+            const OutputLutRequest& request) noexcept {
+            Color::Aces2DisplayParameters parameters{};
+            if (request.hdr) {
+                parameters.peakLuminanceNits = request.peakNits;
+                parameters.limitingPrimaries = request.limitingPrimaries;
+                parameters.encodingPrimaries = Color::Aces2Gamut::Rec2020;
+            }
+            else {
+                parameters.peakLuminanceNits = 100.0f;
+                parameters.limitingPrimaries = Color::Aces2Gamut::Rec709;
+                parameters.encodingPrimaries = Color::Aces2Gamut::Rec709;
+            }
+            return parameters;
+        }
+
+        [[nodiscard]] Color::AcesOutputLut emptyLut() {
+            Color::AcesOutputLut lut;
+            lut.size = LutSize;
+            lut.minimumLog2 = MinimumLog2;
+            lut.maximumLog2 = MaximumLog2;
+            lut.rgba32f.resize(static_cast<size_t>(LutSize) * LutSize * LutSize * 4);
+            return lut;
+        }
+
+        // One y-slice (128 x 128 nodes) of the tiled layout: texel (x + z * size, y).
+        void bakeSlice(const Color::Aces2OutputTransform& transform,
+            Color::Aces2Encoding encoding, const std::array<float, LutSize>& axis,
+            uint32_t y, Color::AcesOutputLut& lut) {
+            for (uint32_t z = 0; z < LutSize; ++z) {
+                for (uint32_t x = 0; x < LutSize; ++x) {
+                    const glm::vec3 encoded = transform.evaluateEncoded(
+                        { axis[x], axis[y], axis[z] }, encoding);
+                    const size_t texel = ((static_cast<size_t>(y) * LutSize + z) * LutSize + x) * 4;
+                    lut.rgba32f[texel + 0] = encoded.x;
+                    lut.rgba32f[texel + 1] = encoded.y;
+                    lut.rgba32f[texel + 2] = encoded.z;
+                    lut.rgba32f[texel + 3] = 1.0f;
+                }
+            }
+        }
+
+        [[nodiscard]] std::array<float, LutSize> shaperAxis() {
+            std::array<float, LutSize> axis{};
+            for (uint32_t i = 0; i < LutSize; ++i) {
+                // As tools/color/BakeAces2Lut.py shaper_inverse, rounded to float.
+                const double log2Value = MinimumLog2 +
+                    (static_cast<double>(i) / (LutSize - 1)) * (MaximumLog2 - MinimumLog2);
+                axis[i] = static_cast<float>(std::exp2(log2Value) - std::exp2(MinimumLog2));
+            }
+            return axis;
+        }
+
+    } // namespace
+
+    bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept {
+        if (a.mode != b.mode || a.hdr != b.hdr) return false;
+        if (a.mode == OutputLutMode::Pinned || !a.hdr) return true;
+        return a.peakNits == b.peakNits &&
+            samePrimaries(a.limitingPrimaries, b.limitingPrimaries);
+    }
+
+    struct OutputLutService::Bake final : Tasks::TaskSet {
+        Bake(const OutputLutRequest& requestIn)
+            : TaskSet(Tasks::TaskPriority::Background, LutSize, 1, "output_lut.bake"),
+              request(requestIn), transform(parametersOf(requestIn)),
+              encoding(requestIn.hdr ? Color::Aces2Encoding::St2084Pq
+                  : Color::Aces2Encoding::SrgbPiecewise),
+              axis(shaperAxis()), lut(emptyLut()),
+              started(std::chrono::steady_clock::now()) {}
+
+        void execute(Tasks::TaskRange range, uint32_t) override {
+            for (uint32_t y = range.begin; y < range.end; ++y)
+                bakeSlice(transform, encoding, axis, y, lut);
+        }
+
+        OutputLutRequest request;
+        Color::Aces2OutputTransform transform;
+        Color::Aces2Encoding encoding;
+        std::array<float, LutSize> axis;
+        Color::AcesOutputLut lut;
+        std::chrono::steady_clock::time_point started;
+    };
+
+    OutputLutService::OutputLutService(Tasks::TaskSystem& tasks) : tasks_(tasks) {}
+
+    OutputLutService::~OutputLutService() {
+        waitForPending();
+    }
+
+    void OutputLutService::request(const OutputLutRequest& request) {
+        // Already the newest: queued, in flight (and not discarded), or loaded.
+        if (pending_) {
+            if (*pending_ == request) return;
+        }
+        else if (bake_ && !discardBake_) {
+            if (bake_->request == request) return;
+        }
+        else if (loadedRequest_ && *loadedRequest_ == request) {
+            return;
+        }
+        if (request.mode == OutputLutMode::Pinned) {
+            // Supersedes any bake: an in-flight result is discarded on completion.
+            pending_.reset();
+            if (bake_) discardBake_ = true;
+            ready_ = Color::loadAcesOutputLut(std::filesystem::path(PROJECT_ROOT_DIR) /
+                "assets" / "color" / (request.hdr ? "aces2_p3d65_1000nit_rec2100_pq_128.irlt"
+                    : "aces2_rec709_100nit_srgb_128.irlt"));
+            loadedRequest_ = request;
+            return;
+        }
+        if (bake_) {
+            pending_ = request;   // starts when the current bake completes
+            return;
+        }
+        startBake(request);
+    }
+
+    void OutputLutService::startBake(const OutputLutRequest& request) {
+        discardBake_ = false;
+        bake_ = std::make_unique<Bake>(request);
+        tasks_.submit(*bake_);
+    }
+
+    void OutputLutService::completeBake() {
+        if (!bake_ || !bake_->isComplete()) return;
+        std::unique_ptr<Bake> done = std::move(bake_);
+        lastBakeMs_ = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - done->started).count();
+        const bool keep = !discardBake_ && !pending_ && !done->wasCancelled();
+        discardBake_ = false;
+        if (keep) {
+            ready_ = std::move(done->lut);
+            loadedRequest_ = done->request;
+        }
+        if (pending_) {
+            const OutputLutRequest next = *pending_;
+            pending_.reset();
+            startBake(next);
+        }
+    }
+
+    std::optional<Color::AcesOutputLut> OutputLutService::takeReady() {
+        completeBake();
+        if (!ready_) return std::nullopt;
+        std::optional<Color::AcesOutputLut> result = std::move(ready_);
+        ready_.reset();
+        published_ = loadedRequest_;
+        return result;
+    }
+
+    void OutputLutService::waitForPending() {
+        while (bake_) {
+            tasks_.wait(*bake_);
+            completeBake();   // may start a queued bake
+        }
+    }
+
+    Color::AcesOutputLut OutputLutService::bakeNow(const OutputLutRequest& request,
+        Tasks::TaskSystem* tasks) {
+        if (request.mode != OutputLutMode::Generated)
+            throw std::invalid_argument("bakeNow bakes generated LUTs only");
+        Bake bake(request);
+        if (tasks) {
+            tasks->submit(bake);
+            tasks->wait(bake);
+        }
+        else {
+            for (uint32_t y = 0; y < LutSize; ++y)
+                bakeSlice(bake.transform, bake.encoding, bake.axis, y, bake.lut);
+        }
+        return std::move(bake.lut);
+    }
+
+} // namespace Iridium

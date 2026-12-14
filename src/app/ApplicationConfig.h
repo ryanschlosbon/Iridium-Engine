@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <optional>
+#include "app/OutputLutSettings.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
@@ -103,6 +104,10 @@ namespace Iridium {
 		Color::OutputTransport outputTransport = Color::OutputTransport::SdrSrgb;
         double paperWhiteNits = 203.0;
         double peakNits = 1000.0;
+        // M9c C3: the output LUT (pinned Academy or engine-generated for the
+        // display) and where the HDR peak comes from.
+        OutputLutMode outputLutMode = OutputLutMode::Pinned;
+        DisplayPeakSource peakSource = DisplayPeakSource::Setting;
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

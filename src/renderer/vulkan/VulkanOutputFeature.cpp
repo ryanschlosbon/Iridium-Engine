@@ -91,11 +91,16 @@ namespace Iridium {
         else {
             outputPass_.rebuildDescriptors(context_->frameTargets);
         }
+        // Every slot now holds the current LUT.
+        slotLutGeneration_.assign(context_->frameTargets.size(), lutGeneration_);
     }
 
     void VulkanOutputFeature::setLut(TextureHandle lut) {
+        // M9c C3: no descriptor rebuild here (that freed and rewrote the sets of
+        // frames still in flight and needed a full drain). The slots update their
+        // own LUT binding as they record (executeOutputTransform).
         lut_ = lut;
-        rebuildDescriptors();
+        ++lutGeneration_;
     }
 
     void VulkanOutputFeature::recordOutputTransform(const FrameInputs& inputs) {
@@ -125,6 +130,15 @@ namespace Iridium {
         const VulkanFeatureContext& shared = *self.context_;
         const uint32_t frameIndex = context.frame.frameIndex;
         VulkanGpuScope outputGpuScope(shared.scheduler, "gpu.output.transform");
+        // M9c C3: this slot's LUT binding, when a newer LUT was published.
+        if (frameIndex < self.slotLutGeneration_.size() &&
+            self.slotLutGeneration_[frameIndex] != self.lutGeneration_) {
+            if (VulkanTexturePayload* lut = shared.resources.textures().get(self.lut_);
+                lut != nullptr && !lut->retired) {
+                self.outputPass_.setSceneView(frameIndex, lut->image.view, lut->sampler, 1);
+                self.slotLutGeneration_[frameIndex] = self.lutGeneration_;
+            }
+        }
         const VkExtent2D extent = shared.frameTargets.extent();
         // M9.2: this frame's resolved scene colour (TAA history parity/view set).
         if (self.taaActive_)

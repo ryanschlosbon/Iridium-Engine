@@ -8,6 +8,7 @@ add_library(iridium_app STATIC
         AssetIntegration.cpp
         EditorPreferencesFile.cpp
         FrameOrchestrator.cpp
+        OutputLutService.cpp
         ProjectSettingsFile.cpp
         cli/CliValueParsers.cpp
         cli/RuntimeOptions.cpp

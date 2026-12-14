@@ -22,6 +22,8 @@
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
 #include "app/FrameRatePacer.h"
+#include "app/OutputLutService.h"
+#include "platform/DisplayCapabilities.h"
 #include "editor/EditorFrameRequests.h"
 #include "editor/ViewportRenderExtent.h"
 #include "extraction/PostProcessResolve.h"
@@ -123,6 +125,11 @@ namespace Iridium {
         void processInput(GLFWwindow* window);
         void recreateSwapchain();
         void replaceOutputTransformLut(Color::OutputTransport effectiveTransport);
+        // M9c C3: the output LUT service (pinned or generated for the display).
+        void requestOutputLut();
+        void publishOutputLut();
+        void refreshDisplayCapabilities();
+        [[nodiscard]] float effectivePeakNits() const;
         void publishOutputTransportStatus();
         // M9.2c: between frames, from an editor request.
         void switchAntiAliasing(AntiAliasingMode requested);
@@ -166,7 +173,9 @@ namespace Iridium {
         uint64_t changedTransformsThisFrame_ = 0;
 
         // --- OUTPUT ---
-        TextureHandle outputTransformLut; // Pinned application-owned ACES 2 LUT.
+        TextureHandle outputTransformLut; // The application-owned output LUT.
+        std::unique_ptr<OutputLutService> outputLuts_;
+        std::optional<Platform::DisplayCapabilities> displayCapabilities_;
         Color::OutputTransport outputTransformLutTransport_ =
             Color::OutputTransport::SdrSrgb;
         std::optional<Color::OutputTransport> pendingOutputTransport_;

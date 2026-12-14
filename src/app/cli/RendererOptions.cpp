@@ -209,6 +209,23 @@ namespace Iridium::AppCli {
                         "--output-operator requires aces2, legacy, or identity");
                 }
             });
+        addValueOption(registry, owner, "--output-lut", "MODE",
+            "pinned (default: the Academy-baked LUTs) or generated (engine ACES 2 fitted to the display)",
+            "--output-lut requires pinned or generated",
+            [&c](std::string_view value) {
+                if (value == "pinned") c.outputLutMode = OutputLutMode::Pinned;
+                else if (value == "generated") c.outputLutMode = OutputLutMode::Generated;
+                else throw std::invalid_argument("--output-lut requires pinned or generated");
+            });
+        addValueOption(registry, owner, "--display-peak-source", "SOURCE",
+            "setting (default: --peak-nits / project) or display (the monitor's reported peak)",
+            "--display-peak-source requires setting or display",
+            [&c](std::string_view value) {
+                if (value == "setting") c.peakSource = DisplayPeakSource::Setting;
+                else if (value == "display") c.peakSource = DisplayPeakSource::Display;
+                else throw std::invalid_argument(
+                    "--display-peak-source requires setting or display");
+            });
         addValueOption(registry, owner, "--output-transport", "NAME",
             "auto, sdr (default), scrgb, or hdr10",
             "--output-transport requires auto, sdr, scrgb, or hdr10",

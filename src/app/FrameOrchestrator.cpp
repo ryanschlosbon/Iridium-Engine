@@ -23,6 +23,7 @@
 #include "core/EngineLog.h"
 #include "editor/EditorHost.h"
 #include "extraction/RenderExtractor.h"
+#include "platform/DisplayCapabilities.h"
 #include "scene/Components.h"
 #include "core/tasks/TaskSystem.h"
 #include "profiling/CpuAllocationProfile.h"
@@ -44,7 +45,8 @@ namespace Iridium {
           control_(context.control),
           extractor_(context.extractor),
           assets_(context.assets),
-          editorHost_(context.editor) {}
+          editorHost_(context.editor),
+          outputLuts_(std::make_unique<OutputLutService>(context.tasks)) {}
 
     void FrameOrchestrator::installWindowCallbacks(GLFWwindow* window) {
         this->window = window;
@@ -75,6 +77,7 @@ namespace Iridium {
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
+        refreshDisplayCapabilities();
         replaceOutputTransformLut(
             renderRuntimeInfo_.effectiveOutputTransportMode);
     }
@@ -467,7 +470,7 @@ namespace Iridium {
             .sceneEnvironmentSettings = assets_.sceneEnvironmentSettings(),
             .manualExposureEv = config_.manualExposureEv,
             .paperWhiteNits = config_.paperWhiteNits,
-            .peakNits = config_.peakNits,
+            .peakNits = effectivePeakNits(),
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
                 assets_.sceneOpenRevision() + viewSourceRevision_,
@@ -523,6 +526,10 @@ namespace Iridium {
             if (outputTransportSwitchCount_ != switchesBefore) return;
         }
         flushProjectSettings(false);
+        // M9c C3: a changed LUT mode or peak starts a bake; a finished bake is
+        // published here, between frames.
+        requestOutputLut();
+        publishOutputLut();
         if (pendingOutputTransport_) {
             const Color::OutputTransport requested = *pendingOutputTransport_;
             pendingOutputTransport_.reset();
@@ -703,6 +710,7 @@ namespace Iridium {
             renderBackend->recreateSwapchain(window);
             renderExtent_ = renderBackend->getRenderExtent();
             renderRuntimeInfo_ = renderBackend->getRuntimeInfo();
+            refreshDisplayCapabilities();   // the window may be on another monitor
             if (renderRuntimeInfo_.effectiveOutputTransportMode !=
                     outputTransformLutTransport_) {
                 replaceOutputTransformLut(
@@ -712,6 +720,20 @@ namespace Iridium {
         }
     }
 
+    float FrameOrchestrator::effectivePeakNits() const {
+        // M9c C3: the monitor's reported peak when chosen and plausible (some
+        // monitors report 0 or 10,000), otherwise the setting.
+        if (config_.peakSource == DisplayPeakSource::Display && displayCapabilities_ &&
+            displayCapabilities_->maxLuminanceNits >= 100.0f &&
+            displayCapabilities_->maxLuminanceNits <= 10000.0f)
+            return displayCapabilities_->maxLuminanceNits;
+        return static_cast<float>(config_.peakNits);
+    }
+
+    void FrameOrchestrator::refreshDisplayCapabilities() {
+        displayCapabilities_ = Platform::queryDisplayCapabilities(window);
+    }
+
     void FrameOrchestrator::replaceOutputTransformLut(
         Color::OutputTransport effectiveTransport) {
         if (!renderBackend) return;
@@ -719,24 +741,31 @@ namespace Iridium {
             throw std::logic_error(
                 "The backend returned an unresolved automatic output transport.");
         }
-        const bool hdrTransport = effectiveTransport !=
-            Color::OutputTransport::SdrSrgb;
-        const bool currentHdrTransport = outputTransformLutTransport_ !=
-            Color::OutputTransport::SdrSrgb;
-        // scRGB and HDR10 intentionally share the same P3-D65 1000-nit ACES
-        // transform; only their post-LUT encoding/composition differs.
-        if (outputTransformLut.isValid() &&
-            currentHdrTransport == hdrTransport) {
-            outputTransformLutTransport_ = effectiveTransport;
-            return;
-        }
-        const Color::AcesOutputLut outputLut = Color::loadAcesOutputLut(
-            std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "color" /
-            (hdrTransport ? "aces2_p3d65_1000nit_rec2100_pq_128.irlt" :
-                "aces2_rec709_100nit_srgb_128.irlt"));
+        outputTransformLutTransport_ = effectiveTransport;
+        requestOutputLut();
+        // The first LUT is needed before the first frame: wait for its bake here
+        // (startup or a transport-class change, never a steady frame).
+        if (!outputTransformLut.isValid()) outputLuts_->waitForPending();
+        publishOutputLut();
+    }
+
+    void FrameOrchestrator::requestOutputLut() {
+        // scRGB and HDR10 share one PQ Rec.2100 LUT; only their post-LUT
+        // encoding/composition differs.
+        outputLuts_->request({
+            .mode = config_.outputLutMode,
+            .hdr = outputTransformLutTransport_ != Color::OutputTransport::SdrSrgb,
+            .peakNits = effectivePeakNits(),
+            .limitingPrimaries = Color::Aces2Gamut::P3D65,
+        });
+    }
+
+    void FrameOrchestrator::publishOutputLut() {
+        std::optional<Color::AcesOutputLut> outputLut = outputLuts_->takeReady();
+        if (!outputLut) return;
         const TextureDesc outputLutDesc{
-            .width = outputLut.width(),
-            .height = outputLut.height(),
+            .width = outputLut->width(),
+            .height = outputLut->height(),
             .format = TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
             .sampler = {
@@ -748,13 +777,22 @@ namespace Iridium {
             },
         };
         const TextureHandle replacement = renderBackend->allocateTexture(
-            outputLutDesc, std::as_bytes(std::span(outputLut.rgba32f)));
+            outputLutDesc, std::as_bytes(std::span(outputLut->rgba32f)));
+        // No frame drain (M9c C3): frames in flight keep the old LUT, which the
+        // deletion queue destroys after its last frame.
         renderBackend->setOutputTransformLut(replacement);
-        if (outputTransformLut.isValid()) {
-            renderBackend->freeTexture(outputTransformLut);
-        }
+        if (outputTransformLut.isValid()) renderBackend->freeTexture(outputTransformLut);
         outputTransformLut = replacement;
-        outputTransformLutTransport_ = effectiveTransport;
+        if (const auto& published = outputLuts_->published()) {
+            if (published->mode == OutputLutMode::Generated)
+                std::printf("Output LUT: engine ACES 2 %s, peak %.0f nits, baked in %.1f ms\n",
+                    published->hdr ? "HDR (P3-D65 limited, Rec.2100 PQ)" : "SDR (Rec.709, 100 nits)",
+                    published->hdr ? published->peakNits : 100.0f,
+                    outputLuts_->lastBakeMilliseconds());
+            else
+                std::printf("Output LUT: pinned Academy ACES 2 %s\n",
+                    published->hdr ? "P3-D65 1000-nit PQ" : "Rec.709 100-nit sRGB");
+        }
     }
 
     void FrameOrchestrator::publishOutputTransportStatus() {

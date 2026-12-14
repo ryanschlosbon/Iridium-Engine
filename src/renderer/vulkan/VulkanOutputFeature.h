@@ -105,6 +105,11 @@ namespace Iridium {
         OutputTransformOperator outputOperator_ = OutputTransformOperator::Aces2;
         ViewportGridOverlay gridOverlay_{};
         TextureHandle lut_{};
+        // M9c C3: a LUT change bumps the generation; each frame slot rewrites its
+        // own LUT binding when it next records (its previous use has completed),
+        // so publishing a LUT never drains the frames in flight.
+        uint64_t lutGeneration_ = 0;
+        std::vector<uint64_t> slotLutGeneration_;
 
         // Staged for the frame's callbacks (see VulkanFeatureContext.h).
         FrameInputs staged_{};

@@ -272,7 +272,9 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--anti-aliasing') { '--anti-aliasing'; 'none' })
             $(if ($usage -match '--exposure ') { '--exposure'; 'manual' })
             $(if ($usage -match '--bloom ') { '--bloom'; 'off' })
-            $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' }))
+            $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' })
+            # M9c C3 (D-C3c): the measurement route keeps the Academy-pinned LUT.
+            $(if ($usage -match '--output-lut') { '--output-lut'; 'pinned' }))
     }
     return $M7RRouteSupport[$exe]
 }
