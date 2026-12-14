@@ -146,7 +146,7 @@ $M7RQualificationSweep = @(
     @{ Key = 'T01-taa-dense-static'; Capability = '--anti-aliasing taa (static)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
        Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute }
     @{ Key = 'T02-taa-hetero-motion'; Capability = '--anti-aliasing taa (object motion, shadows)'; Id = 'm7_heterogeneous_shadow_warm_motion_v1'; Manifest = $hetero; Model = $contact
-       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute }
+       Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute; Tolerance = 'taa-motion-shadow' }
     @{ Key = 'T03-taa-glass-reactive'; Capability = '--anti-aliasing taa (glass, reactive coverage)'; Id = 'm7c_pc2_glass_mid_v1'; Manifest = 'assets/m7c-owner-cases-manifest.v1.json'; Model = 'porsche911'
        Warmup = 0; Frames = 26; Validation = $true; Capture = $taaResolved; Args = $productRoute }
     @{ Key = 'T04-taa-dense-gbuffer'; Capability = '--anti-aliasing taa, automatic G-buffer (reference for T05)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa

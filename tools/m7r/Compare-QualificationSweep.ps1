@@ -125,7 +125,7 @@ foreach ($key in $keys) {
         $cb = @($b.captures)[$i]; $cc = @($c.captures)[$i]
         $limits = $M7RTolerances[$entry.Tolerance][$cb.point]
         if (-not $limits) { $diffs += "captures[$i]: no $($entry.Tolerance) envelope for point $($cb.point)"; continue }
-        $ext = if ($cb.point -eq 'scene') { 'pfm' } else { 'tga' }
+        $ext = if ($cb.point -in @('scene', 'scene-resolved')) { 'pfm' } else { 'tga' }
         $ib = Join-Path $base.dir "$key/capture/$($cb.stem).$ext"
         $ic = Join-Path $cand.dir "$key/capture/$($cc.stem).$ext"
         $report = python (Join-Path $PSScriptRoot 'Diff-Images.py') $ib $ic @limits

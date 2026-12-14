@@ -54,8 +54,13 @@ $M7RFrozenSet = @(
 # must be byte-identical; the others pass when within these envelopes against the
 # baseline. depth-tie: a few depth-equal pixels resolve differently because GPU
 # compaction order varies with 256 instances. woit-order: WeightedOIT accumulation
-# order varies; limits are the frozen M6.7 draw-order thresholds.
+# order varies; limits are the frozen M6.7 draw-order thresholds. taa-motion-shadow
+# (M9c C0, sweep T02): with TAA on the moving, shadowed hetero scene, run-to-run
+# differences in earlier frames accumulate in TAA history (three runs of one build:
+# about 7.5% of pixels, max abs 0.0091, RMSE 6.8e-5, also with manual exposure; the
+# TAA-off frozen F5-hetero capture is exact). Limits are about 2x the measured spread.
 $M7RTolerances = @{
+    'taa-motion-shadow' = @{ 'scene-resolved' = @('--max-abs', '0.02', '--max-rmse', '0.00015') }
     'depth-tie'  = @{ scene = @('--max-changed-pixels', '64'); 'final-sdr' = @('--max-changed-pixels', '64') }
     'woit-order' = @{ scene = @('--max-abs', '0.0625', '--max-rmse', '0.002', '--max-rel', '0.005'); 'final-sdr' = @('--max-abs', '1', '--max-changed-fraction', '0.005') }
 }
