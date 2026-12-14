@@ -370,6 +370,7 @@ namespace Iridium {
         view.layeredInterfaceOverride = editor.layeredInterfaceOverride();
         view.viewThroughSceneCamera = !view.assetPreviewActive &&
             editor.getViewportPanel().viewThroughSceneCamera;
+        view.editorCameraLens = editor.getViewportPanel().editorCameraLens;
         return view;
     }
 

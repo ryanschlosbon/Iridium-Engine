@@ -40,6 +40,13 @@ namespace Iridium {
         return best;
     }
 
+    PhysicalExposureInputs physicalExposureOf(const CameraComponent& camera) {
+        if (!PhysicalCamera::drivesExposure(camera) || !cameraComponentValid(camera))
+            return {};
+        return { .active = true, .ev100 = PhysicalCamera::ev100(camera),
+            .influence = camera.exposureInfluence };
+    }
+
     bool renderCameraFromEntity(const CameraComponent& camera,
         const glm::mat4& worldMatrix, RenderCamera& result) {
         const glm::vec3 up(worldMatrix[1]);

@@ -9,6 +9,9 @@
 #include "app/cli/ApplicationCliOptions.h"
 #include "app/cli/CliValueParsers.h"
 
+#include <array>
+#include <charconv>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -309,6 +312,28 @@ namespace Iridium {
         addSwitch(registry, owner, "--qualification-probe-finalize-drain",
             "Publish each reflection-probe capture at the frame after it is recorded (waits for the GPU when one is pending)",
             [&q] { q.probeFinalizeDrain = true; });
+        addValueOption(registry, owner, "--qualification-physical-camera",
+            "FNUMBER,SHUTTER_S,ISO,INFLUENCE",
+            "Evidence runs: the free camera uses these true camera settings with physical exposure on (M9c)",
+            "--qualification-physical-camera requires four comma-separated numbers",
+            [&q](std::string_view value) {
+                std::array<float, 4> v{};
+                for (size_t index = 0; index < v.size(); ++index) {
+                    const size_t comma = value.find(',');
+                    if ((comma == std::string_view::npos) != (index + 1 == v.size()))
+                        throw std::invalid_argument(
+                            "--qualification-physical-camera requires four comma-separated numbers");
+                    const std::string_view part = value.substr(0, comma);
+                    const auto [end, error] = std::from_chars(part.data(),
+                        part.data() + part.size(), v[index]);
+                    if (error != std::errc{} || end != part.data() + part.size() ||
+                        !std::isfinite(v[index]))
+                        throw std::invalid_argument(
+                            "--qualification-physical-camera requires four comma-separated numbers");
+                    if (comma != std::string_view::npos) value.remove_prefix(comma + 1);
+                }
+                q.physicalCamera = v;
+            });
         addSwitch(registry, owner, "--qualification-exposure-trace",
             "Read back each frame's adapted exposure and histogram summary (auto-exposure); print IRIDIUM_EXPOSURE lines",
             [&q] { q.exposureTrace = true; });

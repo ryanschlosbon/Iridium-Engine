@@ -12,6 +12,7 @@
 
 #include "core/types/AssetGuid.h"
 #include "ecs/Entity.h"
+#include "scene/components/CameraComponent.h"
 #include "renderer/rhi/IRenderBackend.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/RhiResourceTypes.h"
@@ -54,6 +55,8 @@ namespace Iridium {
         int layeredInterfaceOverride = 0;
         // M9c C1b: the scene view renders through the active camera entity.
         bool viewThroughSceneCamera = false;
+        // M9c C1d: the editor (free) camera's lens and true camera settings.
+        CameraComponent editorCameraLens{};
     };
 
 } // namespace Iridium

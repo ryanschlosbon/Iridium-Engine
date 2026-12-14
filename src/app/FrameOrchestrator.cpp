@@ -479,6 +479,9 @@ namespace Iridium {
                 ? static_cast<double>(applicationFrameIndex) / 60.0 : glfwGetTime(),
             .postOverrides = postResolver_.resolve(sceneWorld_, renderCamera.position,
                 viewCamera),
+            .physicalExposure = physicalExposureOf(viewCamera.isNull()
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(

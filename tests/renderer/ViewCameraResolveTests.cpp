@@ -82,12 +82,35 @@ namespace {
         return true;
     }
 
+    bool physicalExposureFollowsSwitches() {
+        Iridium::CameraComponent camera{};
+        CHECK(!Iridium::physicalExposureOf(camera).active);   // off by default
+        camera.physicalEnabled = true;
+        camera.apertureFNumber = 16.0f;
+        camera.shutterSeconds = 0.01f;
+        camera.iso = 100.0f;
+        camera.exposureInfluence = 0.5f;
+        const auto inputs = Iridium::physicalExposureOf(camera);
+        CHECK(inputs.active && near(inputs.ev100, 14.6438562f, 1.0e-4f) &&
+            near(inputs.influence, 0.5f));
+        camera.driveExposure = false;
+        CHECK(!Iridium::physicalExposureOf(camera).active);
+        camera.driveExposure = true;
+        camera.exposureInfluence = 0.0f;
+        CHECK(!Iridium::physicalExposureOf(camera).active);
+        camera.exposureInfluence = 1.0f;
+        camera.enabled = false;
+        CHECK(!Iridium::physicalExposureOf(camera).active);
+        return true;
+    }
+
 } // namespace
 
 int main() {
     const std::array tests{
         std::pair{ "selects by priority then UUID", selectsByPriorityThenUuid },
         std::pair{ "view from camera entity", viewFromCameraEntity },
+        std::pair{ "physical exposure follows switches", physicalExposureFollowsSwitches },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

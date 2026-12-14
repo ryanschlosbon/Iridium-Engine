@@ -530,8 +530,10 @@ namespace Iridium {
         const float manualExposureEv = settings.manualExposureEv;
         const float paperWhiteNits = settings.paperWhiteNits;
         const float peakNits = settings.peakNits;
-        if (!std::isfinite(manualExposureEv) || manualExposureEv < -16.0f ||
-            manualExposureEv > 16.0f || !std::isfinite(paperWhiteNits) ||
+        // +-32 EV: a physical camera's scene-linear exposure (M9c C1d) reaches
+        // about +20 EV at night (EV100 -6); editor and CLI keep their own ranges.
+        if (!std::isfinite(manualExposureEv) || manualExposureEv < -32.0f ||
+            manualExposureEv > 32.0f || !std::isfinite(paperWhiteNits) ||
             paperWhiteNits < 80.0f || paperWhiteNits > 1000.0f ||
             !std::isfinite(peakNits) || peakNits < paperWhiteNits ||
             peakNits > 10000.0f) {
@@ -1509,7 +1511,13 @@ namespace Iridium {
         };
         // View and output state first (the camera uniforms encode the debug
         // view), as the separate setters were called before extraction.
-        applyOutputSettings(frame.output);
+        // M9c C1d: in Manual mode a physical camera blends the manual exposure
+        // (in Auto mode the adapt pass blends it; see exposure_.stage below).
+        RenderFrameOutputSettings output = frame.output;
+        if (exposure_.mode() == ExposureMode::Manual)
+            output.manualExposureEv = VulkanExposureFeature::blendManualExposure(
+                output.manualExposureEv, frame.physicalExposure);
+        applyOutputSettings(output);
         debugView_ = frame.debugView;
         // M9 G1: History is keyed by this frame's view before any pass runs.
         renderGraph_.beginViewExecution(frame.history);
@@ -1543,10 +1551,11 @@ namespace Iridium {
         // as compensation; its passes drain with the output transform.
         exposure_.applyFrameOverrides(frame.post);   // M9c C1c volumes
         bloom_.applyFrameOverrides(frame.post);
-        exposure_.stage({ frame.viewDeltaSeconds, output_.manualExposure() });
+        exposure_.stage({ frame.viewDeltaSeconds, output_.manualExposure(),
+            frame.physicalExposure });
         // M9.2: TAA pre-exposes with the output's manual EV, or (M9.5) with
         // last frame's adapted exposure; its pass drains with the output.
-        taa_.stageFrame(frame.view, frame.output.manualExposureEv,
+        taa_.stageFrame(frame.view, output.manualExposureEv,
             frame.viewDeltaSeconds, sceneExtent_, taaTuning_,
             view_.globalSet(scheduler.currentFrameIndex()), exposure_);
         submitForwardQueues(frame.forwardOpaqueQueue,

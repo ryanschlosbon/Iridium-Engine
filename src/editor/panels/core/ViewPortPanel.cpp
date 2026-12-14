@@ -1,3 +1,4 @@
+#include "scene/components/PhysicalCamera.h"
 #include "ViewportPanel.h"
 #include "imgui.h"
 #include "vendor/imguizmo/ImGuizmo.h"
@@ -648,6 +649,47 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
             "Active scene camera: the view of the enabled Camera component with the\n"
             "highest priority, including its lens and its own post-process settings.\n"
             "Falls back to the editor camera when the scene has none.");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Lens...")) ImGui::OpenPopup("##editorCameraLens");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("The editor camera's true camera settings (aperture, shutter,\n"
+            "ISO). Off by default; scene cameras have their own in the Inspector.");
+    }
+    if (ImGui::BeginPopup("##editorCameraLens")) {
+        Iridium::CameraComponent& lens = editorCameraLens;
+        ImGui::TextUnformatted("Editor camera");
+        ImGui::Separator();
+        ImGui::Checkbox("Use camera settings", &lens.physicalEnabled);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Aperture, shutter and ISO behave like a real camera's.\n"
+                "Off: the project exposure (and later effects) are unaffected.");
+        }
+        ImGui::BeginDisabled(!lens.physicalEnabled);
+        ImGui::SetNextItemWidth(160);
+        ImGui::DragFloat("Aperture (f/)", &lens.apertureFNumber, 0.05f, 0.5f, 128.0f,
+            "f/%.1f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        float shutterDenominator = 1.0f / lens.shutterSeconds;
+        ImGui::SetNextItemWidth(160);
+        if (ImGui::DragFloat("Shutter (1/s)", &shutterDenominator, 1.0f, 1.0f / 60.0f,
+                1000000.0f, "1/%.0f", ImGuiSliderFlags_Logarithmic |
+                ImGuiSliderFlags_AlwaysClamp))
+            lens.shutterSeconds = 1.0f / shutterDenominator;
+        ImGui::SetNextItemWidth(160);
+        ImGui::DragFloat("ISO", &lens.iso, 10.0f, 1.0f, 10000000.0f, "%.0f",
+            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Drive exposure", &lens.driveExposure);
+        ImGui::BeginDisabled(!lens.driveExposure);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Exposure influence", &lens.exposureInfluence, 0.0f, 1.0f);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("0: the project exposure (Auto or Manual).\n"
+                "1: exactly the camera's exposure. Between: a blend in stops.");
+        }
+        ImGui::EndDisabled();
+        ImGui::Text("EV100 %.2f", Iridium::PhysicalCamera::ev100(lens));
+        ImGui::EndDisabled();
+        ImGui::EndPopup();
     }
 
     ImGui::Dummy(ImVec2(0.0f, 5.0f));

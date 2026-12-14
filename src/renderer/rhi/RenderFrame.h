@@ -231,6 +231,9 @@ namespace Iridium {
         // with no volume, and for the asset preview). The output's exposure EV
         // already includes them.
         PostProcessOverrides post{};
+        // M9c C1d: the view camera's physical exposure (inactive by default and
+        // for the asset preview).
+        PhysicalExposureInputs physicalExposure{};
         // Not visible unless the editor supplies one.
         ViewportGridOverlay gridOverlay{};
 

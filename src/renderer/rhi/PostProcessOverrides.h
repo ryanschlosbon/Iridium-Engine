@@ -31,6 +31,16 @@ namespace Iridium {
         }
     };
 
+    // M9c C1d: the view camera's physical exposure (its aperture, shutter and ISO),
+    // active only when the camera's true settings are enabled and drive exposure
+    // (owner decision: off by default). Influence blends, in EV, from the project
+    // exposure (0) to the physical exposure (1).
+    struct PhysicalExposureInputs {
+        bool active = false;
+        float ev100 = 0.0f;
+        float influence = 0.0f;
+    };
+
     // Per-view overrides of the non-graph-shaping post settings. Settings that shape
     // the render graph (exposure mode, bloom on/off and levels) stay project-level:
     // a camera move never rebuilds the graph.

@@ -1,4 +1,5 @@
 #pragma once
+#include "scene/components/CameraComponent.h"
 #include <imgui.h>
 #include "vendor/imguizmo/ImGuizmo.h"
 #include "ecs/Entity.h"
@@ -36,6 +37,10 @@ public:
     // M9c C1b: render the scene view through the scene's active camera entity
     // instead of the editor's free camera (the free camera keeps its own place).
     bool viewThroughSceneCamera = false;
+    // M9c C1d: the editor camera's lens and true camera settings (projection stays
+    // the free camera's field of view; the true settings are off by default and,
+    // when enabled, drive exposure like a scene camera's). Session state.
+    Iridium::CameraComponent editorCameraLens{};
 
     // Application.cpp will read these to figure out what the mouse is doing!
     bool isHovered = false;

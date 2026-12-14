@@ -543,6 +543,15 @@ namespace Iridium {
                 options_.validateDepthPyramidCapture && measured == 0u;
             context.requests.suppressGridOverlay =
                 benchmark_.has_value() || frame_.captureId.has_value();
+            if (options_.physicalCamera) {
+                CameraComponent lens{};
+                lens.physicalEnabled = true;
+                lens.apertureFNumber = (*options_.physicalCamera)[0];
+                lens.shutterSeconds = (*options_.physicalCamera)[1];
+                lens.iso = (*options_.physicalCamera)[2];
+                lens.exposureInfluence = (*options_.physicalCamera)[3];
+                context.requests.freeCameraLens = lens;
+            }
             return;
         }
         case FrameBeginPhase::BackendFrameOpened:

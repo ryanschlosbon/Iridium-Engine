@@ -101,6 +101,9 @@ namespace Iridium {
         // M9c C1c: the scene view's post-process volume overrides (ignored for
         // the asset preview, which renders with the project defaults).
         PostProcessOverrides postOverrides{};
+        // M9c C1d: the scene view camera's physical exposure (ignored for the
+        // asset preview).
+        PhysicalExposureInputs physicalExposure{};
     };
 
     struct RenderExtractionInputs {

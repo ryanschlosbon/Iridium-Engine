@@ -993,6 +993,8 @@ namespace Iridium {
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
                 static_cast<float>(inputs.peakNits) },
             .post = postOverrides,
+            .physicalExposure = assetPreviewActive ? PhysicalExposureInputs{}
+                : inputs.physicalExposure,
         };
     }
 

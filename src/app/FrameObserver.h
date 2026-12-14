@@ -54,6 +54,7 @@
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/RhiResourceTypes.h"
 #include "renderer/rhi/ShadowTypes.h"
+#include "scene/components/CameraComponent.h"
 
 namespace Iridium {
 
@@ -139,6 +140,9 @@ namespace Iridium {
         // Camera history reset revision for the scene view (0 when unset).
         std::optional<uint64_t> viewHistoryResetRevision;
         bool suppressGridOverlay = false;
+        // M9c C1d: the free camera's lens and true camera settings for this frame
+        // (evidence runs; otherwise the editor's).
+        std::optional<CameraComponent> freeCameraLens;
     };
 
     struct AppCamera {

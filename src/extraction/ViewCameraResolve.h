@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ecs/Entity.h"
+#include "renderer/rhi/PostProcessOverrides.h"
 
 #include <glm/glm.hpp>
 
@@ -22,5 +23,10 @@ namespace Iridium {
     // the transform is degenerate.
     [[nodiscard]] bool renderCameraFromEntity(const CameraComponent& camera,
         const glm::mat4& worldMatrix, RenderCamera& result);
+
+    // M9c C1d: a camera's physical exposure inputs: active only when the camera is
+    // enabled, its true settings are on, it drives exposure and its influence is
+    // positive (PhysicalCamera::drivesExposure).
+    [[nodiscard]] PhysicalExposureInputs physicalExposureOf(const CameraComponent& camera);
 
 } // namespace Iridium
