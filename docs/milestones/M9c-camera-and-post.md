@@ -4,8 +4,8 @@
 
 - **Milestone:** M9c — Camera and post-process stack, including the core colour work of
   ADR-0018
-- **Status:** **Plan — awaiting owner approval** (2026-12-14). No implementation slice
-  has started.
+- **Status:** **Approved by the owner 2026-12-14** (with the user-control rule in
+  "Owner decisions"). C0 in progress.
 - **Lead:** one Claude Code lead session (`docs/milestones/M9c-task-lead-prompt.md`)
 - **Branch / PR:** `m9c-camera-post` from `main` (`45992de`, PR #13 merged); one PR into
   `main`
@@ -242,9 +242,24 @@ final-capture-hook, ui, hdr10-encode-present (unchanged)
   | `blade_curvature` | 0 |
   | `blade_rotation_deg` | 0 |
   | `near_m` / `far_m` | 0.1 / 1000 |
+  | `physical_enabled` | **false** (owner decision: true camera settings are opt-in) |
+  | `drive_exposure`, `exposure_influence` | true, 1.0 (active only when `physical_enabled`) |
+  | `drive_depth_of_field`, `dof_strength` | true, 1.0 (active only when `physical_enabled` and DoF is on) |
+  | `drive_motion_blur`, `motion_blur_strength` | true, 1.0 (shutter-driven blur; active only when `physical_enabled` and motion blur is on) |
+  | `drive_vignette`, `vignette_strength` | true, 1.0 (natural lens vignette) |
   | `exposure_mode` | `ProjectDefault` / `Auto` / `Physical` / `Manual` |
   | `priority` | 0 |
   | `enabled` | true |
+
+  **User control (owner decision 2026-12-14).** With `physical_enabled` off, the
+  aperture, shutter, ISO and focus values are stored but affect nothing. The camera
+  then contributes only its projection: focal length and sensor give the FOV. Each
+  physical effect can be switched on or off separately and scaled by a strength:
+  - `exposure_influence` blends, in EV, from the project exposure (Auto or Manual) at
+    0 to the physical EV100 at 1.
+  - `dof_strength` scales the circle of confusion.
+  - `motion_blur_strength` scales the shutter-derived blur length.
+  - `vignette_strength` scales the natural falloff.
 
   - Validation: positive ranges; f-number 0.7–64; ISO 25–409,600.
   - Sensor fit is vertical (FOV from sensor height), matching today's vertical-FOV
@@ -266,8 +281,9 @@ final-capture-hook, ui, hdr10-encode-present (unchanged)
   the FOV exactly as today; focal length is derived for display only. This keeps the
   frozen set byte-identical (C1 is refactor tier on the pinned route).
 - **Physical exposure.**
-  - Selected per camera, or by the project default. It is a fourth exposure mode beside
-    Manual and Auto.
+  - It applies only when the camera's `physical_enabled` and `drive_exposure` are both
+    on, and `exposure_influence` scales it. Otherwise the project exposure (Auto by
+    default) is used unchanged.
   - The convention matches the auto meter (D-C1b): multiplier = 0.18 / (K/100 ·
     2^EV100) with K = 12.5. A physical camera set to a scene's metered EV100 therefore
     renders exactly as Auto would after adaptation.
@@ -487,7 +503,7 @@ final-capture-hook, ui, hdr10-encode-present (unchanged)
 
 | Effect | Approach | Default |
 |---|---|---|
-| Vignette | Natural cos⁴ falloff from the physical camera's field angle, plus an optical vignetting term; a stylistic multiplier | Natural vignette **on** for physical cameras (a physical property); stylistic off |
+| Vignette | Natural cos⁴ falloff from the physical camera's field angle, plus an optical vignetting term; a stylistic multiplier | Natural vignette follows the camera's physical settings: off by default, `drive_vignette` and `vignette_strength` when enabled. Stylistic vignette off. |
 | Chromatic aberration | Lateral, radial, multi-sample spectral-weighted (≥ 3 taps, weights sum to white so neutrals stay neutral) in the output pass's scene read | Off |
 | Film grain | Luminance-dependent, exposure-referred, deterministic per frame index; in scene-linear before the operator | Off |
 | Lens flare | Ghosts from the bloom chain mirrored through the optical centre, aperture-shaped, plus a diffraction starburst from the blade count. Not sprite-only. | Off |
@@ -792,18 +808,29 @@ Same shape as C7:
 | JXR not shown as HDR by the owner's viewer | PNG-PQ, then a harness capture viewer |
 | Frozen identity broken by C1 matrix construction | Keep the FOV path bit-exact when no physical camera overrides it |
 
-## Open questions for the owner (with the plan)
+## Owner decisions (2026-12-14)
 
-1. **Approve this plan,** including the proposed decisions above?
-2. **ACES 2 source and licence.** The engine-owned ACES 2 is written in C++ from the
-   Academy reference algorithm: the ACES 2.0 Output Transform documentation and the
-   `aces-output` CTL reference, Academy licence, permissive with an attribution notice.
-   OpenColorIO's C++ implementation (BSD-3-Clause) may be used as a second reading aid.
-   No library is linked. The notice is added to the third-party notices with bc7e's.
-   Approve?
-3. **Measurement route and LUT.** Keep the pinned LUT on the measurement route (D-C3c)
-   and judge operator changes by the evaluation set, rather than re-baselining every
-   final-output hash?
+1. **The plan is approved,** including the proposed decisions above.
+2. **ACES 2 source and licence: approved.** The engine-owned ACES 2 is written in C++
+   from the Academy reference algorithm: the ACES 2.0 Output Transform documentation
+   and the `aces-output` CTL reference, Academy licence, permissive with an
+   attribution notice. OpenColorIO's C++ implementation (BSD-3-Clause) is a reading aid
+   only. No library is linked. The notice joins bc7e's in the third-party notices.
+3. **Measurement route: approved.** It keeps the pinned LUT (D-C3c).
+4. **User control over every visual effect.** "Flexibility is king."
+   - Every M9c setting that changes the image has an on/off switch and, where it is a
+     matter of degree, a strength. They sit in the project defaults and, where the
+     effect is per volume, in volumes. This covers physical exposure, DoF, motion
+     blur, vignette, chromatic aberration, grain, flare, bloom, grading (volume
+     weight) and dither.
+   - Defaults are the most physically accurate choice, with one exception: **true
+     camera settings** (aperture, shutter speed, ISO, focus) are **off by default**
+     (`physical_enabled = false`). Despite their realism, they change the image in a
+     major way that is mainly an artistic choice.
+   - With the camera's physical settings off, exposure stays the project's (Auto by
+     default), and DoF, shutter-driven motion blur and natural vignette are inactive.
+   - Each slice's tests and the completion report check that every effect can be
+     disabled and scaled, and that disabled means bit-identical to absent.
 
 ## Decision log
 
@@ -811,6 +838,8 @@ Same shape as C7:
 |---|---|---|
 | 2026-12-14 | `m9c-camera-post` branched from `main` at `45992de` (PR #13 merged: ADR-0018 accepted, M9d defined). The local `main` was behind `origin/main` at session start and was updated. | `git log` |
 | 2026-12-14 | Audit corrections K1–K11 recorded. They shape C3 (display query, no-drain LUT publication, persisted operator), C1 (new files for extraction and editor) and C8 (forward-Z depth). | Three read-only audits against `45992de` |
+| 2026-12-14 | **Owner approved the plan** and questions 2–3. New rule: every visual effect is user-switchable with a strength; defaults are physically accurate, except that the camera's true settings are off by default (`physical_enabled = false`, with per-effect `drive_*` switches and strengths). | Owner, in the lead session |
+| 2026-12-14 | **C0 started:** audit and baseline, no engine change. Reproduce the TAA-off frozen set on both opaque paths and the qualification sweep as M9c's reference. | — |
 
 ## Completion report
 
