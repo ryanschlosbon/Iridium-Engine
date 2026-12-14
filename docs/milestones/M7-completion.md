@@ -4515,8 +4515,8 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
   references rendered before M7-VB16K above about 4 GiB of transient memory (the
   M7.9.2f C2 check at 15360×8640 among them) should not be trusted. The C2 check has
   been re-run since: its result holds (M7.9.2f, "Re-check after M7-VB16K").
-- **Classification:** feature tier, admitted pending owner acceptance; 16x is the product
-  default.
+- **Classification:** feature tier; **accepted by the owner 2026-12-14**. 16x is the
+  product default; the measurement route pins 1.
 
 ### M7-VB16K — transient alias heaps capped at 4 GiB (2026-12-14)
 
@@ -4558,4 +4558,7 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
 - **Not established:** the hardware or driver mechanism behind the 4 GiB limit. The cap is
   the workaround; revisit if a driver update or VMA guidance explains it, or if another
   vendor needs a different value.
+- **Classification:** bug fix, refactor tier at 4K (plans and images identical);
+  **accepted by the owner 2026-12-14**, together with the C2 ground-truth re-check
+  (`2ed1b0d`, decision holds). Raw evidence pruned to summaries on acceptance.
 
