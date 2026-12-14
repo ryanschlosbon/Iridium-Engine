@@ -300,6 +300,8 @@ namespace Iridium {
             vkSwapchain->getImageFormat());
         oit_.create(*featureContext_);
         hooks_.create(*featureContext_);
+        screenshot_.create(*featureContext_);   // M9c C3
+        hooks_.setFinalOutputReader(screenshot_.reader());
         // R3c.10: the editor bridge's retained views consume the final
         // capture hook; without a bridge there are no retained views.
         if (IVulkanEditorUi* editor = editorUi()) {
@@ -609,6 +611,7 @@ namespace Iridium {
         layered_.destroy();
         oit_.destroy();
         hooks_.destroy();
+        screenshot_.destroy();
 
         meshLayouts.cleanup();
         resources_.textureTable().cleanup();
@@ -1983,6 +1986,7 @@ namespace Iridium {
             finalSource.exposureMetering = &renderGraph_.buffer(
                 scheduler.currentFrameIndex(), graphIds_.exposureMetering);
         }
+        screenshot_.stageOutput(outputTransport_, paperWhiteNits_, peakNits_);
         hooks_.runFinalCapture(currentCmd, finalSource,
             editor != nullptr && editor->retainedViewsEnabled());
     }

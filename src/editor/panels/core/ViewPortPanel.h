@@ -6,6 +6,7 @@
 #include "renderer/rhi/RhiResourceTypes.h"
 #include "renderer/rhi/ViewportGridOverlay.h"
 #include <glm/glm.hpp>
+#include <string>
 
 struct TransformComponent;
 class Registry;
@@ -44,6 +45,11 @@ public:
     // M9c C1e: set by the editor host each frame for the camera gizmos.
     Entity activeSceneCamera{};
     Entity viewedSceneCamera{};
+    // M9c C3: the toolbar's Screenshot button (consumed by the editor host),
+    // whether the output is HDR (its label) and the last screenshot's outcome.
+    bool screenshotRequested = false;
+    bool hdrOutput = false;
+    std::string screenshotStatus;
 
     // Application.cpp will read these to figure out what the mouse is doing!
     bool isHovered = false;

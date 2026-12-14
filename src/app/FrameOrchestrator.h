@@ -24,6 +24,7 @@
 #include "app/FrameRatePacer.h"
 #include "app/OutputLutService.h"
 #include "platform/DisplayCapabilities.h"
+#include "app/OutputScreenshots.h"
 #include "editor/EditorFrameRequests.h"
 #include "editor/ViewportRenderExtent.h"
 #include "extraction/PostProcessResolve.h"
@@ -143,6 +144,10 @@ namespace Iridium {
         // IRenderFrameStageObserver
         void onRenderFrameStage(RenderFrameStage stage) override;
 
+        // M9c C3: File > Save Screenshot (and AppFrameRequests::outputScreenshot).
+        void requestScreenshot();
+        void reportScreenshot(const OutputScreenshotResult& result);
+
         ApplicationConfig& config_;
         CpuProfiler& cpuProfiler_;
         Tasks::TaskSystem& tasks_;
@@ -194,6 +199,9 @@ namespace Iridium {
         RenderExtent renderExtent_{};
         ViewportRenderExtentPolicy viewportExtentPolicy_;
         std::string viewportExtentDiagnostic_;
+
+        // M9c C3: screenshots of the displayed output.
+        OutputScreenshots screenshots_;
 
         // --- MEASUREMENT ---
         float deltaTime = 0.0f;

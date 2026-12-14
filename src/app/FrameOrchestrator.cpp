@@ -21,6 +21,7 @@
 #include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "core/EngineLog.h"
+#include "core/ProjectAssetRoots.h"
 #include "editor/EditorHost.h"
 #include "extraction/RenderExtractor.h"
 #include "platform/DisplayCapabilities.h"
@@ -46,7 +47,9 @@ namespace Iridium {
           extractor_(context.extractor),
           assets_(context.assets),
           editorHost_(context.editor),
-          outputLuts_(std::make_unique<OutputLutService>(context.tasks)) {}
+          outputLuts_(std::make_unique<OutputLutService>(context.tasks)),
+          screenshots_(context.tasks,
+              ProjectAssetRoots::current().projectRoot() / "out" / "screenshots") {}
 
     void FrameOrchestrator::installWindowCallbacks(GLFWwindow* window) {
         this->window = window;
@@ -236,6 +239,11 @@ namespace Iridium {
             }
         }
 
+        // M9c C3: a screenshot still being written finishes before shutdown.
+        if (!screenshots_.idle())
+            if (const auto result = screenshots_.finish(*renderBackend))
+                reportScreenshot(*result);
+
         if (measurementStarted) {
             measurementWallNanoseconds_ = static_cast<uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -267,8 +275,27 @@ namespace Iridium {
         }
     }
 
+    void FrameOrchestrator::requestScreenshot() {
+        std::string diagnostic;
+        if (!screenshots_.request(diagnostic))
+            reportScreenshot({ .succeeded = false, .message = diagnostic });
+    }
+
+    void FrameOrchestrator::reportScreenshot(const OutputScreenshotResult& result) {
+        if (result.succeeded) engineLog_.info("editor.screenshot", result.message);
+        else engineLog_.warning("editor.screenshot", result.message);
+        editorHost_.setScreenshotStatus(result.message);
+        std::string files;
+        for (const std::filesystem::path& file : result.files)
+            files += (files.empty() ? "\"" : ",\"") + file.generic_string() + "\"";
+        std::cout << "IRIDIUM_SCREENSHOT {\"succeeded\":"
+            << (result.succeeded ? "true" : "false") << ",\"files\":[" << files
+            << "]}\n" << result.message << std::endl;
+    }
+
     void FrameOrchestrator::applyEditorFrameRequests(
         const EditorFrameRequests& requests) {
+        if (requests.saveScreenshot) requestScreenshot();
         if (requests.output) {
             const EditorOutputSettings& outputSettings = *requests.output;
             if (outputSettings.transport != config_.outputTransport) {
@@ -463,6 +490,17 @@ namespace Iridium {
             .viewedSceneCamera = viewCamera,
         });
         applyEditorFrameRequests(editorRequests);
+        // M9c C3: a queued screenshot reads back a frame of the scene view.
+        if (frameRequests_.outputScreenshot) requestScreenshot();
+        if (!screenshots_.idle())
+            screenshots_.onFrameOpen(*renderBackend, renderView == 0, {
+                .outputOperator = config_.outputOperator,
+                .exposureMode = config_.exposureMode,
+                .manualExposureEv = config_.manualExposureEv,
+                .antiAliasing = config_.antiAliasing,
+                .bloom = config_.bloom.enabled,
+                .applicationFrameIndex = applicationFrameIndex,
+            });
         // The editor state after this frame's build: what extraction reads.
         const EditorViewState& view = editorRequests.view;
         extractor_.finalizeView(view, {
@@ -519,6 +557,9 @@ namespace Iridium {
             return;
         }
         if (dualViews) editorHost_.viewRendered(renderView);
+        if (!screenshots_.idle())
+            if (const auto result = screenshots_.poll(*renderBackend))
+                reportScreenshot(*result);
         if (observer_) {
             const uint64_t switchesBefore = outputTransportSwitchCount_;
             frame.outputTransportPending = pendingOutputTransport_.has_value();

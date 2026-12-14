@@ -63,6 +63,8 @@ struct EditorUIState {
     bool preferencesChanged = false;
     // Session-only renderer quality override; zero preserves authored policy.
     int layeredInterfaceOverride = 0;
+    // M9c C3: File > Save Screenshot this frame.
+    bool screenshotRequested = false;
 
     // We will use this one to test the architecture right now
     bool showDemoWindow = false;

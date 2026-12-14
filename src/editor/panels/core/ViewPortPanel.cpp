@@ -586,6 +586,17 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
         ImGui::EndDisabled();
         ImGui::EndPopup();
     }
+    // M9c C3: the displayed output as a screenshot (File > Save Screenshot).
+    ImGui::SameLine();
+    if (ImGui::Button("Screenshot")) screenshotRequested = true;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("%s\n%s", hdrOutput
+                ? "Save HDR screenshot (F9): this view as displayed, with the live\n"
+                  "exposure, paper white and peak (JPEG XR + PQ PNG + JSON sidecar)."
+                : "Save screenshot (F9): this view as displayed (sRGB PNG + JSON sidecar).",
+            screenshotStatus.empty() ? "Saved to out/screenshots/."
+                : screenshotStatus.c_str());
+    }
 
     ImGui::Dummy(ImVec2(0.0f, 5.0f));
 

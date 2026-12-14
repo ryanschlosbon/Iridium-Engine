@@ -162,6 +162,9 @@ namespace Iridium {
         // M9c C1d: give the free camera these true camera settings (f-number,
         // shutter seconds, ISO, exposure influence) with physical exposure on.
         std::optional<std::array<float, 4>> physicalCamera;
+        // M9c C3: the editor's File > Save Screenshot at this measured frame
+        // (the product path; files in out/screenshots/).
+        std::optional<uint64_t> outputScreenshotFrame;
         // M7.10.D: report a fabricated VK_ERROR_DEVICE_LOST through the
         // device-loss diagnostics at backend frame N (0-based beginFrame
         // count) without losing the device; the run continues. The report's

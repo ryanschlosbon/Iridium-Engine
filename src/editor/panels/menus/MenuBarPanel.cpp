@@ -378,6 +378,9 @@ void MenuBarPanel::OnImGuiRender(Registry& registry, Iridium::AssetManager* asse
         ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, shortcutRoute);
     bool requestLoad = ImGui::Shortcut(
         ImGuiMod_Ctrl | ImGuiKey_O, shortcutRoute);
+    // M9c C3: the displayed scene output, as the viewport shows it.
+    if (ImGui::Shortcut(ImGuiKey_F9, shortcutRoute))
+        uiState->screenshotRequested = true;
     bool requestUndo = ImGui::Shortcut(
         ImGuiMod_Ctrl | ImGuiKey_Z, shortcutRoute);
     bool requestRedo = ImGui::Shortcut(
@@ -414,6 +417,23 @@ void MenuBarPanel::OnImGuiRender(Registry& registry, Iridium::AssetManager* asse
 
             if (ImGui::MenuItem("Load...", "Ctrl+O")) {
                 requestLoad = true;
+            }
+
+            ImGui::Separator();
+
+            const bool hdrOutput = uiState->outputSettings.effectiveTransport !=
+                Iridium::Color::OutputTransport::SdrSrgb;
+            if (ImGui::MenuItem(hdrOutput ? "Save HDR Screenshot" : "Save Screenshot",
+                    "F9")) {
+                uiState->screenshotRequested = true;
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip(hdrOutput
+                    ? "Saves the scene viewport as displayed, with the live exposure,\n"
+                      "paper white and peak: a JPEG XR (scRGB) and a PQ PNG, plus a\n"
+                      "JSON sidecar, in out/screenshots/."
+                    : "Saves the scene viewport as displayed (8-bit sRGB PNG and a\n"
+                      "JSON sidecar) in out/screenshots/.");
             }
 
             ImGui::Separator();

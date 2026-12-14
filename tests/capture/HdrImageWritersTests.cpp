@@ -517,6 +517,64 @@ namespace {
         return true;
     }
 
+    // M9c C3: the SDR screenshot PNG (8-bit RGB, sRGB chunk) from RGBA and
+    // BGRA captures with row padding.
+    bool testSrgbPng() {
+        constexpr uint32_t width = 300, height = 80;   // two stored deflate blocks
+        for (const bool bgra : { false, true }) {
+            FrameCapture capture{};
+            capture.width = width;
+            capture.height = height;
+            capture.rowPitchBytes = width * 4u + 12u;
+            capture.pixelFormat = bgra ? FrameCapturePixelFormat::Bgra8Srgb
+                : FrameCapturePixelFormat::Rgba8Srgb;
+            capture.colorDomain = FrameCaptureColorDomain::DisplayEncodedSdr;
+            capture.pixels.assign(size_t(capture.rowPitchBytes) * height, std::byte{ 0xcd });
+            std::vector<uint8_t> expected;
+            for (uint32_t y = 0; y < height; ++y) {
+                for (uint32_t x = 0; x < width; ++x) {
+                    const uint8_t r = uint8_t(x * 7u + y), g = uint8_t(x ^ (y * 31u)),
+                        b = uint8_t(255u - x);
+                    expected.insert(expected.end(), { r, g, b });
+                    const uint8_t stored[4] = { bgra ? b : r, g, bgra ? r : b, 200 };
+                    std::memcpy(capture.pixels.data() + size_t(y) * capture.rowPitchBytes +
+                        size_t(x) * 4u, stored, 4);
+                }
+            }
+            const std::filesystem::path path = testRoot() /
+                (bgra ? "sdr-bgra.png" : "sdr-rgba.png");
+            std::filesystem::create_directories(path.parent_path());
+            writeFrameCaptureSrgbPng(path, capture);
+            const std::vector<uint8_t> file = readBytes(path);
+            const ParsedPng png = parsePng(file);
+            if (!png.ok) std::cerr << "  " << png.error << '\n';
+            CHECK(png.ok);
+            CHECK(png.storedBlocks > 1);
+            bool srgbChunk = false;
+            for (const PngChunk& chunk : png.chunks)
+                srgbChunk |= chunk.type == "sRGB" && chunk.data.size() == 1 &&
+                    chunk.data[0] == 0;
+            CHECK(srgbChunk);
+            int decodedWidth = 0, decodedHeight = 0, channels = 0;
+            stbi_uc* decoded = stbi_load_from_memory(file.data(), int(file.size()),
+                &decodedWidth, &decodedHeight, &channels, 3);
+            CHECK(decoded != nullptr);
+            const bool same = decodedWidth == int(width) && decodedHeight == int(height) &&
+                channels == 3 && std::equal(expected.begin(), expected.end(), decoded);
+            stbi_image_free(decoded);
+            CHECK(same);
+        }
+        // Not an SDR capture.
+        bool rejected = false;
+        try {
+            writeFrameCaptureSrgbPng(testRoot() / "bad.png",
+                makeHdrCapture(1, 1, { Rgb{ 1.0, 1.0, 1.0 } }));
+        }
+        catch (const std::invalid_argument&) { rejected = true; }
+        CHECK(rejected);
+        return true;
+    }
+
     bool testDeterminism() {
         const TransportCaptures captures = makeTransportCaptures(97, 41);
         const std::filesystem::path root = testRoot() / "determinism";
@@ -652,6 +710,7 @@ int main() {
         { "PNG-PQ structure, CRC, Adler-32, metadata and stb read-back", testPngStructureAndStbReadBack },
         { "PNG-PQ clamps out-of-range and nonfinite samples", testPngClampsOutOfRange },
         { "JPEG XR scRGB half-float round trip", testJpegXrRoundTrip },
+        { "SDR sRGB PNG (M9c C3 screenshots)", testSrgbPng },
         { "Writers are deterministic", testDeterminism },
         { "Capture artifact additional images", testCaptureArtifactAdditionalImages },
     };

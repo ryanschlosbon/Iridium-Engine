@@ -225,6 +225,14 @@ iridium_add_test(HdrImageWritersTests
         SOURCES capture/HdrImageWritersTests.cpp
         LIBS iridium_capture iridium_color iridium_vendor_stb)
 
+# M9c C3: the screenshot command's helpers (stems, pixel conversion, files and
+# sidecar; stb_image decodes the PNGs).
+iridium_add_test(OutputScreenshotTests
+        SOURCES app/OutputScreenshotTests.cpp
+        LIBS iridium_app iridium_vendor_stb
+        ALLOCATION_PROFILE
+        NO_PCH)
+
 # M9 G6d temporal metrics tool library; iridium_capture supplies the engine's PFM/TGA
 # writers and readers for the round-trip checks.
 iridium_add_test(TemporalMetricsTests
@@ -581,11 +589,19 @@ if(TARGET iridium_shaders)
 
     # M7R R3c.10: the production backend on a hidden window, with and
     # without the ImGui editor bridge, under synchronization validation.
+    # M9c C3: also output screenshots (iridium_app's writers; compared with
+    # the qualification final-output capture when the harness is built).
     iridium_add_test(VulkanBackendFrameTests
             SOURCES renderer/VulkanBackendFrameTests.cpp
-            LIBS iridium_vulkan_imgui
+            LIBS iridium_vulkan_imgui iridium_app iridium_vendor_stb
             LABELS vulkan)
     add_dependencies(VulkanBackendFrameTests iridium_shaders)
+    if(TARGET iridium_qualification)
+        target_link_libraries(VulkanBackendFrameTests PRIVATE iridium_qualification)
+        target_compile_definitions(VulkanBackendFrameTests PRIVATE IRIDIUM_TEST_QUALIFICATION=1)
+    else()
+        target_compile_definitions(VulkanBackendFrameTests PRIVATE IRIDIUM_TEST_QUALIFICATION=0)
+    endif()
 
     iridium_add_test(VulkanShaderParityTests
             SOURCES renderer/VulkanShaderParityTests.cpp

@@ -58,6 +58,7 @@ add_library(iridium_vulkan STATIC
         VulkanResourceRegistry.cpp
         VulkanResourceState.cpp
         VulkanRuntimeInfo.cpp
+        VulkanScreenshotFeature.cpp
         VulkanSceneDescriptors.cpp
         VulkanShadowCasters.cpp
         VulkanShadowFeature.cpp

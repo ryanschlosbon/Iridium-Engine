@@ -111,6 +111,13 @@ namespace Iridium {
     HdrImageSummary writeFrameCapturePngPq(const std::filesystem::path& path,
         const FrameCapture& capture, const HdrOutputEncoding& encoding);
 
+    // M9c C3: an 8-bit RGB PNG (sRGB chunk) of a display-encoded SDR capture
+    // (Rgba8Srgb or Bgra8Srgb; alpha is dropped), same in-repo encoder.
+    // Throws std::invalid_argument for an unsuitable capture and
+    // std::runtime_error on I/O failure.
+    void writeFrameCaptureSrgbPng(const std::filesystem::path& path,
+        const FrameCapture& capture);
+
     // PNG-PQ code value of an absolute luminance (0..65535, clamped).
     [[nodiscard]] uint16_t pngPqCodeFromNits(double nits) noexcept;
 

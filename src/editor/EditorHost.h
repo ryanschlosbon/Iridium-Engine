@@ -138,6 +138,8 @@ namespace Iridium {
             std::string diagnostic);
         void setEditorPreferences(const EditorPreferences& preferences);
         void setDebugView(RenderDebugView view);
+        // M9c C3: the last screenshot's outcome (viewport button tooltip).
+        void setScreenshotStatus(std::string status);
         // --open-asset-viewer: opens the ready model or material asset; throws
         // when it is not one.
         void openConfiguredAssetViewer(AssetGuid asset);

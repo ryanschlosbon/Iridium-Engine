@@ -1,7 +1,7 @@
 # iridium_app: application frame loop and the runtime/editor/renderer command
 # line. The IridiumEngine executable is main.cpp on top of it; qualification
-# (capture, benchmarks, validators, oracles and their flags) is linked only in
-# IRIDIUM_QUALIFICATION=ON builds (src/qualification).
+# (capture artifacts and readbacks, benchmarks, validators, oracles and their
+# flags) is linked only in IRIDIUM_QUALIFICATION=ON builds (src/qualification).
 add_library(iridium_app STATIC
         Application.cpp
         ApplicationConfig.cpp
@@ -9,6 +9,7 @@ add_library(iridium_app STATIC
         EditorPreferencesFile.cpp
         FrameOrchestrator.cpp
         OutputLutService.cpp
+        OutputScreenshots.cpp
         ProjectSettingsFile.cpp
         cli/CliValueParsers.cpp
         cli/RuntimeOptions.cpp
@@ -20,6 +21,8 @@ target_link_libraries(iridium_app PUBLIC
         iridium_vulkan
         iridium_vulkan_imgui
         iridium_editor
+        # M9c C3: the screenshot writers (JPEG XR, PNG).
+        iridium_capture
         iridium_lighting
         iridium_scene
         iridium_assets

@@ -533,6 +533,69 @@ namespace Iridium {
         return summary;
     }
 
+    void writeFrameCaptureSrgbPng(const std::filesystem::path& path,
+        const FrameCapture& capture) {
+        const bool rgba = capture.pixelFormat == FrameCapturePixelFormat::Rgba8Srgb;
+        if ((!rgba && capture.pixelFormat != FrameCapturePixelFormat::Bgra8Srgb) ||
+            capture.colorDomain != FrameCaptureColorDomain::DisplayEncodedSdr) {
+            throw std::invalid_argument(
+                "sRGB PNG output requires a display-encoded SDR 8-bit sRGB capture.");
+        }
+        if (capture.width == 0 || capture.height == 0 ||
+            capture.width > 0x7fffffffu || capture.height > 0x7fffffffu) {
+            throw std::invalid_argument("PNG image dimensions are invalid.");
+        }
+        if (capture.rowPitchBytes < uint64_t(capture.width) * 4u ||
+            capture.pixels.size() < uint64_t(capture.rowPitchBytes) * capture.height) {
+            throw std::invalid_argument("SDR capture pixel storage is truncated.");
+        }
+        const size_t rowBytes = 1u + size_t(capture.width) * 3u;
+        StoredZlibWriter zlib(rowBytes * capture.height);
+        std::vector<uint8_t> row(rowBytes);
+        const size_t red = rgba ? 0u : 2u;
+        const size_t blue = rgba ? 2u : 0u;
+        for (uint32_t y = 0; y < capture.height; ++y) {
+            row[0] = 0; // filter type None
+            const auto* source = reinterpret_cast<const uint8_t*>(
+                capture.pixels.data() + size_t(y) * capture.rowPitchBytes);
+            for (uint32_t x = 0; x < capture.width; ++x) {
+                row[1u + size_t(x) * 3u] = source[size_t(x) * 4u + red];
+                row[2u + size_t(x) * 3u] = source[size_t(x) * 4u + 1u];
+                row[3u + size_t(x) * 3u] = source[size_t(x) * 4u + blue];
+            }
+            zlib.append(row.data(), row.size());
+        }
+        const std::vector<uint8_t> idat = zlib.finish();
+
+        std::ofstream output = openBinaryOutput(path, "PNG");
+        constexpr uint8_t Signature[8] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
+        output.write(reinterpret_cast<const char*>(Signature), sizeof(Signature));
+        std::vector<uint8_t> ihdr;
+        appendBigEndian32(ihdr, capture.width);
+        appendBigEndian32(ihdr, capture.height);
+        ihdr.push_back(8);  // bit depth
+        ihdr.push_back(2);  // colour type: truecolour (RGB)
+        ihdr.push_back(0);  // compression: deflate
+        ihdr.push_back(0);  // filter method 0
+        ihdr.push_back(0);  // no interlace
+        writeChunk(output, "IHDR", ihdr.data(), ihdr.size());
+        // sRGB, perceptual rendering intent (the values are already sRGB
+        // encoded; viewers that honour colour management show them as is).
+        constexpr uint8_t Srgb[1] = { 0 };
+        writeChunk(output, "sRGB", Srgb, sizeof(Srgb));
+        constexpr size_t IdatChunkBytes = size_t(1) << 20u;
+        for (size_t offset = 0; offset < idat.size(); offset += IdatChunkBytes) {
+            writeChunk(output, "IDAT", idat.data() + offset,
+                std::min(IdatChunkBytes, idat.size() - offset));
+        }
+        writeChunk(output, "IEND", nullptr, 0);
+        output.flush();
+        if (!output) {
+            throw std::runtime_error("Failed while writing PNG output: " +
+                path.generic_string());
+        }
+    }
+
 #if defined(_WIN32)
 
     HdrImageSummary writeFrameCaptureJpegXr(const std::filesystem::path& path,
