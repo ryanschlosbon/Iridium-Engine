@@ -52,6 +52,8 @@ namespace Iridium {
         // The rendered view's render mode is wireframe.
         bool wireframe = false;
         int layeredInterfaceOverride = 0;
+        // M9c C1b: the scene view renders through the active camera entity.
+        bool viewThroughSceneCamera = false;
     };
 
 } // namespace Iridium

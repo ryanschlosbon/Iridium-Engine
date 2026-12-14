@@ -25,6 +25,7 @@
 #include "editor/EditorFrameRequests.h"
 #include "editor/ViewportRenderExtent.h"
 #include "extraction/PostProcessResolve.h"
+#include "extraction/ViewCameraResolve.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/IRenderBackend.h"
 #include "renderer/rhi/RenderBackendRuntimeInfo.h"
@@ -157,6 +158,10 @@ namespace Iridium {
         TransformSystem transformSystem;
         // M9c C1c: post-process volumes, resolved once per scene view.
         PostProcessResolver postResolver_;
+        // M9c C1b: the camera entity the scene view renders through (null: the
+        // free camera), and a revision advanced whenever it changes.
+        Entity lastViewCamera_{};
+        uint64_t viewSourceRevision_ = 0;
         std::vector<Entity> changedTransformEntities_;
         uint64_t changedTransformsThisFrame_ = 0;
 

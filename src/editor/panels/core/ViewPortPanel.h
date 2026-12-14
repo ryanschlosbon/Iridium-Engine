@@ -33,6 +33,10 @@ public:
         Iridium::CpuProfiler* cpuProfiler,
         Iridium::EditorTransformSettings* transformSettings);
 
+    // M9c C1b: render the scene view through the scene's active camera entity
+    // instead of the editor's free camera (the free camera keeps its own place).
+    bool viewThroughSceneCamera = false;
+
     // Application.cpp will read these to figure out what the mouse is doing!
     bool isHovered = false;
     bool isVisible = true;

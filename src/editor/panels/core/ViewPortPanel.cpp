@@ -631,6 +631,25 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
             Iridium::renderDebugViewDescription(debugView).data());
     }
 
+    // M9c C1b: which camera the scene view renders through.
+    ImGui::SameLine();
+    ImGui::Text("  |  Camera:");
+    ImGui::SameLine();
+    const char* cameraItems[] = { "Editor camera", "Active scene camera" };
+    int cameraSource = viewThroughSceneCamera ? 1 : 0;
+    ImGui::SetNextItemWidth(160);
+    if (ImGui::Combo("##viewCamera", &cameraSource, cameraItems,
+            IM_ARRAYSIZE(cameraItems))) {
+        viewThroughSceneCamera = cameraSource == 1;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip(
+            "Editor camera: the free fly camera (right mouse button + WASD).\n"
+            "Active scene camera: the view of the enabled Camera component with the\n"
+            "highest priority, including its lens and its own post-process settings.\n"
+            "Falls back to the editor camera when the scene has none.");
+    }
+
     ImGui::Dummy(ImVec2(0.0f, 5.0f));
 
     // ========================================================

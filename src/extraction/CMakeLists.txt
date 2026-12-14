@@ -11,6 +11,7 @@ add_library(iridium_render_extraction STATIC
         PreviousTransformCache.cpp
         RenderExtractor.cpp
         TransparentFrustumCulling.cpp
+        ViewCameraResolve.cpp
 )
 target_link_libraries(iridium_render_extraction PUBLIC
         iridium_lighting

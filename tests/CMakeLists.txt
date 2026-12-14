@@ -311,6 +311,11 @@ iridium_add_test(PostProcessResolveTests
         SOURCES renderer/PostProcessResolveTests.cpp
         LIBS iridium_render_extraction)
 
+# M9c C1b: active-camera selection and camera-entity views.
+iridium_add_test(ViewCameraResolveTests
+        SOURCES renderer/ViewCameraResolveTests.cpp
+        LIBS iridium_render_extraction)
+
 # M7.10.1: conservative transparent frustum culling (whole-owner bound,
 # instance batches, culled previous-transform keys, residency demand).
 iridium_add_test(TransparentFrustumCullingTests

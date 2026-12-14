@@ -368,6 +368,8 @@ namespace Iridium {
         view.wireframe = view.assetPreviewActive
             ? viewer.debugRenderMode == 1 : editor.currentRenderMode == 1;
         view.layeredInterfaceOverride = editor.layeredInterfaceOverride();
+        view.viewThroughSceneCamera = !view.assetPreviewActive &&
+            editor.getViewportPanel().viewThroughSceneCamera;
         return view;
     }
 

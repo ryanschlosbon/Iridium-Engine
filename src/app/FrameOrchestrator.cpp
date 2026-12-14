@@ -23,6 +23,7 @@
 #include "core/EngineLog.h"
 #include "editor/EditorHost.h"
 #include "extraction/RenderExtractor.h"
+#include "scene/Components.h"
 #include "core/tasks/TaskSystem.h"
 #include "profiling/CpuAllocationProfile.h"
 #include "profiling/CpuProfiler.h"
@@ -416,23 +417,40 @@ namespace Iridium {
         const EditorViewState preBuildView =
             editorHost_.viewState(aspect, renderExtent_, measuredFrameCount_);
         // --- 2. GET CAMERA DATA ---
-        extractor_.beginView(preBuildView, {
+        // M9c C1b: the free camera, or the active scene camera when the viewport
+        // views through it (falling back to the free camera when there is none).
+        RenderCamera renderCamera{
             .position = camera_.position,
             .front = camera_.front,
             .up = camera_.up,
             .verticalFovDegrees = camera_.verticalFovDegrees,
             .nearPlane = camera_.nearPlane,
             .farPlane = camera_.farPlane,
-        }, aspect);
+        };
+        Entity viewCamera{};
+        if (preBuildView.viewThroughSceneCamera) {
+            const Entity active = selectActiveCamera(sceneWorld_);
+            const auto* transforms = registry.findPool<TransformComponent>();
+            if (!active.isNull() && transforms && transforms->has(active) &&
+                renderCameraFromEntity(registry.getComponent<CameraComponent>(active),
+                    transforms->get(active).worldMatrix, renderCamera))
+                viewCamera = active;
+        }
+        // A change of view source cuts view history (TAA must not blend two views).
+        if (viewCamera != lastViewCamera_) {
+            lastViewCamera_ = viewCamera;
+            ++viewSourceRevision_;
+        }
+        extractor_.beginView(preBuildView, renderCamera, aspect);
 
         EditorFrameRequests editorRequests = editorHost_.build({
             .registry = &registry,
-            .cameraPosition = camera_.position,
-            .cameraFront = camera_.front,
-            .cameraUp = camera_.up,
-            .verticalFovDegrees = camera_.verticalFovDegrees,
-            .nearPlane = camera_.nearPlane,
-            .farPlane = camera_.farPlane,
+            .cameraPosition = renderCamera.position,
+            .cameraFront = renderCamera.front,
+            .cameraUp = renderCamera.up,
+            .verticalFovDegrees = renderCamera.verticalFovDegrees,
+            .nearPlane = renderCamera.nearPlane,
+            .farPlane = renderCamera.farPlane,
             .aspect = aspect,
             .renderExtent = renderExtent_,
             .measuredFrameCount = measuredFrameCount_,
@@ -450,7 +468,7 @@ namespace Iridium {
             .peakNits = config_.peakNits,
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
-                assets_.sceneOpenRevision(),
+                assets_.sceneOpenRevision() + viewSourceRevision_,
             .temporalJitter = config_.temporalJitter.value_or(
                 config_.antiAliasing == AntiAliasingMode::Taa),
             .temporalJitterSequenceLength = config_.temporalJitterSequenceLength,
@@ -459,7 +477,8 @@ namespace Iridium {
             // of wall time, so captures are reproducible.
             .timeSeconds = policy_.deterministicContent
                 ? static_cast<double>(applicationFrameIndex) / 60.0 : glfwGetTime(),
-            .postOverrides = postResolver_.resolve(sceneWorld_, camera_.position),
+            .postOverrides = postResolver_.resolve(sceneWorld_, renderCamera.position,
+                viewCamera),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(
