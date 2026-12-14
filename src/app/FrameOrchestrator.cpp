@@ -732,6 +732,18 @@ namespace Iridium {
 
     void FrameOrchestrator::refreshDisplayCapabilities() {
         displayCapabilities_ = Platform::queryDisplayCapabilities(window);
+        if (displayCapabilities_) {
+            const auto& d = *displayCapabilities_;
+            std::printf("Display: %s peak %.0f nits, min %.4f, full frame %.0f, HDR %s, "
+                "%u bits; red (%.4f, %.4f) green (%.4f, %.4f) blue (%.4f, %.4f)\n",
+                d.deviceName.c_str(), d.maxLuminanceNits, d.minLuminanceNits,
+                d.maxFullFrameLuminanceNits, d.hdrColorSpaceActive ? "on" : "off",
+                d.bitsPerColor, d.primariesXy[0], d.primariesXy[1], d.primariesXy[2],
+                d.primariesXy[3], d.primariesXy[4], d.primariesXy[5]);
+        }
+        else {
+            std::printf("Display: capabilities unavailable (peak from the setting)\n");
+        }
     }
 
     void FrameOrchestrator::replaceOutputTransformLut(
