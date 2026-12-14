@@ -1017,6 +1017,38 @@ native-4K timing pair per slice with no median/p99 regression); measured build-t
 CPU-frame, and hitch improvements; no source file above an agreed size guideline
 without justification; and a written M7R-to-M9 handoff.
 
+### M9d - Colour fidelity
+
+Status: `Proposed` (owner decision 2026-12-14: immediately after M9c, before M8)
+
+Dependencies: M9c colour-evaluation set, HDR screenshots, operator interface and
+grading; ADR-0018 (accepted); ADR-0001 shared BSDF; ADR-0007 photometric lights.
+
+Deliverables (ADR-0018 decision 7):
+
+- **HDR calibration and viewing conditions.** A calibration screen for peak, black
+  level and reference white of the user's display, and a surround setting (dark, dim,
+  bright room) that adjusts the rendering for the viewing environment.
+- **Perceived brightness of saturated colours** (Helmholtz-Kohlrausch) for
+  auto-exposure metering and emissive balance; default only after a with/without
+  comparison the owner accepts.
+- **Input accuracy.** Texture colour spaces tagged and honoured at import so
+  wide-gamut albedo and emissive reach ACEScg unclipped; a debug view for albedo
+  outside the physically plausible range.
+- **Blackbody colour temperature.** Kelvin input for lights and optional
+  temperature-driven emission for materials, integrated spectrally (Planck x CIE) when
+  the value changes; light schema version bump; ADR-0007 units unchanged.
+- **Physically based thin film.** Replace the three-wavelength iridescence
+  approximation with a spectrally integrated Airy model in the shared material code,
+  with a CPU reference.
+- **Raster dispersion.** Render imported glTF dispersion (today compiled but not
+  drawn): stochastic per-pixel wavelength selection on the screen-space refraction
+  lookup, accumulated by TAA, on dispersive materials only.
+
+Acceptance gate: each item passes its evidence tier with HDR-first image evidence;
+thin film and blackbody match spectral references within stated error; dispersion is
+temporally stable under TAA and costs nothing on non-dispersive materials.
+
 ### M8 - Meshlet cooker and mesh-shader path
 
 Status: `Proposed`
@@ -1136,9 +1168,20 @@ Dependencies: M9 (accepted). Consumer: the M11 RT tier.
 
 ### M9c - Camera and post-process stack
 
-Status: `Ready` (2026-12-14, M7 accepted; owner decision 2026-10-07: scheduled after
-M7.9-M7.12, before M8). Entry hand-off `docs/milestones/M7-to-M9c-handoff.md`.
-ADR-0018 (Proposed) would refine deliverable 2.
+Status: `Ready` (2026-12-14). Lead prompt `docs/milestones/M9c-task-lead-prompt.md`;
+execution plan to be written by the lead as `docs/milestones/M9c-camera-and-post.md`.
+Entry hand-off `docs/milestones/M7-to-M9c-handoff.md`. ADR-0018 (accepted 2026-12-14)
+refines deliverable 2.
+
+Owner decisions (2026-12-14):
+
+- ADR-0018 is accepted. M9c takes its core colour work (see deliverable 2); the
+  calibration, perceived-brightness, input-accuracy and spectral material/light items
+  go to **M9d**, immediately after M9c.
+- Motion blur and depth of field are **off by default**, but implemented at very high
+  fidelity and then optimized as far as measurement allows. Each gets its own budget
+  line, set from measurement in the M9c plan and approved by the owner; when enabled
+  they are reported separately and never hidden in the post row.
 
 Dependencies: M4 scene/editor identity and transactions, M9 motion vectors, depth,
 TAA, auto-exposure and bloom, ADR-0002 (one output transform).
@@ -1154,22 +1197,29 @@ Deliverables, in order:
    scene and editable through transactions. Today's Project Settings exposure, bloom
    and TAA values become the project defaults that volumes override. Physical-camera
    exposure (EV100 from aperture, shutter and ISO) is selectable beside auto-exposure.
-2. **Colour grading.** White balance, ASC CDL (slope, offset, power, saturation),
-   lift/gamma/gain and authored 3D grading LUTs, applied scene-referred in ACEScct
-   before the single ACES 2.0 output transform. The output operator stays a project
-   and display decision (ADR-0002); an alternative operator such as AgX would be a
-   project-level option, never per volume.
+2. **Colour (ADR-0018).** In order: the colour-evaluation set (qualification harness)
+   and HDR final-output screenshots; an engine-owned ACES 2 parameterised by display
+   peak, scene reference white and limiting gamut, reproducing the pinned Academy LUTs
+   as oracles; the project-level operator interface; scene-referred grading after
+   exposure and before the operator, with the interchange set (white balance, ASC CDL,
+   lift/gamma/gain, authored 3D LUTs in ACEScct) and perceptual controls (OKLab-family
+   hue-selective edits, lightness-preserving saturation/vibrance, zone tinting); dither
+   at the final integer write; then the Iridium Neutral versus ACES 2 comparison and
+   breakdown, after which the owner chooses the default. HDR is the reference; SDR is
+   derived. The operator stays a project and display decision, never per volume.
 3. **Motion blur.** Shutter-driven per-object and camera blur from M9 velocity
    (tile-based maximum-velocity dilation and reconstruction), consistent with TAA and
-   reactive transparency.
+   reactive transparency. Off by default; very high fidelity, then optimized.
 4. **Depth of field.** Physically based, aperture-driven bokeh with correct near and
-   far fields, TAA-compatible sampling and bounded cost at native 4K.
+   far fields, TAA-compatible sampling and bounded cost at native 4K. Off by default;
+   very high fidelity, then optimized.
 5. **Lens effects.** Chromatic aberration, vignette, film grain and physically
    motivated lens flare (bloom-convolution or ghost-based, not sprite-only), each
    per volume and off by default where it is a stylistic choice.
 
 Acceptance gate: volumes blend deterministically and round-trip through scene
-serialization; grading is scene-referred and consistent across SDR and HDR; motion
+serialization; grading is scene-referred, authored and judged in HDR and verified in
+SDR; the display-parameterised ACES 2 matches the Academy oracles within tolerance; motion
 blur and DoF pass five-process feature admission with matched 4K timing and image
 evidence; and the TAA-off frozen set stays byte-identical with every effect disabled.
 
@@ -1281,7 +1331,11 @@ Deliverables:
 - Many-light and emissive-geometry sampling (ReSTIR-class), so emissive meshes act as
   true light sources with ray-traced visibility.
 - Denoiser integration using correct motion/depth/normal/material demodulation inputs.
-- Reference/photo-mode path tracer for visual validation.
+- Reference/photo-mode path tracer for visual validation, spectral (hero-wavelength
+  sampling) so RGB approximations, the sky and the output pipeline can be measured
+  against a physical reference (ADR-0018, owner 2026-12-14).
+- Ray-traced dispersion and transmission for physically complete gem and crystal
+  rendering (the raster approximation is M9d).
 
 Acceptance gate: RT features are optional capabilities, share material/light/scene data with raster, and have measured quality and performance fallbacks.
 
@@ -1402,11 +1456,11 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack -> M8 -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack -> M9d colour fidelity -> M8 -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14
-added by the owner 2026-10-07; M10b added before M10 by the owner 2026-12-14.) The
+added by the owner 2026-10-07; M10b added before M10 and M9d after M9c by the owner 2026-12-14.) The
 material editor follow-ups and the Porsche mixed-class glass ordering defect are
 deferred until after M7R/M9. Previously the order was M6 through M11. M12 material authoring and M13 animation
 graph work are intentionally placed afterward and must not expand active renderer

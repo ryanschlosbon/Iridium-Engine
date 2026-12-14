@@ -184,6 +184,14 @@ not only feature additions, to reach this target in dressed scenes.
 The RT tier is budgeted at internal (reconstructed) resolution plus a separately
 reported reconstruction cost; it defines its own table when M11 begins.
 
+**Optional camera effects (owner decision 2026-12-14).** Motion blur and depth of
+field are off by default and are not part of the 6.94 ms dressed-scene table. They
+are implemented at very high fidelity and then optimized; each gets its own budget
+line, set from M9c measurement and approved by the owner. When enabled, their cost is
+reported separately (never folded into the post row) and is not hidden by spending
+the scheduling margin. Grading is expected to fold into the output LUT and must fit
+the existing post row (ADR-0018 decision 5).
+
 CPU work must not limit the 144 FPS target. Provisional targets on the reference
 CPU: no more than 3.0 ms of serial main-thread simulation plus render preparation
 and submission per frame, with additional work parallelized across worker threads;

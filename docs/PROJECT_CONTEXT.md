@@ -22,9 +22,12 @@ Claude Code took over from Codex on 2026-10-02.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **Next:** M9c camera and post-process stack (Ready), then M8, resumed
+- **Next:** M9c camera and post-process stack (Ready; lead prompt
+  `docs/milestones/M9c-task-lead-prompt.md`), then M9d colour fidelity, M8, resumed
   M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule).
-  ADR-0018 (HDR-referenced colour, Proposed) proposes M9c as its home.
+  ADR-0018 (HDR-referenced colour) is **accepted** (2026-12-14): HDR is the colour
+  reference; its core colour work is in M9c and the rest, with the spectral light and
+  material items, in M9d. Motion blur and depth of field are off by default.
 - **Watch:** `VulkanVertexBackend.cpp` is 1,974 of its 2,500-line cap.
 - Evidence tiers, the 6.94 ms budget, the M7R CPU baseline, the M9 admission and the M7
   completion outcome are in `docs/performance/FRAME_BUDGET.md`.

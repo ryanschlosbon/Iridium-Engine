@@ -1,7 +1,7 @@
 # ADR-0018: HDR-Referenced Colour, Selectable Output Operators, and Perceptual Grading
 
-- Status: Proposed. Owner decisions of 2026-12-14 are recorded below; formal
-  acceptance and scheduling are pending.
+- Status: Accepted (owner, 2026-12-14), including the scheduling and spectral
+  decisions below.
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -187,8 +187,27 @@ Each item is admitted under the usual evidence tier in its milestone plan.
   (roadmap M10b): scattering is computed over more than three wavelength bands and
   projected into ACEScg once.
 
-Not yet approved: the same treatment for blackbody emitters, thin film and
-dispersion.
+Spectral treatment beyond the sky (owner decision 2026-12-14, all approved). The
+renderer stays RGB (ACEScg) everywhere else; spectral evaluation is used only where
+the result depends continuously on wavelength, and is projected to ACEScg once:
+
+- **Blackbody emitters.** Colour temperature (Kelvin) becomes an input for lights and
+  an optional temperature-driven emission input for materials. The Planck spectrum is
+  integrated against the CIE colour-matching functions when the value changes (no
+  per-frame cost), giving exact chromaticity and relative luminance. ADR-0007's
+  photometric units are unchanged; the light schema version advances.
+- **Thin-film interference.** The current three-wavelength cosine approximation is
+  replaced by a physically based spectrally integrated Airy model (Belcour and Barla
+  2017 class, as in the glTF iridescence reference), in the shared material code with
+  a matching CPU reference so deferred, forward and future RT agree.
+- **Dispersion.** Imported glTF dispersion is currently compiled but not rendered.
+  A raster approximation is added: per-pixel stochastic wavelength selection offsets
+  the screen-space refraction lookup and TAA accumulates the result, on dispersive
+  materials only. Physically complete dispersion (internal paths, gem fire) belongs
+  to ray-traced transmission.
+- **Spectral reference path tracer.** The M11 reference path tracer is spectral
+  (hero-wavelength sampling), so every RGB approximation above, the sky, and the
+  output pipeline can be measured against a physical reference.
 
 ## Consequences
 
@@ -221,22 +240,28 @@ plan before work starts.
   scene-referred, driven by the absolute luminance that ADR-0007's photometric units
   provide, and set per post-process volume.
 
-## Scheduling (proposed, not yet decided)
+## Scheduling (owner decision 2026-12-14)
 
-M9 is accepted and closed. The proposed home is M9c (camera and post-process stack),
-which already owns colour grading and is scheduled after M7.12 and before M8:
+- **M9c (camera and post-process stack)** takes the core colour work, in this order:
+  the colour-evaluation set and HDR screenshots first (every later comparison depends
+  on them); the engine-owned, display-parameterised ACES 2 (decision 2); the operator
+  interface (decision 3); grading with both the interchange set and the perceptual
+  controls (decision 5); final-output dither (decision 6); and the Iridium Neutral
+  versus ACES 2 comparison and breakdown (decision 4), after which the owner chooses
+  the default.
+- **M9d (colour fidelity)**, immediately after M9c: the calibration screen and
+  viewing-surround setting, the perceived-brightness (Helmholtz-Kohlrausch) work for
+  metering and emissive balance, input accuracy (texture colour-space tagging and the
+  albedo plausibility view), blackbody colour temperature, physically based thin film,
+  and the raster dispersion approximation.
+- **M10b:** spectral sky and atmosphere (decision 7).
+- **M11:** ray-traced dispersion and the spectral reference path tracer.
 
-- decisions 2 to 6, the Neutral-versus-ACES 2 comparison, the calibration screen,
-  HDR screenshots and the perceived-brightness comparison join M9c's colour
-  deliverable;
-- input accuracy is asset-pipeline work and can run as its own slice beside M9c;
-- the colour-evaluation set and HDR screenshots come first, because every later
-  comparison depends on them.
+## Resolved questions
 
-## Open questions for the owner
-
-1. Accept this record and the M9c scheduling above?
-2. Extend spectral evaluation to blackbody emitters, thin film and dispersion?
+1. Accepted, with the M9c/M9d split above (owner, 2026-12-14).
+2. Spectral treatment extends to blackbody emitters, thin film and dispersion, plus a
+   spectral reference path tracer (owner, 2026-12-14); see decision 7.
 
 ## Rejected alternatives
 
