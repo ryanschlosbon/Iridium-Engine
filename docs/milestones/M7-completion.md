@@ -4454,7 +4454,12 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
     |---|---|---|---|
     | low (~4°) | 0.0120 / 0.0056 | 0.00092 / 0.00020 | 69% |
     | mid (~8°) | 0.0117 / 0.0044 | 0.00092 / 0.00008 | 71% |
-    | standing (~14°) | 0.0091 / 0.0038 | 0.00079 / 0.00010 | 68% |
+    | standing (~14°) | 0.0091 / 0.0038 | 0.00079 / 0.00010 | 70% |
+
+    References `m7c-af-gt-truth2`, re-rendered after M7-VB16K: the first references
+    (`m7c-af-gt-truth`) came from the 16K gbuffer path that M7-VB16K found corrupted.
+    Against the corrected references the lettering figures are unchanged to four decimals
+    and the whole-frame shares moved by at most one point.
 
     The lettering is legible at 16x and matches the reference; the fine grain 16x shows in
     the decal's tyre-shadow edge is in the reference too (texture detail, not aliasing).
@@ -4474,10 +4479,53 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
     bloom, 16x): 5/5 pass, 0 validation messages, T05 still matches T04. It is the new
     baseline for those five entries; the other 36 entries do not override the pins and
     are unaffected.
-- **Finding (pre-existing, not this slice):** at 15360×8640 the visibility path loses the
-  device in its first frame (`read-invalid` fault, last passes gbuffer and probe cluster).
-  The M7.12 build (`32c8e46`) fails the same way on PC3-nolight; `--opaque-path gbuffer`
-  renders. Likely an index or size overflow in the visibility payload at about 133 M
-  pixels. Supersampled references use the gbuffer path until it is fixed.
+- **Finding (pre-existing, not this slice):** at 15360×8640 the visibility path lost the
+  device in its first frame; the M7.12 build (`32c8e46`) failed the same way. Fixed in
+  M7-VB16K below, which also showed the 16K gbuffer path was silently corrupted; the
+  ground-truth figures above use references re-rendered after that fix. Supersampled
+  references rendered before M7-VB16K above about 4 GiB of transient memory (the
+  M7.9.2f C2 check at 15360×8640 among them) should not be trusted.
 - **Classification:** feature tier, admitted pending owner acceptance; 16x is the product
   default.
+
+### M7-VB16K — transient alias heaps capped at 4 GiB (2026-12-14)
+
+- **Symptom:** at render extents from about 10960×6120 up, the default visibility path
+  lost the device in its first frames (`VK_ERROR_DEVICE_LOST`, device fault
+  `read-invalid`). Found while building 15360×8640 supersampled references for M7-AF.
+- **Cause:** render-graph aliasing places every transient image of a frame context in
+  one dedicated alias allocation, which passes 4 GiB at these extents (one 8–18 GB heap).
+  On the reference GPU and driver (RTX 4090, 617.42), images bound 4 GiB or more into a
+  single allocation do not behave: the gbuffer path at 16K was **silently corrupted**
+  (four runs, four different images; 21% of pixels, everything below row 2875, wrong),
+  and the visibility path, whose resolve dereferences triangle identities read from such
+  an image, followed garbage indices and faulted. Host-side sizes and offsets are 64-bit
+  and the planner's placements never overlap live ranges; with
+  `--render-graph-aliasing off` (one allocation per image) both paths render correctly
+  and deterministically. Bisection: 10880×6120 passes and 10960×6120 fails exactly when a
+  G-buffer target moves to or past the 4 GiB offset; moving it to start exactly at 4 GiB
+  (no straddle) still fails.
+- **Fix:** `AliasingOptions::maximumHeapBytes` (backend-neutral planner option): no heap
+  grows past the cap; a resource that does not fit opens another heap, and one larger
+  than the cap gets its own. The Vulkan executor sets 4 GiB. 16K plans now use four or
+  five heaps of at most 4.28 GB instead of one.
+- **Evidence:**
+  - 15360×8640: gbuffer path `4ec951ab` twice, equal to the unaliased image; visibility
+    path `ef265dc6` twice, equal to its unaliased image (previously device lost);
+    10960×6120 renders. Vulkan validation on PC3-nolight and AF-930-ground-mid at 16K,
+    scene and final SDR: 0 messages.
+  - 4K is unchanged: alias plans with and without the cap are byte-identical on PC3, the
+    Sponza nave, G-static, PC2-glass-fill and PC1-stress256 (pinned route) and on PC3 and
+    Sponza with the product route (largest 4K heap 0.57 GB), and so are their images.
+    Frozen set with sync validation (`m7c-vb16k-frozen` against `m7c-af-frozen`): 22/24
+    byte-identical, F4-woit within its envelope, F5-hetero final SDR equal to
+    `m7c-711f-base`; 0 validation messages.
+  - Timing pair not run: the 4K plans, and so the allocations and GPU work, are identical;
+    the only added work is one comparison per placement at graph rebuild.
+  - `RenderGraphAliasingTests` "Maximum heap bytes" (cap respected, aliasing kept within
+    a heap, oversized resource alone, unreached cap changes nothing, random graphs valid);
+    Debug 125/127 and Release 124/127 (the known worktree MAX_PATH failures only).
+- **Not established:** the hardware or driver mechanism behind the 4 GiB limit. The cap is
+  the workaround; revisit if a driver update or VMA guidance explains it, or if another
+  vendor needs a different value.
+

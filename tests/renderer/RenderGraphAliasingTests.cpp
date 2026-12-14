@@ -548,6 +548,59 @@ namespace {
         return true;
     }
 
+    bool testMaximumHeapBytes() {
+        // M7-VB16K: a [0,1] and b [2,3] share memory; c and d [0,3] interfere
+        // with everything. Uncapped, one heap holds them all; with a cap no
+        // heap grows past it, a resource that does not fit opens a new heap,
+        // and one larger than the cap gets a heap of its own.
+        const IntervalSpec specs[] = { { 0, 1 }, { 2, 3 }, { 0, 3 }, { 0, 3 } };
+        const CompiledGraph graph = intervalGraph(specs, 4);
+        const std::vector<TransientMemoryRequirement> requirements{
+            { 3000, 1024, 1 }, { 3000, 1024, 1 }, { 2048, 1024, 1 }, { 1024, 1024, 1 } };
+        const AliasPlan uncapped = planTransientAliasing(graph, requirements);
+        CHECK(checkPlanInvariants(graph, requirements, uncapped));
+        CHECK(uncapped.heaps.size() == 1);
+        CHECK(uncapped.heaps[0].size > 4096);
+
+        const AliasingOptions capped{ .maximumHeapBytes = 4096 };
+        const AliasPlan plan = planTransientAliasing(graph, requirements, capped);
+        CHECK(checkPlanInvariants(graph, requirements, plan, capped));
+        CHECK(plan.heaps.size() == 2);
+        for (const AliasHeap& heap : plan.heaps) CHECK(heap.size <= 4096);
+        // a and b still alias at offset 0 of the first heap.
+        CHECK(plan.placements[0].heap == plan.placements[1].heap);
+        CHECK(plan.placements[0].offset == 0 && plan.placements[1].offset == 0);
+        CHECK(samePlan(plan, planTransientAliasing(graph, requirements, capped)));
+
+        // A cap the plan never reaches changes nothing.
+        const AliasingOptions roomy{ .maximumHeapBytes = uint64_t{ 4 } << 30 };
+        CHECK(samePlan(uncapped, planTransientAliasing(graph, requirements, roomy)));
+
+        // Larger than the cap: placed alone in its own heap.
+        auto oversized = requirements;
+        oversized[2].size = 8192;
+        const AliasPlan alone = planTransientAliasing(graph, oversized, capped);
+        CHECK(checkPlanInvariants(graph, oversized, alone, capped));
+        const uint32_t big = alone.placements[2].heap;
+        for (uint32_t logical = 0; logical < 4; ++logical)
+            if (logical != 2) CHECK(alone.placements[logical].heap != big);
+
+        // Random graphs stay valid under a tight cap.
+        for (uint64_t seed = 1; seed <= 20; ++seed) {
+            const RandomCase input = randomCase(seed * 104729, 32, 24);
+            uint64_t largest = 0;
+            for (const TransientMemoryRequirement& requirement : input.requirements)
+                largest = (std::max)(largest, requirement.size);
+            const AliasingOptions tight{ .maximumHeapBytes = largest * 2 };
+            const AliasPlan randomPlan = planTransientAliasing(input.graph, input.requirements, tight);
+            CHECK_MSG(checkPlanInvariants(input.graph, input.requirements, randomPlan, tight),
+                "seed " << seed);
+            for (const AliasHeap& heap : randomPlan.heaps)
+                CHECK_MSG(heap.size <= tight.maximumHeapBytes, "seed " << seed);
+        }
+        return true;
+    }
+
     bool testRandomGraphsAndDeterminism() {
         for (uint64_t seed = 1; seed <= 40; ++seed) {
             const RandomCase input = randomCase(seed * 7919, 48, 30);
@@ -1016,6 +1069,7 @@ int main() {
         { "Exact packing and predecessors", testExactPackingAndPredecessors },
         { "Alignment", testAlignment },
         { "Type-mask grouping", testTypeMaskGrouping },
+        { "Maximum heap bytes", testMaximumHeapBytes },
         { "Random graphs and determinism", testRandomGraphsAndDeterminism },
         { "Aliasing off reproduces golden slots", testAliasingOffReproducesGoldenSlots },
         { "Aliasing on, production topologies", testAliasingOnProductionTopologies },

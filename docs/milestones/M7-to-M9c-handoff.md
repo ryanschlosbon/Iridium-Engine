@@ -98,7 +98,7 @@ completion report. Headline: glass close-up 6.2 → 3.6 ms GPU, a 10 m point lig
 | Occlusion | Hi-Z is workload-selectable, off by default: hidden instances draw. | M8 |
 | R5c.4e classification | Its revisit trigger (M7.11 default) is met; forward-opaque and the selection highlight still read CPU visibility. | M8 |
 | Anisotropic filtering | Done in M7-AF (2026-12-14): material samplers follow a texture-quality setting, 16x by default, changeable between frames; the measurement route pins 1. See the M7 completion report, "Post-acceptance follow-ups". | Done |
-| Visibility path at 16K | At 15360×8640 the visibility path loses the device in its first frame (pre-existing, seen at M7-AF); supersampled references use `--opaque-path gbuffer`. | Unassigned |
+| Transient alias heaps over 4 GiB | Fixed in M7-VB16K (2026-12-14): images 4 GiB or more into one alias allocation were corrupted (gbuffer path at 16K) or faulted (visibility path); heaps are now capped at 4 GiB. Mechanism not established. | Done |
 | Residency | Parent rewritten per edit; one-primitive edit re-uploads the arena; one transfer queue; the +7 present spike in large stagings; no DDC eviction. | Later residency work |
 | TaskSystemTests flake | Background FIFO admission; recurs, passes alone. | Unassigned |
 | Device loss (nvlddmkm 153) | Unexplained; checkpoints on by default until a release decision. | Before release |

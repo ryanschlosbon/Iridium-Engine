@@ -795,7 +795,10 @@ void VulkanRenderGraphExecutor::rebuild(RenderGraph::CompiledGraph graph) {
             const RenderGraph::PhysicalResourceSlot& physical = graph.physicalSlots()[slot];
             requirements[physical.logicalResources[0]] = factory_->aliasRequirement(physical);
         }
-        aliasPlan = RenderGraph::planTransientAliasing(graph, requirements);
+        // M7-VB16K: alias heaps stay at or below 4 GiB (see AliasingOptions).
+        constexpr uint64_t MaximumAliasHeapBytes = uint64_t{ 4 } << 30;
+        aliasPlan = RenderGraph::planTransientAliasing(graph, requirements,
+            RenderGraph::AliasingOptions{ .maximumHeapBytes = MaximumAliasHeapBytes });
         // Predecessors by physical slot: the slots whose memory this slot
         // reuses after they are done in the frame.
         candidatePredecessorFirst.assign(graph.physicalSlots().size() + 1, 0);
