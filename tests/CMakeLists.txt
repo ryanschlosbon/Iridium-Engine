@@ -250,6 +250,10 @@ iridium_add_test(AcesOutputLutTests
         SOURCES renderer/AcesOutputLutTests.cpp
         LIBS iridium_color)
 
+iridium_add_test(Aces2Tests
+        SOURCES renderer/Aces2Tests.cpp
+        LIBS iridium_color)
+
 iridium_add_test(SceneColorTests
         SOURCES renderer/SceneColorTests.cpp
         LIBS iridium_color)

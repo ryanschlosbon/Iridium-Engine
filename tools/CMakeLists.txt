@@ -41,6 +41,11 @@ iridium_add_executable(IridiumTemporalMetrics
         SOURCES TemporalMetrics.cpp
         LIBS iridium_temporal_metrics nlohmann_json::nlohmann_json)
 
+# Engine ACES 2 against the pinned LUT oracles (M9c C3, L-aces2).
+iridium_add_executable(IridiumAces2Oracle
+        SOURCES color/CompareAces2Oracle.cpp
+        LIBS iridium_color nlohmann_json::nlohmann_json)
+
 # --- Benchmarks ------------------------------------------------------------------------
 iridium_add_executable(IridiumSourceSceneBenchmark
         SOURCES SourceSceneBenchmark.cpp
