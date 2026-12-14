@@ -1,0 +1,817 @@
+# M9c — Camera and Post-Process Stack (with the ADR-0018 core colour work)
+
+## Header
+
+- **Milestone:** M9c — Camera and post-process stack, including the core colour work of
+  ADR-0018
+- **Status:** **Plan — awaiting owner approval** (2026-12-14). No implementation slice
+  has started.
+- **Lead:** one Claude Code lead session (`docs/milestones/M9c-task-lead-prompt.md`)
+- **Branch / PR:** `m9c-camera-post` from `main` (`45992de`, PR #13 merged); one PR into
+  `main`
+- **Entry hand-off:** `docs/milestones/M7-to-M9c-handoff.md`
+- **Exit hand-off (to write):** `docs/milestones/M9c-to-M9d-handoff.md`
+- **Governing ADRs:**
+  - ADR-0018 (HDR-referenced colour, operators, grading; accepted 2026-12-14)
+  - ADR-0002 (one scene-linear pipeline, one output transform)
+  - ADR-0013 (runtime transport switching)
+  - ADR-0016 (graph execution) and ADR-0017 (History across compatible rebuilds)
+  - ADR-0004 (assets, scenes, editor) for the new components
+  - ADR-0006 and ADR-0007 where touched: visibility path, photometric units
+- **Budgets and evidence tiers:** `docs/performance/FRAME_BUDGET.md`. The relevant rows
+  are post/bloom/exposure/output at 0.50 ms (about 0.22 used) and native TAA at
+  0.40 ms (about 0.25 used), plus "Optional camera effects".
+- **Reference system:**
+  - RTX 4090, i9-14900K, 64 GB DDR5-6000
+  - main display: Dell AW3225QF QD-OLED (EDID peak 993 nits, MaxFALL 277 nits)
+  - second 4K monitor for timing runs
+  - native 3840x2160, 144 FPS target (6.94 ms)
+- **Last updated:** 2026-12-14
+
+## Objective and user-visible outcome
+
+When M9c is accepted:
+
+1. **Scenes own their cameras and post-processing.**
+   - A physical camera component (sensor, focal length, aperture, shutter, ISO, focus)
+     drives the view, exposure, depth of field and motion blur.
+   - Post-process volumes override the project defaults: globally, or with
+     bounded-shape blending as the camera moves.
+   - Both save with the scene and edit with undo.
+2. **HDR output fits the display.** ACES 2 is evaluated by the engine for the actual
+   peak, reference white and limiting gamut, so a 600-nit display no longer clips
+   600–1000 nits and a 1600-nit display is no longer capped at 1000. The pinned Academy
+   LUTs become oracles.
+3. **The output operator is a project choice with a contract.**
+   - Iridium Neutral is built and compared with ACES 2.
+   - The owner chooses the default from an HDR-first breakdown.
+4. **Grading.**
+   - Scene-referred, one grade for SDR and HDR.
+   - The interchange set (white balance, ASC CDL, lift/gamma/gain, ACEScct 3D LUTs)
+     plus perceptual hue/chroma/lightness controls.
+   - Folded into the output LUT, so grading adds no per-pixel pass.
+5. **No banding** in 8-bit SDR or 10-bit PQ gradients: the final write is dithered.
+6. **Motion blur and depth of field** at film-quality fidelity, off by default. Each has
+   its own owner-approved budget line.
+7. **Lens effects:** chromatic aberration, vignette, film grain and physically motivated
+   flare, each per volume.
+8. **HDR screenshots** the owner can view on the reference display as they were shown,
+   plus a measured colour-evaluation set that decides operator and LUT questions.
+
+## Current context (audit 2026-12-14 against `45992de`)
+
+Three read-only audits (output/colour path; camera, exposure, TAA and History; scene
+component registry) reinspected the source. The facts below are what the plan is built
+on.
+
+### Corrections to the lead prompt and hand-off
+
+| # | Brief said | Source says | Consequence |
+|---|---|---|---|
+| K1 | `VulkanVertexBackend.cpp` is 1,974 lines | **2,002** | No new code there; features own their work. |
+| K2 | "Live display capabilities (already queried since M1.6b) supply the default peak" (ADR-0018 decision 2) | **No luminance query exists.** M1.6b enumerates surface formats only; HDR metadata sends `maxLuminance = peakNits` and zero min/MaxCLL/MaxFALL. | C3 adds a platform query: DXGI `IDXGIOutput6::GetDesc1` gives MaxLuminance, MinLuminance and MaxFullFrameLuminance, matched to the window's monitor. This is OS API, not a third-party library. |
+| K3 | ADR-0018 consequence: "the persisted output configuration gains an operator" | `Color::OutputTransformConfig` (schema 1) is **dead code outside its tests**. Only `display.{exposure_ev, paper_white_nits, peak_nits}` is persisted, in `project.settings.json` (schema 1). Operator and transport are not persisted. | C4 adds `output.operator` to `project.settings.json` (schema 1 → 2; a v1 file loads as ACES 2). The transport stays per machine (M9.8c decision). `OutputTransformConfig` is retired or folded into the new display-parameter struct. |
+| K4 | — | `VulkanVertexBackend::setOutputTransformLut` calls `scheduler.waitForAllFrames()` before rebinding. | Today this runs only at init and on a transport class change. C3 makes LUT changes routine, so it must become a staged upload plus a deletion-queue retire with no frame drain (invariant). |
+| K5 | `ViewTransportRecord` 416 B, UBO 480 B (M9 plan) | 544 B and 608 B now | Any view-ABI change updates the static_asserts and `view_uniforms.glsl`. Spare lanes `depthRange.zw` and `worldUnits.yzw` exist. |
+| K6 | — | Depth is **forward Z** in [0,1] with a finite far plane (clear 1.0, LESS). There is no linear-depth target; Hi-Z is not a product resource. | Depth of field linearises from `depthRange` and the unjittered inverse projection. Precision near the far plane is a known limit for far-field CoC. |
+| K7 | — | `RenderExtractor.cpp` is 2,426 lines and `InspectorPanel.cpp` 2,368, both near the 2,500 cap. | Camera/volume extraction goes in a new `src/extraction/PostProcessResolve.*`. Inspector drawers go in a new `src/editor/panels/core/CameraVolumeDrawers.cpp`. |
+| K8 | — | HDR captures exist only as PFM (FP32, paper-white-relative, before UI). There is no EXR, AVIF, JXL or PNG writer, and no editor screenshot. | C2 adds an HDR screenshot writer (D-C2b). |
+| K9 | — | No CPU ACES 2, OKLab, ICtCp or Delta E code exists. The only reference is the offline OCIO bake script, and PyOpenColorIO is not installed. numpy 2.5.3 is now installed (it was absent in M9). | C2/C3 build the colour math in C++. The pinned LUTs are the oracles (D-C3a). |
+| K10 | — | The LUT is a 2D-tiled 16384x128 RGBA32F texture (33.5 MB) sampled by `texelFetch` with manual tetrahedral interpolation and a log2 shaper over [2^-10, 2^16]. The baked SDR LUT's sidecar records interpolation error of mean 1.0e-4, p99 1.15e-3, max 0.081; the HDR LUT's, mean 4.0e-5, p99 5.2e-4, max 0.094 (PQ code). | These are the M1.6c "rare large interpolation errors" the evaluation set must resolve. |
+| K11 | — | `out/m9/motion/ref64` (4.4 GB) still exists; the hand-off names it as the current TAA motion reference. | Kept for C7/C8 baselines; deleted after their evaluations (retention rule). |
+
+### What M9c builds on
+
+- **Output** (`VulkanOutputFeature`, `output.frag`, `hdr_encode.frag`):
+  - one pass reads the resolved colour, bloom (binding 6), exposure (binding 5),
+    selection, depth and velocity;
+  - it applies exposure, samples the LUT, encodes SDR, scRGB or HDR10 linear, and clamps
+    at `peakNits`;
+  - push constants are 144 B; `packedModes` has bits 0–8 in use.
+- **Post chain under TAA:**
+  `temporal.taa.resolve → post.exposure.{histogram,adapt} → post.bloom → output-transform
+  → final-capture-hook → ui → hdr10-encode-present`. Without TAA, the post chain reads
+  `scene.color` (`resolvedSceneColor`).
+- **Exposure:**
+  - a 16 B History buffer (`SurviveCut`) holding adapted log2 luminance, multiplier and
+    EV100;
+  - metering uses K = 12.5, and the multiplier is 0.18 / adapted luminance × 2^comp;
+  - TAA pre-exposes with the previous state.
+- **Velocity:** RG16F UV delta, current minus previous, both unjittered; 4.0 means no
+  history. Every opaque writer on both paths, and sorted/compatibility transparency
+  (M9.8e), provides it.
+- **Scene registry:** 8 components behind string `ComponentTypeId`s, with three parallel
+  registries:
+  - runtime/cooked (`CoreComponentRegistry`)
+  - source JSON codec with migrations (`CoreComponentCodecs`, `CoreSceneComponentAdapters`)
+  - editor descriptors (`CoreEditorComponentRegistry`)
+
+  The best template is `reflection_probe` (bounded shape, blend distance, priority,
+  UUID tie-break). Adding a component needs a new supersession entry in
+  `tests/scene/fixtures/m4_acceptance_contract.json`.
+- **Per-view flow:** `beginView(RenderCamera)` → editor build → `finalizeView(view,
+  RenderViewInputs)` → `RenderFrame` → `submitFrame`. The view camera is `AppCamera`
+  (fixed 45° FOV) or the asset-preview orbit camera. The benchmark camera writes
+  `AppCamera`.
+- **Project settings** (`project.settings.json`, M9.8c): display, anti-aliasing,
+  exposure, bloom, texture filtering, shadows, probes. Benchmarks and captures never read
+  the file.
+- **Baselines** (present on disk):
+  - frozen feature-set hashes `out/m7r/captures/m9-g8` (and `lar-main`);
+  - visibility default `m7c-711d-vis`, forced `gbuffer` `m7c-711d-default`;
+  - sweep `out/m7r/sweeps/m7c-712-sweep` (41 entries), with T01–T05 superseded by
+    `m7c-af-sweep-t`;
+  - motion references `out/m9/motion/ref64`.
+
+## Invariants
+
+1. **One output transform.** Exposure, grading, bloom, motion blur, DoF and lens effects
+   stay in scene-linear AP1 before it.
+   - `output.display` keeps one writer.
+   - UI composition and its encoding are unchanged.
+   - Grading never runs after the operator (ADR-0002, ADR-0018).
+2. **The operator is a project and display decision, never per volume.** Grading is per
+   volume.
+3. **M9 contracts:**
+   - revealage alpha (opaque writers output 1);
+   - velocity from every opaque writer;
+   - no jitter in culling, Hi-Z, clustering, LOD, shadows, probes or layered rects;
+   - History through `createHistory` with the right reset policy (exposure stays
+     `SurviveCut`);
+   - History survives compatible rebuilds (ADR-0017). A writer that changes the meaning
+     of a History pair renames it.
+4. **Both opaque paths.** Every feature works and is tested on `--opaque-path auto`
+   (visibility) and `--opaque-path gbuffer`.
+5. **Measurement route.**
+   - Every M9c effect is off on the pinned route until admitted, so the TAA-off frozen
+     set stays byte-identical on both opaque paths.
+   - New pins go into `Get-M7RRouteArgs`, behind the same `--help` probe; a later flag
+     wins.
+6. **Graph and frame:**
+   - declared passes and resources only, with barriers derived from usages;
+   - no render passes, `waitForAllFrames` or `std::function` frame callbacks;
+   - zero steady-frame allocations on timing routes (`--qualification-allocation-trace`);
+   - LUT regeneration goes through staged uploads and the deletion queue, never a frame
+     drain (K4).
+7. **ADR-0013 stays intact:** live transport switching, resize and zero-extent safety.
+   A display-parameter change rebakes the LUT; it never rebuilds the swapchain.
+8. **Layering:**
+   - New code goes in feature owners and new files. No file grows past 2,500 lines;
+     watch `VulkanVertexBackend.cpp` (2,002), `RenderExtractor.cpp` (2,426) and
+     `InspectorPanel.cpp` (2,368).
+   - No test hooks in core runtime interfaces. The colour-evaluation set lives in tools,
+     tests or the qualification harness.
+   - The shipping preset stays clean.
+   - Runtime components stay free of ImGui, and extraction reads the editor only through
+     `EditorViewState`.
+9. **Identity:**
+   - Camera and volume components get stable component type IDs, 4-character cooked
+     sections and versioned source schemas.
+   - Persistent references use entity UUIDs, never ECS indices.
+   - Cooked-scene determinism holds.
+10. **HDR first.** Colour evidence records HDR first and SDR as a derived check. It
+    includes high-average-luminance scenes, because the OLED dims bright full frames.
+
+## Scope and non-goals
+
+**In scope:** ROADMAP M9c deliverables 1–5, the ADR-0018 core colour work as scheduled,
+the qualification and completion report, and the M9c-to-M9d hand-off.
+
+**Out of scope:**
+
+| Item | Where it goes |
+|---|---|
+| Calibration screen and surround | M9d |
+| Helmholtz-Kohlrausch work | M9d |
+| Input accuracy | M9d |
+| Blackbody colour temperature | M9d |
+| Thin film | M9d |
+| Dispersion | M9d |
+| Meshlets and the fused visibility path | M8 |
+| Virtual Shadow Maps | M7.8 |
+| Sky | M10b |
+| DLSS/FSR/XeSS | M9b |
+| Ray tracing | M11 |
+| M9 TAA open items (sub-pixel wires, shadow ghosting, WeightedOIT halo, motion sharpening) | M9 follow-ups |
+| Porsche mixed-class glass ordering | Deferred defect |
+| Stylised lighting closures and vision effects | ADR-0018 "related direction" |
+
+M9c designs its interfaces so M9d plugs in (see "M9d hooks").
+
+## Design and data flow
+
+### Frame tail after M9c (all optional effects on)
+
+```
+... last scene.color writer
+scene-color-capture-hook
+temporal.taa.resolve                         (M9, unchanged)       -> resolved colour
+post.dof.*        [C8, optional]  reads resolved, depth, camera    -> dof.color
+post.motion-blur.* [C7, optional] reads dof/resolved, velocity, depth -> mb.color
+post.exposure.histogram/adapt  (M9; meters the pre-DoF resolved colour, see D-C8c)
+post.bloom        (M9; reads the last scene-linear colour)
+post.lens-flare   [C9, optional; from the bloom chain]
+output-transform  exposure x (colour + bloom + flare) -> chromatic aberration (sample
+                  offsets) -> vignette -> grain -> [grade + operator LUT] -> encode
+                  -> dither -> output.display
+final-capture-hook, ui, hdr10-encode-present (unchanged)
+```
+
+- Each optional pass is declared only when its effect is on; otherwise the graph is
+  exactly today's.
+- A tiny helper, `postColorAfter(stage)`, names which colour each stage reads, as
+  `resolvedSceneColor` does today.
+- The DoF, motion-blur and TAA order is a slice decision with evidence (D-C7a, D-C8a).
+  The sketch shows the working hypothesis: after TAA, on stable colour, keeping TAA
+  history unblurred so toggling an effect never pollutes history.
+
+### Camera (C1)
+
+- **Component `iridium.component.camera`** (section `CAM1`, source/cooked v1).
+  Fields:
+
+  | Field | Default |
+  |---|---|
+  | `sensor_width_mm`, `sensor_height_mm` | 36 x 24 |
+  | `focal_length_mm` | 29.0 (≈ the current 45° vertical FOV on 24 mm) |
+  | `aperture_f_number` | 2.8 |
+  | `shutter_seconds` | 1/60 |
+  | `iso` | 100 |
+  | `focus_distance_m` | 10 |
+  | `aperture_blades` | 7 |
+  | `blade_curvature` | 0 |
+  | `blade_rotation_deg` | 0 |
+  | `near_m` / `far_m` | 0.1 / 1000 |
+  | `exposure_mode` | `ProjectDefault` / `Auto` / `Physical` / `Manual` |
+  | `priority` | 0 |
+  | `enabled` | true |
+
+  - Validation: positive ranges; f-number 0.7–64; ISO 25–409,600.
+  - Sensor fit is vertical (FOV from sensor height), matching today's vertical-FOV
+    projection.
+- **Runtime struct** `CameraComponent` in `src/scene/components/`, with no ImGui.
+  Derived values live in a pure helper `PhysicalCamera.h`:
+  - vertical FOV;
+  - EV100 = log2(N²/t) − log2(S/100);
+  - CoC in pixels from thin-lens terms.
+- **Active camera.**
+  - Runtime and benchmark: the highest-priority enabled camera entity, ties to the
+    lowest UUID (the Sky precedent).
+  - Editor viewport: keeps its own free camera (`AppCamera`), extended with the same
+    physical parameter block (an editor/viewport setting, not a component). It can
+    "View through" a selected camera entity.
+  - The asset preview keeps its orbit camera with the project-default parameters.
+- **No physical override → bit-identical matrices.** When the view comes from the
+  existing FOV path (no camera entity, benchmark camera), the projection is built from
+  the FOV exactly as today; focal length is derived for display only. This keeps the
+  frozen set byte-identical (C1 is refactor tier on the pinned route).
+- **Physical exposure.**
+  - Selected per camera, or by the project default. It is a fourth exposure mode beside
+    Manual and Auto.
+  - The convention matches the auto meter (D-C1b): multiplier = 0.18 / (K/100 ·
+    2^EV100) with K = 12.5. A physical camera set to a scene's metered EV100 therefore
+    renders exactly as Auto would after adaptation.
+  - It writes the M9.5 exposure History state (adapted log2 luminance, multiplier,
+    EV100), so TAA's pre-exposure and bloom's exposed threshold need no change.
+  - Mode switches keep the History pair's name, policy and descriptor (ADR-0017); a
+    switch to Auto starts from the physical state instead of snapping.
+  - Exposure compensation stays the existing manual EV.
+
+### Post-process volumes (C1)
+
+- **Component `iridium.component.post_process_volume`** (section `PPV1`, v1).
+  - Shape: `Global`, `Box` (half extents) or `Sphere` (radius).
+  - Blending: `blend_distance_m` (falloff), `blend_weight` (0–1), `priority`,
+    `enabled`.
+  - Settings blocks, each a fixed group of fields plus one per-field override mask
+    (`Int32` bitmask per group, because the registry has no vec4 or nested-optional
+    type):
+
+    | Group | Fields |
+    |---|---|
+    | Exposure | mode, compensation, auto limits, speeds, percentiles, physical override |
+    | Bloom | intensity, radius, threshold, knee, tint |
+    | Grading | white balance, CDL, LGG, LUT asset + weight, perceptual |
+    | Motion blur | — |
+    | Depth of field | — |
+    | Lens | vignette, CA, grain, flare |
+    | TAA | sharpness preset |
+
+  - Graph-shaping settings (TAA on/off, bloom levels) stay project-level, because a
+    camera move must never rebuild the graph.
+- **Resolve, once per view per frame,** in a new `src/extraction/PostProcessResolve.*`
+  called from `finalizeView`:
+  1. Start from the project defaults (today's Project Settings values).
+  2. Collect enabled volumes. Influence = 1 for Global; otherwise 1 − clamp(distance
+     outside the shape / blend distance), as `reflectionProbeInfluence`.
+  3. Sort by priority ascending, then UUID: deterministic.
+  4. For each volume, w = blend_weight × influence. Each overridden field becomes
+     lerp(current, volume, w).
+  5. Enums and booleans switch at w ≥ 0.5. LUT assets blend by weight inside the bake.
+  6. Write the result into a new `RenderFrame::post` block (`ResolvedPostSettings`,
+     plain data, fixed size).
+- **Cost.** The volume list is cached through the component write journal, so steady
+  frames iterate a flat array with no allocation. The target is < 5 µs for 64 volumes.
+- **Project defaults** stay in `project.settings.json`. Volumes override them;
+  benchmarks still never read the file.
+- **Editor:** drawers in a new file; edits through the existing property transactions
+  (generic path) and whole-struct snapshots for grouped edits.
+
+### Display parameters and the engine-owned ACES 2 (C3)
+
+- **`DisplayParameters`** (backend-neutral, `src/renderer/color/`) replaces the dead
+  `OutputTransformConfig`. Fields:
+
+  | Field | Notes |
+  |---|---|
+  | `peakNits` | |
+  | `minNits` | |
+  | `maxFullFrameNits` | |
+  | `referenceWhiteNits` | scene diffuse white, distinct from UI paper white |
+  | `paperWhiteNits` | UI |
+  | `limitingPrimaries` | P3-D65 / Rec.709 / Rec.2020 |
+  | `encodingPrimaries` | |
+  | `transfer` | |
+  | `surround` | enum, default `Dim`; **M9d hook**, ignored by M9c operators |
+  | `calibrationSource` | `Edid` / `User` / `Default`; **M9d hook** |
+
+  A stable hash keys the LUT.
+- **Defaults:**
+  - SDR: 100 nits, Rec.709.
+  - HDR: from the live query (K2), with the ADR-0018 reference condition (1000 /
+    P3-D65 / 203) as fallback when the query fails.
+  - The user setting overrides the query: Project Settings > Display, "Peak: Auto
+    (993 nits) / custom".
+- **Operator implementation.** An engine-owned C++ ACES 2 Output Transform (JMh /
+  Hellwig 2022 model, tonescale, chroma compression, gamut compression with cusp
+  tables), in `src/renderer/color/Aces2.*`, pure and deterministic.
+  - It is written from the Academy reference algorithm (D-C3a and the library
+    question).
+  - A GLSL port, sharing constants generated from the C++ tables, exists if GPU baking
+    wins (D-C3b).
+- **Oracle tolerance (proposed, finalised at gate 1).** At every LUT node of both pinned
+  LUTs:
+  - SDR: max |Δ| ≤ 0.5/255 (encoded), p99 ≤ 1e-4;
+  - HDR: max |Δ| ≤ 1/1023 PQ, p99 ≤ 5e-5.
+  - Nodes where the oracle itself is clamped (beyond the shaper) are reported, not
+    waived.
+- **Baking.**
+  - On any change of (operator, display parameters, grade), a bake job produces the
+    LUT in the existing shaper form.
+  - CPU (ADR-0015 task system, off the frame) or GPU compute (writes the LUT image
+    directly): chosen by measurement (D-C3b).
+  - The new LUT is published through a staged upload (CPU) or a graph-declared bake
+    pass (GPU). The old image is retired through the deletion queue; no
+    `waitForAllFrames` (K4).
+  - While a bake is pending, the previous LUT stays bound; a frame never sees a partial
+    LUT.
+- **LUT precision at the gamut edge** (decision 7): the evaluation set compares 128³,
+  a larger LUT (192³ or 256³ in RGBA16F or RGBA32F, against memory) and direct
+  evaluation in `output.frag` at equal cost accounting. Resolution, format and a
+  possibly non-uniform shaper follow from the measured error and cost.
+
+### Operator interface and Iridium Neutral (C4)
+
+- **`OutputOperatorId`** (`Aces2`, `IridiumNeutral`, `AcesFittedLegacy`,
+  `IdentityClampDiagnostic`) is selected by the project, plus an `IOutputOperator` CPU
+  interface:
+  - `evaluate(AP1 exposed, const DisplayParameters&) → display-linear nits in the
+    encoding primaries`;
+  - `traits()`: valid peak range, hue space, per-channel flag, admissible as default.
+- Production operators bake to the shaper LUT, so runtime cost is independent of the
+  operator. Legacy fitted and identity keep their shader branches (compatibility and
+  diagnostic only).
+- `project.settings.json` schema 2 adds `output.operator`; a v1 file loads as `aces2`.
+  The CLI keeps `--output-operator`, extended with `neutral`.
+- **Iridium Neutral design rules (ADR-0018 decision 3):**
+  - Under neutral light, colours below reference white reproduce colorimetrically,
+    with lightness unchanged up to a knee.
+  - Above the knee, a lightness compression is parameterised by peak, valid from 100 to
+    10,000 nits from one set of equations.
+  - Chroma is compressed toward the limiting-gamut boundary at constant hue and
+    lightness in a stated perceptual space. The candidate is the ACES 2 JMh model, for
+    absolute-luminance awareness; ICtCp is the alternative. OKLab is not used as an
+    HDR operator basis (ADR-0018).
+  - Monotonic and C1-smooth along exposure, hue and chroma ramps.
+  - Baked to the same LUT form.
+
+### Grading (C5)
+
+- **Order inside the bake:** exposed AP1 → white balance (CAT02/von Kries in LMS, at
+  the scene reference) → ACEScct: CDL, then lift/gamma/gain, then authored 3D LUT →
+  back to linear AP1 → perceptual controls in OKLab-family → operator.
+  - The interchange set follows ACES convention; the perceptual set sits last, where it
+    acts on scene colour.
+  - The order is recorded with the first grading tests.
+- **Perceptual set:**
+  - hue-selective hue, chroma and lightness (smooth hue-band weights);
+  - lightness-preserving saturation and vibrance;
+  - shadows/midtones/highlights tinting by luminance zone, with zones defined relative
+    to the scene reference so they are exposure-equivariant.
+  - OKLab is confirmed or replaced by the evaluation set: exposure-equivariance error,
+    hue linearity on the chart, and gamut-edge behaviour.
+- **Fold.** A grade is a pure colour function of the exposed pixel, so grade +
+  operator bake into the one LUT, and grading adds no per-pixel pass.
+  - The cost is a rebake whenever the blended grade changes, for example the camera
+    moving through a volume's falloff.
+  - If the measured rebake cannot keep up during blending, the fallback is a separate
+    small grade LUT (33³–65³, ACEScct domain) sampled before the operator LUT, used
+    only while blending (D-C5a).
+- **Authored LUTs:** `.cube` import as a cooked asset (stable GUID, not a path), with
+  the ACEScct domain declared.
+
+### Dither (C6)
+
+- Sub-LSB triangular-PDF dither at the last integer write: 8-bit SDR in
+  `output-transform`; 10-bit PQ in `hdr10-encode-present`.
+- scRGB FP16 gets none; scene-linear and capture domains are untouched.
+- Noise: blue-noise or interleaved-gradient, keyed by pixel and the per-view frame
+  counter, never wall time.
+- Byte-exact fixtures disable it (D-C6a): the measurement route pins
+  `--output-dither off`. A dedicated dither fixture pins the pattern (deterministic per
+  frame) and checks it.
+
+### Motion blur (C7)
+
+- **Inputs:** M9 velocity (UV delta per frame, unjittered; 4.0 = no history), depth,
+  colour.
+- **Blur extent** = velocity × (shutter seconds / frame delta), clamped to a maximum
+  blur length in pixels.
+  - Shutter comes from the physical camera, or a shutter-angle override per volume for
+    frame-rate-independent looks (D-C7b).
+  - "No history" pixels get zero blur.
+- **Reference-quality design** (McGuire 2012 reconstruction, with Guertin 2014 and
+  Jimenez 2014 improvements):
+  - tile max-velocity (tile size from the maximum blur radius);
+  - 3x3 neighbour-max dilation;
+  - a gather along the dominant and per-pixel velocity, with depth-classified
+    foreground/background soft weights;
+  - background reconstruction behind moving foreground;
+  - correct screen-edge clamping and no silhouette halos.
+- **Sampling:** per-pixel jittered sample offsets with a bounded count. With TAA after
+  it, the jitter is fixed per pixel (interleaved gradient over pixel only), so no new
+  temporal noise appears.
+- **Ground truth:** a harness shutter-accumulation reference, the 64-phase method
+  extended to sub-frame time samples of benchmark motion. It renders N held sub-frame
+  instants across the shutter interval and averages them in scene-linear. This needs
+  fractional `--benchmark-hold-frame` time in the harness only.
+- **Optimisation ladder**, each step measured: still-tile early-out → tile
+  classification (fast path for uniform-velocity tiles) → bounded sample counts by
+  tile max → half-resolution only where measured invisible.
+
+### Depth of field (C8)
+
+- **CoC from the physical camera** (thin lens): c = |A · f · (z − s) / (z · (s − f))|,
+  with A = f/N. It is converted to pixels by sensor height and viewport height, signed
+  near/far.
+- **Linear depth** from the unjittered inverse projection, after subtracting the
+  current jitter (the M9 reconstruction rule), so the CoC is unjittered.
+- **Reference-quality design:**
+  - separate near and far fields;
+  - the near field spreads over in-focus edges, with near-field coverage, so foreground
+    bokeh bleeds over sharp background correctly;
+  - far-field gather with depth-aware weights so in-focus foreground does not leak;
+  - bokeh shape from blade count, curvature and rotation;
+  - highlight energy preserved in scene-linear (no pre-tonemap weighting, which loses
+    energy);
+  - optional scatter for bright highlights.
+- **Ground truth:** a harness aperture-accumulation reference. Render N held frames with
+  the camera position sampled over the aperture polygon and the projection sheared to
+  keep the focus plane fixed, then average them. This is exact thin-lens DoF,
+  including occlusion, to judge the screen-space approximation.
+- **Optimisation ladder:** CoC tiles (min/max) → in-focus tile early-out →
+  gather/scatter split by tile CoC → reduced-resolution far field only where measured
+  invisible → bounded rings.
+
+### Lens effects (C9)
+
+| Effect | Approach | Default |
+|---|---|---|
+| Vignette | Natural cos⁴ falloff from the physical camera's field angle, plus an optical vignetting term; a stylistic multiplier | Natural vignette **on** for physical cameras (a physical property); stylistic off |
+| Chromatic aberration | Lateral, radial, multi-sample spectral-weighted (≥ 3 taps, weights sum to white so neutrals stay neutral) in the output pass's scene read | Off |
+| Film grain | Luminance-dependent, exposure-referred, deterministic per frame index; in scene-linear before the operator | Off |
+| Lens flare | Ghosts from the bloom chain mirrored through the optical centre, aperture-shaped, plus a diffraction starburst from the blade count. Not sprite-only. | Off |
+
+Vignette, CA and grain live in the output pass. Flare is one compute pass on the bloom
+chain.
+
+### HDR screenshots (C2)
+
+- **Format (proposed, D-C2b): JPEG XR scRGB FP16 (`.jxr`) through Windows WIC.**
+  - This is the Windows HDR screenshot format. Windows Photos shows it as HDR on the
+    reference display.
+  - It is an OS component, so no third-party library.
+  - It carries absolute luminance (1.0 = 80 nits), so it shows as rendered when
+    the viewer is colour-managed.
+  - A JSON sidecar records the display parameters, operator, transport and peak.
+- **Second format:** 16-bit PNG with `cICP` (BT.2020 / PQ), `mDCV` and `cLLI` chunks,
+  per the PNG third edition, written by a small in-repo encoder (stored-deflate,
+  CRC/Adler: no library). It is a portable, lossless PQ archive.
+- If neither displays correctly on the reference display, the fallback is a harness
+  capture viewer that presents a stored capture through the engine's own HDR10/scRGB
+  path.
+- **Captured image:** the final output (pre-UI, as today), optionally with UI. Exposed
+  through `--capture-point final-output` with `--capture-format jxr|png-pq|pfm` and an
+  editor "Save HDR screenshot" command.
+
+### Colour-evaluation set (C2)
+
+- **Where:** `tools/color/` as a C++ tool `IridiumColorEval`, with the colour library
+  shared with tests, plus `tests/renderer/ColorEvaluationTests.cpp` for pinned
+  regressions.
+- **Colour math:** a new `src/renderer/color/ColorScience.*`:
+  - XYZ/xyY;
+  - CAT02 and Bradford;
+  - ICtCp and ΔE ITP (BT.2124);
+  - CIELAB and ΔE 2000;
+  - OKLab/OKLCh;
+  - PQ and HLG;
+  - ACEScct.
+- **Measurements**, per operator, at the HDR reference (1000 / P3 / 203) first and then
+  at 600, 1600, 4000 and SDR 100:
+  1. hue drift along exposure sweeps (−8 to +12 stops) of 24+ saturated hues, as JMh
+     and ICtCp hue angle;
+  2. colour-chart reproduction under neutral light (ColorChecker-class reference values
+     from published CIE L\*a\*b\* data, adapted to D65; ΔE ITP for HDR, ΔE 2000 for SDR);
+  3. ramp smoothness (second-difference energy) and monotonicity along exposure, hue
+     and chroma ramps;
+  4. gamut-boundary and neutral-axis behaviour (neutrals stay neutral; clip-free
+     approach to the limiting gamut);
+  5. HDR/SDR agreement (ΔE ITP between the two renderings after normalising reference
+     white);
+  6. LUT interpolation error against direct evaluation, at dense random and
+     gamut-edge-targeted samples.
+- **Engine-side checks:**
+  - an engine-authored chart and ramp fixture (generated glTF, engine-owned, like the
+    M9 temporal fixtures) rendered through the real output pass;
+  - captures compared with the CPU evaluation, which proves the GPU path matches the
+    measured operator;
+  - a high-average-luminance scene (a bright overcast/white-room fixture) beside
+    small-highlight scenes.
+
+### M9d hooks (designed in now, implemented in M9d)
+
+| M9d item | Hook M9c provides |
+|---|---|
+| Calibration screen and surround | `DisplayParameters.{minNits, maxFullFrameNits, surround, calibrationSource}`, all in the LUT key; the user-override layer above the live query; operators receive the full struct |
+| Helmholtz-Kohlrausch | A metering-weight function slot in `exposure_histogram.comp` (luminance by default), selected by a push-constant mode; colour-science HK models in `ColorScience` |
+| Input accuracy | `ColorScience` primaries/CAT utilities; the plausibility-view debug-view slot |
+| Blackbody | A spectral utility seed: CIE 1931 2° CMF table + XYZ→ACEScg in `ColorScience` (used by C2 only if the chart needs it); the light schema bump is M9d's |
+| Thin film | No M9c code; hand-off names the material-code entry points (`material_complex.glsl` iridescence) |
+| Dispersion | Hand-off names the refraction lookup (`transparent.refraction-pyramids` consumers) and the TAA reactive path |
+
+## Vertical slices
+
+Each slice records its plain-language explanation in the decision log when it starts.
+Slices are committed and pushed when accepted.
+
+### C0 — Audit and baseline (no engine change)
+
+- **Done in planning:** the audits, corrections K1–K11 and this plan.
+- **After approval:**
+  1. Build Release and Debug (`tools/m7r/Build.ps1`) and run all tests.
+  2. Freeze the TAA-off frozen set on both opaque paths. Check against
+     `m7c-711d-vis` (default) and `m7c-711d-default` (gbuffer).
+  3. Run the qualification sweep against `m7c-712-sweep` with T01–T05 from
+     `m7c-af-sweep-t` (`Compare-QualificationSweep.ps1`).
+  4. Probe `cpu.renderer.present` on the second monitor (needs the owner's go-ahead
+     before covering a screen).
+- **Completion:** the baselines are reproduced byte-identically (or within the recorded
+  X02/F4-woit classes), and this is recorded as the M9c reference.
+
+### C1 — Physical camera and post-process volumes (deliverable 1)
+
+- **Sub-slices:**
+  - **C1a:** the camera component across all three registries, adapters, cooked IO and
+    tests, plus the contract supersession entry.
+  - **C1b:** active-camera selection and the editor viewport physical block, "View
+    through camera" and the inspector drawer.
+  - **C1c:** the volume component and `PostProcessResolve` (blend), with `RenderFrame::post`.
+  - **C1d:** project defaults routed through the resolve (exposure, bloom); physical
+    exposure mode in `VulkanExposureFeature` (an adapt-pass variant writing the
+    physical state).
+  - **C1e:** editor drawers, transactions, gizmo for volume bounds.
+- **Tests:**
+  - registry, codec, round-trip, migration-ready (v1);
+  - cooked determinism;
+  - blend determinism (permutation-invariant input order, UUID tie-breaks);
+  - influence at shape boundaries;
+  - physical EV100 vectors (f/16, 1/100 s, ISO 100 → EV100 ≈ 14.64);
+  - Auto/Physical equivalence at the metered EV;
+  - transaction undo/redo;
+  - steady allocations 0.
+- **Evidence:** refactor tier on the pinned route. With no camera entity and no volumes
+  the frozen set is byte-identical on both paths, plus one matched timing pair. Physical
+  exposure: an EV100 trace and image comparison against Auto at equal EV.
+- **Rollback:** components are additive. Without them, behaviour is today's.
+
+### C2 — Colour-evaluation set and HDR screenshots (ADR-0018 decisions 4 and 7)
+
+- **Deliverables:** `ColorScience`, the `IridiumColorEval` tool and tests, the chart and
+  ramp fixture, the JXR and PNG-PQ writers, `--capture-format`, and the editor HDR
+  screenshot.
+- **Baseline report:** the evaluation of today's pinned ACES 2 LUTs (through the CPU
+  tetrahedral sampler and through engine captures). This is the "before" for C3–C5.
+- **Evidence:**
+  - unit tests on the colour math against published vectors (BT.2124 ΔE ITP examples,
+    CIEDE2000 Sharma test data, OKLab reference values, PQ vectors);
+  - the owner views a JXR and a PNG-PQ capture on the reference display to confirm they
+    show as rendered.
+- **Final images unchanged:** the capture writers are qualification-side.
+
+### C3 — Engine-owned, display-parameterised ACES 2 (decision 2)
+
+- **Deliverables:**
+  - `Aces2.*` (CPU);
+  - the DXGI display query (K2) and `DisplayParameters`;
+  - the bake job (CPU or GPU by D-C3b);
+  - no-drain LUT publication (K4);
+  - the Project Settings > Display peak, reference-white and limiting-gamut controls.
+- **Oracle tests:** node-by-node reproduction of both pinned LUTs within the stated
+  tolerance; the evaluation set at 600/1000/1600/4000 nits; gamut-edge LUT precision
+  resolved (decision 7).
+- **Evidence:**
+  - the measurement route pins `--output-lut pinned` (D-C3c), so the frozen set stays
+    byte-identical;
+  - generated-LUT captures at several peaks;
+  - bake time (CPU wall, or GPU ms);
+  - a live peak change in the editor with 0 validation messages and no frame drain
+    (profile shows no `drain_all_frames`);
+  - steady allocations 0.
+- **Owner gate 1** (stop): oracle agreement, evaluation results, and HDR captures at a
+  few peaks (for example 600, 1000, 1600 and SDR).
+
+### C4 — Operator interface and Iridium Neutral (decisions 3 and 4)
+
+- **Deliverables:**
+  - `IOutputOperator` and `OutputOperatorId`;
+  - the `project.settings.json` schema 2 migration;
+  - Iridium Neutral;
+  - the editor operator selector;
+  - the full evaluation of both operators.
+- **Owner gate 2** (stop): the breakdown of where each operator is better for colour
+  accuracy and for artistic flexibility, with HDR captures (JXR) of the chart, ramps, a
+  car under the Belfast sunset, a high-average-luminance scene and a saturated-emissive
+  scene. The owner chooses the default.
+
+### C5 — Grading (decision 5, deliverable 2)
+
+- **Deliverables:**
+  - the interchange and perceptual grade in the bake;
+  - per-volume grade blending;
+  - `.cube` LUT assets;
+  - editor grading UI (scene-referred, with HDR preview).
+- **Measurements:**
+  - rebake cost during volume blending (D-C5a);
+  - fold-versus-separate per-pixel cost;
+  - OKLab confirmation (D-C5b);
+  - identity grade is bit-exact to the un-graded LUT.
+- **Evidence:** feature tier only if a per-pixel cost appears; otherwise LUT-content
+  evidence, and SDR/HDR agreement of the same grade from the evaluation set.
+
+### C6 — Final-output dither (decision 6)
+
+- **Evidence:**
+  - banding metric on a slow PQ and SDR ramp (max step run length);
+  - mean preserved (no bias);
+  - the pattern fixture;
+  - the measurement-route pin keeps the frozen set byte-identical;
+  - output pass cost (expected < 0.01 ms).
+
+### C7 — Motion blur
+
+1. **C7a:** the reference implementation and the shutter-accumulation ground truth.
+2. **C7b:** evaluation on motion fixtures, on both opaque paths: TF-pan, TF-disocclude,
+   TF-reactive (glass), a spinning-wheel car case, and a fast camera pan past a static
+   foreground. Covers silhouettes, screen edges and the background behind fast
+   foreground.
+3. **C7c:** the optimisation ladder, each step against the reference for visible loss.
+4. **C7d:** five-process admission of full-fidelity and optimised variants.
+
+- **Owner gate 3** (shared with C8): measured full-fidelity and optimised costs and the
+  proposed budget row.
+- **Owner gate 4:** an eye check on the reference display.
+
+### C8 — Depth of field
+
+Same shape as C7:
+
+1. **C8a:** the reference implementation and the aperture-accumulation ground truth.
+2. **C8b:** evaluation — focus pulls on the gate scene, near-field bleed over a sharp car
+   edge, specular bokeh highlights (energy), and thin structures.
+3. **C8c:** the optimisation ladder.
+4. **C8d:** admission on both paths.
+
+- **Owner gates 3 and 4** as for C7.
+
+### C9 — Lens effects (deliverable 5)
+
+- Each effect is admitted separately (five-process for any with measurable cost), off
+  by default where stylistic.
+- The cost fits the post row, or gets an owner-approved line.
+- Eye check at gate 4.
+
+### C10 — Qualification and hand-off
+
+- feature admission for each effect on both opaque paths;
+- TAA-off identity with every effect disabled;
+- motion evaluation for motion blur and DoF;
+- colour-evaluation results;
+- the completion report;
+- the M9c-to-M9d hand-off;
+- updates to `ROADMAP.md` (M9c Accepted, M9d Ready), `FRAME_BUDGET.md` (camera-effect
+  lines) and `PROJECT_CONTEXT.md` (current direction).
+
+## Budget lines (to be proposed at gate 3)
+
+| Line | Proposed basis |
+|---|---|
+| Motion blur (optional) | Measured full-fidelity and optimised cost at native 4K on the admission routes plus the motion fixtures; the proposed row is the optimised p95 with headroom |
+| Depth of field (optional) | Same, measured on a wide-aperture case (large CoC) and a typical case |
+| Grading | Must stay inside the 0.50 ms post row (expected 0 per pixel: folded) |
+| Lens effects | Inside the post row (vignette, CA and grain are a few ALU ops in the output pass; flare measured) or an owner-approved line |
+| LUT bake | Not per frame; reported as event cost (CPU ms or GPU ms per bake) |
+
+## Decisions proposed with this plan (owner may overrule)
+
+| ID | Proposal | Why |
+|---|---|---|
+| D-C1a | The editor viewport keeps a free camera with a physical parameter block; scene camera entities are viewed through or used at runtime | Keeps editing fluid while giving one physical model everywhere |
+| D-C1b | Physical exposure uses the auto meter's convention (K = 12.5, 0.18 key): multiplier = 1.44 · 2^−EV100 | Auto and Physical then agree at equal EV; the common "1/(1.2·2^EV)" saturation convention would render 0.79 EV darker than Auto |
+| D-C2b | HDR screenshots as JPEG XR scRGB via WIC (primary) and PNG-PQ with cICP (archive); no third-party library | The OS shows JXR as HDR; PNG cICP is the open standard |
+| D-C3a | The pinned LUTs are the oracles. PyOpenColorIO is not installed; OCIO is not required for M9c | Avoids a new dependency; the LUT nodes are exact OCIO evaluations |
+| D-C3b | CPU versus GPU bake chosen by measurement in C3 | ADR-0018 |
+| D-C3c | The measurement route pins `--output-lut pinned` | The frozen final-output hashes stay valid; operator changes are judged by the evaluation set and captures, not by the frozen set. Re-baselining final images is an owner decision at gate 1. |
+| D-C5a | Grade folds into the operator LUT; a small separate grade LUT is used only while volume blending if measured rebake cost requires it | ADR-0018 decision 5 |
+| D-C6a | Byte-exact fixtures disable dither (`--output-dither off` pinned); one pattern fixture tests dither | Keeps every existing fixture exact |
+| D-C7a / D-C8a | DoF and motion blur run after the TAA resolve, unless evidence favours before | Stable inputs; TAA history stays unblurred |
+| D-C8c | Auto-exposure meters the pre-DoF/MB colour | Effects that redistribute light should not move exposure |
+
+## Delegation and integration
+
+- **The lead** owns the output pass, graph builder, view ABI, common shaders, scene
+  registry and CMake. There are never two concurrent writers on any of them.
+- **Lanes** (own worktree each, at most two at a time; the base branch is named
+  explicitly):
+
+  | Lane | Work | Runs beside |
+  |---|---|---|
+  | L-colour | `ColorScience`, `IridiumColorEval`, colour tests, chart fixture generator | C1 |
+  | L-aces2 | the C++ ACES 2 (`Aces2.*`) and its oracle tests, pure CPU | C1 |
+  | L-mbref / L-dofref | the accumulation-reference harness tooling | C5/C6 |
+
+  The L-colour and L-aces2 files are disjoint from C1's.
+- **Read-only audits** and reviews use subagents freely.
+- **Integration:** the lead reviews every lane against this plan and the source before
+  merging, and runs the slice evidence from the main checkout.
+
+## Verification
+
+| Area | What runs |
+|---|---|
+| Builds | Debug and Release through `tools/m7r/Build.ps1`; shipping preset |
+| Tests | All tests on Debug and Release; new tests listed per slice |
+| Validation | Vulkan validation and synchronisation validation on representative routes for every slice touching the GPU |
+| Refactor tier | Byte-identical TAA-off captures on both opaque paths, plus one matched timing pair |
+| Feature tier | `tools/m9/Run-FeatureAdmission.ps1 -RequireQuiet -WindowMonitor 'Generic PnP'`, five processes per side, native 4K Release |
+| Timing protocol | Visible borderless window on the second monitor; probe `cpu.renderer.present` (about 0.05 ms) first; display state held constant; ask before covering a screen |
+| Motion | `Run-MotionEvaluation.ps1` against 64-phase and shutter/aperture references; still and moving inspection; the owner cases and gate scene |
+| Colour | `IridiumColorEval` HDR-first reports; JXR captures for the owner |
+| Memory | Committed graph and persistent deltas per effect (LUT images, History, transients) |
+
+## Risks, fallback and rollback
+
+| Risk | Mitigation / fallback |
+|---|---|
+| The engine ACES 2 cannot meet the oracle tolerance everywhere (gamut-compression edge cases, version drift against the 2025.04.04 package) | Report per region. Pinned LUTs stay selectable (`--output-lut pinned`). Gate 1 decides. |
+| The DXGI query fails or reports nonsense (some monitors report 0 or 10,000) | Clamp to a sane range; fall back to the ADR-0018 reference condition; the user override always wins |
+| CPU bake too slow for interactive editing (2M ACES 2 evaluations) | GPU bake (D-C3b); keep the previous LUT bound until ready |
+| Volume blending forces a rebake every frame | D-C5a separate grade LUT while blending |
+| Motion blur or DoF too expensive at native 4K | Budget line by measurement (gate 3); off by default; optimisation ladder |
+| File-size caps | New files per owner; watch the three files near the cap (K1, K7) |
+| JXR not shown as HDR by the owner's viewer | PNG-PQ, then a harness capture viewer |
+| Frozen identity broken by C1 matrix construction | Keep the FOV path bit-exact when no physical camera overrides it |
+
+## Open questions for the owner (with the plan)
+
+1. **Approve this plan,** including the proposed decisions above?
+2. **ACES 2 source and licence.** The engine-owned ACES 2 is written in C++ from the
+   Academy reference algorithm: the ACES 2.0 Output Transform documentation and the
+   `aces-output` CTL reference, Academy licence, permissive with an attribution notice.
+   OpenColorIO's C++ implementation (BSD-3-Clause) may be used as a second reading aid.
+   No library is linked. The notice is added to the third-party notices with bc7e's.
+   Approve?
+3. **Measurement route and LUT.** Keep the pinned LUT on the measurement route (D-C3c)
+   and judge operator changes by the evaluation set, rather than re-baselining every
+   final-output hash?
+
+## Decision log
+
+| Date | Decision | Evidence |
+|---|---|---|
+| 2026-12-14 | `m9c-camera-post` branched from `main` at `45992de` (PR #13 merged: ADR-0018 accepted, M9d defined). The local `main` was behind `origin/main` at session start and was updated. | `git log` |
+| 2026-12-14 | Audit corrections K1–K11 recorded. They shape C3 (display query, no-drain LUT publication, persisted operator), C1 (new files for extraction and editor) and C8 (forward-Z depth). | Three read-only audits against `45992de` |
+
+## Completion report
+
+To be written at acceptance.
