@@ -1,6 +1,6 @@
 # M7 to M9c hand-off
 
-Status: **final at M7.12 (2026-12-14); M7 submitted for owner acceptance.** Branch
+Status: **final (M7 accepted 2026-12-14).** Branch
 `m7-completion` (PR #12). Authoritative detail lives in the M7 completion plan's decision log
 and completion report (`docs/milestones/M7-completion.md`). This document is the brief for
 the M9c lead (camera and post-process stack) and, after it, M8.
@@ -95,7 +95,7 @@ completion report. Headline: glass close-up 6.2 → 3.6 ms GPU, a 10 m point lig
 | Device-local count bins | M7.12c left +0.006–0.026 ms GPU; device-local bins with a small copy-back. | M8 |
 | Occlusion | Hi-Z is workload-selectable, off by default: hidden instances draw. | M8 |
 | R5c.4e classification | Its revisit trigger (M7.11 default) is met; forward-opaque and the selection highlight still read CPU visibility. | M8 |
-| Owner calls still open | bc7e eye check (M7.9.2c) recorded as pending; admitting the 64 MiB / 1 ms streaming defaults. | Owner |
+| Anisotropic filtering | No material sampler enables it (`SamplerDesc::maxAnisotropy` is 1 everywhere), so textures at grazing angles blur early (owner saw it on the 930 ground text). Feature-tier follow-up. | Follow-up slice |
 | Residency | Parent rewritten per edit; one-primitive edit re-uploads the arena; one transfer queue; the +7 present spike in large stagings; no DDC eviction. | Later residency work |
 | TaskSystemTests flake | Background FIFO admission; recurs, passes alone. | Unassigned |
 | Device loss (nvlddmkm 153) | Unexplained; checkpoints on by default until a release decision. | Before release |

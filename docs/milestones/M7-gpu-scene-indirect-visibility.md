@@ -2,7 +2,7 @@
 
 ## Header
 
-**2026-12-14 — M7.9–M7.12 complete, submitted for owner acceptance.** The completion
+**2026-12-14 — M7 accepted by the owner (M7.9–M7.12 complete).** The completion
 report (outcome, owner cases, candidate classification from this plan's register, the
 visibility decision and remaining risks) is in `docs/milestones/M7-completion.md`; the
 exit hand-off went to M9c, not M8 (owner schedule 2026-10-07):

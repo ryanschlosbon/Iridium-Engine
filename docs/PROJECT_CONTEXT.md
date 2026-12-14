@@ -4,8 +4,7 @@
 
 Claude Code took over from Codex on 2026-10-02.
 
-- **M7 completion (M7.9–M7.12) is done and submitted for owner acceptance**
-  (2026-12-14, branch `m7-completion`, PR #12; completion report in
+- **M7 is accepted** (M7.9–M7.12 completed and accepted 2026-12-14, branch `m7-completion`, PR #12; completion report in
   `docs/milestones/M7-completion.md`; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
   **M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption.
 - **The opaque default is the indexed visibility path** (`--opaque-path auto`; packed
@@ -21,7 +20,7 @@ Claude Code took over from Codex on 2026-10-02.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **Next:** M9c camera and post-process stack (when M7 is accepted), then M8, resumed
+- **Next:** M9c camera and post-process stack (Ready), then M8, resumed
   M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule).
   ADR-0018 (HDR-referenced colour, Proposed) proposes M9c as its home.
 - **Watch:** `VulkanVertexBackend.cpp` is 1,974 of its 2,500-line cap.

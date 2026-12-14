@@ -498,8 +498,7 @@ Acceptance gate: the sample car windows and headlights render predictably, norma
 
 ### M7 - GPU scene and indirect visibility
 
-Status: `In Progress` — **M7.9–M7.12 complete (2026-12-14); submitted for owner
-acceptance** (execution plan and completion report `docs/milestones/M7-completion.md`,
+Status: `Accepted` on 2026-12-14 — **M7.9–M7.12 complete** (execution plan and completion report `docs/milestones/M7-completion.md`,
 branch `m7-completion`, PR #12; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
 **M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption and owns
 conventional-map shadow stepping. Outcome: the indexed visibility path is the production
@@ -507,9 +506,10 @@ default (`--opaque-path auto`, packed deferred as fallback); opaque, shadow and 
 commands compact on the GPU; transparent work is frustum-culled; owner cases at native
 4K: glass close-up 6.2 → 3.6 ms GPU, a 10 m point light 5.4 → 3.3 ms, 16 cars half
 off-screen 2.56 → 1.43 ms wall, the 256-instance stress 8.3 → 5.4 ms; edits recook only
-dependent products and oversized models publish progressively. Gate caveat for the owner:
-on the three-car gate scene the default is 3.8–7.9% slower on GPU than the direct CPU
-route (visibility resolve on a large cheap ground plane) while submitting far less work.
+dependent products and oversized models publish progressively. Accepted with one gate
+caveat: on the three-car gate scene the default is 3.8–7.9% slower on GPU than the
+direct CPU route (visibility resolve on a large cheap ground plane) while submitting far
+less work.
 Earlier: **paused 2026-10-02 at the M7.8 checkpoint** for M7R
 architecture consolidation and the M9 temporal/post pull-forward (see Program
 schedule). M7.0-M7.7 accepted; M7.8 Virtual Shadow Map work is retained default-off
@@ -1136,8 +1136,8 @@ Dependencies: M9 (accepted). Consumer: the M11 RT tier.
 
 ### M9c - Camera and post-process stack
 
-Status: `Proposed` (owner decision 2026-10-07: scheduled after M7.9-M7.12, before M8).
-Becomes `Ready` when M7 is accepted; entry hand-off `docs/milestones/M7-to-M9c-handoff.md`.
+Status: `Ready` (2026-12-14, M7 accepted; owner decision 2026-10-07: scheduled after
+M7.9-M7.12, before M8). Entry hand-off `docs/milestones/M7-to-M9c-handoff.md`.
 ADR-0018 (Proposed) would refine deliverable 2.
 
 Dependencies: M4 scene/editor identity and transactions, M9 motion vectors, depth,

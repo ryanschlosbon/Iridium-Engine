@@ -3,8 +3,8 @@
 ## Header
 
 - **Milestone:** M7 — GPU Scene and Indirect Visibility, completion slices M7.9–M7.12
-- **Status:** **Complete (2026-12-14); submitted for owner acceptance.** M7.9–M7.12 done;
-  M7.8 carried to its post-M8 resumption. See "Completion report". Phase-1 report:
+- **Status:** **Accepted by the owner 2026-12-14.** M7.9–M7.12 done; M7.8 carried to
+  its post-M8 resumption. See "Completion report". Phase-1 report:
   `docs/performance/M7C-owner-cases-phase1-2026-10-07.md`.
 - **Lead:** one Claude Code lead session for all four slices
   (`docs/milestones/M7-completion-task-lead-prompt.md`)
@@ -624,15 +624,20 @@ oversized-model cases (FRAME_BUDGET "Import, cooking, and publication").
 
 ## Open questions for the owner
 
-At M7.12 (2026-12-14), for acceptance:
+None open. Answered at M7.12 (2026-12-14):
 
-1. Accept the gate with its frame-time criterion partly met: on the three-car gate scene
-   the visibility default is 3.8–7.9% slower on GPU than the direct CPU route, while it
-   wins on the owner cases and dense scenes (completion report, gate table).
-2. The bc7e eye check of M7.9.2c (930 stickers and plastics, Alfa plastics) is recorded
-   as pending: done, or still wanted?
-3. Admit the progressive-publication budget defaults (64 MiB, 1 ms), which are on and
-   measured neutral?
+1. **Gate accepted** with its frame-time criterion partly met (the visibility default is
+   3.8–7.9% slower on GPU than the direct CPU route on the three-car gate scene, and wins
+   on the owner cases and dense scenes).
+2. **bc7e eye check done:** looks fine. Owner note: the 930's ground text gets blurry
+   quickly at steep angles and distance; not very noticeable, revisit if larger scenes
+   look too soft. Lead finding: no material sampler enables anisotropic filtering
+   (`SamplerDesc::maxAnisotropy` defaults to 1 and nothing raises it, although the device
+   enables `samplerAnisotropy`), so grazing-angle textures use trilinear filtering only.
+   Follow-up: enable anisotropic filtering (feature tier).
+3. **Progressive-publication budgets admitted** (64 MiB, 1 ms), on the lead's
+   recommendation: measured neutral, they bound the upload hitch, and a starved stream
+   is only softer for a few frames.
 
 Earlier: none open. The two-car scene was never saved, so PC3 is the reference approximation
 (owner, 2026-10-07).
@@ -4176,7 +4181,8 @@ Earlier: none open. The two-car scene was never saved, so PC3 is the reference a
 ## Completion report
 
 Written 2026-12-14 at M7.12 (branch `m7-completion`, through `dd5718f` plus this
-document change). M7.9–M7.12 are complete. **M7.8 Virtual Shadow Maps is carried,
+document change). M7.9–M7.12 are complete; **the owner accepted M7 on 2026-12-14**
+(answers under "Open questions for the owner"). **M7.8 Virtual Shadow Maps is carried,
 not dropped:** it resumes after M8 on meshlet caster submission (owner schedule
 2026-10-02), with conventional-map shadow stepping assigned to it (owner,
 2026-12-06). Exit hand-off: `docs/milestones/M7-to-M9c-handoff.md`.
@@ -4369,9 +4375,8 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
 - **R5c.4e revisit trigger met:** M7.11 is now the default. Forward-opaque and the
   selection highlight still read CPU visibility, so re-evaluate when M8 touches them.
 - **Occlusion:** Hi-Z stays off by default, so hidden instances are drawn.
-- **Owner decisions still open:** the bc7e eye check of M7.9.2c (930 stickers and
-  plastics, Alfa plastics) is recorded as pending; admitting the 64 MiB / 1 ms
-  streaming budget defaults is the owner's call (they are on and measured neutral).
+- **Anisotropic filtering:** no material sampler enables it (found from the owner's note
+  on the 930 ground text at steep angles); a feature-tier follow-up.
 - **Residency limits:** the parent is rewritten per edit; a one-primitive edit
   re-uploads the whole arena; one transfer queue; an 8K level 0 is one 67 MB part; the
   +7 present spike (8.3–8.9 ms) during large stagings is open; no DDC eviction.
