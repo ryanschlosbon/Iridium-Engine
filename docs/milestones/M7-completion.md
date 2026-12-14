@@ -2503,6 +2503,35 @@ Earlier: none open. The two-car scene was never saved, so PC3 is the reference a
         normal distribution under this mostly smooth lighting.
       - Not measured: temporal shimmer under camera motion, C2's other
         purpose. Revisit with M9's TAA and a motion test.
+    - **Re-check after M7-VB16K (2026-12-14): the result holds.** The 16K
+      references above came from the G-buffer path before the 4 GiB alias-heap
+      cap, so they may have been corrupted. Re-run on `4a9d2b4`, Release,
+      same fixtures, route (`--opaque-path gbuffer`, pinned M7R route,
+      anisotropy 1) and metric. C2 is opted in per model through a cook
+      metadata override (`specular_antialiasing: {enabled, strength}`).
+      - The 4K C1, C2 and C2-0.25 captures are byte-identical to the
+        2026-12-06 ones (`m7c-792f-base-*`, `m7c-792f-*`, `m7c-792f-s025-*`).
+        Only the references changed.
+      - The new references are deterministic: two runs per scene gave the
+        same hash (930 `52a8f19a`, Alfa `d95eb0b7`, 911 `d10ed740`, PC3
+        `9d6eebe1`). All four differ from the 2026-12-06 references
+        (`a2098e00`, `ca8fd4e2`, `d7756734`, `d0203ad3`).
+
+      | Scene | C1 | C2 (strength 1) | C2 closer | C2 (strength 0.25) |
+      |---|---|---|---|---|
+      | 930 hood, 6 m | 0.00081 (was 0.00081) | 0.00119 (0.00120) | 15% (15%) | 0.00103 (0.00101), C1 0.00071 (0.00069) |
+      | PC1 Alfa ×16 | 0.00367 (0.00370) | 0.00421 (0.00417) | 32% (33%) | 0.00505 (0.00504), C1 0.00460 (0.00464) |
+      | PC1 911 ×16 | 0.00126 (0.00128) | 0.00148 (0.00150) | 18% (20%) | 0.00071 (0.00071), C1 0.00070 (0.00070) |
+      | PC3 nolight | 0.00026 (0.00034) | 0.00098 (0.00097) | 10% (25%) | 0.00072 (0.00078), C1 0.00027 (0.00037) |
+
+      - C2 is still further from the truth on every scene at both strengths.
+        PC3 moved most: C1 is now closer to the reference, and C2's share of
+        closer blocks fell from 25% to 10%. The other scenes moved by at most
+        2 points or 0.00004.
+      - The visibility path (now the product default) gives the same figures
+        to within 0.00003 and 0.4 points. Its references are also
+        deterministic.
+      - The owner decision below (off by default) stands.
     - **Owner decision (2026-12-06):** land it off by default, turned on per
       model or material. With it off the cook is byte-identical in the image:
       `m7c-792f-off` / `-owner` / `-930` match the C1 captures on all 14 views,
@@ -4484,7 +4513,8 @@ From the parent register (`M7-gpu-scene-indirect-visibility.md`) and this plan:
   M7-VB16K below, which also showed the 16K gbuffer path was silently corrupted; the
   ground-truth figures above use references re-rendered after that fix. Supersampled
   references rendered before M7-VB16K above about 4 GiB of transient memory (the
-  M7.9.2f C2 check at 15360×8640 among them) should not be trusted.
+  M7.9.2f C2 check at 15360×8640 among them) should not be trusted. The C2 check has
+  been re-run since: its result holds (M7.9.2f, "Re-check after M7-VB16K").
 - **Classification:** feature tier, admitted pending owner acceptance; 16x is the product
   default.
 
