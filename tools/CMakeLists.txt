@@ -58,9 +58,17 @@ iridium_add_executable(IridiumAces2Probe
         SOURCES color/Aces2Probe.cpp
         LIBS iridium_color)
 
+# Header-only evaluation helpers (engine ACES 2 LUT bake and on-demand sampler,
+# LutPrecision.h) shared with tests/renderer/ColorEvaluationTests.cpp (M9c C3).
+add_library(iridium_color_eval_support INTERFACE)
+target_include_directories(iridium_color_eval_support INTERFACE
+        "${CMAKE_CURRENT_SOURCE_DIR}/color")
+target_link_libraries(iridium_color_eval_support INTERFACE iridium_color)
+
 iridium_add_executable(IridiumColorEval
-        SOURCES color/ColorEval.cpp color/ColorEvalOperator.h
-        LIBS iridium_color nlohmann_json::nlohmann_json)
+        SOURCES color/ColorEval.cpp color/ColorEvalOperator.h color/LutPrecision.h
+                color/LutPrecisionStudy.cpp color/LutPrecisionStudy.h
+        LIBS iridium_color_eval_support nlohmann_json::nlohmann_json)
 
 # --- Benchmarks ------------------------------------------------------------------------
 iridium_add_executable(IridiumSourceSceneBenchmark

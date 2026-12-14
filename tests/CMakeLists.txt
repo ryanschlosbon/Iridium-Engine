@@ -282,6 +282,20 @@ iridium_add_test(ColorScienceTests
         SOURCES renderer/ColorScienceTests.cpp
         LIBS iridium_color)
 
+# M9c C3 (L-precision): pinned colour-evaluation regressions of the engine ACES 2 and
+# its output LUT (neutral axis, grey placement, ramps, JMh helpers, LUT precision
+# gate). The LUT helpers come from tools/color/LutPrecision.h; with the
+# qualification build the bake is also checked byte-for-byte against
+# OutputLutService.
+iridium_add_test(ColorEvaluationTests
+        SOURCES renderer/ColorEvaluationTests.cpp
+        LIBS iridium_color_eval_support nlohmann_json::nlohmann_json)
+if(TARGET iridium_qualification)
+    target_link_libraries(ColorEvaluationTests PRIVATE iridium_qualification)
+    target_compile_definitions(ColorEvaluationTests PRIVATE
+            IRIDIUM_COLOR_EVAL_WITH_OUTPUT_LUT_SERVICE=1)
+endif()
+
 iridium_add_test(OutputTransformConfigTests
         SOURCES renderer/OutputTransformConfigTests.cpp
         LIBS iridium_color)

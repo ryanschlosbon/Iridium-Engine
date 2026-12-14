@@ -1085,6 +1085,22 @@ Aces2TransformSummary Aces2OutputTransform::summary() const noexcept {
     return summary;
 }
 
+glm::vec3 aces2InputJMh(glm::vec3 acesCg) noexcept {
+    // The same model and matrix buildState() makes for the input side.
+    static const JMhModel model = makeModel(Ap0);
+    static const M3f ap1ToAp0 = toFloat(rgbToRgb(Ap1, Ap0));
+    F3 jmh = rgbToJMh(mul(ap1ToAp0, F3{ acesCg.x, acesCg.y, acesCg.z }), model);
+    if (jmh[2] >= HueLimit) jmh[2] -= HueLimit;
+    return { jmh[0], jmh[1], jmh[2] };
+}
+
+glm::vec3 aces2RgbToJMh(glm::vec3 rgb, const ColourPrimaries& primaries) noexcept {
+    const JMhModel model = makeModel(toDouble(primaries));
+    F3 jmh = rgbToJMh(F3{ rgb.x, rgb.y, rgb.z }, model);
+    if (jmh[2] >= HueLimit) jmh[2] -= HueLimit;
+    return { jmh[0], jmh[1], jmh[2] };
+}
+
 float encodeAces2Srgb(float displayLinear) noexcept {
     // OCIO's MONCURVE_REV(gamma 2.4, offset 0.055): the sRGB piecewise curve with
     // the linear segment derived for C1 continuity (slope ~12.923, break ~0.00304),
