@@ -338,6 +338,8 @@ namespace Iridium {
         // 3. G-Buffer Pass (R3c.7: the opaque owner, with its culler and the
         // depth pyramid).
         opaque_.setCullerServices(cullerServices());
+        opaque_.resolveOpaquePath(vkContext->hasBufferDeviceAddress() &&
+            vkContext->hasFragmentShaderBarycentric());
         opaque_.create(*featureContext_);
 
         // M9.1: velocity-writing direct draws push 144 B (Vulkan guarantees

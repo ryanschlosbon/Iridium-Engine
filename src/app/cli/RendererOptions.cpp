@@ -180,8 +180,8 @@ namespace Iridium::AppCli {
                 c.gBufferLayout = *layout;
             });
         addValueOption(registry, owner, "--opaque-path", "NAME",
-            "gbuffer (production) or visibility (M7.11 visibility-buffer experiment)",
-            "--opaque-path requires gbuffer or visibility",
+            "auto (default: visibility when supported), visibility or gbuffer",
+            "--opaque-path requires auto, gbuffer or visibility",
             [&c](std::string_view value) {
                 const auto path = parseOpaquePath(value);
                 if (!path) throw std::invalid_argument("unknown opaque path");

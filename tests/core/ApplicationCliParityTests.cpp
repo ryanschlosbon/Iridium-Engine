@@ -452,7 +452,7 @@ namespace {
                 { { "legacy", "unknown GBuffer layout" } } },
             { "--opaque-path", G, "visibility", {}, [](C& c) {
                 c.opaquePath = OpaquePath::Visibility; },
-                "--opaque-path requires gbuffer or visibility",
+                "--opaque-path requires auto, gbuffer or visibility",
                 { { "forward", "unknown opaque path" } } },
             { "--exposure-ev", G, "-2.5", {}, [](C& c) { c.manualExposureEv = -2.5; },
                 "--exposure-ev requires a value",

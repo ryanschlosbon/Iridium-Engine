@@ -220,6 +220,7 @@ namespace Iridium {
         info.reconstructionMode = "none_native";
         info.textureBindingMode =
             "indexed_views_separate_samplers";
+        info.opaquePath = opaque_.visibilityEnabled() ? "visibility" : "gbuffer";
         const VulkanGraphStats graphStats = renderGraph_.stats();
         info.renderGraphEnabled = true;
         info.renderGraphTopologyHash = graphStats.topologyHash;

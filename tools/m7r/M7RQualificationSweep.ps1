@@ -126,10 +126,13 @@ $M7RQualificationSweep = @(
     ($probeScene + @{ Key = 'R03-ref-direct-probe'; Capability = '--reference-direct-probe-capture'; Warmup = 0; Frames = 6; Validation = $true; Capture = $probeSdr
        Args = @('--validate-reflection-probes', '--reference-direct-probe-capture'); MatchCapture = 'R00-auto-probe-sdr'; MatchTolerance = $probeDirectSdr; RequireCounters = @('probe.capture.casters.direct_fallback') })
     # Probe-free dense scene (M7 lit requalification): scene-linear PFM byte-identical.
-    @{ Key = 'R04-auto-dense-scene'; Capability = 'automatic (reference for R05)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
-       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' } }
+    # M7.11f: both pin the G-buffer path, whose indirect route this pair proves
+    # identical to the direct reference; the default (visibility) path differs at
+    # feature tier and is covered by the frozen captures.
+    @{ Key = 'R04-auto-dense-scene'; Capability = 'automatic G-buffer (reference for R05)'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
+       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' }; Args = @('--opaque-path', 'gbuffer') }
     @{ Key = 'R05-ref-direct-gbuffer-dense'; Capability = '--reference-direct-gbuffer'; Id = 'm7_three_dense_all_visible_v1'; Manifest = $threeDense; Model = $alfa
-       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' }; Args = @('--reference-direct-gbuffer'); MatchCapture = 'R04-auto-dense-scene' }
+       Warmup = 12; Frames = 6; Validation = $true; Capture = @{ Frame = 4; Point = 'scene' }; Args = @('--reference-direct-gbuffer', '--opaque-path', 'gbuffer'); MatchCapture = 'R04-auto-dense-scene' }
 
     # --- Other qualification controls ---
     @{ Key = 'X01-lod-resident-floor'; Capability = '--gpu-lod-minimum-resident-level'; Id = 'm7_three_dense_near_mid_far_v1'; Manifest = $threeDense; Model = 'alfa-lod'

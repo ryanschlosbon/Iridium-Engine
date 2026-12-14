@@ -52,8 +52,8 @@ namespace Iridium {
             float lodHysteresisFraction = 0.15f;
             bool forceDirectGBufferReference = false;
             // M7.11b: Visibility registers "visibility.raster" and resolves
-            // in "gbuffer".
-            OpaquePath opaquePath = OpaquePath::GBuffer;
+            // in "gbuffer"; Auto is resolved before create() (M7.11f).
+            OpaquePath opaquePath = OpaquePath::Auto;
         };
 
         // Per-frame inputs (submitOpaqueQueue), valid until the drain.
@@ -91,6 +91,13 @@ namespace Iridium {
         }
         [[nodiscard]] bool visibilityEnabled() const noexcept {
             return settings_.opaquePath == OpaquePath::Visibility;
+        }
+        // M7.11f: Auto becomes Visibility when the device supports it, else
+        // GBuffer. Before create().
+        void resolveOpaquePath(bool visibilitySupported) noexcept {
+            if (settings_.opaquePath == OpaquePath::Auto)
+                settings_.opaquePath = visibilitySupported
+                    ? OpaquePath::Visibility : OpaquePath::GBuffer;
         }
         [[nodiscard]] VulkanOpaqueIndirectCuller& culler() noexcept { return culler_; }
         [[nodiscard]] VulkanDepthPyramid& depthPyramid() noexcept { return depthPyramid_; }

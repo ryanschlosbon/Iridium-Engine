@@ -23,11 +23,15 @@ param(
     [string] $Point = 'scene-resolved',
     [string[]] $Only = @(),
     [int] $Samples = 64,
-    [switch] $ReferencesOnly
+    [switch] $ReferencesOnly,
+    # M7.11f: engine arguments for the reference captures only (e.g. pinning the
+    # opaque path the references were established with).
+    [string[]] $ReferenceExtraArgs = @()
 )
 $ErrorActionPreference = 'Stop'
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $ExtraArgs = @($ExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
+$ReferenceExtraArgs = @($ReferenceExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $capture = Join-Path $PSScriptRoot 'Run-TemporalCaptures.ps1'
 $warmup = 120   # every M9 temporal fixture's manifest warmup
@@ -75,8 +79,9 @@ foreach ($key in $plan.Keys) {
             $hold = $warmup + $m
             $refLabel = "$key-h$hold"
             if ((Test-Path (Join-Path $refRoot $refLabel)) -or (Test-Path (Join-Path $mainRefRoot $refLabel))) { continue }
-            Invoke-Capture @('-Label', $refLabel, '-OutRoot', $refRoot, '-Only', $key, '-Reference',
-                '-HoldFrame', "$hold", '-Samples', "$Samples")
+            Invoke-Capture (@('-Label', $refLabel, '-OutRoot', $refRoot, '-Only', $key, '-Reference',
+                '-HoldFrame', "$hold", '-Samples', "$Samples") +
+                $(if ($ReferenceExtraArgs.Count -gt 0) { @('-ExtraArgs', ($ReferenceExtraArgs -join ' ')) } else { @() }))
         }
         if ($ReferencesOnly) { continue }
         # Resumable: a captured range is never overwritten, so a rerun continues the plan.

@@ -19,6 +19,8 @@ $M7RModels = [ordered]@{
     # overrides); models/free_1975_porsche_911_930_turbo has no sidecar and cannot cook.
     'porsche911' = @{ Source = 'models/porsche_911_carrera4s/porsche_911_carrera4s.gltf' }
     'porsche930' = @{ Source = 'porsche911930t/porsche911930t.gltf' }
+    # M7.11f: alpha-clip coverage for the visibility path (local-only Khronos sample).
+    'sponza' = @{ Source = 'models/Sponza/Sponza.gltf' }
     # Cooked environment (IBL) for the probe-capture fixture; local-only third-party HDRI.
     'belfast-env' = @{ Source = 'hdri/belfast_sunset_puresky_4k.hdr' }
 }
@@ -87,6 +89,8 @@ $M7COwnerCases = @(
     }
     @{ Key = 'PC1-alfa-n16-all'; Id = 'm7c_pc1_alfa_n16_all_visible_v1'; Manifest = $m7c; Model = $alfa; Args = @() }
     @{ Key = 'PC1-stress256'; Id = 'm7_many_instance_stress_v1'; Manifest = $threeDense; Model = $alfa; Args = @() }
+    # M7.11f: Sponza down the nave (alpha-mask plants) for the visibility path.
+    @{ Key = 'VB-sponza-nave'; Id = 'm7c_visibility_sponza_nave_v1'; Manifest = 'assets/m7c-visibility-manifest.v1.json'; Model = 'sponza'; Args = @() }
     # PC2 close to glass: the Carrera with a directional and a shadowed point light; the
     # camera puts glass at about 5, 25, 60 and 100% of the screen.
     foreach ($glass in @('far', 'mid', 'near', 'fill')) {

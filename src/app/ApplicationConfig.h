@@ -31,8 +31,8 @@ namespace Iridium {
         bool enableGpuProfiling = false;
         bool enableTransparentPipelineStatistics = false;
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
-        // M7.11: --opaque-path gbuffer|visibility.
-        OpaquePath opaquePath = OpaquePath::GBuffer;
+        // M7.11: --opaque-path auto|gbuffer|visibility (auto since M7.11f).
+        OpaquePath opaquePath = OpaquePath::Auto;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

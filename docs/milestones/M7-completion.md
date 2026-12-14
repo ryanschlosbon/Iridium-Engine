@@ -553,6 +553,9 @@ oversized-model cases (FRAME_BUDGET "Import, cooking, and publication").
       - attachment memory and estimated bandwidth;
       - material coherence (distinct materials per 8×8 tile).
     - Classification and record.
+  - **11f, promotion** (added 2026-12-13, owner decision after 11e):
+    `--opaque-path auto` becomes the default, selecting visibility when the
+    device supports it and the G-buffer path otherwise; see its entry.
 
 #### M7.12 — Production qualification and hand-off
 
@@ -3904,6 +3907,66 @@ None open. The two-car scene was never saved, so PC3 is the reference approximat
     texture-LOD pixels, max 16 levels in 8-bit output).
   - **Classification:** pending the owner's decision. The default stays
     `gbuffer`.
+    - **Superseded by 11f:** the owner made the visibility path the
+      default (`auto`), with `gbuffer` as the fallback.
+
+- **2026-12-13 — M7.11f: visibility path promoted to the default (lead,
+  owner decision).**
+  - **What it does:** `--opaque-path` gains `auto`, now the default. `auto`
+    selects `visibility` when the device has buffer device addresses and
+    fragment-shader barycentrics, and `gbuffer` otherwise. An explicit
+    `visibility` request on an unsupported device still fails.
+  - **Code:**
+    - `OpaquePath.h` (`Auto`), `ApplicationConfig.h`,
+      `RenderBackendConfig.h`, `RendererOptions.cpp` (help and error text).
+    - `VulkanOpaqueFeature::resolveOpaquePath`, called by
+      `VulkanVertexBackend` before the feature is created.
+    - Runtime info and the run report record the resolved path
+      (`RenderBackendRuntimeInfo::opaquePath`); the `_visibility_resolve`
+      render-mode suffix keys off it.
+  - **Qualification tooling:**
+    - The sweep's direct-against-indirect identity checks (R04/R05) pin
+      `--opaque-path gbuffer`, since that identity is a property of the
+      G-buffer route.
+    - `Run-MotionEvaluation.ps1 -ReferenceExtraArgs`. The 64-sample motion
+      references (pruned earlier) were regenerated on the G-buffer path in
+      `out/m9/motion/ref64`; the old directory is `ref64-m9-pruned`.
+    - New fixture `assets/m7c-visibility-manifest.v1.json` (Sponza nave,
+      alpha-masked foliage, shadowed sun) and timing route
+      `T-VB-sponza-nave`.
+  - **Verification:**
+    - Debug and Release ctest 127/127 (Debug `TaskSystemTests` flaked once
+      under load and passes 10/10 alone; existing issue).
+    - Frozen captures: the new default is byte-identical to the 11d
+      visibility set, and forced `gbuffer` is byte-identical to the 11d
+      default set. F4-woit stays in its envelope; sync validation is clean.
+    - Full qualification sweep `m7c-711f-sweep2` 36/36, including resize
+      (V05/V06/V16), the transport switch (V14), O01 and R04/R05. O01 needed
+      the profiler counter fix `e77840f` (frames had outgrown the 320-counter
+      cap; unrelated to this slice).
+    - Temporal motion, visibility against G-buffer: tmRMSE within about
+      0.0001 and identical trail scores on every TF fixture.
+    - Sponza, both paths, sync validation clean: 2.18% of pixels differ, at
+      most 4 levels, one pixel at 4.
+    - Editor selection highlight checked interactively by the owner:
+      unchanged.
+  - **Sponza admission** (`out/m9/timing/m7c-711f-sponza`, five processes,
+    visible window on the second monitor, preflight quiet):
+
+    | Metric | A (G-buffer) ms | B (visibility) ms | B-A | p95 B-A | p99 B-A | Pairs favouring B |
+    |---|---:|---:|---:|---:|---:|---:|
+    | GPU frame | 2.1169 | 2.0786 | −1.81% | −0.72% | −4.03% | 5/5 |
+    | CPU frame | 2.0938 | 2.0457 | −2.30% | −1.64% | −1.65% | 5/5 |
+
+    - G-buffer raster 0.791 ms against visibility raster 0.251 + resolve
+      0.507 ms. The resolve is heavier here than on the car scenes (25
+      textured materials across the full screen).
+    - Non-wait CPU +1.1% (0.0024 ms). Zero steady-frame allocations.
+    - Graph memory +127.5 MB (870.7 → 998.2 MB); persistent unchanged.
+  - **ADR-0006:** new "M7.11 outcome" section; decision point 4 taken,
+    decision point 5 (fused path) open.
+  - **Classification:** production default, feature tier, with `gbuffer`
+    as the supported fallback.
 
 ## Completion report
 

@@ -54,6 +54,8 @@ namespace Iridium {
         uint32_t baseHeight = 0;
         std::string reconstructionMode;
         std::string textureBindingMode;
+        // M7.11f: the opaque path in use ("gbuffer" or "visibility").
+        std::string opaquePath;
         bool renderGraphEnabled = false;
         uint64_t renderGraphTopologyHash = 0;
         uint32_t renderGraphPassCount = 0;

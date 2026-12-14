@@ -200,8 +200,8 @@ namespace Iridium {
         uint64_t weightedOitOrderSeed = 0;
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
         // M7.11: standard opaque surfaces through the G-buffer raster or the
-        // visibility raster plus resolve.
-        OpaquePath opaquePath = OpaquePath::GBuffer;
+        // visibility raster plus resolve (Auto: visibility when supported).
+        OpaquePath opaquePath = OpaquePath::Auto;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;
