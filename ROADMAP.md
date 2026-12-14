@@ -1184,8 +1184,9 @@ Deliverables:
   for independent per-light shadow ownership.
 - Raster RGB/optical-depth transmittance shadows for M6 colored translucent closures,
   with explicit layer, memory, and update budgets and no implied caustics.
-- Production Skybox mode and physically based Simulated sky, atmosphere, sun disk,
-  aerial perspective, and cloud-lighting integration using the M5 Sky contract.
+- Production Skybox mode using the M5 Sky contract. The physically based Simulated
+  sky, atmosphere and clouds moved to M10b (owner request 2026-12-14). M10's GI must
+  accept a sun and sky that change at runtime.
 - Streaming, invalidation, and authoring workflows.
 - Project-wide and per-volume quality profiles covering AO method/resolution,
   shadow method/resolution/page pools, samples/rays, owner/update budgets, contact
@@ -1193,6 +1194,62 @@ Deliverables:
 - Quality/performance comparisons and fallbacks for dynamic objects.
 
 Acceptance gate: fully dressed scenes have a credible non-RT indirect-lighting solution within the 4K frame budget.
+
+### M10b - Physical sky, atmosphere, clouds and time of day
+
+Status: `Proposed` (owner request and placement decision 2026-12-14: scheduled after
+M7.8 Virtual Shadow Maps and before M10)
+
+Today only the `Hdri` sky mode renders. `Simulated` exists as a persisted authoring
+placeholder (ADR-0010 decision 1) with no render path. This milestone builds it.
+
+Dependencies: M5 Sky contract and photometric units (ADR-0007), M9 temporal history
+(cloud reconstruction), M9c physical camera, exposure and post-process volumes,
+ADR-0018 (HDR-referenced colour; spectral evaluation). An ADR extending ADR-0010 is
+required before execution.
+
+Deliverables, in order:
+
+1. **Atmosphere.** Physically based scattering on a planet-scale model: Rayleigh,
+   Mie and ozone absorption with multiple scattering, a sun disk with limb
+   darkening, and aerial perspective applied to opaque, transparent and volumetric
+   content. Inputs are physical (planet radius, atmosphere height, scattering and
+   absorption coefficients, ground albedo), with artistic overrides layered on top.
+2. **Spectral evaluation.** Scattering is computed over more wavelength bands than
+   three and projected to ACEScg once, so twilight and sunset colours are correct.
+   The band count is chosen by measured error against a spectral reference and by
+   cost.
+3. **Sun, moon and time of day.** Sun and moon direction from latitude, longitude,
+   date and time, driven by a time-of-day control that can also be animated. Light
+   colour and illuminance come from the atmosphere, not from a hand-set value. Moon
+   phase and a star field for night.
+4. **Dynamic sky lighting.** The simulated sky feeds diffuse and specular
+   environment lighting at runtime, amortised across frames, through the same
+   environment contract the HDRI mode uses.
+5. **Volumetric clouds.** Ray-marched cloud layers with physically based
+   multiple-scattering approximation, lit by sun, moon and sky, casting shadows on
+   the scene and on the atmosphere. Authoring controls for altitude, thickness,
+   coverage, density and wind.
+6. **Height and volumetric fog** consistent with the atmosphere model.
+7. **Authoring.** `SimulatedSkySettings` grows under a schema version bump; editor
+   controls for every item above; settings blend through post-process volumes
+   where that is meaningful.
+
+Constraints to resolve in the execution plan:
+
+- A moving sun invalidates cached directional shadows. Time of day needs an
+  amortised shadow-update policy that works with virtual shadow maps.
+- Baked lighting (ADR-0011) is fixed to one sun position. The plan states how
+  baked and dynamic time-of-day scenes coexist.
+- Day to night spans more than twenty stops. Auto-exposure limits and the
+  low-light vision response (ADR-0018) are tuned together with it.
+- Clouds are the costly part. Their budget, internal resolution and temporal
+  reconstruction are fixed against the 6.94 ms native-4K frame budget.
+
+Acceptance gate: a full day-night cycle renders without discontinuities in
+lighting, exposure or shadows; sky colours match a spectral reference within a
+stated error; clouds and aerial perspective pass five-process feature admission at
+native 4K; HDRI and Skybox modes are unchanged.
 
 ### M11 - Hybrid ray tracing and reference path tracing
 
@@ -1332,9 +1389,10 @@ alone.
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
 M7.9-M7.12 -> M9c camera and post-process stack -> M8 -> M7.8 Virtual Shadow Maps
-resumed on meshlet caster submission -> M10 -> M9b super-resolution providers -> M11
+resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
+time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14
-added by the owner 2026-10-07.) The
+added by the owner 2026-10-07; M10b added before M10 by the owner 2026-12-14.) The
 material editor follow-ups and the Porsche mixed-class glass ordering defect are
 deferred until after M7R/M9. Previously the order was M6 through M11. M12 material authoring and M13 animation
 graph work are intentionally placed afterward and must not expand active renderer

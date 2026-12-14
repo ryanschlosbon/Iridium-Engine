@@ -1,0 +1,253 @@
+# ADR-0018: HDR-Referenced Colour, Selectable Output Operators, and Perceptual Grading
+
+- Status: Proposed. Owner decisions of 2026-12-14 are recorded below; formal
+  acceptance and scheduling are pending.
+- Date: 2026-12-14
+- Owners: Renderer (colour and output), platform output, editor
+- Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
+  ADR-0002's scene-linear, single-transform or UI-composition contracts changes.
+  This record changes which display is the reference, makes the output operator a
+  defined interface, and fixes where grading sits. It also refines the colour-grading
+  deliverable of M9c in `ROADMAP.md`.
+
+## Context
+
+Owner direction (2026-12-14):
+
+- The default image must be as colour-accurate as the engine can make it. Artists
+  then move it wherever they want, starting from a faithful base.
+- HDR is the standard for colour decisions. High-quality SDR stays important, but it
+  is no longer the reference.
+
+Current state (ADR-0002, M1.5, M1.6, ADR-0013), inspected in source:
+
+- Scene colour is linear ACEScg, FP16, and reaches one output pass.
+- The production operator is the Academy ACES 2 Output Transform, baked offline
+  (OpenColorIO) into two 128-cubed log-shaper LUTs under `assets/color/`:
+  Rec.709 100-nit for SDR, and P3-D65 1000-nit for scRGB and HDR10.
+- `Color::OutputOperator` has three values: `Aces2`, `AcesFittedLegacy`
+  (per-channel fitted curve, compatibility) and `IdentityClampDiagnostic`.
+- The default transport is SDR. `Auto` (ADR-0013) prefers scRGB, then HDR10, then SDR.
+
+ACES 2 already avoids the well-known faults of per-channel RGB tone curves (hue
+skew toward the display primaries and exposure-dependent saturation). It compresses
+lightness and chroma separately in a colour-appearance model and holds hue. The
+default is therefore sound. The gaps are elsewhere:
+
+1. **Display peak is a clamp, not a parameter.** The HDR LUT is fixed at 1000 nits.
+   `output.frag` and `hdr_encode.frag` then apply `min(nits, peakNits)`. A 600-nit
+   display clips everything between 600 and 1000 nits. A 1600-nit display never
+   receives more than 1000.
+2. **Scene reference white is fixed.** In the HDR path, paper white scales the UI
+   only; the scene's diffuse white sits wherever the pinned transform puts it.
+3. **SDR and HDR are two separate assets,** not two renderings from one definition.
+   Nothing checks that they express the same intent.
+4. **The operator is a closed enum.** A project cannot choose a more neutral
+   rendering, and there is no stated contract an operator must meet.
+5. **No grading stage exists.** M9c plans ASC CDL, lift/gamma/gain and authored LUTs
+   in ACEScct. It has no perceptual controls (hue-selective edits, lightness-
+   preserving saturation).
+6. **Final quantisation is not dithered.** The only dither in the output pass is on
+   the editor grid.
+
+## Decision
+
+### 1. HDR is the reference rendering
+
+Colour decisions are made and judged on the HDR path first. This covers the choice
+of default operator, the design of grading controls, look evaluation, and acceptance
+evidence for colour work.
+
+- The reference display condition is 1000-nit peak, P3-D65 limited, 203-nit paper
+  white, matching the existing defaults (owner decision 2026-12-14).
+- This also matches the reference system's main display, an AW3225QF QD-OLED. Its
+  EDID reports a 993-nit peak, a 277-nit maximum frame-average luminance, a
+  0.0006-nit black level, and primaries slightly wider than P3-D65.
+- That display, like other OLEDs, reaches its peak only in small highlights and
+  dims when the whole frame is bright. Colour evidence therefore includes
+  high-average-luminance scenes, not only small-highlight scenes.
+- SDR is a derived rendering of the same intent: the same operator definition and
+  the same grade, evaluated at a 100-nit peak. It is not separately authored.
+- A colour feature that is defined only for SDR is not admissible as a default.
+- Colour evidence records the HDR result first and the SDR result as a derived check.
+- The default transport stays SDR (owner decision 2026-12-14), as in ADR-0002. HDR
+  is opted into through `Auto` or an explicit transport. `README.md` states that the
+  engine is built for HDR first.
+
+### 2. The output transform is parameterised by the display
+
+Peak luminance, scene reference white and limiting gamut are inputs to tone and
+gamut mapping. They are not a clamp applied afterwards.
+
+- When any of them changes, the engine regenerates the output LUT (or evaluates the
+  operator directly) for those values. The clamp to `peakNits` remains only as a
+  safety bound.
+- This requires an engine-owned implementation of the ACES 2 algorithm that runs at
+  settings-change time. The execution plan chooses CPU or GPU baking by measurement.
+- The two pinned Academy LUTs remain in the repository as oracles. The engine's own
+  implementation must reproduce them at 100 and 1000 nits within a stated tolerance.
+- Live display capabilities (already queried since M1.6b) supply the default peak.
+  The user's setting overrides it.
+
+### 3. The output operator is a project-level interface
+
+An operator is one definition that maps exposed scene-linear ACEScg to
+display-linear absolute nits in the target primaries, given the display parameters
+of decision 2.
+
+Every production operator must:
+
+- be defined for any peak from 100 to 10,000 nits from one set of equations;
+- hold hue through compression in a stated perceptual space;
+- compress lightness and chroma, not R, G and B independently;
+- be monotonic and smooth along exposure, hue and chroma ramps;
+- bake to the existing shaper-LUT form, so runtime cost does not depend on the
+  operator chosen.
+
+Operators:
+
+| Operator | Role |
+|---|---|
+| ACES 2 | Default. The interchange standard; keeps captures comparable with other tools. |
+| Iridium Neutral | Proposed. Minimal look: under neutral light, material colours below reference white reproduce as authored; only highlights and out-of-gamut colours are compressed. Admitted only by the evidence in decision 4. |
+| ACES fitted (legacy) | Compatibility only. Per-channel; never the default. |
+| Identity clamp | Diagnostic only. |
+
+SDR-only or per-channel operators from other tools (for example AgX or Khronos PBR
+Neutral as published) may be added as compatibility options. They cannot be a
+project default unless they meet the rules above. The operator stays a project and
+display decision, never a per-volume one (as M9c already states).
+
+### 4. Operators are compared by measurement
+
+A colour-evaluation set, run in the qualification harness and tests (not in
+production code), decides the default and admits new operators. For each operator,
+at the HDR reference condition and at SDR:
+
+- hue drift along exposure sweeps of saturated colours, per hue;
+- colour-chart reproduction error under neutral light (Delta E ITP for HDR,
+  Delta E 2000 for SDR);
+- smoothness and monotonicity of exposure, hue and chroma ramps;
+- behaviour at the gamut boundary and on the neutral axis;
+- agreement between the HDR and SDR renderings of the same scene;
+- LUT interpolation error against direct evaluation.
+
+The default changes from ACES 2 only if another operator is better on this set and
+the owner approves the change.
+
+Owner decision (2026-12-14): Iridium Neutral is built and compared against ACES 2.
+The comparison is delivered to the owner as a breakdown of where each operator is
+better, for colour accuracy and for artistic flexibility, with HDR captures the
+owner can judge on the reference display. The owner then chooses the default.
+
+### 5. Grading is scene-referred and sits before the operator
+
+- Grading operates on scene-linear colour after exposure and before the output
+  operator. It is the same grade for SDR and HDR.
+- M9c's planned controls stay as written: white balance, ASC CDL, lift/gamma/gain
+  and authored 3D LUTs in ACEScct. These are the interchange-compatible set.
+- Perceptual controls are added beside them: hue-selective hue, chroma and lightness
+  edits; lightness-preserving saturation and vibrance; tinting by luminance zone.
+- The proposed space for the perceptual controls is the OKLab family. OKLab is
+  scale-equivariant, so hue and relative chroma do not change with exposure, which
+  makes it usable on scene-referred values. M9c confirms or replaces this choice by
+  evidence.
+- Display-referred colour difference and HDR evaluation use a luminance-aware space
+  (ICtCp). OKLab is not used as the basis of an HDR output operator.
+- Grade and operator together are a pure colour function. They may be combined into
+  one LUT, so grading need not add a per-pixel pass. M9c measures this.
+
+### 6. Final quantisation is dithered
+
+The last write to an integer target (8-bit SDR, 10-bit PQ) applies sub-LSB dither.
+The scene-linear and capture domains are unaffected. Byte-exact fixture captures
+either pin the dither pattern or disable it; the execution plan states which.
+
+### 7. Supporting colour work approved by the owner (2026-12-14)
+
+Each item is admitted under the usual evidence tier in its milestone plan.
+
+- **Input accuracy.** Texture colour spaces are tagged and honoured at import, so
+  wide-gamut albedo and emissive reach ACEScg without being clipped to Rec.709. A
+  debug view flags albedo outside the physically plausible range.
+- **Viewing conditions and HDR calibration.** A calibration screen sets peak, black
+  level and reference white for the user's display. A surround setting (dark, dim,
+  bright room) adjusts the rendering for the viewing environment.
+- **Perceived brightness of saturated colours** (the Helmholtz-Kohlrausch effect).
+  Approved to implement for auto-exposure metering and emissive balance. It becomes
+  a default only after a with/without comparison and breakdown that the owner
+  accepts.
+- **LUT precision at the gamut edge.** The evaluation set decides between a higher
+  LUT resolution and direct evaluation of the operator. M1.6c recorded a rare large
+  interpolation error there.
+- **HDR screenshots.** Final-output captures in an HDR format with the display
+  metadata, so colour work can be viewed and judged as it was shown.
+
+- **Spectral evaluation of the sky.** Approved for the physically based atmosphere
+  (roadmap M10b): scattering is computed over more than three wavelength bands and
+  projected into ACEScg once.
+
+Not yet approved: the same treatment for blackbody emitters, thin film and
+dispersion.
+
+## Consequences
+
+- HDR users get a tone scale fitted to their display instead of a clipped 1000-nit
+  image. This is the largest visible change.
+- The LUT becomes a generated resource keyed by operator, display parameters and
+  grade, not only a shipped asset. Shipped LUTs become verification oracles.
+- `Color::OutputOperator` and the persisted output configuration gain an operator
+  and a schema version bump; existing projects load as ACES 2.
+- Output-transform changes that alter final pixels need new final-image baselines.
+  Scene-linear captures are unchanged, because nothing before the output pass moves.
+- The colour-evaluation set is new harness work and must exist before any default
+  changes.
+- M9c's grading deliverable widens. Its acceptance gate ("consistent across SDR and
+  HDR") is restated as: authored and judged in HDR, verified in SDR.
+
+## Related direction, not decided here
+
+These follow from the same owner discussion. Each needs its own record or milestone
+plan before work starts.
+
+- **Stylised lighting closure.** Cel and other non-photorealistic shading as a
+  closure type under ADR-0001, evaluated inside light integration: each light's
+  shading-and-shadow term passes through an artist ramp, light colour stays
+  continuous, and indirect light is a separate term with its own optional ramp.
+  This requires lighting to keep direct diffuse, direct specular, shadow visibility
+  and indirect terms separable until composition. It is not a post-process.
+- **Vision effects.** Local exposure, low-light (scotopic) colour and acuity
+  response, and an exposure-compensation curve keyed to metered luminance. All are
+  scene-referred, driven by the absolute luminance that ADR-0007's photometric units
+  provide, and set per post-process volume.
+
+## Scheduling (proposed, not yet decided)
+
+M9 is accepted and closed. The proposed home is M9c (camera and post-process stack),
+which already owns colour grading and is scheduled after M7.12 and before M8:
+
+- decisions 2 to 6, the Neutral-versus-ACES 2 comparison, the calibration screen,
+  HDR screenshots and the perceived-brightness comparison join M9c's colour
+  deliverable;
+- input accuracy is asset-pipeline work and can run as its own slice beside M9c;
+- the colour-evaluation set and HDR screenshots come first, because every later
+  comparison depends on them.
+
+## Open questions for the owner
+
+1. Accept this record and the M9c scheduling above?
+2. Extend spectral evaluation to blackbody emitters, thin film and dispersion?
+
+## Rejected alternatives
+
+- **Keep SDR as the reference and scale it up for HDR.** Produces false HDR and
+  makes the future-facing path the derived one. M1.6c already rejected the scaling.
+- **Adopt an OKLab-based operator as the default.** OKLab has no model of absolute
+  luminance and is defined around SDR reference white. Good for grading, weak as the
+  basis of an HDR output transform.
+- **Replace ACES 2 outright with a custom operator.** Loses interchange and a
+  maintained reference. A custom operator must first win on measured evidence.
+- **Apply grading after the operator (display-referred).** The grade would differ
+  between SDR and HDR and between displays, and would need re-authoring per target.
+- **Per-volume output operators.** The operator depends on the display, not on where
+  the camera is. Blending two operators has no defined meaning.
