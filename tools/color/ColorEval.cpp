@@ -2,15 +2,22 @@
 //
 // Evaluates output operators (ColorEvalOperator.h) at their display conditions, HDR
 // reference first, and writes a deterministic JSON report plus a markdown summary:
-//   a. hue drift along exposure sweeps (ICtCp, CIELAB and OKLab hue);
+//   a. hue drift along exposure sweeps (ICtCp, CIELAB, OKLab and ACES 2 JMh hue);
 //   b. ColorChecker Classic reproduction under neutral light (Delta E ITP / 2000);
 //   c. ramp smoothness and monotonicity (exposure, hue, chroma);
 //   d. neutral-axis and gamut-boundary behaviour;
 //   e. HDR/SDR agreement;
-//   f. LUT interpolation error against another evaluator of the same operator.
+//   f. LUT interpolation error against direct evaluation of the same operator (the
+//      engine ACES 2 baked as OutputLutService bakes against its direct evaluation),
+//      plus the LUT precision study of ADR-0018 decision 7 (LutPrecisionStudy.cpp).
+// Operators (HDR first): the engine ACES 2 evaluated directly and through its
+// generated 128^3 LUT at HDR 1000 and 460 nits and SDR 100, and the pinned ACES 2
+// LUTs (the C2 baseline).
 // All sampling uses fixed seeds; the report carries no timestamps.
 
 #include "ColorEvalOperator.h"
+#include "LutPrecision.h"
+#include "LutPrecisionStudy.h"
 
 #include "renderer/color/AcesOutputLut.h"
 #include "renderer/color/ColorScience.h"
@@ -43,7 +50,7 @@ namespace {
     using col::Mat3;
     using col::Vec3;
 
-    constexpr const char* Schema = "iridium.color_eval.v1";
+    constexpr const char* Schema = "iridium.color_eval.v2";
     constexpr uint64_t DefaultSeed = 0x1C0105EEDull;
 
 #ifdef PROJECT_ROOT_DIR
@@ -66,6 +73,11 @@ namespace {
             "  --random-samples N    Dense random samples for LUT comparison (default 100000)\n"
             "  --gamut-samples N     Random AP1 samples for gamut-boundary checks (default 20000)\n"
             "  --node-stride N       LUT node stride for the node smoke check (default 2)\n"
+            "  --manifest PATH       Colour fixture manifest (default assets/benchmarks/m9c/color-manifest.v1.json)\n"
+            "  --precision-samples N Dense and gamut-edge samples per configuration for the\n"
+            "                        LUT precision study (default 200000)\n"
+            "  --threads N           LUT bake threads (default: hardware concurrency)\n"
+            "  --no-precision        Skip the LUT precision study\n"
             "  --force               Overwrite existing report files\n";
     }
 
@@ -166,13 +178,24 @@ namespace {
         Mat3 xyzToRec2020;
         Mat3 xyzToLimiting;
         Vec3 labWhite;
+        col::ColourPrimaries aces2Limiting; // for the ACES 2 JMh hue
 
         explicit DisplayFrame(const ev::DisplayCondition& condition)
             : display(condition),
             encodingToXyz(col::rgbToXyzMatrix(condition.encodingPrimaries)),
             xyzToRec2020(col::xyzToRgbMatrix(col::Primaries::Rec2020)),
             xyzToLimiting(col::xyzToRgbMatrix(condition.limitingPrimaries)),
-            labWhite(col::xyToXyz(col::Whites::D65, condition.referenceWhiteNits)) {}
+            labWhite(col::xyToXyz(col::Whites::D65, condition.referenceWhiteNits)),
+            aces2Limiting(ev::toAces2Primaries(condition.limitingPrimaries)) {}
+
+        // ACES 2 JMh of a displayed colour: its limiting-primaries RGB through the
+        // transform's model adapted to the limiting white (where ACES 2 holds hue).
+        [[nodiscard]] Vec3 jmh(const Displayed& d) const {
+            const glm::vec3 v = col::aces2RgbToJMh({ static_cast<float>(d.limiting[0] / 100.0),
+                static_cast<float>(d.limiting[1] / 100.0), static_cast<float>(d.limiting[2] / 100.0) },
+                aces2Limiting);
+            return { v.x, v.y, v.z };
+        }
 
         [[nodiscard]] Displayed fromXyz(const Vec3& xyz) const {
             Displayed d;
@@ -196,6 +219,7 @@ namespace {
         ev::EvalOperator op;
         DisplayFrame frame;
         Json source;
+        std::string family; // HDR/SDR agreement pairs operators of one family
 
         [[nodiscard]] Displayed show(const Vec3& acesCg) const {
             return frame.fromNits(op.evaluateNits(acesCg));
@@ -309,7 +333,7 @@ namespace {
         Json families = Json::array();
         struct Aggregate {
             std::vector<double> maxIctcp, maxLab, maxOklab, meanIctcp, coreMaxIctcp,
-                renderOffset;
+                renderOffset, maxJmh, meanJmh, jmhRenderOffset;
             double worst = 0.0;
             double worstHue = 0.0;
         };
@@ -335,7 +359,8 @@ namespace {
                 const double refIctcp = col::ictcpHueDegrees(reference.ictcp);
                 const double refLab = col::labToLch(reference.lab)[2];
                 const double refOklab = col::labToLch(reference.oklab)[2];
-                std::vector<double> dI, dL, dO, coreI;
+                const double refJmh = subject.frame.jmh(reference)[2];
+                std::vector<double> dI, dL, dO, dJ, coreI;
                 for (size_t i = 0; i < sweep.size(); ++i) {
                     const double chroma = col::ictcpChroma(sweep[i].ictcp);
                     if (chroma < HueValidAbsoluteChroma ||
@@ -347,15 +372,22 @@ namespace {
                         col::labToLch(sweep[i].lab)[2])));
                     dO.push_back(std::abs(col::hueDifferenceDegrees(refOklab,
                         col::labToLch(sweep[i].oklab)[2])));
+                    dJ.push_back(std::abs(col::hueDifferenceDegrees(refJmh,
+                        subject.frame.jmh(sweep[i])[2])));
                     if (stops[i] >= CoreMinStops && stops[i] <= CoreMaxStops) coreI.push_back(di);
                 }
                 const Stats sI = summarize(dI), sL = summarize(dL), sO = summarize(dO),
-                    sCore = summarize(coreI);
+                    sJ = summarize(dJ), sCore = summarize(coreI);
                 // Rendering hue offset at 0 stops: OKLab hue of the scene colorimetry
                 // (exposure-invariant) against the displayed OKLab hue.
                 const double sceneOklabHue = col::labToLch(col::xyzD65ToOklab(
                     col::multiply(sceneFrame().acesCgToXyzD65, base)))[2];
                 const double renderOffset = col::hueDifferenceDegrees(sceneOklabHue, refOklab);
+                // ACES 2's own claim: displayed JMh hue (limiting model) equals the
+                // input JMh hue (AP0 model) wherever the output is not clipped.
+                const double sceneJmhHue = col::aces2InputJMh({ static_cast<float>(base[0]),
+                    static_cast<float>(base[1]), static_cast<float>(base[2]) }).z;
+                const double jmhOffset = col::hueDifferenceDegrees(sceneJmhHue, refJmh);
                 // Highest exposure that still has a defined hue.
                 double lastValidStops = SweepMinStops;
                 for (size_t i = 0; i < sweep.size(); ++i) {
@@ -372,13 +404,18 @@ namespace {
                     { "ictcp_hue_drift_core_max", sCore.max },
                     { "cielab_hue_drift_max", sL.max }, { "cielab_hue_drift_mean", sL.mean },
                     { "oklab_hue_drift_max", sO.max }, { "oklab_hue_drift_mean", sO.mean },
-                    { "oklab_render_hue_offset_at_0_stops", renderOffset } });
+                    { "jmh_hue_drift_max", sJ.max }, { "jmh_hue_drift_mean", sJ.mean },
+                    { "oklab_render_hue_offset_at_0_stops", renderOffset },
+                    { "jmh_render_hue_offset_at_0_stops", jmhOffset } });
                 aggregate.maxIctcp.push_back(sI.max);
                 aggregate.maxLab.push_back(sL.max);
                 aggregate.maxOklab.push_back(sO.max);
                 aggregate.meanIctcp.push_back(sI.mean);
                 aggregate.coreMaxIctcp.push_back(sCore.max);
                 aggregate.renderOffset.push_back(std::abs(renderOffset));
+                aggregate.maxJmh.push_back(sJ.max);
+                aggregate.meanJmh.push_back(sJ.mean);
+                aggregate.jmhRenderOffset.push_back(std::abs(jmhOffset));
                 if (sI.max > aggregate.worst) {
                     aggregate.worst = sI.max;
                     aggregate.worstHue = hue;
@@ -398,7 +435,12 @@ namespace {
                 { "oklab_max_over_hues", summarize(aggregate.maxOklab).max },
                 { "oklab_mean_of_per_hue_max", summarize(aggregate.maxOklab).mean },
                 { "oklab_render_hue_offset_abs_max", summarize(aggregate.renderOffset).max },
-                { "oklab_render_hue_offset_abs_mean", summarize(aggregate.renderOffset).mean } });
+                { "oklab_render_hue_offset_abs_mean", summarize(aggregate.renderOffset).mean },
+                { "jmh_max_over_hues", summarize(aggregate.maxJmh).max },
+                { "jmh_mean_of_per_hue_max", summarize(aggregate.maxJmh).mean },
+                { "jmh_mean_of_per_hue_mean", summarize(aggregate.meanJmh).mean },
+                { "jmh_render_hue_offset_abs_max", summarize(aggregate.jmhRenderOffset).max },
+                { "jmh_render_hue_offset_abs_mean", summarize(aggregate.jmhRenderOffset).mean } });
         }
         return Json{
             { "definition", "Base colours on the ACEScg hexcone (24 hues x HSV saturation "
@@ -406,7 +448,12 @@ namespace {
                 "0.25-stop steps. Drift = |hue(sample) - hue(0 stops)| in degrees, over "
                 "samples whose ICtCp chroma >= 3/720 and >= 10% of the sweep maximum. "
                 "Core = -4..+3 stops. Render offset = displayed OKLab hue at 0 stops minus "
-                "the scene colorimetric OKLab hue. JMh hue awaits the C3 CAM." },
+                "the scene colorimetric OKLab hue. JMh = the ACES 2 appearance model "
+                "(Hellwig 2022 as modified for ACES 2): displayed hue from the "
+                "limiting-primaries RGB through the model adapted to the limiting white "
+                "(aces2RgbToJMh); JMh render offset = that hue at 0 stops minus the "
+                "input's JMh hue (aces2InputJMh, AP0 model), which ACES 2 holds equal "
+                "unless the output clips." },
             { "summary", summary }, { "families", families } };
     }
 
@@ -950,11 +997,26 @@ namespace {
         return set;
     }
 
+    // Tail of an error distribution: p99.9 and the fractions above the visibility
+    // threshold (1) and 2.
+    Json tailJson(std::vector<double> values) {
+        if (values.empty()) return Json::object();
+        std::sort(values.begin(), values.end());
+        const double n = static_cast<double>(values.size());
+        const auto over = [&](double threshold) {
+            return static_cast<double>(values.end() - std::upper_bound(values.begin(),
+                values.end(), threshold)) / n;
+        };
+        return Json{ { "p99_9", values[static_cast<size_t>(0.999 * (n - 1.0))] },
+            { "fraction_over_1", over(1.0) }, { "fraction_over_2", over(2.0) } };
+    }
+
     Json compareOperators(const OperatorUnderTest& a, const OperatorUnderTest& b,
         const SampleSet& set) {
-        std::vector<double> encodedError, itp;
+        std::vector<double> encodedError, itp, de00;
         encodedError.reserve(set.inputs.size() * 3u);
         itp.reserve(set.inputs.size());
+        const bool hdr = a.frame.display.isHdr();
         double worst = -1.0;
         Vec3 worstInput{};
         for (const Vec3& input : set.inputs) {
@@ -968,15 +1030,23 @@ namespace {
                     worstInput = input;
                 }
             }
-            itp.push_back(col::deltaEItp(
-                a.frame.fromNits(ev::decodeDisplay(a.frame.display, ea)).ictcp,
-                b.frame.fromNits(ev::decodeDisplay(b.frame.display, eb)).ictcp));
+            const Displayed da = a.frame.fromNits(ev::decodeDisplay(a.frame.display, ea));
+            const Displayed db = b.frame.fromNits(ev::decodeDisplay(b.frame.display, eb));
+            itp.push_back(col::deltaEItp(da.ictcp, db.ictcp));
+            if (!hdr) de00.push_back(col::deltaE2000(da.lab, db.lab));
         }
-        return Json{ { "a", a.op.name }, { "b", b.op.name }, { "set", set.name },
+        Json out{ { "a", a.op.name }, { "b", b.op.name }, { "set", set.name },
             { "set_definition", set.definition }, { "samples", set.inputs.size() },
-            { "encoded_absolute_error", toJson(summarize(std::move(encodedError))) },
-            { "delta_e_itp", toJson(summarize(std::move(itp))) },
-            { "worst_encoded_input_acescg", toJson(worstInput) } };
+            { "encoded_absolute_error", toJson(summarize(encodedError)) },
+            { "encoded_absolute_error_tail", tailJson(encodedError) },
+            { "delta_e_itp", toJson(summarize(itp)) },
+            { "delta_e_itp_tail", tailJson(itp) } };
+        if (!hdr) {
+            out["delta_e_2000"] = toJson(summarize(de00));
+            out["delta_e_2000_tail"] = tailJson(de00);
+        }
+        out["worst_encoded_input_acescg"] = toJson(worstInput);
+        return out;
     }
 
     // Node-level audit of a baked LUT: range, and nodes that disagree with the mean of
@@ -1046,9 +1116,9 @@ namespace {
         md << "## Headline per operator\n\n"
            << "| Operator | Display | Chart metric | Chart mean / max | Chart grey-anchored "
               "mean / max | Chart luminance-matched mean / max | Hue drift max (ICtCp deg, "
-              "sat 0.5 / 1.0) | Neutral max dE ITP | Ramp reversals (significant) | Outside "
-              "limiting gamut |\n"
-           << "|---|---|---|---|---|---|---|---|---|---|\n";
+              "sat 0.5 / 1.0) | Hue drift max (JMh deg, sat 0.5 / 1.0) | Neutral max dE ITP "
+              "| Ramp reversals (significant) | Outside limiting gamut |\n"
+           << "|---|---|---|---|---|---|---|---|---|---|---|\n";
         for (const Json& op : report["operators"]) {
             const Json& h = op["headline"];
             md << "| " << op["name"].get<std::string>() << " | "
@@ -1062,6 +1132,8 @@ namespace {
                << fixed(h["chart_luminance_matched_max"].get<double>(), 2) << " | "
                << fixed(h["hue_drift_max_sat_0_5"].get<double>(), 1) << " / "
                << fixed(h["hue_drift_max_sat_1_0"].get<double>(), 1) << " | "
+               << fixed(h["hue_drift_jmh_max_sat_0_5"].get<double>(), 1) << " / "
+               << fixed(h["hue_drift_jmh_max_sat_1_0"].get<double>(), 1) << " | "
                << fixed(h["neutral_max_delta_e_itp"].get<double>(), 3) << " | "
                << h["ramp_reversals"].get<size_t>() << " ("
                << h["ramp_significant_reversals"].get<size_t>() << ") | "
@@ -1095,8 +1167,9 @@ namespace {
             }
             md << "\nHue drift (degrees, max over 24 hues; core = -4..+3 stops):\n\n"
                << "| Saturation | ICtCp max | ICtCp core max | ICtCp mean of max | worst hue "
-                  "| CIELAB max | OKLab max | OKLab render offset max |\n"
-               << "|---|---|---|---|---|---|---|---|\n";
+                  "| CIELAB max | OKLab max | JMh max | JMh mean of max | OKLab render offset max "
+                  "| JMh render offset max |\n"
+               << "|---|---|---|---|---|---|---|---|---|---|---|\n";
             for (const Json& s : r["hue_drift"]["summary"]) {
                 md << "| " << fixed(s["saturation"].get<double>(), 2)
                    << " | " << fixed(s["ictcp_max_over_hues"].get<double>(), 1)
@@ -1105,7 +1178,10 @@ namespace {
                    << " | " << fixed(s["ictcp_worst_hue_degrees"].get<double>(), 0)
                    << " | " << fixed(s["cielab_max_over_hues"].get<double>(), 1)
                    << " | " << fixed(s["oklab_max_over_hues"].get<double>(), 1)
+                   << " | " << fixed(s["jmh_max_over_hues"].get<double>(), 1)
+                   << " | " << fixed(s["jmh_mean_of_per_hue_max"].get<double>(), 1)
                    << " | " << fixed(s["oklab_render_hue_offset_abs_max"].get<double>(), 1)
+                   << " | " << fixed(s["jmh_render_hue_offset_abs_max"].get<double>(), 2)
                    << " |\n";
             }
             md << "\nRamps (worst ramp @ parameter: stops, degrees or saturation):\n\n"
@@ -1169,17 +1245,32 @@ namespace {
                 }
             }
         }
-        md << "\n## LUT interpolation\n\n| A | B | Set | Samples | Encoded max / p99 / mean "
-              "| dE ITP max / p99 / mean |\n|---|---|---|---|---|---|\n";
+        md << "\n## LUT interpolation\n\n| A | B | Set | Samples | Encoded max / p99.9 / p99 / mean "
+              "| dE ITP max / p99.9 / p99 / mean | dE ITP > 1 | dE2000 max / p99.9 / p99 (SDR) "
+              "| dE2000 > 1 |\n|---|---|---|---|---|---|---|---|---|\n";
         for (const Json& c : report["lut_interpolation"]["comparisons"]) {
             const Json& e = c["encoded_absolute_error"];
+            const Json& et = c["encoded_absolute_error_tail"];
             const Json& d = c["delta_e_itp"];
+            const Json& dt = c["delta_e_itp_tail"];
             md << "| " << c["a"].get<std::string>() << " | " << c["b"].get<std::string>()
                << " | " << c["set"].get<std::string>() << " | " << c["samples"].get<size_t>()
                << " | " << std::scientific << std::setprecision(2) << e["max"].get<double>()
-               << " / " << e["p99"].get<double>() << " / " << e["mean"].get<double>()
-               << " | " << d["max"].get<double>() << " / " << d["p99"].get<double>() << " / "
-               << d["mean"].get<double>() << std::defaultfloat << " |\n";
+               << " / " << et["p99_9"].get<double>() << " / " << e["p99"].get<double>()
+               << " / " << e["mean"].get<double>()
+               << " | " << d["max"].get<double>() << " / " << dt["p99_9"].get<double>()
+               << " / " << d["p99"].get<double>() << " / " << d["mean"].get<double>()
+               << " | " << dt["fraction_over_1"].get<double>() << " | ";
+            if (c.contains("delta_e_2000")) {
+                md << c["delta_e_2000"]["max"].get<double>() << " / "
+                   << c["delta_e_2000_tail"]["p99_9"].get<double>() << " / "
+                   << c["delta_e_2000"]["p99"].get<double>() << " | "
+                   << c["delta_e_2000_tail"]["fraction_over_1"].get<double>();
+            }
+            else {
+                md << "- | -";
+            }
+            md << std::defaultfloat << " |\n";
         }
         md << "\n" << report["lut_interpolation"]["status"].get<std::string>() << "\n";
         md << "\nNode audit:\n\n| LUT | Encoded min / max | Nodes < 0 | Nodes > 1 | Dev > 0.02 "
@@ -1211,6 +1302,7 @@ namespace {
                << s["random_rgb_samples"].dump() << " samples.";
         }
         md << "\n";
+        if (report.contains("lut_precision")) md << ev::lutPrecisionMarkdown(report["lut_precision"]);
         return md.str();
     }
 
@@ -1224,6 +1316,10 @@ namespace {
         size_t randomSamples = 100000;
         size_t gamutSamples = 20000;
         uint32_t nodeStride = 2;
+        fs::path manifest = ProjectRoot / "assets/benchmarks/m9c/color-manifest.v1.json";
+        size_t precisionSamples = 200000;
+        unsigned threads = 0;
+        bool noPrecision = false;
         bool force = false;
     };
 
@@ -1244,6 +1340,10 @@ namespace {
             else if (option == "--node-stride") {
                 options.nodeStride = static_cast<uint32_t>(std::max(1ull, std::stoull(value())));
             }
+            else if (option == "--manifest") options.manifest = value();
+            else if (option == "--precision-samples") options.precisionSamples = std::stoull(value());
+            else if (option == "--threads") options.threads = static_cast<unsigned>(std::stoul(value()));
+            else if (option == "--no-precision") options.noPrecision = true;
             else if (option == "--force") options.force = true;
             else if (option == "--help" || option == "-h") {
                 printUsage(std::cout);
@@ -1300,22 +1400,68 @@ namespace {
         const auto sdrLut = std::make_shared<const col::AcesOutputLut>(
             col::loadAcesOutputLut(options.sdrLut));
 
-        // HDR reference first (ADR-0018 decision 1).
-        std::vector<OperatorUnderTest> subjects;
-        const auto add = [&](ev::EvalOperator op, Json source) {
-            DisplayFrame frame(op.display);
-            subjects.push_back({ std::move(op), std::move(frame), std::move(source) });
+        // The engine ACES 2 (C3): at the HDR reference (1000 nits), at the owner's
+        // display in its HDR 400 True Black mode (460 nits) and at SDR 100. Each is
+        // evaluated directly and through its generated 128^3 LUT, baked exactly as
+        // OutputLutService bakes (LutPrecision.h).
+        struct EngineSubject {
+            ev::EngineAces2Config config;
+            ev::DisplayCondition display;
+            std::shared_ptr<const col::Aces2OutputTransform> transform;
+            std::shared_ptr<const col::AcesOutputLut> lut;
         };
+        std::vector<EngineSubject> engine;
+        for (const auto& [config, display] : std::vector<std::pair<ev::EngineAces2Config,
+            ev::DisplayCondition>>{ { ev::engineHdrConfig(1000.0f), ev::hdrReferenceCondition() },
+                { ev::engineHdrConfig(460.0f), ev::hdrCondition(460.0) },
+                { ev::engineSdrConfig(), ev::sdrReferenceCondition() } }) {
+            auto transform = std::make_shared<const col::Aces2OutputTransform>(config.parameters);
+            std::cerr << "baking engine LUT " << config.key << '\n';
+            auto lut = std::make_shared<const col::AcesOutputLut>(ev::bakeEngineLut(*transform,
+                config.encoding, ev::LutShape{}, options.threads));
+            engine.push_back({ config, display, std::move(transform), std::move(lut) });
+        }
+
+        // HDR reference first (ADR-0018 decision 1), then 460 nits, then SDR.
+        std::vector<OperatorUnderTest> subjects;
+        const auto add = [&](ev::EvalOperator op, Json source, std::string family) {
+            DisplayFrame frame(op.display);
+            subjects.push_back({ std::move(op), std::move(frame), std::move(source),
+                std::move(family) });
+        };
+        const auto addEngine = [&](const EngineSubject& e) {
+            const Json parameters{ { "peak_nits", e.config.parameters.peakLuminanceNits },
+                { "limiting", e.config.hdr ? "p3-d65" : "rec709" },
+                { "encoding", e.config.hdr ? "rec2020 st2084-pq" : "rec709 srgb-piecewise" } };
+            add(ev::makeEngineAces2Operator("engine-aces2-direct-" + e.config.key,
+                "engine ACES 2 (Aces2OutputTransform::evaluate), evaluated directly",
+                e.transform, e.config.encoding, e.display),
+                Json{ { "evaluation", "direct" }, { "parameters", parameters } }, "engine-direct");
+            add(ev::makeLutOperator("engine-aces2-lut128-" + e.config.key,
+                "engine ACES 2 baked as OutputLutService bakes (128^3, log2 shaper "
+                "[2^-10, 2^16]), CPU tetrahedral sampler", e.lut, e.display),
+                Json{ { "evaluation", "generated 128^3 LUT" }, { "parameters", parameters } },
+                "engine-lut128");
+        };
+        addEngine(engine[0]);
         add(ev::makeLutOperator("aces2-pinned-lut-hdr1000",
             "pinned ACES 2 LUT (OCIO 2.4.2 bake), CPU tetrahedral sampler",
             hdrLut, ev::hdrReferenceCondition()),
             Json{ { "lut", options.hdrLut.filename().generic_string() },
-                { "bake", sidecarValidation(options.hdrLut) } });
+                { "bake", sidecarValidation(options.hdrLut) } }, "pinned");
+        addEngine(engine[1]);
+        addEngine(engine[2]);
         add(ev::makeLutOperator("aces2-pinned-lut-sdr100",
             "pinned ACES 2 LUT (OCIO 2.4.2 bake), CPU tetrahedral sampler",
             sdrLut, ev::sdrReferenceCondition()),
             Json{ { "lut", options.sdrLut.filename().generic_string() },
-                { "bake", sidecarValidation(options.sdrLut) } });
+                { "bake", sidecarValidation(options.sdrLut) } }, "pinned");
+        const auto find = [&](const std::string& name) -> const OperatorUnderTest& {
+            for (const OperatorUnderTest& subject : subjects) {
+                if (subject.op.name == name) return subject;
+            }
+            throw std::runtime_error("no operator " + name);
+        };
 
         Json report;
         report["schema"] = Schema;
@@ -1323,6 +1469,7 @@ namespace {
             { "random_samples", options.randomSamples },
             { "gamut_samples", options.gamutSamples },
             { "node_stride", options.nodeStride },
+            { "precision_samples", options.noPrecision ? 0 : options.precisionSamples },
             { "scene_convention", "exposed scene-linear ACEScg; 0.18 = mid grey; scene "
                 "colorimetry via Bradford D60->D65" },
             { "hue_valid_chroma", { { "absolute_ictcp", HueValidAbsoluteChroma },
@@ -1335,8 +1482,14 @@ namespace {
             results["hue_drift"] = evaluateHueDrift(subject);
             for (const Json& s : results["hue_drift"]["summary"]) {
                 const double saturation = s["saturation"].get<double>();
-                if (saturation == 0.5) headline["hue_drift_max_sat_0_5"] = s["ictcp_max_over_hues"];
-                if (saturation == 1.0) headline["hue_drift_max_sat_1_0"] = s["ictcp_max_over_hues"];
+                if (saturation == 0.5) {
+                    headline["hue_drift_max_sat_0_5"] = s["ictcp_max_over_hues"];
+                    headline["hue_drift_jmh_max_sat_0_5"] = s["jmh_max_over_hues"];
+                }
+                if (saturation == 1.0) {
+                    headline["hue_drift_max_sat_1_0"] = s["ictcp_max_over_hues"];
+                    headline["hue_drift_jmh_max_sat_1_0"] = s["jmh_max_over_hues"];
+                }
             }
             results["chart"] = evaluateChart(subject, headline);
             Json gamut;
@@ -1344,6 +1497,7 @@ namespace {
             results["neutral_and_gamut"] = evaluateNeutralAndGamut(subject, options.seed,
                 options.gamutSamples, headline, gamut);
             report["operators"].push_back(Json{ { "name", subject.op.name },
+                { "family", subject.family },
                 { "description", subject.op.description },
                 { "display", displayJson(subject.op.display) },
                 { "source", subject.source }, { "headline", headline },
@@ -1354,31 +1508,56 @@ namespace {
         for (const OperatorUnderTest& hdr : subjects) {
             if (!hdr.op.display.isHdr()) continue;
             for (const OperatorUnderTest& sdr : subjects) {
-                if (sdr.op.display.isHdr()) continue;
+                if (sdr.op.display.isHdr() || sdr.family != hdr.family) continue;
                 std::cerr << "agreement " << hdr.op.name << " vs " << sdr.op.name << '\n';
                 report["hdr_sdr_agreement"].push_back(evaluateAgreement(hdr, sdr));
             }
         }
 
-        // f. LUT interpolation: plumbing for LUT-vs-direct. Until a direct evaluator
-        // exists (C3), each LUT is checked against its own nodes (nearest-node oracle).
+        // f. LUT interpolation against direct evaluation: each engine configuration's
+        // generated 128^3 LUT against its own direct evaluation (dense random,
+        // gamut-edge, and at node inputs, where the two must agree), and the pinned
+        // OCIO LUTs against the engine's direct evaluation of the same display.
         Json comparisons = Json::array();
         const SampleSet dense = denseRandomSet(options.seed, options.randomSamples);
         const SampleSet edge = gamutEdgeSet(options.seed, options.randomSamples);
-        for (size_t index = 0; index < subjects.size(); ++index) {
-            const auto& lut = index == 0 ? hdrLut : sdrLut;
+        for (const EngineSubject& e : engine) {
+            const OperatorUnderTest& direct = find("engine-aces2-direct-" + e.config.key);
+            const OperatorUnderTest& lut = find("engine-aces2-lut128-" + e.config.key);
+            std::cerr << "LUT vs direct " << e.config.key << '\n';
+            comparisons.push_back(compareOperators(lut, direct, dense));
+            comparisons.push_back(compareOperators(lut, direct, edge));
+            comparisons.push_back(compareOperators(lut, direct, nodeSet(*e.lut, options.nodeStride)));
+        }
+        for (const auto& [pinnedName, directName] : { std::pair<const char*, const char*>{
+            "aces2-pinned-lut-hdr1000", "engine-aces2-direct-hdr1000" },
+            { "aces2-pinned-lut-sdr100", "engine-aces2-direct-sdr100" } }) {
+            comparisons.push_back(compareOperators(find(pinnedName), find(directName), dense));
+            comparisons.push_back(compareOperators(find(pinnedName), find(directName), edge));
+        }
+        // Node smoke check of the pinned LUTs (the C2 check: shaper and indexing).
+        for (const auto& [name, lut] : { std::pair<const char*, std::shared_ptr<const col::AcesOutputLut>>{
+            "aces2-pinned-lut-hdr1000", hdrLut }, { "aces2-pinned-lut-sdr100", sdrLut } }) {
+            const OperatorUnderTest& subject = find(name);
             const OperatorUnderTest oracle{ ev::makeLutNodeOracle(
-                subjects[index].op.name + ":nodes", lut, subjects[index].op.display),
-                DisplayFrame(subjects[index].op.display), Json{} };
-            std::cerr << "node smoke check " << subjects[index].op.name << '\n';
-            comparisons.push_back(compareOperators(subjects[index], oracle,
+                subject.op.name + ":nodes", lut, subject.op.display),
+                DisplayFrame(subject.op.display), Json{}, subject.family };
+            comparisons.push_back(compareOperators(subject, oracle,
                 nodeSet(*lut, options.nodeStride)));
         }
+        Json audits = Json::array();
+        audits.push_back(auditLutNodes(*hdrLut, "aces2-pinned-lut-hdr1000"));
+        audits.push_back(auditLutNodes(*sdrLut, "aces2-pinned-lut-sdr100"));
+        for (const EngineSubject& e : engine) {
+            audits.push_back(auditLutNodes(*e.lut, "engine-aces2-lut128-" + e.config.key));
+        }
         report["lut_interpolation"] = Json{
-            { "status", "LUT-vs-direct comparison pending the engine ACES 2 (L-aces2/C3). "
-                "This run is the smoke check: each pinned LUT through the tetrahedral "
-                "sampler against its own nodes at node inputs (shaper and indexing "
-                "fidelity). The dense-random and gamut-edge sets are generated and ready." },
+            { "status", "LUT against direct evaluation: the engine ACES 2's generated "
+                "128^3 LUTs (baked as OutputLutService bakes) against Aces2OutputTransform "
+                "evaluated directly, both clamped to [0, 1] encoded; the pinned OCIO LUTs "
+                "against the engine's direct evaluation (oracle residual plus "
+                "interpolation); and the pinned LUTs' node smoke check. The full study "
+                "over sizes, shapers and formats is the LUT precision section." },
             { "sample_sets", Json::array({
                 Json{ { "name", dense.name }, { "definition", dense.definition },
                     { "samples", dense.inputs.size() } },
@@ -1389,13 +1568,23 @@ namespace {
                 "from the mean of their six axis neighbours (edge-clamped) by more than "
                 "0.02 / 0.1 / 0.5 in any channel; > 0.5 is listed as defective. The "
                 "sampler clamps its interpolated result to [0, 1]." },
-            { "node_audit", Json::array({ auditLutNodes(*hdrLut, subjects[0].op.name),
-                auditLutNodes(*sdrLut, subjects[1].op.name) }) },
+            { "node_audit", audits },
             { "bake_sidecar_validation", Json::array() } };
         for (const OperatorUnderTest& subject : subjects) {
+            if (subject.family != "pinned") continue;
             Json entry = subject.source["bake"];
             entry["operator"] = subject.op.name;
             report["lut_interpolation"]["bake_sidecar_validation"].push_back(entry);
+        }
+
+        if (!options.noPrecision) {
+            ev::LutPrecisionOptions precision;
+            precision.seed = options.seed;
+            precision.randomSamples = options.precisionSamples;
+            precision.edgeSamples = options.precisionSamples;
+            precision.threads = options.threads;
+            precision.manifest = options.manifest;
+            report["lut_precision"] = ev::runLutPrecisionStudy(precision);
         }
 
         {

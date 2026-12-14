@@ -120,6 +120,22 @@ namespace Iridium::Color {
         std::shared_ptr<const State> m_state;
     };
 
+    // Appearance-model diagnostics (M9c C3, lane L-precision). Pure functions over the
+    // transform's own JMh model (Hellwig 2022 as modified for ACES 2: dim surround,
+    // L_A = 100, Y_b = 20, the ACES 2 cone primaries); evaluate() does not use them.
+    // J, M and h (degrees in [0, 360)) are the model's lightness, colourfulness and hue.
+    //
+    // The JMh of an ACEScg input as evaluate() sees it before tone and gamut mapping
+    // (converted to AP0 and taken through the AP0-white model; the input clamp is not
+    // applied, so pass non-negative values). 1.0 = 100 nits.
+    [[nodiscard]] glm::vec3 aces2InputJMh(glm::vec3 acesCg) noexcept;
+    // The JMh of linear RGB in `primaries` (1.0 = 100 nits) through the model adapted
+    // to those primaries' white. With the limiting primaries this is the space in
+    // which the output transform holds hue fixed, so it measures a displayed
+    // colour's hue the way ACES 2 defines it. Builds the model per call (microseconds).
+    [[nodiscard]] glm::vec3 aces2RgbToJMh(glm::vec3 rgb,
+        const ColourPrimaries& primaries) noexcept;
+
     // Display encodings, per channel (1.0 linear = 100 nits).
     [[nodiscard]] float encodeAces2Srgb(float displayLinear) noexcept;
     [[nodiscard]] float encodeAces2Pq(float displayLinear) noexcept;

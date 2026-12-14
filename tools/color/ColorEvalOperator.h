@@ -6,8 +6,10 @@
 // any function from exposed scene-linear ACEScg to display-linear absolute nits in
 // the display's encoding primaries, plus the display condition it targets. The
 // pinned ACES 2 LUTs plug in through the CPU tetrahedral sampler; the engine ACES 2
-// (C3) and Iridium Neutral (C4) plug in later with a direct `displayNits` function.
+// (C3) plugs in with a direct `displayNits` function (makeEngineAces2Operator), and
+// Iridium Neutral (C4) will too.
 
+#include "renderer/color/Aces2.h"
 #include "renderer/color/AcesOutputLut.h"
 #include "renderer/color/ColorScience.h"
 #include "renderer/color/SceneColor.h"
@@ -59,6 +61,16 @@ namespace Iridium::ColorEval {
     [[nodiscard]] inline DisplayCondition hdrReferenceCondition() {
         return { "hdr-1000nit-p3d65-rec2100pq", 1000.0, 203.0, Color::Primaries::P3D65,
             Color::Primaries::Rec2020, DisplayTransfer::St2084Pq, 1.0 };
+    }
+
+    // The reference condition at another peak (the owner's AW3225QF reports 460 nits
+    // in its HDR 400 True Black mode): same gamut, encoding and reference white.
+    [[nodiscard]] inline DisplayCondition hdrCondition(double peakNits) {
+        DisplayCondition condition = hdrReferenceCondition();
+        condition.peakNits = peakNits;
+        condition.name = "hdr-" + std::to_string(static_cast<int>(std::lround(peakNits))) +
+            "nit-p3d65-rec2100pq";
+        return condition;
     }
 
     // Derived SDR condition: 100-nit Rec.709 sRGB; reference white = peak.
@@ -128,6 +140,44 @@ namespace Iridium::ColorEval {
                 : encodeDisplay(display, displayNits(exposedAcesCg));
         }
     };
+
+    // ColorScience primaries as the Aces2 (float) type.
+    [[nodiscard]] inline Color::ColourPrimaries toAces2Primaries(
+        const Color::ColorPrimaries& p) noexcept {
+        const auto xy = [](const auto& c) {
+            return Color::Chromaticity{ static_cast<float>(c.x), static_cast<float>(c.y) };
+        };
+        return { xy(p.red), xy(p.green), xy(p.blue), xy(p.white) };
+    }
+
+    // The engine ACES 2 evaluated directly (C3): display-linear in the encoding
+    // primaries (1.0 = 100 nits) scaled to nits, negatives (float residue outside the
+    // encoding gamut) as 0; the encoded signal is evaluateEncoded clamped to [0, 1],
+    // what an integer target receives (the LUT sampler clamps the same way).
+    [[nodiscard]] inline EvalOperator makeEngineAces2Operator(std::string name,
+        std::string description,
+        std::shared_ptr<const Color::Aces2OutputTransform> transform,
+        Color::Aces2Encoding encoding, DisplayCondition display) {
+        EvalOperator op;
+        op.name = std::move(name);
+        op.description = std::move(description);
+        op.display = std::move(display);
+        op.displayNits = [transform](const Vec3& acesCg) {
+            const glm::vec3 linear = transform->evaluate({ static_cast<float>(acesCg[0]),
+                static_cast<float>(acesCg[1]), static_cast<float>(acesCg[2]) });
+            return Vec3{ 100.0 * std::max(0.0, static_cast<double>(linear.x)),
+                100.0 * std::max(0.0, static_cast<double>(linear.y)),
+                100.0 * std::max(0.0, static_cast<double>(linear.z)) };
+        };
+        op.encoded = [transform, encoding](const Vec3& acesCg) {
+            const glm::vec3 e = transform->evaluateEncoded({ static_cast<float>(acesCg[0]),
+                static_cast<float>(acesCg[1]), static_cast<float>(acesCg[2]) }, encoding);
+            return Vec3{ std::clamp(static_cast<double>(e.x), 0.0, 1.0),
+                std::clamp(static_cast<double>(e.y), 0.0, 1.0),
+                std::clamp(static_cast<double>(e.z), 0.0, 1.0) };
+        };
+        return op;
+    }
 
     // Scene input of LUT node `index` on the log2-offset shaper (as BakeAces2Lut.py).
     [[nodiscard]] inline double lutShaperInverse(double coordinate, double minimumLog2,
