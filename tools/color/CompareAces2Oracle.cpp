@@ -142,6 +142,10 @@ namespace {
         std::array<Stats, RegionCount> regions;
         std::vector<Worst> worst;
         uint64_t nonFinite = 0;
+        // M9c C3: nodes where the oracle stores exact black for an input brighter
+        // than 1 (never legitimate): the reference's NaN collapse at J = limitJMax,
+        // which the engine resolves to white. Listed, excluded from the statistics.
+        nlohmann::json singularities = nlohmann::json::array();
         for (uint32_t y = 0; y < size; ++y) {
             for (uint32_t z = 0; z < size; ++z) {
                 for (uint32_t x = 0; x < size; ++x) {
@@ -164,6 +168,14 @@ namespace {
                         if (lo <= 1e-3f * outputLimit || hi >= 0.999f * outputLimit) {
                             region = GamutBoundary;
                         }
+                    }
+                    if (oracle == glm::vec3(0.0f) &&
+                        std::max({ input.x, input.y, input.z }) > 1.0f &&
+                        std::isfinite(ours.x) && std::isfinite(ours.y) && std::isfinite(ours.z)) {
+                        singularities.push_back({ { "node", { x, y, z } },
+                            { "input_acescg", { input.x, input.y, input.z } },
+                            { "engine", { ours.x, ours.y, ours.z } } });
+                        continue;
                     }
                     float nodeError = 0.0f;
                     for (int c = 0; c < 3; ++c) {
@@ -194,6 +206,7 @@ namespace {
             ? "st2084_rec2020" : "srgb_rec709";
         report["input_clamp_acescg"] = inputClamp;
         report["non_finite_channels"] = nonFinite;
+        report["oracle_singularities_excluded"] = singularities;
         report["overall"] = all.report();
         for (int r = 0; r < RegionCount; ++r) {
             report["regions"][RegionNames[r]] = regions[r].report();
@@ -231,6 +244,9 @@ namespace {
             profilePass ? "PASS" : "FAIL", evalSeconds,
             evalSeconds * 1e9 / static_cast<double>(engine.size()),
             std::chrono::duration<double, std::milli>(buildEnd - buildStart).count());
+        if (!singularities.empty())
+            std::printf("    oracle singularities excluded: %zu (oracle black for a bright input; engine resolves the J = limitJMax NaN)\n",
+                singularities.size());
         for (int r = 0; r < RegionCount; ++r) {
             std::printf("    %-22s nodes %8llu  max %.3e  p99 %.3e  mean %.3e\n",
                 RegionNames[r], static_cast<unsigned long long>(regions[r].nodes),

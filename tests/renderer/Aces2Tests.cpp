@@ -64,6 +64,7 @@ namespace {
                 (lut.size - 1), lut.minimumLog2, lut.maximumLog2));
         }
         std::vector<float> errors;
+        uint32_t singularities = 0;
         errors.reserve(indices.size() * indices.size() * indices.size() * 3);
         for (const uint32_t y : indices) {
             for (const uint32_t z : indices) {
@@ -72,6 +73,18 @@ namespace {
                         lut.size + x) * 4;
                     const glm::vec3 ours = transform.evaluateEncoded(
                         { axis[x], axis[y], axis[z] }, encoding);
+                    // M9c C3: the reference collapses to exact black (NaN) where the
+                    // tone scale lands exactly on the peak with a trace of M; the
+                    // engine resolves those to white. Check them, then skip them.
+                    const glm::vec3 oracle{ lut.rgba32f[node], lut.rgba32f[node + 1],
+                        lut.rgba32f[node + 2] };
+                    if (oracle == glm::vec3(0.0f) &&
+                        std::max({ axis[x], axis[y], axis[z] }) > 1.0f) {
+                        ++singularities;
+                        check(finite(ours) && ours.x > 0.99f && ours.y > 0.99f &&
+                            ours.z > 0.99f, "reference singularity resolved to white");
+                        continue;
+                    }
                     for (int c = 0; c < 3; ++c) {
                         errors.push_back(std::isfinite(ours[c])
                             ? std::abs(ours[c] - lut.rgba32f[node + c]) : 1.0f);
@@ -83,7 +96,8 @@ namespace {
         const double maximum = errors.back();
         const double p99 = errors[static_cast<size_t>(0.99 * (errors.size() - 1))];
         std::cout << "  " << file << ": lattice " << indices.size() << "^3, max "
-            << maximum << ", p99 " << p99 << '\n';
+            << maximum << ", p99 " << p99 << ", reference singularities "
+            << singularities << '\n';
         check(maximum <= maxTolerance, "oracle lattice max error within tolerance");
         check(p99 <= p99Tolerance, "oracle lattice p99 error within tolerance");
     }
@@ -308,6 +322,33 @@ namespace {
         check(above > below && above - below < 1e-5f, "sRGB continuous at the break");
     }
 
+    // M9c C3: no bright input may collapse to black (the reference's NaN at
+    // J = limitJMax). A 64^3 lattice on the LUT shaper, at several peaks, for the
+    // SDR and HDR parameter sets: any node brighter than 1 in any channel must not
+    // come out exactly black, and every output must be finite.
+    void noCollapseAtPeaks() {
+        std::vector<float> axis(64);
+        for (uint32_t i = 0; i < axis.size(); ++i)
+            axis[i] = static_cast<float>(shaperInverse(i / 63.0, -10.0, 16.0));
+        for (const float peak : { 100.0f, 300.0f, 600.0f, 1000.0f, 1600.0f, 4000.0f }) {
+            for (const bool hdr : { false, true }) {
+                Aces2DisplayParameters parameters = hdr ? hdrParameters(peak) : sdrParameters();
+                parameters.peakLuminanceNits = peak;
+                const Aces2OutputTransform transform(parameters);
+                uint32_t collapsed = 0, nonFinite = 0;
+                for (const float r : axis) for (const float g : axis) for (const float b : axis) {
+                    const glm::vec3 out = transform.evaluate({ r, g, b });
+                    if (!finite(out)) ++nonFinite;
+                    if ((std::max)({ r, g, b }) > 1.0f && out == glm::vec3(0.0f)) ++collapsed;
+                }
+                if (collapsed || nonFinite)
+                    std::cerr << "  peak " << peak << (hdr ? " hdr" : " sdr") << ": collapsed "
+                        << collapsed << ", non-finite " << nonFinite << '\n';
+                check(collapsed == 0 && nonFinite == 0, "no bright input collapses to black");
+            }
+        }
+    }
+
 } // namespace
 
 int main() {
@@ -319,6 +360,7 @@ int main() {
             Aces2OutputTransform(hdrParameters(1000.0f)), Aces2Encoding::St2084Pq,
             1.0 / 1023.0, 5e-5);
         peakSweep();
+        noCollapseAtPeaks();
         robustness();
         determinismAndConcurrency();
         encodings();

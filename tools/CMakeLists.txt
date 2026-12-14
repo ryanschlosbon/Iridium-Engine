@@ -53,6 +53,11 @@ iridium_add_executable(IridiumColorVerify
         SOURCES color/ColorVerifyCapture.cpp
         LIBS iridium_color iridium_capture nlohmann_json::nlohmann_json)
 
+# Diagnostic probe of the engine ACES 2 at given LUT nodes (M9c C3).
+iridium_add_executable(IridiumAces2Probe
+        SOURCES color/Aces2Probe.cpp
+        LIBS iridium_color)
+
 iridium_add_executable(IridiumColorEval
         SOURCES color/ColorEval.cpp color/ColorEvalOperator.h
         LIBS iridium_color nlohmann_json::nlohmann_json)

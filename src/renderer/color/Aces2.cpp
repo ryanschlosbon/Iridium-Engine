@@ -857,7 +857,13 @@ namespace {
         const float m = jmh[1];
         const float h = jmh[2];
         if (j <= 0.0f) return { 0.0f, 0.0f, h };
-        if (m <= 0.0f || j > s.limitJMax) return { j, 0.0f, h };
+        // M9c C3: at or above the peak the limiting gamut has zero colourfulness.
+        // The reference (and OCIO 2.4.2) only skips J > limitJMax; at J exactly
+        // equal to it (the tone scale clipping to the peak) with a trace of M, the
+        // compression solves 0/0 and the result is NaN, which encodes as black:
+        // four exactly-black nodes in the pinned SDR LUT (L-colour finding). M = 0
+        // at the peak is the limit both sides approach (white), so >= is used.
+        if (m <= 0.0f || j >= s.limitJMax) return { j, 0.0f, h };
 
         const unsigned hi = hueInterval(h, s);
         const float t = (h - s.hues[hi - 1]) / (s.hues[hi] - s.hues[hi - 1]);
