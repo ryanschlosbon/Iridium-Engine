@@ -237,6 +237,12 @@ namespace {
         }
         flag("requireCaptureSignal", c.requireCaptureSignal);
         field("capturePoint", exact(enumValue(c.capturePoint)));
+        {
+            std::string formats;
+            for (const CaptureImageFormat format : c.captureImageFormats)
+                formats += std::string(captureImageFormatName(format)) + ";";
+            field("captureImageFormats", formats);
+        }
         field("captureDirectory", c.captureDirectory.generic_string());
         field("cacheState", c.cacheState);
         field("scriptedChanges", c.scriptedChanges.generic_string());
@@ -330,6 +336,12 @@ namespace {
     constexpr std::string_view kCaptureFramesMessage =
         "--capture-frames requires FIRST:LAST[:STEP] measured-frame indices "
         "with FIRST <= LAST and STEP >= 1";
+
+    constexpr std::string_view kCaptureFormatMessage =
+        "--capture-format requires a comma-separated list of pfm, jxr, png-pq";
+    constexpr std::string_view kCaptureFormatHdrMessage =
+        "--capture-format jxr and png-pq require a capture request with "
+        "--capture-point final-output and --output-transport scrgb, hdr10, or auto";
 
     constexpr std::string_view R = "runtime";
     constexpr std::string_view E = "editor";
@@ -793,6 +805,21 @@ namespace {
                 c.capturePoint = FrameCapturePoint::FinalOutput; },
                 "--capture-point requires scene, scene-resolved, final-sdr, or final-output",
                 { { "swapchain", "--capture-point requires scene, scene-resolved, final-sdr, or final-output" } } },
+            // M9c C2.
+            { "--capture-format", Q, "png-pq,jxr,pfm,jxr",
+                { "--capture-frame", "0", "--capture-directory", "out/cap",
+                  "--capture-point", "final-output", "--output-transport", "scrgb" },
+                [](C& c) {
+                    c.captureFrameIndex = 0;
+                    c.captureDirectory = "out/cap";
+                    c.capturePoint = FrameCapturePoint::FinalOutput;
+                    c.outputTransport = Color::OutputTransport::ScRgb;
+                    c.captureImageFormats = { CaptureImageFormat::Pfm,
+                        CaptureImageFormat::JpegXrScRgb, CaptureImageFormat::PngPq }; },
+                "--capture-format requires a format list",
+                { { "tiff", kCaptureFormatMessage }, { "", kCaptureFormatMessage },
+                  { "pfm,,jxr", kCaptureFormatMessage }, { "jxr,", kCaptureFormatMessage },
+                  { "PFM", kCaptureFormatMessage } } },
             { "--require-capture-signal", Q, {}, captureContext, [withCapture](C& c) {
                 withCapture(c); c.requireCaptureSignal = true; }, {}, {} },
             { "--profile-cpu-output", Q, "profiles/run.jsonl", {}, [](C& c) {
@@ -821,8 +848,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 116);
-        CHECK(registry.options().size() == 116);
+        CHECK(table.size() == 117);
+        CHECK(registry.options().size() == 117);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -881,6 +908,36 @@ namespace {
             CHECK(newOutcome({ "--capture-frames", "0:3", "--capture-directory", "out/cap",
                       "--require-capture-signal" }) == "OK:" + describe(sequence));
         }
+        {
+            // M9c C2: HDR screenshot files need an HDR final-output capture;
+            // the PFM alone needs nothing.
+            const Args hdrCapture{ "--capture-frame", "0", "--capture-directory", "out/cap",
+                "--capture-point", "final-output", "--output-transport", "hdr10" };
+            CombinedConfig hdr10{};
+            hdr10.captureFrameIndex = 0;
+            hdr10.captureDirectory = "out/cap";
+            hdr10.capturePoint = FrameCapturePoint::FinalOutput;
+            hdr10.outputTransport = Color::OutputTransport::Hdr10Pq;
+            hdr10.captureImageFormats = { CaptureImageFormat::Pfm, CaptureImageFormat::PngPq };
+            Args accepted{ "--capture-format", "png-pq" };
+            accepted.insert(accepted.end(), hdrCapture.begin(), hdrCapture.end());
+            CHECK(newOutcome(accepted) == "OK:" + describe(hdr10));
+            CHECK(newOutcome({ "--capture-format", "pfm" }) == "OK:" + describe(CombinedConfig{}));
+            CHECK(newOutcome({ "--capture-format", "jxr" }) == error(kCaptureFormatHdrMessage));
+            CHECK(newOutcome({ "--capture-format", "png-pq", "--capture-frame", "0",
+                      "--capture-directory", "out/cap", "--output-transport", "scrgb" }) ==
+                error(kCaptureFormatHdrMessage));
+            CHECK(newOutcome({ "--capture-format", "jxr", "--capture-frame", "0",
+                      "--capture-directory", "out/cap", "--capture-point", "final-output" }) ==
+                error(kCaptureFormatHdrMessage));
+            CombinedConfig automatic = hdr10;
+            automatic.outputTransport = Color::OutputTransport::Automatic;
+            automatic.captureImageFormats = { CaptureImageFormat::Pfm,
+                CaptureImageFormat::JpegXrScRgb };
+            CHECK(newOutcome({ "--capture-format", "jxr", "--capture-frame", "0",
+                      "--capture-directory", "out/cap", "--capture-point", "final-output",
+                      "--output-transport", "auto" }) == "OK:" + describe(automatic));
+        }
         CHECK(newOutcome({ "--require-capture-signal" }) ==
             error("--require-capture-signal requires a capture request"));
         CHECK(newOutcome({ "--benchmark-hold-frame", "5" }) ==
@@ -918,7 +975,7 @@ namespace {
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
         CHECK(ownerCounts[G] == 43);
-        CHECK(ownerCounts[Q] == 54);
+        CHECK(ownerCounts[Q] == 55);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -969,7 +1026,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 116);
+        CHECK(optionLines(usage).size() == 117);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");

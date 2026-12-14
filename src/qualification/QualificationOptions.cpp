@@ -9,6 +9,7 @@
 #include "app/cli/ApplicationCliOptions.h"
 #include "app/cli/CliValueParsers.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -31,6 +32,31 @@ namespace Iridium {
                 throw std::invalid_argument(std::string(option) + " requires " + range);
             }
             return static_cast<uint32_t>(count);
+        }
+
+        constexpr const char* kCaptureFormatMessage =
+            "--capture-format requires a comma-separated list of pfm, jxr, png-pq";
+        constexpr const char* kCaptureFormatHdrMessage =
+            "--capture-format jxr and png-pq require a capture request with "
+            "--capture-point final-output and --output-transport scrgb, hdr10, or auto";
+
+        // "pfm,jxr,png-pq": unique, canonical order, the PFM always included.
+        std::vector<CaptureImageFormat> parseCaptureFormats(std::string_view text) {
+            std::array<bool, 3> selected{ true, false, false };
+            while (true) {
+                const size_t comma = text.find(',');
+                const std::optional<CaptureImageFormat> format =
+                    parseCaptureImageFormat(text.substr(0, comma));
+                if (!format) throw std::invalid_argument(kCaptureFormatMessage);
+                selected[static_cast<size_t>(*format)] = true;
+                if (comma == std::string_view::npos) break;
+                text.remove_prefix(comma + 1);
+            }
+            std::vector<CaptureImageFormat> formats;
+            for (size_t index = 0; index < selected.size(); ++index) {
+                if (selected[index]) formats.push_back(static_cast<CaptureImageFormat>(index));
+            }
+            return formats;
         }
 
         constexpr const char* kCaptureFramesMessage =
@@ -245,6 +271,14 @@ namespace Iridium {
                         "--capture-point requires scene, scene-resolved, final-sdr, or final-output");
                 }
             });
+        addValueOption(registry, owner, "--capture-format", "LIST",
+            "Capture files, comma-separated: pfm (always written; the hashed image), "
+            "jxr (JPEG XR scRGB) and png-pq (16-bit PNG, BT.2100 PQ) HDR screenshots "
+            "of final-output HDR captures (M9c)",
+            "--capture-format requires a format list",
+            [&q](std::string_view value) {
+                q.captureImageFormats = parseCaptureFormats(value);
+            });
         addSwitch(registry, owner, "--require-capture-signal",
             "Reject constant/nonfinite RGB captures (fixture sanity gate)",
             [&q] { q.requireCaptureSignal = true; });
@@ -422,6 +456,23 @@ namespace Iridium {
                     "--capture-point final-sdr requires --output-transport sdr");
             }
         }, AppCli::kValidateFinalSdrCapture);
+        // M9c C2: HDR screenshot files need an HDR final-output capture. A run
+        // whose transport resolves to SDR at run time (auto, or HDR
+        // unavailable) records each requested file as skipped in the sidecar.
+        registry.addValidator(ownerName, [&q, &c] {
+            const bool hdrFiles = std::ranges::any_of(q.captureImageFormats,
+                [](CaptureImageFormat format) { return format != CaptureImageFormat::Pfm; });
+            if (!hdrFiles) return;
+            if (!capturesFrames(q) || q.capturePoint != FrameCapturePoint::FinalOutput ||
+                c.outputTransport == Color::OutputTransport::SdrSrgb) {
+                throw std::invalid_argument(kCaptureFormatHdrMessage);
+            }
+            if (std::ranges::find(q.captureImageFormats, CaptureImageFormat::JpegXrScRgb) !=
+                    q.captureImageFormats.end() && !jpegXrSupported()) {
+                throw std::invalid_argument(
+                    "--capture-format jxr requires Windows (Windows Imaging Component)");
+            }
+        }, AppCli::kValidateFinalSdrCapture + 5);
         registry.addValidator(ownerName, [&q] {
             if (q.validateLightTableScale != 0 && q.clusterStressLightCount != 0) {
                 throw std::invalid_argument(
