@@ -66,6 +66,14 @@ namespace Iridium {
             std::move(diagnostic));
     }
 
+    void EditorHost::setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source) {
+        editor_->setOutputLutSettings(mode, source);
+    }
+
+    void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus) {
+        editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus));
+    }
+
     void EditorHost::setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning) {
         editor_->setTemporalAntiAliasingTuning(tuning);
     }

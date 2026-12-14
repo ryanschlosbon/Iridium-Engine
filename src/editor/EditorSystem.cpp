@@ -204,6 +204,17 @@ void EditorSystem::setOutputTransportStatus(
     uiState.outputSettings.transportDiagnostic = std::move(diagnostic);
 }
 
+void EditorSystem::setOutputLutSettings(Iridium::OutputLutMode mode,
+    Iridium::DisplayPeakSource source) {
+    uiState.outputSettings.outputLutMode = mode;
+    uiState.outputSettings.peakSource = source;
+}
+
+void EditorSystem::setOutputLutStatus(std::string displayStatus, std::string lutStatus) {
+    uiState.outputSettings.displayStatus = std::move(displayStatus);
+    uiState.outputSettings.outputLutStatus = std::move(lutStatus);
+}
+
 void EditorSystem::setTemporalAntiAliasingTuning(const Iridium::TemporalAntiAliasingTuning& tuning) {
     uiState.outputSettings.taaTuning = tuning;
 }

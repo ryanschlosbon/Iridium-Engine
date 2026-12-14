@@ -130,6 +130,7 @@ namespace Iridium {
         void requestOutputLut();
         void publishOutputLut();
         void refreshDisplayCapabilities();
+        void refreshDisplayCapabilitiesIfDue();
         [[nodiscard]] float effectivePeakNits() const;
         void publishOutputTransportStatus();
         // M9.2c: between frames, from an editor request.
@@ -181,6 +182,9 @@ namespace Iridium {
         TextureHandle outputTransformLut; // The application-owned output LUT.
         std::unique_ptr<OutputLutService> outputLuts_;
         std::optional<Platform::DisplayCapabilities> displayCapabilities_;
+        std::chrono::steady_clock::time_point lastDisplayQuery_{};
+        std::string displayStatus_;
+        std::string outputLutStatus_;
         Color::OutputTransport outputTransformLutTransport_ =
             Color::OutputTransport::SdrSrgb;
         std::optional<Color::OutputTransport> pendingOutputTransport_;

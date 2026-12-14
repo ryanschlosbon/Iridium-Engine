@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/OutputLutSettings.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ShadowTypes.h"
@@ -22,6 +23,12 @@ struct EditorOutputSettings {
     float manualExposureEv = 0.0f;
     float paperWhiteNits = 203.0f;
     float peakNits = 1000.0f;
+    // M9c C3: the output LUT (Academy-pinned or engine ACES 2 fitted to the
+    // display) and the peak source, plus what the engine reports back.
+    Iridium::OutputLutMode outputLutMode = Iridium::OutputLutMode::Pinned;
+    Iridium::DisplayPeakSource peakSource = Iridium::DisplayPeakSource::Setting;
+    std::string displayStatus;      // the monitor's reported capabilities
+    std::string outputLutStatus;    // the LUT in use
     // M9.2c: the active mode, and why the last switch failed (if it did).
     Iridium::AntiAliasingMode antiAliasing = Iridium::AntiAliasingMode::None;
     std::string antiAliasingDiagnostic;

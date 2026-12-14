@@ -53,6 +53,8 @@ namespace {
         authored.textureAnisotropy = 4;
         authored.manualExposureEv = 1.25;
         authored.paperWhiteNits = 240.0;
+        authored.outputLutMode = OutputLutMode::Generated;     // M9c C3
+        authored.peakSource = DisplayPeakSource::Display;
         authored.shadowSettings.qualityProfile = ShadowQualityProfile::High;
         authored.shadowSettings.maximumPenumbraTexels = 32.0f;
         authored.reflectionProbeSettings.prefilterSampleCount = 128;
@@ -72,6 +74,8 @@ namespace {
         CHECK(loaded.textureAnisotropy == 4u);
         CHECK(loaded.manualExposureEv == authored.manualExposureEv);
         CHECK(loaded.paperWhiteNits == authored.paperWhiteNits);
+        CHECK(loaded.outputLutMode == OutputLutMode::Generated);
+        CHECK(loaded.peakSource == DisplayPeakSource::Display);
         CHECK(loaded.shadowSettings.qualityProfile == ShadowQualityProfile::High);
         CHECK(loaded.shadowSettings.maximumPenumbraTexels == 32.0f);
         CHECK(loaded.reflectionProbeSettings.prefilterSampleCount == 128u);

@@ -46,6 +46,10 @@ namespace Iridium {
 
         constexpr std::pair<AntiAliasingMode, const char*> AntiAliasingNames[]{
             { AntiAliasingMode::None, "none" }, { AntiAliasingMode::Taa, "taa" } };
+        constexpr std::pair<OutputLutMode, const char*> OutputLutNames[]{
+            { OutputLutMode::Pinned, "pinned" }, { OutputLutMode::Generated, "generated" } };
+        constexpr std::pair<DisplayPeakSource, const char*> PeakSourceNames[]{
+            { DisplayPeakSource::Setting, "setting" }, { DisplayPeakSource::Display, "display" } };
         constexpr std::pair<ExposureMode, const char*> ExposureNames[]{
             { ExposureMode::Manual, "manual" }, { ExposureMode::Auto, "auto" } };
         constexpr std::pair<ExposureAdaptation, const char*> AdaptationNames[]{
@@ -227,6 +231,8 @@ namespace Iridium {
             read(*display, "exposure_ev", config.manualExposureEv);
             read(*display, "paper_white_nits", config.paperWhiteNits);
             read(*display, "peak_nits", config.peakNits);
+            readEnum(*display, "output_lut", config.outputLutMode, OutputLutNames);
+            readEnum(*display, "peak_source", config.peakSource, PeakSourceNames);
         }
         if (const auto aa = root.find("anti_aliasing"); aa != root.end() && aa->is_object()) {
             readEnum(*aa, "mode", config.antiAliasing, AntiAliasingNames);
@@ -264,7 +270,9 @@ namespace Iridium {
             { "schema_version", SchemaVersion },
             { "display", { { "exposure_ev", config.manualExposureEv },
                 { "paper_white_nits", config.paperWhiteNits },
-                { "peak_nits", config.peakNits } } },
+                { "peak_nits", config.peakNits },
+                { "output_lut", enumName(config.outputLutMode, OutputLutNames) },
+                { "peak_source", enumName(config.peakSource, PeakSourceNames) } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {

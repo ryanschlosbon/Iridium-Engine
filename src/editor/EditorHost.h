@@ -130,6 +130,9 @@ namespace Iridium {
             Color::OutputTransport effective,
             const std::array<bool, 3>& supported, std::string diagnostic);
         void setAntiAliasingStatus(AntiAliasingMode active, std::string diagnostic);
+        // M9c C3.
+        void setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source);
+        void setOutputLutStatus(std::string displayStatus, std::string lutStatus);
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,

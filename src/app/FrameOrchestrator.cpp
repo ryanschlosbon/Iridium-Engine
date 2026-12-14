@@ -77,6 +77,7 @@ namespace Iridium {
         editorHost_.setExposureStatus(config_.exposureMode,
             config_.autoExposureSettings.value_or(AutoExposureSettings{}), {});
         editorHost_.setEditorPreferences(config_.editorPreferences);
+        editorHost_.setOutputLutSettings(config_.outputLutMode, config_.peakSource);   // M9c C3
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -321,6 +322,8 @@ namespace Iridium {
             config_.manualExposureEv = outputSettings.manualExposureEv;
             config_.paperWhiteNits = outputSettings.paperWhiteNits;
             config_.peakNits = outputSettings.peakNits;
+            config_.outputLutMode = outputSettings.outputLutMode;   // M9c C3
+            config_.peakSource = outputSettings.peakSource;
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -569,6 +572,7 @@ namespace Iridium {
         flushProjectSettings(false);
         // M9c C3: a changed LUT mode or peak starts a bake; a finished bake is
         // published here, between frames.
+        refreshDisplayCapabilitiesIfDue();
         requestOutputLut();
         publishOutputLut();
         if (pendingOutputTransport_) {
@@ -772,19 +776,39 @@ namespace Iridium {
     }
 
     void FrameOrchestrator::refreshDisplayCapabilities() {
+        lastDisplayQuery_ = std::chrono::steady_clock::now();
         displayCapabilities_ = Platform::queryDisplayCapabilities(window);
+        char text[256];
         if (displayCapabilities_) {
             const auto& d = *displayCapabilities_;
-            std::printf("Display: %s peak %.0f nits, min %.4f, full frame %.0f, HDR %s, "
-                "%u bits; red (%.4f, %.4f) green (%.4f, %.4f) blue (%.4f, %.4f)\n",
+            std::snprintf(text, sizeof(text),
+                "Display: %s peak %.0f nits, min %.4f, full frame %.0f, HDR %s, %u bits; "
+                "red (%.4f, %.4f) green (%.4f, %.4f) blue (%.4f, %.4f)",
                 d.deviceName.c_str(), d.maxLuminanceNits, d.minLuminanceNits,
                 d.maxFullFrameLuminanceNits, d.hdrColorSpaceActive ? "on" : "off",
                 d.bitsPerColor, d.primariesXy[0], d.primariesXy[1], d.primariesXy[2],
                 d.primariesXy[3], d.primariesXy[4], d.primariesXy[5]);
         }
         else {
-            std::printf("Display: capabilities unavailable (peak from the setting)\n");
+            std::snprintf(text, sizeof(text),
+                "Display: capabilities unavailable (peak from the setting)");
         }
+        // Reported only when it changes (the editor re-queries periodically).
+        if (displayStatus_ != text) {
+            displayStatus_ = text;
+            std::printf("%s\n", text);
+            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_);
+        }
+    }
+
+    void FrameOrchestrator::refreshDisplayCapabilitiesIfDue() {
+        // M9c C3: a monitor HDR-mode change (True Black 400 / Peak 1000) changes the
+        // reported peak without recreating the swapchain. Interactive runs using the
+        // display's peak re-query every two seconds; measurement runs never do.
+        if (policy_.deterministicContent || config_.peakSource != DisplayPeakSource::Display)
+            return;
+        if (std::chrono::steady_clock::now() - lastDisplayQuery_ >= std::chrono::seconds(2))
+            refreshDisplayCapabilities();
     }
 
     void FrameOrchestrator::replaceOutputTransformLut(
@@ -837,14 +861,19 @@ namespace Iridium {
         if (outputTransformLut.isValid()) renderBackend->freeTexture(outputTransformLut);
         outputTransformLut = replacement;
         if (const auto& published = outputLuts_->published()) {
+            char text[192];
             if (published->mode == OutputLutMode::Generated)
-                std::printf("Output LUT: engine ACES 2 %s, peak %.0f nits, baked in %.1f ms\n",
+                std::snprintf(text, sizeof(text),
+                    "Output LUT: engine ACES 2 %s, peak %.0f nits, baked in %.1f ms",
                     published->hdr ? "HDR (P3-D65 limited, Rec.2100 PQ)" : "SDR (Rec.709, 100 nits)",
                     published->hdr ? published->peakNits : 100.0f,
                     outputLuts_->lastBakeMilliseconds());
             else
-                std::printf("Output LUT: pinned Academy ACES 2 %s\n",
+                std::snprintf(text, sizeof(text), "Output LUT: pinned Academy ACES 2 %s",
                     published->hdr ? "P3-D65 1000-nit PQ" : "Rec.709 100-nit sRGB");
+            outputLutStatus_ = text;
+            std::printf("%s\n", text);
+            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_);
         }
     }
 

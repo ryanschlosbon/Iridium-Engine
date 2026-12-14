@@ -152,8 +152,40 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             outputSettings->peakNits = outputSettings->paperWhiteNits;
             changed = true;
         }
+        // M9c C3 (ADR-0018 decision 2): the output transform fitted to the display.
+        {
+            int lutMode = outputSettings->outputLutMode == Iridium::OutputLutMode::Generated ? 1 : 0;
+            const char* lutItems[] = { "ACES 2, Academy table (fixed 1000 nits)",
+                "ACES 2 fitted to this display (engine)" };
+            if (ImGui::Combo("Output transform", &lutMode, lutItems, IM_ARRAYSIZE(lutItems))) {
+                outputSettings->outputLutMode = lutMode == 1
+                    ? Iridium::OutputLutMode::Generated : Iridium::OutputLutMode::Pinned;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Academy table: the pinned 1000-nit HDR rendering, clipped at\n"
+                    "the display peak. Fitted: the engine evaluates ACES 2 for the\n"
+                    "peak below, so highlights roll off into what the display can show.");
+            int peakSource = outputSettings->peakSource == Iridium::DisplayPeakSource::Display ? 1 : 0;
+            const char* peakItems[] = { "Setting below", "Reported by the display" };
+            if (ImGui::Combo("Peak from", &peakSource, peakItems, IM_ARRAYSIZE(peakItems))) {
+                outputSettings->peakSource = peakSource == 1
+                    ? Iridium::DisplayPeakSource::Display : Iridium::DisplayPeakSource::Setting;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Reported by the display: Windows' value for the monitor\n"
+                    "(it changes with the monitor's HDR mode, e.g. True Black 400 vs\n"
+                    "Peak 1000); the setting is used if the report is implausible.");
+            if (!outputSettings->displayStatus.empty())
+                ImGui::TextDisabled("%s", outputSettings->displayStatus.c_str());
+            if (!outputSettings->outputLutStatus.empty())
+                ImGui::TextDisabled("%s", outputSettings->outputLutStatus.c_str());
+        }
+        ImGui::BeginDisabled(outputSettings->peakSource == Iridium::DisplayPeakSource::Display);
         changed |= Reflection::DrawField("Display peak (nits)",
             outputSettings->peakNits, outputSettings->paperWhiteNits, 10000.0f);
+        ImGui::EndDisabled();
         ImGui::TextWrapped("Paper white controls editor/UI brightness. Peak limits "
             "scene highlights and updates HDR10 display metadata when available.%s",
             hdrTransport ? "" : " These values are retained but do not alter SDR output.");
