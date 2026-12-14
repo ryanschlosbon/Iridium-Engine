@@ -1,0 +1,180 @@
+// M9c C2: checks that the GPU output pass equals the CPU evaluation of the same
+// operator. It takes a frame's scene-linear capture (the output pass's input,
+// `--capture-point scene`) and its final capture (`final-sdr` TGA, or the FP16
+// `final-output` PFM of an HDR transport), applies exposure and the pinned ACES 2
+// LUT through the CPU tetrahedral sampler (the shader's twin), encodes as
+// output.frag does, and reports the difference per pixel. Bloom, TAA, overlays and
+// dither must be off on the captured route (they are on the pinned route).
+//
+//   IridiumColorVerify --scene S.pfm --final F.tga --transport sdr --exposure-ev 1.5 \
+//       [--lut assets/color/aces2_rec709_100nit_srgb_128.irlt] [--json out.json]
+//   IridiumColorVerify --scene S.pfm --final F.pfm --transport hdr10|scrgb \
+//       --exposure-ev 1.5 --paper-white 203 --peak 1000 [--lut ...]
+#include "capture/PfmImage.h"
+#include "capture/TgaImage.h"
+#include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/SceneColor.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+    struct Options {
+        fs::path scene;
+        fs::path final;
+        std::string transport = "sdr";
+        double exposureEv = 0.0;
+        double paperWhite = 203.0;
+        double peak = 1000.0;
+        std::optional<fs::path> lut;
+        std::optional<fs::path> json;
+    };
+
+    Options parse(int argc, char** argv) {
+        Options options;
+        for (int i = 1; i < argc; ++i) {
+            const std::string option = argv[i];
+            const auto value = [&]() -> std::string {
+                if (i + 1 >= argc) throw std::runtime_error(option + " requires a value");
+                return argv[++i];
+            };
+            if (option == "--scene") options.scene = value();
+            else if (option == "--final") options.final = value();
+            else if (option == "--transport") options.transport = value();
+            else if (option == "--exposure-ev") options.exposureEv = std::stod(value());
+            else if (option == "--paper-white") options.paperWhite = std::stod(value());
+            else if (option == "--peak") options.peak = std::stod(value());
+            else if (option == "--lut") options.lut = fs::path(value());
+            else if (option == "--json") options.json = fs::path(value());
+            else throw std::runtime_error("Unknown option " + option);
+        }
+        if (options.scene.empty() || options.final.empty())
+            throw std::runtime_error("--scene and --final are required");
+        if (options.transport != "sdr" && options.transport != "hdr10" &&
+            options.transport != "scrgb")
+            throw std::runtime_error("--transport must be sdr, hdr10 or scrgb");
+        return options;
+    }
+
+    // Percentile of absolute differences (sorted copy).
+    double percentile(std::vector<double> values, double fraction) {
+        if (values.empty()) return 0.0;
+        const size_t index = static_cast<size_t>(fraction * static_cast<double>(values.size() - 1));
+        std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(index), values.end());
+        return values[index];
+    }
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const Options options = parse(argc, argv);
+        const bool sdr = options.transport == "sdr";
+        const fs::path lutPath = options.lut.value_or(sdr
+            ? fs::path("assets/color/aces2_rec709_100nit_srgb_128.irlt")
+            : fs::path("assets/color/aces2_p3d65_1000nit_rec2100_pq_128.irlt"));
+        const Iridium::Color::AcesOutputLut lut = Iridium::Color::loadAcesOutputLut(lutPath);
+        const Iridium::PfmImage scene = Iridium::readPfm(options.scene);
+        const float exposure = std::exp2(static_cast<float>(options.exposureEv));
+
+        std::vector<double> errors;   // per channel: 8-bit codes (SDR) or relative (HDR)
+        double maximum = 0.0;
+        size_t worstPixel = 0;
+        size_t pixels = static_cast<size_t>(scene.width) * scene.height;
+        errors.reserve(pixels * 3);
+        size_t overOne = 0;
+        if (sdr) {
+            const Iridium::TgaImage final = Iridium::readTga(options.final);
+            if (final.width != scene.width || final.height != scene.height)
+                throw std::runtime_error("scene and final sizes differ");
+            for (size_t pixel = 0; pixel < pixels; ++pixel) {
+                const std::array<float, 3> exposed{ scene.rgb32f[pixel * 3] * exposure,
+                    scene.rgb32f[pixel * 3 + 1] * exposure, scene.rgb32f[pixel * 3 + 2] * exposure };
+                const auto encoded = Iridium::Color::sampleAcesOutputLutEncoded(lut, exposed);
+                for (int channel = 0; channel < 3; ++channel) {
+                    // output.frag writes decodeSrgb(encoded) to an sRGB attachment,
+                    // which re-encodes: the stored code is the encoded value.
+                    const double expected = std::clamp(static_cast<double>(encoded[channel]),
+                        0.0, 1.0) * 255.0;
+                    const int bgra = 2 - channel;   // TGA is BGRA
+                    const double actual = static_cast<double>(std::to_integer<uint8_t>(
+                        final.bgra8[pixel * 4 + static_cast<size_t>(bgra)]));
+                    const double error = std::abs(actual - expected);
+                    errors.push_back(error);
+                    if (error > 1.0) ++overOne;
+                    if (error > maximum) { maximum = error; worstPixel = pixel; }
+                }
+            }
+        }
+        else {
+            const Iridium::PfmImage final = Iridium::readPfm(options.final);
+            if (final.width != scene.width || final.height != scene.height)
+                throw std::runtime_error("scene and final sizes differ");
+            for (size_t pixel = 0; pixel < pixels; ++pixel) {
+                const std::array<float, 3> exposed{ scene.rgb32f[pixel * 3] * exposure,
+                    scene.rgb32f[pixel * 3 + 1] * exposure, scene.rgb32f[pixel * 3 + 2] * exposure };
+                const auto encoded = Iridium::Color::sampleAcesOutputLutEncoded(lut, exposed);
+                Iridium::Color::Rgb nits{ Iridium::Color::decodeSt2084ToNits(encoded[0]),
+                    Iridium::Color::decodeSt2084ToNits(encoded[1]),
+                    Iridium::Color::decodeSt2084ToNits(encoded[2]) };
+                if (options.transport == "scrgb")
+                    nits = Iridium::Color::linearRec2020ToLinearSrgb(nits);
+                const double values[3]{ nits.r, nits.g, nits.b };
+                for (int channel = 0; channel < 3; ++channel) {
+                    const double expected = (std::min)(values[channel], options.peak) /
+                        options.paperWhite;
+                    const double actual = final.rgb32f[pixel * 3 + static_cast<size_t>(channel)];
+                    // Relative to the larger of the value and 1/1024 of paper white
+                    // (FP16 output precision is about 2^-11 relative).
+                    const double error = std::abs(actual - expected) /
+                        (std::max)(std::abs(expected), 1.0 / 1024.0);
+                    errors.push_back(error);
+                    if (error > 2.0 / 1024.0) ++overOne;
+                    if (error > maximum) { maximum = error; worstPixel = pixel; }
+                }
+            }
+        }
+        double sum = 0.0;
+        for (double error : errors) sum += error;
+        const nlohmann::ordered_json report{
+            { "scene", options.scene.generic_string() },
+            { "final", options.final.generic_string() },
+            { "transport", options.transport },
+            { "lut", lutPath.generic_string() },
+            { "exposure_ev", options.exposureEv },
+            { "paper_white_nits", options.paperWhite },
+            { "peak_nits", options.peak },
+            { "unit", sdr ? "8-bit code" : "relative (floor 1/1024 of paper white)" },
+            { "pixels", pixels },
+            { "mean", errors.empty() ? 0.0 : sum / static_cast<double>(errors.size()) },
+            { "p99", percentile(errors, 0.99) },
+            { "p9999", percentile(errors, 0.9999) },
+            { "max", maximum },
+            { "worst_pixel", { worstPixel % scene.width, worstPixel / scene.width } },
+            { sdr ? "channels_over_1_code" : "channels_over_2_fp16_ulp", overOne },
+        };
+        std::cout << report.dump(2) << '\n';
+        if (options.json) {
+            std::ofstream out(*options.json, std::ios::binary);
+            out << report.dump(2) << '\n';
+        }
+        return 0;
+    }
+    catch (const std::exception& error) {
+        std::cerr << "IridiumColorVerify: " << error.what() << '\n';
+        return 1;
+    }
+}

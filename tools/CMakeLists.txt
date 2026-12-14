@@ -48,6 +48,11 @@ iridium_add_executable(IridiumAces2Oracle
 
 # Colour-evaluation set (M9c C2, ADR-0018 decision 4). Qualification-side only: the
 # operator-under-test interface lives in tools/color/, never in the engine.
+# GPU output pass against the CPU operator on a frame's scene and final captures (M9c C2).
+iridium_add_executable(IridiumColorVerify
+        SOURCES color/ColorVerifyCapture.cpp
+        LIBS iridium_color iridium_capture nlohmann_json::nlohmann_json)
+
 iridium_add_executable(IridiumColorEval
         SOURCES color/ColorEval.cpp color/ColorEvalOperator.h
         LIBS iridium_color nlohmann_json::nlohmann_json)
