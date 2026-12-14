@@ -19,6 +19,10 @@ $M7RModels = [ordered]@{
     # overrides); models/free_1975_porsche_911_930_turbo has no sidecar and cannot cook.
     'porsche911' = @{ Source = 'models/porsche_911_carrera4s/porsche_911_carrera4s.gltf' }
     'porsche930' = @{ Source = 'porsche911930t/porsche911930t.gltf' }
+    # M7.12 gate LOD case: the M7.5 LOD cook settings (tools/m7r/New-LodMetadata.py
+    # writes these from the source sidecars, like the Alfa's).
+    'porsche911-lod' = @{ Source = 'models/porsche_911_carrera4s/porsche_911_carrera4s.gltf'; Metadata = 'out/m7r/meta/porsche_911_carrera4s.lod.iridium.meta' }
+    'porsche930-lod' = @{ Source = 'porsche911930t/porsche911930t.gltf'; Metadata = 'out/m7r/meta/porsche911930t.lod.iridium.meta' }
     # M7.11f: alpha-clip coverage for the visibility path (local-only Khronos sample).
     'sponza' = @{ Source = 'models/Sponza/Sponza.gltf' }
     # Cooked environment (IBL) for the probe-capture fixture; local-only third-party HDRI.
@@ -116,6 +120,14 @@ $M7COwnerCases = @(
     foreach ($quality in @('high', 'ultra')) {
         @{ Key = "PC4-caliper-$quality"; Id = "m7c_pc4_caliper_$($quality)_v1"; Manifest = $m7c; Model = 'porsche911'; Args = @() }
     }
+    # M7.12 acceptance gate (assets/m7c-gate-manifest.v1.json, tools/m7r/Generate-GateManifest.py):
+    # the 930, the Alfa and the Carrera on a shadowed ground plane. The LOD case uses the
+    # LOD cooks and the accepted workload-selectable GPU LOD route.
+    foreach ($gateCase in @('static', 'moving', 'offscreen', 'occluded')) {
+        @{ Key = "G-$gateCase"; Id = "m7c_gate_$($gateCase)_v1"; Manifest = 'assets/m7c-gate-manifest.v1.json'; Models = @($alfa, 'porsche930', 'porsche911', $contact); Args = @() }
+    }
+    @{ Key = 'G-lod'; Id = 'm7c_gate_lod_v1'; Manifest = 'assets/m7c-gate-manifest.v1.json'; Models = @('alfa-lod', 'porsche930-lod', 'porsche911-lod', $contact)
+       Args = @('--experimental-gpu-lod-error-pixels', '2', '--gpu-lod-max-level', '15') }
 )
 $M7CTimingRoutes = @($M7COwnerCases | ForEach-Object {
     $route = $_.Clone()

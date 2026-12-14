@@ -10,6 +10,7 @@
 #   powershell -File tools/m7r/Run-TimingPair.ps1 -Label r1 -BaselineRoot out/m7r/worktrees/r0
 #   ... -Label x -BaselineRoot <main> -ArtifactRoot <main> -Only T-F5-hetero,T-F6-probecap
 #   ... -Label pc3 -BaselineRoot <main> -Only T-PC3-nolight,T-PC3-point-r10   (M7C owner-case routes run only when named)
+#   ... -Label vis -BaselineRoot . -ArgsA '--opaque-path gbuffer' -WindowMonitor 'Generic PnP'   (one build, a per-side flag)
 param(
     [Parameter(Mandatory)] [string] $Label,
     [Parameter(Mandatory)] [string] $BaselineRoot,
@@ -21,12 +22,23 @@ param(
     [string] $ArtifactRoot = '',
     [string] $OutRoot = '',
     # 'off' (default) or a cache directory; see Get-M7RPipelineCacheArgs.
-    [string] $PipelineCache = 'off'
+    [string] $PipelineCache = 'off',
+    # Engine flags for one side only (both sides may be the same checkout).
+    [string[]] $ArgsA = @(),
+    [string[]] $ArgsB = @(),
+    # A visible borderless window on this monitor (index or part of its name) instead
+    # of the hidden surface, as Run-FeatureAdmission.ps1 -WindowMonitor (M7.11e).
+    [string] $WindowMonitor = ''
 )
 $ErrorActionPreference = 'Stop'
 # powershell -File passes comma lists as one string; accept both forms.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $ExtraArgs = @($ExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
+$sideArgs = @{
+    A = @($ArgsA | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
+    B = @($ArgsB | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
+}
+$windowArgs = if ($WindowMonitor) { @('--window-monitor', $WindowMonitor) } else { @('--hidden-window') }
 . (Join-Path $PSScriptRoot 'M7RFixtures.ps1')
 $root = Get-M7RRepoRoot
 if (-not $CandidateRoot) { $CandidateRoot = $root }
@@ -53,12 +65,14 @@ foreach ($route in (Select-M7RTimingRoutes $Only)) {
         $arguments = @(
             '--benchmark', $route.Id, '--benchmark-manifest', $manifest
         ) + $modelArgs + @(
-            '--window-size', '3840x2160', '--hidden-window', '--borderless-window',
+            '--window-size', '3840x2160'
+        ) + $windowArgs + @(
+            '--borderless-window',
             '--output-transport', 'sdr', '--no-validation',
             '--profile-cpu', '--profile-gpu', '--profile-cpu-output', $profile,
             '--cache-state', 'fresh-process-os-driver-cache-uncontrolled',
             '--warmup-frames', "$Warmup", '--frame-limit', "$Frames"
-        ) + @(Get-M7REngineBaseArgs $exe $PipelineCache) + $route.Args + $ExtraArgs
+        ) + @(Get-M7REngineBaseArgs $exe $PipelineCache) + $route.Args + $ExtraArgs + $sideArgs[$side]
         if ($route.Environment) {
             $arguments += @('--cooked-environment-artifact', (Join-Path $ArtifactRoot (Get-M7RModelArtifact $ArtifactRoot $route.Environment)))
         }
