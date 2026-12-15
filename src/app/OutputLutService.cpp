@@ -108,9 +108,12 @@ namespace Iridium {
         if (a.outputOperator != b.outputOperator || a.hdr != b.hdr) return false;
         if (a.generates() != b.generates()) return false;
         if (!a.generates()) return true;
+        // Every operator but ACES 2 takes the reference white; the gamut controls
+        // are Iridium Neutral's.
+        if (a.outputOperator != Color::OutputOperator::Aces2 &&
+            a.referenceWhiteNits != b.referenceWhiteNits) return false;
         if (a.outputOperator == Color::OutputOperator::IridiumNeutral &&
-            (a.referenceWhiteNits != b.referenceWhiteNits ||
-                a.gamutCompressionStart != b.gamutCompressionStart ||
+            (a.gamutCompressionStart != b.gamutCompressionStart ||
                 a.gamutCompressionFocus != b.gamutCompressionFocus)) return false;
         if (a.academyExactGamutEdge != b.academyExactGamutEdge ||
             a.lutSize != b.lutSize || a.fitShaperToInputClamp != b.fitShaperToInputClamp ||

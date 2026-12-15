@@ -1,5 +1,7 @@
 #include "app/ProjectSettingsFile.h"
 
+#include "renderer/color/OutputOperator.h"
+
 #include <nlohmann/json.hpp>
 
 #include <cmath>
@@ -60,7 +62,9 @@ namespace Iridium {
         // identity are launch-time diagnostics (--output-operator).
         constexpr std::pair<Color::OutputOperator, const char*> OperatorNames[]{
             { Color::OutputOperator::Aces2, "aces2" },
-            { Color::OutputOperator::IridiumNeutral, "neutral" } };
+            { Color::OutputOperator::IridiumNeutral, "neutral" },
+            { Color::OutputOperator::AgX, "agx" },
+            { Color::OutputOperator::KhronosPbrNeutral, "pbr-neutral" } };
         constexpr std::pair<ExposureMode, const char*> ExposureNames[]{
             { ExposureMode::Manual, "manual" }, { ExposureMode::Auto, "auto" } };
         constexpr std::pair<ExposureAdaptation, const char*> AdaptationNames[]{
@@ -308,8 +312,8 @@ namespace Iridium {
                 { "output_lut", enumName(config.outputLutMode, OutputLutNames) },
                 { "peak_source", enumName(config.peakSource, PeakSourceNames) },
                 { "aces2_gamut_edge", config.aces2AcademyExactGamutEdge ? "academy" : "smooth" } } },
-            { "output", { { "operator", config.outputOperator == Color::OutputOperator::IridiumNeutral
-                    ? "neutral" : "aces2" },
+            { "output", { { "operator", Color::bakesToOutputLut(config.outputOperator)
+                    ? enumName(config.outputOperator, OperatorNames) : "aces2" },
                 { "reference_white_nits", config.neutral.referenceWhiteNits },
                 { "neutral_gamut_start", config.neutral.gamutCompressionStart },
                 { "neutral_gamut_focus", config.neutral.gamutCompressionFocus } } },

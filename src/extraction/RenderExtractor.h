@@ -90,6 +90,7 @@ namespace Iridium {
         double manualExposureEv = 0.0;
         double paperWhiteNits = 203.0;
         double peakNits = 1000.0;
+        double blackNits = 0.0;   // M9c C4: display black level (HDR10 metadata)
         // Camera history reset revision for the scene view (observer request).
         std::optional<uint64_t> viewHistoryResetRevision;
         // M9 G5b: apply the per-view sub-pixel jitter sequence.

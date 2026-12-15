@@ -148,3 +148,54 @@ controls. Keep ACES 2 for interchange and for a filmic look.
 
 Choosing focus 1 as the default amends ADR-0018 decision 3's "constant lightness" rule
 for out-of-gamut colours. I would record that as a dated amendment to the ADR.
+
+## 6. After the decision: AgX and Khronos PBR Neutral (owner request, 2026-12-15)
+
+Two compatibility operators were added at the owner's request. ADR-0018 decision 3
+allows per-channel operators as options; they are never the default. Both bake into
+the same table, so there is still no per-frame cost. Choose them in Project Settings >
+Output operator, or with `--output-operator agx|pbr-neutral`.
+
+- **AgX:** the three.js/Blender form (MIT constants, `THIRD_PARTY_NOTICES.md`).
+  - In SDR it equals three.js `AgXToneMapping` exactly (tested).
+  - In HDR it is peak-aware: the log window keeps its 10 stops below mid grey, and its
+    top rises so that mid grey shows at its SDR luminance × reference white / 100 and
+    the curve reaches the peak. The window top is 4.03 in SDR, about 6.8 at 460 nits
+    and about 8.8 at 1000 nits.
+- **Khronos PBR Neutral:** the published reference (Apache-2.0).
+  - In SDR it equals the Khronos function exactly (tested), so renders match glTF
+    viewers such as model-viewer.
+  - In HDR scene 1.0 shows at the reference white, and the curve's ceiling becomes
+    peak / reference white, with the published 0.24-wide compression band below it.
+
+Evaluation (`out/m9c/color/c4-operators-e`), same measures as section 3:
+
+| Measure | AgX HDR 1000 | AgX SDR | PBR Neutral HDR 1000 | PBR Neutral SDR |
+|---|---|---|---|---|
+| Chart, luminance-matched mean / max (ΔE ITP; SDR ΔE 2000) | 8.72 / 26.2 | 4.04 / 9.1 | 13.45 / 42.2 | 2.77 / 8.3 |
+| Hue drift, full saturation (JMh degrees) | 45.1 | 60.2 | 15.5 | 15.6 |
+| Ramp reversals, significant | 0 | 2 | 247 | 95 |
+| Neutral axis error (ΔE ITP) | 0.006 | 0.009 | 0.000 | 0.000 |
+
+- **AgX** has a distinct look. Saturated colours bend in hue as they fade to white, by
+  design. Its ramps are the smoothest of the four operators. It is not colorimetric:
+  the chart sits between ACES 2 and Neutral.
+- **PBR Neutral** is less faithful than its name suggests, for two reasons that are
+  both part of the published function:
+  - Its 0.04 black offset darkens dark colours.
+  - It clips colours beyond Rec.709 channel by channel, which reverses many chroma
+    ramps.
+  It exists for parity with glTF viewers, not as a better neutral.
+- GPU = CPU for both (`IridiumColorVerify --operator agx|pbr-neutral`): SDR within 0.6
+  of a code, HDR10 within 0.1%.
+
+Captures, `out/m9c/gate2/<scene>-agx-<peak>` and `<scene>-pbr-neutral-<peak>`, for the
+same four scenes at 460 and 1000 nits.
+
+**HDR10 metadata.** The swapchain's HDR10 static metadata now gives MaxCLL = peak and
+the display's reported black level as the mastering minimum. Before, both were 0.
+Every operator is fitted to the peak and the output pass clamps to it, so MaxCLL is a
+true bound. MaxFALL stays 0, which means "unknown" under CTA-861.3. A display that
+honours metadata can then skip its own tone mapping. In a desktop window, Windows
+composition may not pass an app's metadata to the monitor.
+

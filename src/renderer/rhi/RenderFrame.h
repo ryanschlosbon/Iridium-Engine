@@ -169,6 +169,8 @@ namespace Iridium {
         float manualExposureEv = 0.0f;
         float paperWhiteNits = 203.0f;
         float peakNits = 1000.0f;
+        // M9c C4: the display's black level (HDR10 mastering minimum; 0 unknown).
+        float blackNits = 0.0f;
     };
 
     // Stage boundaries reported during submitFrame, in this order.

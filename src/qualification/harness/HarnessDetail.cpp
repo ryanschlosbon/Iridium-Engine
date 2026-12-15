@@ -54,6 +54,8 @@ namespace Iridium {
         switch (value) {
         case OutputTransformOperator::Aces2: return "aces2";
         case OutputTransformOperator::IridiumNeutral: return "iridium_neutral";
+        case OutputTransformOperator::AgX: return "agx";
+        case OutputTransformOperator::KhronosPbrNeutral: return "khronos_pbr_neutral";
         case OutputTransformOperator::AcesFittedLegacy:
             return "aces_fitted_legacy";
         case OutputTransformOperator::IdentityClampDiagnostic:
@@ -68,6 +70,10 @@ namespace Iridium {
             return "aces2_jmh_chroma_and_gamut_compression_lut128_tetrahedral";
         case OutputTransformOperator::IridiumNeutral:
             return "iridium_neutral_jmh_constant_hue_gamut_compression_lut_tetrahedral";
+        case OutputTransformOperator::AgX:
+            return "agx_rec2020_inset_per_channel_clip_lut_tetrahedral";
+        case OutputTransformOperator::KhronosPbrNeutral:
+            return "pbr_neutral_rec709_per_channel_clip_lut_tetrahedral";
         case OutputTransformOperator::AcesFittedLegacy:
             return "ap1_to_rec709_matrix_then_clip_negative";
         case OutputTransformOperator::IdentityClampDiagnostic:
@@ -81,6 +87,11 @@ namespace Iridium {
         if (value == OutputTransformOperator::IridiumNeutral)
             return transport == Color::OutputTransport::SdrSrgb
                 ? "iridium_neutral_sdr" : "iridium_neutral_hdr";
+        if (value == OutputTransformOperator::AgX)
+            return transport == Color::OutputTransport::SdrSrgb ? "agx_sdr" : "agx_hdr";
+        if (value == OutputTransformOperator::KhronosPbrNeutral)
+            return transport == Color::OutputTransport::SdrSrgb
+                ? "khronos_pbr_neutral_sdr" : "khronos_pbr_neutral_hdr";
         return value == OutputTransformOperator::Aces2
             ? (transport == Color::OutputTransport::SdrSrgb
                 ? Aces2TransformId : Aces2HdrTransformId)

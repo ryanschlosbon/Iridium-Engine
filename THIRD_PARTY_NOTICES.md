@@ -45,7 +45,37 @@ fixed-function ACES 2 implementation was read as a reference for table construct
 and float32 precision choices in `src/renderer/color/Aces2.cpp`. No OpenColorIO code
 is copied into or linked by Iridium.
 
+## three.js — AgX tone mapping constants
+
+Used in `src/renderer/color/CompatibilityOperators.cpp` (the AgX output operator, M9c
+C4). The AgX inset and outset matrices, log2 window, polynomial sigmoid and the
+Rec.709/Rec.2020 matrices are taken from three.js `src/renderers/shaders/ShaderChunk/
+tonemapping_pars_fragment.glsl.js` (`AgXToneMapping`, `agxDefaultContrastApprox`).
+AgX is Troy Sobotka's design; three.js credits Filament's implementation, which
+follows Blender's, and the polynomial to the iolite minimal AgX implementation. Owner
+approval: 2026-12-15.
+
+> The MIT License
+>
+> Copyright © 2010-2026 three.js authors
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Khronos PBR Neutral tone mapper
+
+Used in `src/renderer/color/CompatibilityOperators.cpp` (the Khronos PBR Neutral
+output operator, M9c C4): written from the reference function in KhronosGroup/
+ToneMapping `PBR_Neutral/pbrNeutral.glsl` (Apache-2.0, as the repository states).
+Owner approval: 2026-12-15.
+
 ## To complete before packaging (M14)
+
+- Khronos ToneMapping (Apache-2.0): include its licence text (the repository's
+  `LICENSE.md`, not yet retrieved) and any NOTICE with the PBR Neutral entry above.
 
 - bc7e (`bc7enc_rdo`, Apache-2.0) used by the texture cooker: its licence text and
   NOTICE (M7.9.2c).

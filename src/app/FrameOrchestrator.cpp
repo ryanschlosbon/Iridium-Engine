@@ -521,6 +521,7 @@ namespace Iridium {
             .manualExposureEv = config_.manualExposureEv,
             .paperWhiteNits = config_.paperWhiteNits,
             .peakNits = effectivePeakNits(),
+            .blackNits = displayCapabilities_ ? displayCapabilities_->minLuminanceNits : 0.0f,
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
                 assets_.sceneOpenRevision() + viewSourceRevision_,
@@ -902,11 +903,18 @@ namespace Iridium {
         outputTransformLut = replacement;
         if (const auto& published = outputLuts_->published()) {
             char text[224];
-            const bool neutral = published->outputOperator == Color::OutputOperator::IridiumNeutral;
+            const auto operatorLabel = [](Color::OutputOperator op) {
+                switch (op) {
+                case Color::OutputOperator::IridiumNeutral: return "Iridium Neutral";
+                case Color::OutputOperator::AgX: return "AgX";
+                case Color::OutputOperator::KhronosPbrNeutral: return "Khronos PBR Neutral";
+                default: return "engine ACES 2";
+                }
+            };
             if (published->generates())
                 std::snprintf(text, sizeof(text),
                     "Output LUT: %s %s, peak %.0f nits, %u^3 %s, shaper top 2^%.2f, baked in %.1f ms",
-                    neutral ? "Iridium Neutral" : "engine ACES 2",
+                    operatorLabel(published->outputOperator),
                     published->hdr ? "HDR (P3-D65 limited, Rec.2100 PQ)" : "SDR (Rec.709, 100 nits)",
                     published->hdr ? published->peakNits : 100.0f, outputLut->size,
                     outputLut->halfPrecision() ? "RGBA16F" : "RGBA32F", outputLut->maximumLog2,

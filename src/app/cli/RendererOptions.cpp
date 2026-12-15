@@ -193,14 +193,21 @@ namespace Iridium::AppCli {
             "--exposure-ev requires a value",
             [&c](std::string_view value) { c.manualExposureEv = parseExposure(value); });
         addValueOption(registry, owner, "--output-operator", "NAME",
-            "neutral (Iridium Neutral, default), aces2, legacy, or identity",
-            "--output-operator requires aces2, neutral, legacy, or identity",
+            "neutral (Iridium Neutral, default), aces2, agx, pbr-neutral (Khronos PBR "
+            "Neutral), legacy, or identity",
+            "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity",
             [&c](std::string_view value) {
                 if (value == "aces2") {
                     c.outputOperator = OutputTransformOperator::Aces2;
                 }
                 else if (value == "neutral") {
                     c.outputOperator = OutputTransformOperator::IridiumNeutral;
+                }
+                else if (value == "agx") {
+                    c.outputOperator = OutputTransformOperator::AgX;
+                }
+                else if (value == "pbr-neutral") {
+                    c.outputOperator = OutputTransformOperator::KhronosPbrNeutral;
                 }
                 else if (value == "legacy") {
                     c.outputOperator = OutputTransformOperator::AcesFittedLegacy;
@@ -210,7 +217,7 @@ namespace Iridium::AppCli {
                 }
                 else {
                     throw std::invalid_argument(
-                        "--output-operator requires aces2, neutral, legacy, or identity");
+                        "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity");
                 }
             });
         addValueOption(registry, owner, "--output-lut", "MODE",
@@ -560,7 +567,7 @@ namespace Iridium::AppCli {
             if (c.outputTransport != Color::OutputTransport::SdrSrgb &&
                 !Color::bakesToOutputLut(c.outputOperator)) {
                 throw std::invalid_argument(
-                    "HDR output transports require --output-operator aces2 or neutral");
+                    "HDR output transports require a baked output operator (not legacy or identity)");
             }
         }, kValidateHdrOperator);
         registry.addValidator(std::string(owner), [&c] {

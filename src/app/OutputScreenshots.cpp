@@ -30,6 +30,8 @@ namespace Iridium {
             switch (value) {
             case OutputTransformOperator::Aces2: return "aces2";
             case OutputTransformOperator::IridiumNeutral: return "iridium_neutral";
+            case OutputTransformOperator::AgX: return "agx";
+            case OutputTransformOperator::KhronosPbrNeutral: return "khronos_pbr_neutral";
             case OutputTransformOperator::AcesFittedLegacy: return "aces_fitted_legacy";
             case OutputTransformOperator::IdentityClampDiagnostic:
                 return "identity_clamp_diagnostic";

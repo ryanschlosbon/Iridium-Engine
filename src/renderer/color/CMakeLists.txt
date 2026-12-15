@@ -6,6 +6,7 @@ add_library(iridium_color STATIC
         Aces2.cpp
         OutputOperator.cpp
         IridiumNeutral.cpp
+        CompatibilityOperators.cpp
         ColorScience.cpp
 )
 target_link_libraries(iridium_color PUBLIC iridium_core)

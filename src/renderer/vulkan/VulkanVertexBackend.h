@@ -234,6 +234,7 @@ namespace Iridium {
 		VkFormat outputTargetFormat_ = VulkanSdrOutputFormat;
         float paperWhiteNits_ = 203.0f;
         float peakNits_ = 1000.0f;
+        float blackNits_ = 0.0f;   // M9c C4: HDR10 mastering minimum
         bool selectionOutlineActive_ = false;
 
 

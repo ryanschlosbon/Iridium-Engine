@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -1498,6 +1499,24 @@ namespace {
                     { "peak_nits", parameters.peakNits }, { "reference_white_nits", 203.0 },
                     { "gamut_compression_start", 0.8 }, { "gamut_compression_focus", 1.0 } } } },
                 "neutral-focus1-direct");
+        }
+        // Compatibility operators (per channel), evaluated directly at the same displays.
+        for (const auto& [id, key, description] : { std::tuple{ col::OutputOperator::AgX,
+                 "agx", "AgX (three.js/Blender form; peak-aware window in HDR)" },
+                 std::tuple{ col::OutputOperator::KhronosPbrNeutral, "pbr-neutral",
+                     "Khronos PBR Neutral (published reference; ceiling peak/white in HDR)" } }) {
+            for (const EngineSubject& e : engine) {
+                col::OutputOperatorParameters parameters{};
+                parameters.peakNits = e.config.parameters.peakLuminanceNits;
+                parameters.limitingPrimaries = e.config.parameters.limitingPrimaries;
+                parameters.encodingPrimaries = e.config.parameters.encodingPrimaries;
+                add(ev::makeOutputOperatorEval(std::string(key) + "-direct-" + e.config.key,
+                    description, col::makeOutputOperator(id, parameters), e.config.encoding,
+                    e.display),
+                    Json{ { "evaluation", "direct" }, { "parameters", Json{
+                        { "peak_nits", parameters.peakNits }, { "reference_white_nits", 203.0 } } } },
+                    std::string(key) + "-direct");
+            }
         }
         for (const NeutralSubject& n : neutral) {
             const Json parameters{ { "peak_nits", n.display.peakNits },

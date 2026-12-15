@@ -7,6 +7,7 @@
 #include "VulkanRenderGraphExecutor.h"
 #include "VulkanResourceRegistry.h"
 #include "profiling/CpuProfiler.h"
+#include "renderer/color/OutputOperator.h"
 
 namespace Iridium {
 
@@ -165,9 +166,9 @@ namespace Iridium {
         context.beginRendering(rendering);
         self.outputPass_.record(context.commandBuffer, frameIndex, extent,
             self.manualExposureEv_,
-            // M9c C4: Iridium Neutral samples the LUT exactly as ACES 2 (shader
+            // M9c C4: every baked operator samples the LUT exactly as ACES 2 (shader
             // operator 0); the table holds the operator.
-            self.outputOperator_ == OutputTransformOperator::IridiumNeutral ? 0u
+            Color::bakesToOutputLut(self.outputOperator_) ? 0u
                 : static_cast<uint32_t>(self.outputOperator_),
             static_cast<uint32_t>(self.staged_.transport),
             self.staged_.paperWhiteNits, self.staged_.peakNits,

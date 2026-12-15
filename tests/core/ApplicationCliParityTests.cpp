@@ -485,8 +485,8 @@ namespace {
                   { "nan", "--exposure-ev requires a finite value in [-16, 16]" } } },
             { "--output-operator", G, "legacy", {}, [](C& c) {
                 c.outputOperator = OutputTransformOperator::AcesFittedLegacy; },
-                "--output-operator requires aces2, neutral, legacy, or identity",
-                { { "reinhard", "--output-operator requires aces2, neutral, legacy, or identity" } } },
+                "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity",
+                { { "reinhard", "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity" } } },
             // M9c C4.
             { "--reference-white-nits", G, "300", {}, [](C& c) {
                 c.neutral.referenceWhiteNits = 300.0f; },
@@ -1129,7 +1129,7 @@ namespace {
         }
         catch (const std::invalid_argument& error) {
             CHECK(std::string_view(error.what()) ==
-                "HDR output transports require --output-operator aces2 or neutral");
+                "HDR output transports require a baked output operator (not legacy or identity)");
         }
         // M9c C4: Iridium Neutral bakes the output LUT, so HDR transports accept it.
         ApplicationConfig neutral{};

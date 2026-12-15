@@ -991,7 +991,7 @@ namespace Iridium {
             .viewDeltaSeconds = lastViewMotion_.deltaSeconds,
             .debugView = debugView,
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
-                static_cast<float>(inputs.peakNits) },
+                static_cast<float>(inputs.peakNits), static_cast<float>(inputs.blackNits) },
             .post = postOverrides,
             .physicalExposure = assetPreviewActive ? PhysicalExposureInputs{}
                 : inputs.physicalExposure,

@@ -2,7 +2,8 @@
 
 // Output operators (M9c C4, ADR-0018 decision 3): one CPU definition per operator that
 // maps exposed scene-linear ACEScg to display-linear light for one display. The
-// production operators (ACES 2, Iridium Neutral) bake to the output pass's shaper LUT
+// production operators (ACES 2, Iridium Neutral) and the compatibility operators
+// (AgX, Khronos PBR Neutral; CompatibilityOperators.h) bake to the output pass's shaper LUT
 // (OutputLutService), so the operator chosen does not change the per-pixel cost. The
 // legacy fitted curve and the identity clamp stay shader-only (compatibility and
 // diagnostics) and have no CPU definition here.
@@ -28,8 +29,9 @@ namespace Iridium::Color {
         // ACES 2: see Aces2DisplayParameters::academyExactGamutEdge.
         bool academyExactGamutEdge = false;
 
-        // Iridium Neutral: the luminance a scene value of 1.0 shows at (diffuse
-        // white), capped at the peak. 203 nits is the BT.2408 HDR reference white;
+        // Iridium Neutral, AgX and Khronos PBR Neutral: the luminance a scene value
+        // of 1.0 shows at (diffuse white; AgX: mid grey scales with it), capped at
+        // the peak. 203 nits is the BT.2408 HDR reference white;
         // the SDR rendering (peak 100) therefore shows scene 1.0 at 100 nits.
         float referenceWhiteNits = 203.0f;
         // Iridium Neutral: where gamut compression starts, as a fraction of the
@@ -75,11 +77,12 @@ namespace Iridium::Color {
 
     // True for the operators that bake to the output LUT.
     [[nodiscard]] constexpr bool bakesToOutputLut(OutputOperator id) noexcept {
-        return id == OutputOperator::Aces2 || id == OutputOperator::IridiumNeutral;
+        return id == OutputOperator::Aces2 || id == OutputOperator::IridiumNeutral ||
+            id == OutputOperator::AgX || id == OutputOperator::KhronosPbrNeutral;
     }
 
-    // Stable setting names (CLI values and project settings): aces2, neutral,
-    // legacy, identity.
+    // Stable setting names (CLI values and project settings): aces2, neutral, agx,
+    // pbr-neutral, legacy, identity.
     [[nodiscard]] std::string_view outputOperatorSettingName(OutputOperator id) noexcept;
 
 } // namespace Iridium::Color

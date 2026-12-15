@@ -154,37 +154,48 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             outputSettings->peakNits = outputSettings->paperWhiteNits;
             changed = true;
         }
-        // M9c C4 (ADR-0018 decision 3): the project's output operator. ACES 2 and
-        // Iridium Neutral both bake the output table, so switching is a rebake.
-        const bool neutral = outputSettings->outputOperator ==
-            Iridium::Color::OutputOperator::IridiumNeutral;
+        // M9c C4 (ADR-0018 decision 3): the project's output operator. Every choice
+        // here bakes the output table, so switching is a rebake.
+        using Iridium::Color::OutputOperator;
+        const bool neutral = outputSettings->outputOperator == OutputOperator::IridiumNeutral;
         if (Iridium::Color::bakesToOutputLut(outputSettings->outputOperator)) {
-            int op = neutral ? 1 : 0;
-            const char* operatorItems[] = { "ACES 2", "Iridium Neutral" };
+            constexpr OutputOperator operators[] = { OutputOperator::IridiumNeutral,
+                OutputOperator::Aces2, OutputOperator::AgX, OutputOperator::KhronosPbrNeutral };
+            const char* operatorItems[] = { "Iridium Neutral", "ACES 2", "AgX",
+                "Khronos PBR Neutral" };
+            int op = 0;
+            for (int i = 0; i < IM_ARRAYSIZE(operators); ++i)
+                if (operators[i] == outputSettings->outputOperator) op = i;
             if (ImGui::Combo("Output operator", &op, operatorItems, IM_ARRAYSIZE(operatorItems))) {
-                outputSettings->outputOperator = op == 1
-                    ? Iridium::Color::OutputOperator::IridiumNeutral
-                    : Iridium::Color::OutputOperator::Aces2;
+                outputSettings->outputOperator = operators[op];
                 changed = true;
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("ACES 2: the interchange standard, with its filmic look.\n"
-                    "Iridium Neutral: colours up to the reference white show as authored;\n"
-                    "only brighter highlights and colours beyond the display's gamut are\n"
-                    "compressed, at constant hue. Both fit the display's peak below.");
+                ImGui::SetTooltip("Iridium Neutral (default): colours up to the reference white show\n"
+                    "as authored; only brighter highlights and colours beyond the display's\n"
+                    "gamut are compressed, at constant hue.\n"
+                    "ACES 2: the interchange standard, with its filmic look.\n"
+                    "AgX: Blender's look (per channel; highlights fade toward white).\n"
+                    "Khronos PBR Neutral: matches glTF viewers such as model-viewer in SDR.\n"
+                    "All fit the display's peak below.");
         }
         else {
             ImGui::TextDisabled("Output operator: %s (set on the command line)",
                 Iridium::Color::outputOperatorSettingName(
                     outputSettings->outputOperator).data());
         }
-        if (neutral) {
+        const bool usesReferenceWhite = neutral ||
+            outputSettings->outputOperator == OutputOperator::AgX ||
+            outputSettings->outputOperator == OutputOperator::KhronosPbrNeutral;
+        if (usesReferenceWhite) {
             changed |= Reflection::DrawField("Reference white (nits)",
                 outputSettings->neutral.referenceWhiteNits, 80.0f, 1000.0f);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("The luminance a scene value of 1.0 (a white surface at the\n"
                     "current exposure) shows at in HDR. 203 nits is the broadcast\n"
                     "reference (BT.2408). SDR always uses 100 nits.");
+        }
+        if (neutral) {
             changed |= Reflection::DrawField("Gamut compression start",
                 outputSettings->neutral.gamutCompressionStart, 0.0f, 0.99f);
             if (ImGui::IsItemHovered())

@@ -148,7 +148,7 @@ namespace Iridium {
 			outputTransport_);
 		sceneExtent_ = vkSwapchain->getExtent();
 		outputTransport_ = vkSwapchain->getOutputTransportSelection().effective;
-		vkSwapchain->setHdrMetadata(peakNits_);
+		vkSwapchain->setHdrMetadata(peakNits_, blackNits_);
 		outputTargetFormat_ = outputTransport_ == Color::OutputTransport::SdrSrgb
 			? VulkanSdrOutputFormat : VK_FORMAT_R16G16B16A16_SFLOAT;
         scheduler.init(vkContext->getDevice(), vkContext->getGraphicsQueue(),
@@ -536,7 +536,7 @@ namespace Iridium {
         // display colour), as the editor host used to skip the call.
         if (settings.manualExposureEv == output_.manualExposure() &&
             settings.paperWhiteNits == paperWhiteNits_ &&
-            settings.peakNits == peakNits_) return;
+            settings.peakNits == peakNits_ && settings.blackNits == blackNits_) return;
         const float manualExposureEv = settings.manualExposureEv;
         const float paperWhiteNits = settings.paperWhiteNits;
         const float peakNits = settings.peakNits;
@@ -552,7 +552,9 @@ namespace Iridium {
         output_.setManualExposure(manualExposureEv);
         paperWhiteNits_ = paperWhiteNits;
         peakNits_ = peakNits;
-        if (vkSwapchain) vkSwapchain->setHdrMetadata(peakNits_);
+        blackNits_ = std::isfinite(settings.blackNits)
+            ? std::clamp(settings.blackNits, 0.0f, 1.0f) : 0.0f;
+        if (vkSwapchain) vkSwapchain->setHdrMetadata(peakNits_, blackNits_);
         if (IVulkanEditorUi* editor = editorUi())
             editor->onDisplayColorChanged(outputTransport_, paperWhiteNits_);
     }
@@ -970,7 +972,7 @@ namespace Iridium {
 		requestedOutputTransport_ = requestedTransport;
 		outputTransport_ = candidateTransport;
 		outputTargetFormat_ = candidateOutputFormat;
-        vkSwapchain->setHdrMetadata(peakNits_);
+        vkSwapchain->setHdrMetadata(peakNits_, blackNits_);
         output_.createPipelines(outputTargetFormat_,
             outputTransport_ == Color::OutputTransport::Hdr10Pq,
             vkSwapchain->getImageFormat());

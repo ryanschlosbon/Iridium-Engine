@@ -1,5 +1,6 @@
 #include "renderer/color/OutputOperator.h"
 
+#include "renderer/color/CompatibilityOperators.h"
 #include "renderer/color/IridiumNeutral.h"
 
 #include <stdexcept>
@@ -49,18 +50,24 @@ namespace Iridium::Color {
             return std::make_shared<Aces2Operator>(parameters);
         case OutputOperator::IridiumNeutral:
             return std::make_shared<IridiumNeutral>(parameters);
+        case OutputOperator::AgX:
+            return std::make_shared<AgX>(parameters);
+        case OutputOperator::KhronosPbrNeutral:
+            return std::make_shared<KhronosPbrNeutral>(parameters);
         case OutputOperator::AcesFittedLegacy:
         case OutputOperator::IdentityClampDiagnostic:
             break;
         }
         throw std::invalid_argument(
-            "Only ACES 2 and Iridium Neutral have a CPU operator (the others are shader-only).");
+            "Legacy fitted and identity are shader-only operators (no CPU operator).");
     }
 
     std::string_view outputOperatorSettingName(OutputOperator id) noexcept {
         switch (id) {
         case OutputOperator::Aces2: return "aces2";
         case OutputOperator::IridiumNeutral: return "neutral";
+        case OutputOperator::AgX: return "agx";
+        case OutputOperator::KhronosPbrNeutral: return "pbr-neutral";
         case OutputOperator::AcesFittedLegacy: return "legacy";
         case OutputOperator::IdentityClampDiagnostic: return "identity";
         }
