@@ -278,6 +278,11 @@ iridium_add_test(Aces2Tests
         SOURCES renderer/Aces2Tests.cpp
         LIBS iridium_color)
 
+# M9c C4: the Iridium Neutral output operator and the operator interface.
+iridium_add_test(IridiumNeutralTests
+        SOURCES renderer/IridiumNeutralTests.cpp
+        LIBS iridium_color)
+
 iridium_add_test(SceneColorTests
         SOURCES renderer/SceneColorTests.cpp
         LIBS iridium_color)

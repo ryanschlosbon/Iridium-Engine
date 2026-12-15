@@ -112,6 +112,8 @@ namespace Iridium {
         OutputLutMode outputLutMode = OutputLutMode::Generated;
         DisplayPeakSource peakSource = DisplayPeakSource::WindowsProfile;
         bool aces2AcademyExactGamutEdge = false;
+        // M9c C4: Iridium Neutral's controls (used when outputOperator selects it).
+        NeutralOperatorSettings neutral{};
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

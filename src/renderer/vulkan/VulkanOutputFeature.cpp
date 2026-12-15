@@ -165,7 +165,10 @@ namespace Iridium {
         context.beginRendering(rendering);
         self.outputPass_.record(context.commandBuffer, frameIndex, extent,
             self.manualExposureEv_,
-            static_cast<uint32_t>(self.outputOperator_),
+            // M9c C4: Iridium Neutral samples the LUT exactly as ACES 2 (shader
+            // operator 0); the table holds the operator.
+            self.outputOperator_ == OutputTransformOperator::IridiumNeutral ? 0u
+                : static_cast<uint32_t>(self.outputOperator_),
             static_cast<uint32_t>(self.staged_.transport),
             self.staged_.paperWhiteNits, self.staged_.peakNits,
             self.staged_.selectionOutline, self.gridOverlay_,

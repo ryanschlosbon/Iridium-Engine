@@ -1456,6 +1456,62 @@ namespace {
             sdrLut, ev::sdrReferenceCondition()),
             Json{ { "lut", options.sdrLut.filename().generic_string() },
                 { "bake", sidecarValidation(options.sdrLut) } }, "pinned");
+
+        // M9c C4: Iridium Neutral (reference white 203 nits, gamut start 0.8) at the
+        // same three displays, evaluated directly and through its production table
+        // (192^3, shaper fitted to its input clamp, RGBA16F), as OutputLutService bakes.
+        struct NeutralSubject {
+            std::string key;
+            ev::DisplayCondition display;
+            col::Aces2Encoding encoding;
+            std::shared_ptr<const col::IOutputOperator> op;
+            std::shared_ptr<const col::AcesOutputLut> lut;
+        };
+        std::vector<NeutralSubject> neutral;
+        for (const EngineSubject& e : engine) {
+            col::OutputOperatorParameters parameters{};
+            parameters.peakNits = e.config.parameters.peakLuminanceNits;
+            parameters.limitingPrimaries = e.config.parameters.limitingPrimaries;
+            parameters.encodingPrimaries = e.config.parameters.encodingPrimaries;
+            auto op = col::makeOutputOperator(col::OutputOperator::IridiumNeutral, parameters);
+            const ev::LutShape shape{ 192, -10.0f, std::log2(op->traits().inputLimit) };
+            std::cerr << "baking Iridium Neutral LUT " << e.config.key << '\n';
+            col::AcesOutputLut lut = ev::bakeOperatorLut(*op, e.config.encoding, shape,
+                options.threads);
+            ev::quantiseLutToHalf(lut);
+            neutral.push_back({ e.config.key, e.display, e.config.encoding, std::move(op),
+                std::make_shared<const col::AcesOutputLut>(std::move(lut)) });
+        }
+        // The same displays with gamut compression focused on the cusp's lightness
+        // (gamut focus 1), evaluated directly.
+        for (const EngineSubject& e : engine) {
+            col::OutputOperatorParameters parameters{};
+            parameters.peakNits = e.config.parameters.peakLuminanceNits;
+            parameters.limitingPrimaries = e.config.parameters.limitingPrimaries;
+            parameters.encodingPrimaries = e.config.parameters.encodingPrimaries;
+            parameters.gamutCompressionFocus = 1.0f;
+            add(ev::makeOutputOperatorEval("neutral-focus1-direct-" + e.config.key,
+                "Iridium Neutral, gamut compression toward the cusp lightness (focus 1)",
+                col::makeOutputOperator(col::OutputOperator::IridiumNeutral, parameters),
+                e.config.encoding, e.display),
+                Json{ { "evaluation", "direct" }, { "parameters", Json{
+                    { "peak_nits", parameters.peakNits }, { "reference_white_nits", 203.0 },
+                    { "gamut_compression_start", 0.8 }, { "gamut_compression_focus", 1.0 } } } },
+                "neutral-focus1-direct");
+        }
+        for (const NeutralSubject& n : neutral) {
+            const Json parameters{ { "peak_nits", n.display.peakNits },
+                { "reference_white_nits", 203.0 }, { "gamut_compression_start", 0.8 } };
+            add(ev::makeOutputOperatorEval("neutral-direct-" + n.key,
+                "Iridium Neutral (IridiumNeutral::evaluate), evaluated directly", n.op,
+                n.encoding, n.display),
+                Json{ { "evaluation", "direct" }, { "parameters", parameters } }, "neutral-direct");
+            add(ev::makeLutOperator("neutral-lut192-" + n.key,
+                "Iridium Neutral baked as OutputLutService bakes (192^3 RGBA16F, shaper "
+                "fitted to its input clamp), CPU tetrahedral sampler", n.lut, n.display),
+                Json{ { "evaluation", "generated 192^3 RGBA16F LUT" },
+                    { "parameters", parameters } }, "neutral-lut192");
+        }
         const auto find = [&](const std::string& name) -> const OperatorUnderTest& {
             for (const OperatorUnderTest& subject : subjects) {
                 if (subject.op.name == name) return subject;
@@ -1528,6 +1584,13 @@ namespace {
             comparisons.push_back(compareOperators(lut, direct, dense));
             comparisons.push_back(compareOperators(lut, direct, edge));
             comparisons.push_back(compareOperators(lut, direct, nodeSet(*e.lut, options.nodeStride)));
+        }
+        for (const NeutralSubject& n : neutral) {
+            const OperatorUnderTest& direct = find("neutral-direct-" + n.key);
+            const OperatorUnderTest& lut = find("neutral-lut192-" + n.key);
+            std::cerr << "LUT vs direct neutral " << n.key << '\n';
+            comparisons.push_back(compareOperators(lut, direct, dense));
+            comparisons.push_back(compareOperators(lut, direct, edge));
         }
         for (const auto& [pinnedName, directName] : { std::pair<const char*, const char*>{
             "aces2-pinned-lut-hdr1000", "engine-aces2-direct-hdr1000" },

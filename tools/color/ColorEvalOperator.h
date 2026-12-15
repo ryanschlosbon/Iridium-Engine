@@ -10,6 +10,7 @@
 // Iridium Neutral (C4) will too.
 
 #include "renderer/color/Aces2.h"
+#include "renderer/color/OutputOperator.h"
 #include "renderer/color/AcesOutputLut.h"
 #include "renderer/color/ColorScience.h"
 #include "renderer/color/SceneColor.h"
@@ -177,6 +178,33 @@ namespace Iridium::ColorEval {
                 std::clamp(static_cast<double>(e.z), 0.0, 1.0) };
         };
         return op;
+    }
+
+    // M9c C4: any production operator (Color::IOutputOperator) evaluated directly, as
+    // makeEngineAces2Operator does for the engine ACES 2.
+    [[nodiscard]] inline EvalOperator makeOutputOperatorEval(std::string name,
+        std::string description, std::shared_ptr<const Color::IOutputOperator> op,
+        Color::Aces2Encoding encoding, DisplayCondition display) {
+        EvalOperator result;
+        result.name = std::move(name);
+        result.description = std::move(description);
+        result.display = std::move(display);
+        result.displayNits = [op](const Vec3& acesCg) {
+            const glm::vec3 linear = op->evaluate({ static_cast<float>(acesCg[0]),
+                static_cast<float>(acesCg[1]), static_cast<float>(acesCg[2]) });
+            return Vec3{ 100.0 * std::max(0.0, static_cast<double>(linear.x)),
+                100.0 * std::max(0.0, static_cast<double>(linear.y)),
+                100.0 * std::max(0.0, static_cast<double>(linear.z)) };
+        };
+        result.encoded = [op, encoding](const Vec3& acesCg) {
+            const glm::vec3 e = Color::encodeAces2Display(op->evaluate({
+                static_cast<float>(acesCg[0]), static_cast<float>(acesCg[1]),
+                static_cast<float>(acesCg[2]) }), encoding);
+            return Vec3{ std::clamp(static_cast<double>(e.x), 0.0, 1.0),
+                std::clamp(static_cast<double>(e.y), 0.0, 1.0),
+                std::clamp(static_cast<double>(e.z), 0.0, 1.0) };
+        };
+        return result;
     }
 
     // Scene input of LUT node `index` on the log2-offset shaper (as BakeAces2Lut.py).

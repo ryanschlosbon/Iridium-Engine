@@ -56,6 +56,10 @@ namespace {
         authored.outputLutMode = OutputLutMode::Pinned;     // M9c C3 (non-default)
         authored.peakSource = DisplayPeakSource::MonitorEdid;
         authored.aces2AcademyExactGamutEdge = true;
+        authored.outputOperator = Color::OutputOperator::IridiumNeutral;   // M9c C4
+        authored.neutral.referenceWhiteNits = 250.0f;
+        authored.neutral.gamutCompressionStart = 0.7f;
+        authored.neutral.gamutCompressionFocus = 0.5f;
         authored.shadowSettings.qualityProfile = ShadowQualityProfile::High;
         authored.shadowSettings.maximumPenumbraTexels = 32.0f;
         authored.reflectionProbeSettings.prefilterSampleCount = 128;
@@ -78,6 +82,8 @@ namespace {
         CHECK(loaded.outputLutMode == OutputLutMode::Pinned);
         CHECK(loaded.peakSource == DisplayPeakSource::MonitorEdid);
         CHECK(loaded.aces2AcademyExactGamutEdge);
+        CHECK(loaded.outputOperator == Color::OutputOperator::IridiumNeutral);
+        CHECK(loaded.neutral == authored.neutral);
         CHECK(loaded.shadowSettings.qualityProfile == ShadowQualityProfile::High);
         CHECK(loaded.shadowSettings.maximumPenumbraTexels == 32.0f);
         CHECK(loaded.reflectionProbeSettings.prefilterSampleCount == 128u);
@@ -104,6 +110,22 @@ namespace {
         CHECK(config.antiAliasing == defaults.antiAliasing);       // missing: kept
         CHECK(config.textureAnisotropy == defaults.textureAnisotropy); // invalid level: kept
         CHECK(defaults.textureAnisotropy == DefaultTextureAnisotropy);
+        // M9c C4: a schema 1 file has no "output" section and loads as ACES 2.
+        CHECK(config.outputOperator == Color::OutputOperator::Aces2);
+        CHECK(config.neutral == NeutralOperatorSettings{});
+
+        // Diagnostic operators do not persist: a file naming one keeps the default.
+        const std::filesystem::path legacyPath = scratch("legacy-operator.json");
+        {
+            std::ofstream stream(legacyPath, std::ios::binary | std::ios::trunc);
+            stream << R"({ "schema_version": 2, "output": { "operator": "legacy",
+                "reference_white_nits": 5000, "neutral_gamut_start": 0.5 } })";
+        }
+        ApplicationConfig legacy{};
+        CHECK(loadProjectSettings(legacyPath, legacy, diagnostic));
+        CHECK(legacy.outputOperator == Color::OutputOperator::Aces2);
+        CHECK(legacy.neutral.referenceWhiteNits == 203.0f);         // out of range: kept
+        CHECK(legacy.neutral.gamutCompressionStart == 0.5f);
 
         // A missing file is not an error and changes nothing.
         ApplicationConfig untouched{};

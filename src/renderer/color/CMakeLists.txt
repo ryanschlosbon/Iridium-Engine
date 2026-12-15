@@ -4,6 +4,8 @@ add_library(iridium_color STATIC
         OutputTransformConfig.cpp
         AcesOutputLut.cpp
         Aces2.cpp
+        OutputOperator.cpp
+        IridiumNeutral.cpp
         ColorScience.cpp
 )
 target_link_libraries(iridium_color PUBLIC iridium_core)

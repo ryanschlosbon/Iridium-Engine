@@ -211,6 +211,12 @@ void EditorSystem::setOutputLutSettings(Iridium::OutputLutMode mode,
     uiState.outputSettings.peakSource = source;
 }
 
+void EditorSystem::setOutputOperatorSettings(Iridium::Color::OutputOperator outputOperator,
+    const Iridium::NeutralOperatorSettings& neutral) {
+    uiState.outputSettings.outputOperator = outputOperator;
+    uiState.outputSettings.neutral = neutral;
+}
+
 void EditorSystem::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
     float windowsPeakNits, float edidPeakNits) {
     uiState.outputSettings.windowsPeakNits = windowsPeakNits;

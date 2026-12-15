@@ -28,6 +28,10 @@ struct EditorOutputSettings {
     Iridium::OutputLutMode outputLutMode = Iridium::OutputLutMode::Generated;
     Iridium::DisplayPeakSource peakSource = Iridium::DisplayPeakSource::WindowsProfile;
     bool aces2AcademyExactGamutEdge = false;
+    // M9c C4: the output operator and Iridium Neutral's controls. ACES 2 <-> Neutral
+    // switches live; legacy/identity are launch-time (CLI) diagnostics.
+    Iridium::Color::OutputOperator outputOperator = Iridium::Color::OutputOperator::Aces2;
+    Iridium::NeutralOperatorSettings neutral{};
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

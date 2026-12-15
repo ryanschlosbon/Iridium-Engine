@@ -7,6 +7,7 @@
 #include <glm/gtc/packing.hpp>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -104,6 +105,52 @@ namespace {
         return true;
     }
 
+    // M9c C4: an Iridium Neutral table holds the operator's encoded nodes, generates
+    // even when the mode says pinned, and differs from the ACES 2 table.
+    bool neutralBake() {
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4 });
+        OutputLutRequest request{ .mode = OutputLutMode::Pinned, .hdr = true,
+            .peakNits = 1000.0f, .outputOperator = Color::OutputOperator::IridiumNeutral,
+            .referenceWhiteNits = 203.0f };
+        CHECK(request.generates());
+        OutputLutRequest aces = request;
+        aces.outputOperator = Color::OutputOperator::Aces2;
+        CHECK(!aces.generates() && !(aces == request));
+        OutputLutRequest whiter = request;
+        whiter.referenceWhiteNits = 250.0f;
+        CHECK(!(whiter == request));
+        const auto start = std::chrono::steady_clock::now();
+        const Color::AcesOutputLut lut = OutputLutService::bakeNow(request, &tasks);
+        const double ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        Color::OutputOperatorParameters parameters{};
+        parameters.peakNits = 1000.0f;
+        parameters.limitingPrimaries = Color::Aces2Gamut::P3D65;
+        parameters.encodingPrimaries = Color::Aces2Gamut::Rec2020;
+        const auto op = Color::makeOutputOperator(Color::OutputOperator::IridiumNeutral, parameters);
+        CHECK(lut.size == 192 && lut.halfPrecision());
+        CHECK(lut.maximumLog2 == std::log2(op->traits().inputLimit));
+        const auto axis = [&lut](uint32_t i) {
+            const double l = lut.minimumLog2 + (static_cast<double>(i) / (lut.size - 1)) *
+                (static_cast<double>(lut.maximumLog2) - lut.minimumLog2);
+            return static_cast<float>(std::exp2(l) - std::exp2(-10.0));
+        };
+        for (const uint32_t x : { 0u, 90u, 191u })
+            for (const uint32_t y : { 3u, 120u })
+                for (const uint32_t z : { 60u, 170u }) {
+                    const glm::vec3 e = Color::encodeAces2Display(
+                        op->evaluate({ axis(x), axis(y), axis(z) }), Color::Aces2Encoding::St2084Pq);
+                    const size_t texel = Color::AcesOutputLut::texelIndex(
+                        lut.size, lut.tileColumns(), x, y, z) * 4;
+                    CHECK(lut.rgba16f[texel] == glm::packHalf1x16(e.x) &&
+                        lut.rgba16f[texel + 1] == glm::packHalf1x16(e.y) &&
+                        lut.rgba16f[texel + 2] == glm::packHalf1x16(e.z));
+                }
+        std::cout << "  neutral: 192^3 bake " << ms << " ms, shaper top 2^"
+                  << lut.maximumLog2 << '\n';
+        return true;
+    }
+
     bool requestsSupersedeCorrectly() {
         Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 2 });
         OutputLutService service(tasks);
@@ -154,6 +201,7 @@ int main() {
     const std::array tests{
         std::pair{ "generated bake matches pinned", generatedBakeMatchesPinned },
         std::pair{ "production shape (192^3 RGBA16F, fitted shaper)", productionShape },
+        std::pair{ "Iridium Neutral bake", neutralBake },
         std::pair{ "requests supersede correctly", requestsSupersedeCorrectly },
     };
     for (const auto& [name, run] : tests) {

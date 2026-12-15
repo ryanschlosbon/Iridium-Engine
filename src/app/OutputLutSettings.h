@@ -29,4 +29,19 @@ namespace Iridium {
         MonitorEdid,
     };
 
+    // M9c C4: Iridium Neutral's controls (Color::OutputOperatorParameters). The
+    // reference white is the luminance a scene value of 1.0 shows at in HDR (203 nits:
+    // BT.2408); the SDR rendering caps it at its 100-nit peak. Gamut compression
+    // starts this fraction of the way from neutral to the display's gamut boundary.
+    struct NeutralOperatorSettings {
+        float referenceWhiteNits = 203.0f;
+        float gamutCompressionStart = 0.8f;
+        // Lightness out-of-gamut colours compress toward: 0 their own (constant
+        // lightness), 1 the display gamut cusp's (keeps more chroma).
+        float gamutCompressionFocus = 0.0f;
+
+        friend bool operator==(const NeutralOperatorSettings&,
+            const NeutralOperatorSettings&) = default;
+    };
+
 } // namespace Iridium

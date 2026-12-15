@@ -292,6 +292,8 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' })
             # M9c C3 (D-C3c): the measurement route keeps the Academy-pinned LUT.
             $(if ($usage -match '--output-lut') { '--output-lut'; 'pinned' })
+            # M9c C4: and ACES 2 whatever operator the project default becomes.
+            $(if ($usage -match 'neutral \(Iridium Neutral\)') { '--output-operator'; 'aces2' })
             # ...and a peak independent of the attached monitor (owner gate 1 made
             # the display's report the product default).
             $(if ($usage -match '--display-peak-source') { '--display-peak-source'; 'setting' }))

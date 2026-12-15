@@ -26,17 +26,20 @@ namespace Iridium {
                 same(a.blue, b.blue) && same(a.white, b.white);
         }
 
-        [[nodiscard]] Color::Aces2DisplayParameters parametersOf(
+        [[nodiscard]] Color::OutputOperatorParameters parametersOf(
             const OutputLutRequest& request) noexcept {
-            Color::Aces2DisplayParameters parameters{};
+            Color::OutputOperatorParameters parameters{};
             parameters.academyExactGamutEdge = request.academyExactGamutEdge;
+            parameters.referenceWhiteNits = request.referenceWhiteNits;
+            parameters.gamutCompressionStart = request.gamutCompressionStart;
+            parameters.gamutCompressionFocus = request.gamutCompressionFocus;
             if (request.hdr) {
-                parameters.peakLuminanceNits = request.peakNits;
+                parameters.peakNits = request.peakNits;
                 parameters.limitingPrimaries = request.limitingPrimaries;
                 parameters.encodingPrimaries = Color::Aces2Gamut::Rec2020;
             }
             else {
-                parameters.peakLuminanceNits = 100.0f;
+                parameters.peakNits = 100.0f;
                 parameters.limitingPrimaries = Color::Aces2Gamut::Rec709;
                 parameters.encodingPrimaries = Color::Aces2Gamut::Rec709;
             }
@@ -44,14 +47,14 @@ namespace Iridium {
         }
 
         [[nodiscard]] Color::AcesOutputLut emptyLut(const OutputLutRequest& request,
-            const Color::Aces2OutputTransform& transform) {
+            const Color::IOutputOperator& op) {
             Color::AcesOutputLut lut;
             lut.size = (std::max)(request.lutSize, 2u);
             lut.minimumLog2 = MinimumLog2;
-            // Above the input clamp the transform is constant per channel, which
+            // Above the input clamp the operator is constant per channel, which
             // the sampler's coordinate clamp reproduces (lane L-precision).
             lut.maximumLog2 = request.fitShaperToInputClamp
-                ? std::log2(transform.summary().forwardLimit) : MaximumLog2;
+                ? std::log2(op.traits().inputLimit) : MaximumLog2;
             if (request.halfPrecision) lut.rgba16f.resize(lut.nodeCount() * 4);
             else lut.rgba32f.resize(lut.nodeCount() * 4);
             return lut;
@@ -59,15 +62,15 @@ namespace Iridium {
 
         // One y-slice (size x size nodes), at its atlas texels
         // (Color::AcesOutputLut::texelIndex).
-        void bakeSlice(const Color::Aces2OutputTransform& transform,
+        void bakeSlice(const Color::IOutputOperator& op,
             Color::Aces2Encoding encoding, const std::vector<float>& axis,
             uint32_t y, Color::AcesOutputLut& lut) {
             const uint32_t n = lut.size;
             const uint32_t columns = lut.tileColumns();
             for (uint32_t z = 0; z < n; ++z) {
                 for (uint32_t x = 0; x < n; ++x) {
-                    const glm::vec3 encoded = transform.evaluateEncoded(
-                        { axis[x], axis[y], axis[z] }, encoding);
+                    const glm::vec3 encoded = Color::encodeAces2Display(
+                        op.evaluate({ axis[x], axis[y], axis[z] }), encoding);
                     const size_t texel =
                         Color::AcesOutputLut::texelIndex(n, columns, x, y, z) * 4;
                     if (lut.halfPrecision()) {
@@ -102,8 +105,13 @@ namespace Iridium {
     } // namespace
 
     bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept {
-        if (a.mode != b.mode || a.hdr != b.hdr) return false;
-        if (a.mode == OutputLutMode::Pinned) return true;
+        if (a.outputOperator != b.outputOperator || a.hdr != b.hdr) return false;
+        if (a.generates() != b.generates()) return false;
+        if (!a.generates()) return true;
+        if (a.outputOperator == Color::OutputOperator::IridiumNeutral &&
+            (a.referenceWhiteNits != b.referenceWhiteNits ||
+                a.gamutCompressionStart != b.gamutCompressionStart ||
+                a.gamutCompressionFocus != b.gamutCompressionFocus)) return false;
         if (a.academyExactGamutEdge != b.academyExactGamutEdge ||
             a.lutSize != b.lutSize || a.fitShaperToInputClamp != b.fitShaperToInputClamp ||
             a.halfPrecision != b.halfPrecision) return false;
@@ -116,19 +124,20 @@ namespace Iridium {
         Bake(const OutputLutRequest& requestIn)
             : TaskSet(Tasks::TaskPriority::Background, (std::max)(requestIn.lutSize, 2u), 1,
                   "output_lut.bake"),
-              request(requestIn), transform(parametersOf(requestIn)),
+              request(requestIn),
+              op(Color::makeOutputOperator(requestIn.outputOperator, parametersOf(requestIn))),
               encoding(requestIn.hdr ? Color::Aces2Encoding::St2084Pq
                   : Color::Aces2Encoding::SrgbPiecewise),
-              lut(emptyLut(requestIn, transform)), axis(shaperAxis(lut)),
+              lut(emptyLut(requestIn, *op)), axis(shaperAxis(lut)),
               started(std::chrono::steady_clock::now()) {}
 
         void execute(Tasks::TaskRange range, uint32_t) override {
             for (uint32_t y = range.begin; y < range.end; ++y)
-                bakeSlice(transform, encoding, axis, y, lut);
+                bakeSlice(*op, encoding, axis, y, lut);
         }
 
         OutputLutRequest request;
-        Color::Aces2OutputTransform transform;
+        std::shared_ptr<const Color::IOutputOperator> op;
         Color::Aces2Encoding encoding;
         Color::AcesOutputLut lut;
         std::vector<float> axis;
@@ -152,7 +161,7 @@ namespace Iridium {
         else if (loadedRequest_ && *loadedRequest_ == request) {
             return;
         }
-        if (request.mode == OutputLutMode::Pinned) {
+        if (!request.generates()) {
             // Supersedes any bake: an in-flight result is discarded on completion.
             pending_.reset();
             if (bake_) discardBake_ = true;
@@ -211,7 +220,7 @@ namespace Iridium {
 
     Color::AcesOutputLut OutputLutService::bakeNow(const OutputLutRequest& request,
         Tasks::TaskSystem* tasks) {
-        if (request.mode != OutputLutMode::Generated)
+        if (!request.generates())
             throw std::invalid_argument("bakeNow bakes generated LUTs only");
         Bake bake(request);
         if (tasks) {
@@ -220,7 +229,7 @@ namespace Iridium {
         }
         else {
             for (uint32_t y = 0; y < bake.lut.size; ++y)
-                bakeSlice(bake.transform, bake.encoding, bake.axis, y, bake.lut);
+                bakeSlice(*bake.op, bake.encoding, bake.axis, y, bake.lut);
         }
         return std::move(bake.lut);
     }

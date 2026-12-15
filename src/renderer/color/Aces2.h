@@ -143,6 +143,36 @@ namespace Iridium::Color {
     [[nodiscard]] glm::vec3 aces2RgbToJMh(glm::vec3 rgb,
         const ColourPrimaries& primaries) noexcept;
 
+    // The ACES 2 JMh appearance model adapted to one set of primaries' white (M9c C4:
+    // Iridium Neutral holds hue and lightness in it, so "same hue" means the same thing
+    // for both operators). Immutable and thread-safe; copies share the model.
+    // RGB is linear in `primaries`, 1.0 = 100 nits. Every model shares the viewing
+    // conditions (dim surround, L_A = 100, Y_b = 20), so J of an achromatic colour is
+    // the same function of luminance in all of them.
+    class Aces2JMhModel {
+    public:
+        explicit Aces2JMhModel(const ColourPrimaries& primaries);
+
+        // Hue in degrees, [0, 360).
+        [[nodiscard]] glm::vec3 toJMh(glm::vec3 rgb) const noexcept;
+        [[nodiscard]] glm::vec3 fromJMh(glm::vec3 jmh) const noexcept;
+        // Achromatic lightness of a luminance in nits, and its inverse (signed).
+        [[nodiscard]] float luminanceToJ(float nits) const noexcept;
+        [[nodiscard]] float jToLuminance(float j) const noexcept;
+
+        struct Model;
+
+    private:
+        std::shared_ptr<const Model> m_model;
+    };
+
+    // Linear RGB conversion between two sets of primaries (no chromatic adaptation:
+    // XYZ is shared), as the transform's limiting-to-encoding matrix.
+    [[nodiscard]] glm::mat3 aces2RgbToRgb(const ColourPrimaries& from,
+        const ColourPrimaries& to) noexcept;
+    // ACEScg (AP1) primaries with the ACES white.
+    [[nodiscard]] ColourPrimaries aces2Ap1Primaries() noexcept;
+
     // Display encodings, per channel (1.0 linear = 100 nits).
     [[nodiscard]] float encodeAces2Srgb(float displayLinear) noexcept;
     [[nodiscard]] float encodeAces2Pq(float displayLinear) noexcept;

@@ -1107,6 +1107,49 @@ glm::vec3 aces2RgbToJMh(glm::vec3 rgb, const ColourPrimaries& primaries) noexcep
     return { jmh[0], jmh[1], jmh[2] };
 }
 
+struct Aces2JMhModel::Model {
+    JMhModel jmh;
+};
+
+Aces2JMhModel::Aces2JMhModel(const ColourPrimaries& primaries)
+    : m_model(std::make_shared<Model>(Model{ makeModel(toDouble(primaries)) })) {}
+
+glm::vec3 Aces2JMhModel::toJMh(glm::vec3 rgb) const noexcept {
+    F3 jmh = rgbToJMh(F3{ rgb.x, rgb.y, rgb.z }, m_model->jmh);
+    if (jmh[2] >= HueLimit) jmh[2] -= HueLimit;
+    return { jmh[0], jmh[1], jmh[2] };
+}
+
+glm::vec3 Aces2JMhModel::fromJMh(glm::vec3 jmh) const noexcept {
+    const F3 rgb = jmhToRgb(F3{ jmh.x, jmh.y, jmh.z }, m_model->jmh);
+    return { rgb[0], rgb[1], rgb[2] };
+}
+
+float Aces2JMhModel::luminanceToJ(float nits) const noexcept {
+    return yToJ(nits, m_model->jmh);
+}
+
+float Aces2JMhModel::jToLuminance(float j) const noexcept {
+    const float a = jToAchromatic(std::abs(j), m_model->jmh.czInverse);
+    return std::copysign(achromaticToY(a, m_model->jmh), j);
+}
+
+glm::mat3 aces2RgbToRgb(const ColourPrimaries& from, const ColourPrimaries& to) noexcept {
+    const M3f m = toFloat(rgbToRgb(toDouble(from), toDouble(to)));
+    // glm is column-major: element (row r, column c) is m[c][r].
+    glm::mat3 result{};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) result[c][r] = m[r * 3 + c];
+    return result;
+}
+
+ColourPrimaries aces2Ap1Primaries() noexcept {
+    return { { static_cast<float>(Ap1.r.x), static_cast<float>(Ap1.r.y) },
+        { static_cast<float>(Ap1.g.x), static_cast<float>(Ap1.g.y) },
+        { static_cast<float>(Ap1.b.x), static_cast<float>(Ap1.b.y) },
+        { static_cast<float>(Ap1.w.x), static_cast<float>(Ap1.w.y) } };
+}
+
 float encodeAces2Srgb(float displayLinear) noexcept {
     // OCIO's MONCURVE_REV(gamma 2.4, offset 0.055): the sRGB piecewise curve with
     // the linear segment derived for C1 continuity (slope ~12.923, break ~0.00304),

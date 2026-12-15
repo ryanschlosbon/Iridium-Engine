@@ -53,6 +53,7 @@ namespace Iridium {
     std::string_view outputOperatorName(OutputTransformOperator value) {
         switch (value) {
         case OutputTransformOperator::Aces2: return "aces2";
+        case OutputTransformOperator::IridiumNeutral: return "iridium_neutral";
         case OutputTransformOperator::AcesFittedLegacy:
             return "aces_fitted_legacy";
         case OutputTransformOperator::IdentityClampDiagnostic:
@@ -65,6 +66,8 @@ namespace Iridium {
         switch (value) {
         case OutputTransformOperator::Aces2:
             return "aces2_jmh_chroma_and_gamut_compression_lut128_tetrahedral";
+        case OutputTransformOperator::IridiumNeutral:
+            return "iridium_neutral_jmh_constant_hue_gamut_compression_lut_tetrahedral";
         case OutputTransformOperator::AcesFittedLegacy:
             return "ap1_to_rec709_matrix_then_clip_negative";
         case OutputTransformOperator::IdentityClampDiagnostic:
@@ -75,6 +78,9 @@ namespace Iridium {
 
     std::string_view transformId(OutputTransformOperator value,
         Color::OutputTransport transport) {
+        if (value == OutputTransformOperator::IridiumNeutral)
+            return transport == Color::OutputTransport::SdrSrgb
+                ? "iridium_neutral_sdr" : "iridium_neutral_hdr";
         return value == OutputTransformOperator::Aces2
             ? (transport == Color::OutputTransport::SdrSrgb
                 ? Aces2TransformId : Aces2HdrTransformId)

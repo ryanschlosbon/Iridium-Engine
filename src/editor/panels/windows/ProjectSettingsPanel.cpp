@@ -1,6 +1,7 @@
 #include "ProjectSettingsPanel.h"
 #include "editor/EditorUIState.h"
 #include "editor/Reflection.h"
+#include "renderer/color/OutputOperator.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include <cstdio>
 #include <imgui.h>
@@ -153,8 +154,55 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             outputSettings->peakNits = outputSettings->paperWhiteNits;
             changed = true;
         }
+        // M9c C4 (ADR-0018 decision 3): the project's output operator. ACES 2 and
+        // Iridium Neutral both bake the output table, so switching is a rebake.
+        const bool neutral = outputSettings->outputOperator ==
+            Iridium::Color::OutputOperator::IridiumNeutral;
+        if (Iridium::Color::bakesToOutputLut(outputSettings->outputOperator)) {
+            int op = neutral ? 1 : 0;
+            const char* operatorItems[] = { "ACES 2", "Iridium Neutral" };
+            if (ImGui::Combo("Output operator", &op, operatorItems, IM_ARRAYSIZE(operatorItems))) {
+                outputSettings->outputOperator = op == 1
+                    ? Iridium::Color::OutputOperator::IridiumNeutral
+                    : Iridium::Color::OutputOperator::Aces2;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("ACES 2: the interchange standard, with its filmic look.\n"
+                    "Iridium Neutral: colours up to the reference white show as authored;\n"
+                    "only brighter highlights and colours beyond the display's gamut are\n"
+                    "compressed, at constant hue. Both fit the display's peak below.");
+        }
+        else {
+            ImGui::TextDisabled("Output operator: %s (set on the command line)",
+                Iridium::Color::outputOperatorSettingName(
+                    outputSettings->outputOperator).data());
+        }
+        if (neutral) {
+            changed |= Reflection::DrawField("Reference white (nits)",
+                outputSettings->neutral.referenceWhiteNits, 80.0f, 1000.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The luminance a scene value of 1.0 (a white surface at the\n"
+                    "current exposure) shows at in HDR. 203 nits is the broadcast\n"
+                    "reference (BT.2408). SDR always uses 100 nits.");
+            changed |= Reflection::DrawField("Gamut compression start",
+                outputSettings->neutral.gamutCompressionStart, 0.0f, 0.99f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("How far from neutral, as a fraction of the way to the display's\n"
+                    "gamut edge, compression of very saturated colours begins. Colours\n"
+                    "inside it are unchanged; higher keeps more saturation, lower gives\n"
+                    "smoother transitions into the gamut edge.");
+            changed |= Reflection::DrawField("Gamut compression focus",
+                outputSettings->neutral.gamutCompressionFocus, 0.0f, 1.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("0: colours beyond the display's gamut keep their lightness and\n"
+                    "lose chroma (very saturated blues turn paler). 1: they move toward\n"
+                    "the lightness where the display is most colourful, keeping more\n"
+                    "chroma. Colours inside the display gamut are not affected.");
+        }
         // M9c C3 (ADR-0018 decision 2): the output transform fitted to the display.
         {
+            ImGui::BeginDisabled(neutral);
             int lutMode = outputSettings->outputLutMode == Iridium::OutputLutMode::Generated ? 1 : 0;
             const char* lutItems[] = { "ACES 2, Academy table (fixed 1000 nits)",
                 "ACES 2 fitted to this display (engine)" };
@@ -171,6 +219,7 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             changed |= ImGui::Checkbox("ACES 2 Academy-exact gamut edge",
                 &outputSettings->aces2AcademyExactGamutEdge);
             ImGui::EndDisabled();
+            ImGui::EndDisabled();   // neutral: the ACES 2 table controls do not apply
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Off (default): the engine smooths a hard switch in the ACES 2\n"
                     "reference's gamut compression (a small edge in blue-violets at the\n"

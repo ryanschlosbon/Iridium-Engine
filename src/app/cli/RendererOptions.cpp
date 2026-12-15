@@ -2,6 +2,7 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/cli/CliValueParsers.h"
+#include "renderer/color/OutputOperator.h"
 
 #include <array>
 #include <charconv>
@@ -192,11 +193,14 @@ namespace Iridium::AppCli {
             "--exposure-ev requires a value",
             [&c](std::string_view value) { c.manualExposureEv = parseExposure(value); });
         addValueOption(registry, owner, "--output-operator", "NAME",
-            "aces2 (default), legacy, or identity",
-            "--output-operator requires aces2, legacy, or identity",
+            "aces2 (default), neutral (Iridium Neutral), legacy, or identity",
+            "--output-operator requires aces2, neutral, legacy, or identity",
             [&c](std::string_view value) {
                 if (value == "aces2") {
                     c.outputOperator = OutputTransformOperator::Aces2;
+                }
+                else if (value == "neutral") {
+                    c.outputOperator = OutputTransformOperator::IridiumNeutral;
                 }
                 else if (value == "legacy") {
                     c.outputOperator = OutputTransformOperator::AcesFittedLegacy;
@@ -206,7 +210,7 @@ namespace Iridium::AppCli {
                 }
                 else {
                     throw std::invalid_argument(
-                        "--output-operator requires aces2, legacy, or identity");
+                        "--output-operator requires aces2, neutral, legacy, or identity");
                 }
             });
         addValueOption(registry, owner, "--output-lut", "MODE",
@@ -262,6 +266,29 @@ namespace Iridium::AppCli {
             "--paper-white-nits requires a value",
             [&c](std::string_view value) {
                 c.paperWhiteNits = parseLuminance(value, "--paper-white-nits", 80.0, 1000.0);
+            });
+        addValueOption(registry, owner, "--reference-white-nits", "NITS",
+            "Iridium Neutral: luminance of scene 1.0 in HDR (default 203; SDR caps it at 100)",
+            "--reference-white-nits requires a value",
+            [&c](std::string_view value) {
+                c.neutral.referenceWhiteNits = static_cast<float>(
+                    parseLuminance(value, "--reference-white-nits", 80.0, 1000.0));
+            });
+        addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
+            "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
+            "display gamut boundary (default 0.8)",
+            "--neutral-gamut-start requires a value",
+            [&c](std::string_view value) {
+                c.neutral.gamutCompressionStart = static_cast<float>(
+                    parseFiniteRange(value, "--neutral-gamut-start", 0.0, 0.99));
+            });
+        addValueOption(registry, owner, "--neutral-gamut-focus", "FRACTION",
+            "Iridium Neutral: 0 compresses out-of-gamut colours at constant lightness "
+            "(default), 1 toward the display gamut cusp's lightness (keeps more chroma)",
+            "--neutral-gamut-focus requires a value",
+            [&c](std::string_view value) {
+                c.neutral.gamutCompressionFocus = static_cast<float>(
+                    parseFiniteRange(value, "--neutral-gamut-focus", 0.0, 1.0));
             });
         addValueOption(registry, owner, "--peak-nits", "NITS",
             "HDR mastering/display peak (default 1000)",
@@ -531,9 +558,9 @@ namespace Iridium::AppCli {
 
         registry.addValidator(std::string(owner), [&c] {
             if (c.outputTransport != Color::OutputTransport::SdrSrgb &&
-                c.outputOperator != OutputTransformOperator::Aces2) {
+                !Color::bakesToOutputLut(c.outputOperator)) {
                 throw std::invalid_argument(
-                    "HDR output transports currently require --output-operator aces2");
+                    "HDR output transports require --output-operator aces2 or neutral");
             }
         }, kValidateHdrOperator);
         registry.addValidator(std::string(owner), [&c] {

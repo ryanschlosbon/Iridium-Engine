@@ -29,6 +29,7 @@ namespace Iridium {
         [[nodiscard]] const char* operatorName(OutputTransformOperator value) noexcept {
             switch (value) {
             case OutputTransformOperator::Aces2: return "aces2";
+            case OutputTransformOperator::IridiumNeutral: return "iridium_neutral";
             case OutputTransformOperator::AcesFittedLegacy: return "aces_fitted_legacy";
             case OutputTransformOperator::IdentityClampDiagnostic:
                 return "identity_clamp_diagnostic";

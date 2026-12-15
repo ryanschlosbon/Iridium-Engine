@@ -79,6 +79,7 @@ namespace Iridium {
         editorHost_.setEditorPreferences(config_.editorPreferences);
         editorHost_.setOutputLutSettings(config_.outputLutMode, config_.peakSource,
             config_.aces2AcademyExactGamutEdge);   // M9c C3
+        editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral);   // C4
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -326,6 +327,12 @@ namespace Iridium {
             config_.outputLutMode = outputSettings.outputLutMode;   // M9c C3
             config_.peakSource = outputSettings.peakSource;
             config_.aces2AcademyExactGamutEdge = outputSettings.aces2AcademyExactGamutEdge;
+            // M9c C4: ACES 2 <-> Iridium Neutral is a table rebake (both sample the
+            // LUT); the shader-only operators stay a launch-time choice.
+            if (Color::bakesToOutputLut(config_.outputOperator) &&
+                Color::bakesToOutputLut(outputSettings.outputOperator))
+                config_.outputOperator = outputSettings.outputOperator;
+            config_.neutral = outputSettings.neutral;
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -849,12 +856,19 @@ namespace Iridium {
     void FrameOrchestrator::requestOutputLut() {
         // scRGB and HDR10 share one PQ Rec.2100 LUT; only their post-LUT
         // encoding/composition differs.
+        // M9c C4: ACES 2 and Iridium Neutral bake the table; the shader-only
+        // operators (legacy fitted, identity) keep an ACES 2 table bound, unused.
         outputLuts_->request({
             .mode = config_.outputLutMode,
             .hdr = outputTransformLutTransport_ != Color::OutputTransport::SdrSrgb,
             .peakNits = effectivePeakNits(),
             .limitingPrimaries = Color::Aces2Gamut::P3D65,
             .academyExactGamutEdge = config_.aces2AcademyExactGamutEdge,
+            .outputOperator = Color::bakesToOutputLut(config_.outputOperator)
+                ? config_.outputOperator : Color::OutputOperator::Aces2,
+            .referenceWhiteNits = config_.neutral.referenceWhiteNits,
+            .gamutCompressionStart = config_.neutral.gamutCompressionStart,
+            .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
         });
     }
 
@@ -887,10 +901,12 @@ namespace Iridium {
         if (outputTransformLut.isValid()) renderBackend->freeTexture(outputTransformLut);
         outputTransformLut = replacement;
         if (const auto& published = outputLuts_->published()) {
-            char text[192];
-            if (published->mode == OutputLutMode::Generated)
+            char text[224];
+            const bool neutral = published->outputOperator == Color::OutputOperator::IridiumNeutral;
+            if (published->generates())
                 std::snprintf(text, sizeof(text),
-                    "Output LUT: engine ACES 2 %s, peak %.0f nits, %u^3 %s, shaper top 2^%.2f, baked in %.1f ms",
+                    "Output LUT: %s %s, peak %.0f nits, %u^3 %s, shaper top 2^%.2f, baked in %.1f ms",
+                    neutral ? "Iridium Neutral" : "engine ACES 2",
                     published->hdr ? "HDR (P3-D65 limited, Rec.2100 PQ)" : "SDR (Rec.709, 100 nits)",
                     published->hdr ? published->peakNits : 100.0f, outputLut->size,
                     outputLut->halfPrecision() ? "RGBA16F" : "RGBA32F", outputLut->maximumLog2,

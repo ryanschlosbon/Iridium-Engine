@@ -4,6 +4,7 @@
 #include "core/tasks/TaskSystem.h"
 #include "renderer/color/Aces2.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/OutputOperator.h"
 
 #include <cstdint>
 #include <memory>
@@ -14,23 +15,35 @@ namespace Iridium {
     // M9c C3: the output-transform LUT the output pass samples, in the existing
     // 128^3 log2-shaper form (so the shader and its cost are unchanged).
     //
-    // Pinned: the Academy/OCIO LUTs under assets/color (the measurement route and,
-    // until the owner's gate-1 decision, the default). Generated: the engine-owned
-    // ACES 2 (Color::Aces2OutputTransform) evaluated for the display: its peak and
-    // limiting gamut (ADR-0018 decision 2), baked on Background task-system workers
-    // off the frame. A settings change during a bake keeps only the newest request.
+    // Pinned: the Academy/OCIO ACES 2 LUTs under assets/color (the measurement route).
+    // Generated: a production operator (Color::IOutputOperator: the engine-owned ACES 2
+    // or Iridium Neutral) evaluated for the display: its peak and limiting gamut
+    // (ADR-0018 decisions 2 and 3), baked on Background task-system workers off the
+    // frame. A settings change during a bake keeps only the newest request.
     struct OutputLutRequest {
         OutputLutMode mode = OutputLutMode::Pinned;
         bool hdr = false;               // HDR transports share one PQ Rec.2100 LUT
         float peakNits = 1000.0f;       // HDR only (SDR is the 100-nit rendering)
         Color::ColourPrimaries limitingPrimaries = Color::Aces2Gamut::P3D65;  // HDR only
         bool academyExactGamutEdge = false;   // generated only (see Aces2DisplayParameters)
+        // M9c C4: the operator the table bakes. Pinned tables exist for ACES 2 only;
+        // Iridium Neutral always generates (with its reference white and gamut start).
+        Color::OutputOperator outputOperator = Color::OutputOperator::Aces2;
+        float referenceWhiteNits = 203.0f;
+        float gamutCompressionStart = 0.8f;
+        float gamutCompressionFocus = 0.0f;
         // Generated table shape (owner gate 1: 192^3 RGBA16F, shaper top at the
         // transform's input clamp). 128 / unfitted / float reproduces the pinned
         // Academy tables' shape (oracle comparisons).
         uint32_t lutSize = 192;
         bool fitShaperToInputClamp = true;
         bool halfPrecision = true;
+
+        // Pinned tables exist for ACES 2 only; every other operator generates.
+        [[nodiscard]] bool generates() const noexcept {
+            return mode == OutputLutMode::Generated ||
+                outputOperator != Color::OutputOperator::Aces2;
+        }
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;
     };

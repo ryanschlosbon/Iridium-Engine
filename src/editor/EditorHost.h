@@ -135,6 +135,8 @@ namespace Iridium {
             bool academyExactGamutEdge);
         void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
             float windowsPeakNits, float edidPeakNits);
+        void setOutputOperatorSettings(Color::OutputOperator outputOperator,
+            const NeutralOperatorSettings& neutral);
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,

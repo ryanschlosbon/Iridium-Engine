@@ -13,6 +13,9 @@
 //   --generated [--gamut-edge smooth|academy]: instead of a pinned file, the engine's
 //       generated LUT (OutputLutService: 192^3 RGBA16F, shaper fitted, at --peak for
 //       HDR), baked exactly as the engine bakes it (M9c C3).
+//   --operator aces2|neutral [--reference-white NITS] [--neutral-gamut-start F]
+//       [--neutral-gamut-focus F]:
+//       the operator the generated LUT bakes (M9c C4; implies --generated for neutral).
 #include "capture/PfmImage.h"
 #include "capture/TgaImage.h"
 #include "renderer/color/AcesOutputLut.h"
@@ -50,6 +53,10 @@ namespace {
         std::optional<fs::path> json;
         bool generated = false;
         bool academyExactGamutEdge = false;
+        bool neutral = false;
+        float referenceWhite = 203.0f;
+        float neutralGamutStart = 0.8f;
+        float neutralGamutFocus = 0.0f;
     };
 
     Options parse(int argc, char** argv) {
@@ -70,6 +77,16 @@ namespace {
             else if (option == "--json") options.json = fs::path(value());
             else if (option == "--generated") options.generated = true;
             else if (option == "--gamut-edge") options.academyExactGamutEdge = value() == "academy";
+            else if (option == "--operator") {
+                const std::string name = value();
+                if (name != "aces2" && name != "neutral")
+                    throw std::runtime_error("--operator must be aces2 or neutral");
+                options.neutral = name == "neutral";
+                if (options.neutral) options.generated = true;
+            }
+            else if (option == "--reference-white") options.referenceWhite = std::stof(value());
+            else if (option == "--neutral-gamut-start") options.neutralGamutStart = std::stof(value());
+            else if (option == "--neutral-gamut-focus") options.neutralGamutFocus = std::stof(value());
             else throw std::runtime_error("Unknown option " + option);
         }
         if (options.scene.empty() || options.final.empty())
@@ -103,7 +120,12 @@ int main(int argc, char** argv) {
             Iridium::Tasks::TaskSystem tasks(Iridium::Tasks::TaskSystemConfig{ .workerThreadCount = 8 });
             lut = Iridium::OutputLutService::bakeNow({ .mode = Iridium::OutputLutMode::Generated,
                 .hdr = !sdr, .peakNits = static_cast<float>(options.peak),
-                .academyExactGamutEdge = options.academyExactGamutEdge }, &tasks);
+                .academyExactGamutEdge = options.academyExactGamutEdge,
+                .outputOperator = options.neutral ? Iridium::Color::OutputOperator::IridiumNeutral
+                    : Iridium::Color::OutputOperator::Aces2,
+                .referenceWhiteNits = options.referenceWhite,
+                .gamutCompressionStart = options.neutralGamutStart,
+                .gamutCompressionFocus = options.neutralGamutFocus }, &tasks);
             std::cout << "generated LUT " << lut.size << "^3 " << (lut.halfPrecision() ? "RGBA16F" : "RGBA32F")
                 << ", shaper top 2^" << lut.maximumLog2 << '\n';
 #else

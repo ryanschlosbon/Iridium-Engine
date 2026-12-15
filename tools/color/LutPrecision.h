@@ -15,6 +15,7 @@
 
 #include "renderer/color/Aces2.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/OutputOperator.h"
 #include "renderer/color/SceneColor.h"
 
 #include <glm/gtc/packing.hpp>
@@ -87,27 +88,30 @@ namespace Iridium::ColorEval {
         return axis;
     }
 
-    // OutputLutService's bake for any shape: texel ((y * size + z) * size + x) * 4
-    // holds evaluateEncoded(axis[x], axis[y], axis[z]) and alpha 1. Slices are split
-    // across `threads` std::threads; each node is independent, so the result does
-    // not depend on the thread count.
-    [[nodiscard]] inline Color::AcesOutputLut bakeEngineLut(
-        const Color::Aces2OutputTransform& transform, Color::Aces2Encoding encoding,
+    // OutputLutService's bake for any shape and any encoded evaluation: node (x, y, z)
+    // at its atlas texel (Color::AcesOutputLut::texelIndex) holds
+    // evaluateEncoded(axis[x], axis[y], axis[z]) and alpha 1. Slices are split across
+    // `threads` std::threads; each node is independent, so the result does not
+    // depend on the thread count.
+    template <class EvaluateEncoded>
+    [[nodiscard]] Color::AcesOutputLut bakeLut(const EvaluateEncoded& evaluateEncoded,
         const LutShape& shape, unsigned threads = 0) {
         Color::AcesOutputLut lut;
         lut.size = shape.size;
         lut.minimumLog2 = shape.minimumLog2;
         lut.maximumLog2 = shape.maximumLog2;
         const size_t n = shape.size;
+        const uint32_t columns = lut.tileColumns();
         lut.rgba32f.resize(n * n * n * 4u);
         const std::vector<float> axis = lutAxis(shape);
         const auto bakeSlices = [&](uint32_t first, uint32_t step) {
             for (uint32_t y = first; y < shape.size; y += step) {
                 for (uint32_t z = 0; z < shape.size; ++z) {
                     for (uint32_t x = 0; x < shape.size; ++x) {
-                        const glm::vec3 e = transform.evaluateEncoded(
-                            { axis[x], axis[y], axis[z] }, encoding);
-                        const size_t texel = ((static_cast<size_t>(y) * n + z) * n + x) * 4u;
+                        const glm::vec3 e = evaluateEncoded(
+                            glm::vec3{ axis[x], axis[y], axis[z] });
+                        const size_t texel = Color::AcesOutputLut::texelIndex(
+                            shape.size, columns, x, y, z) * 4u;
                         lut.rgba32f[texel + 0] = e.x;
                         lut.rgba32f[texel + 1] = e.y;
                         lut.rgba32f[texel + 2] = e.z;
@@ -127,6 +131,23 @@ namespace Iridium::ColorEval {
         for (uint32_t t = 0; t < threads; ++t) workers.emplace_back(bakeSlices, t, threads);
         for (std::thread& worker : workers) worker.join();
         return lut;
+    }
+
+    [[nodiscard]] inline Color::AcesOutputLut bakeEngineLut(
+        const Color::Aces2OutputTransform& transform, Color::Aces2Encoding encoding,
+        const LutShape& shape, unsigned threads = 0) {
+        return bakeLut([&](glm::vec3 acesCg) {
+            return transform.evaluateEncoded(acesCg, encoding);
+        }, shape, threads);
+    }
+
+    // M9c C4: any production operator (Color::IOutputOperator), encoded as the engine.
+    [[nodiscard]] inline Color::AcesOutputLut bakeOperatorLut(
+        const Color::IOutputOperator& op, Color::Aces2Encoding encoding,
+        const LutShape& shape, unsigned threads = 0) {
+        return bakeLut([&](glm::vec3 acesCg) {
+            return Color::encodeAces2Display(op.evaluate(acesCg), encoding);
+        }, shape, threads);
     }
 
     // Rounds every node to IEEE half precision (an RGBA16F texture; GLM rounds to

@@ -202,6 +202,9 @@ namespace {
         field("outputLutMode", exact(enumValue(c.outputLutMode)));
         field("peakSource", exact(enumValue(c.peakSource)));
         flag("aces2AcademyExactGamutEdge", c.aces2AcademyExactGamutEdge);
+        field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
+        field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
+        field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
         field("outputTransport", exact(enumValue(c.outputTransport)));
         field("paperWhiteNits", exact(c.paperWhiteNits));
         field("peakNits", exact(c.peakNits));
@@ -482,8 +485,24 @@ namespace {
                   { "nan", "--exposure-ev requires a finite value in [-16, 16]" } } },
             { "--output-operator", G, "legacy", {}, [](C& c) {
                 c.outputOperator = OutputTransformOperator::AcesFittedLegacy; },
-                "--output-operator requires aces2, legacy, or identity",
-                { { "reinhard", "--output-operator requires aces2, legacy, or identity" } } },
+                "--output-operator requires aces2, neutral, legacy, or identity",
+                { { "reinhard", "--output-operator requires aces2, neutral, legacy, or identity" } } },
+            // M9c C4.
+            { "--reference-white-nits", G, "300", {}, [](C& c) {
+                c.neutral.referenceWhiteNits = 300.0f; },
+                "--reference-white-nits requires a value",
+                { { "20", "--reference-white-nits requires a finite luminance in "
+                          "[80.000000, 1000.000000] nits" } } },
+            { "--neutral-gamut-start", G, "0.65", {}, [](C& c) {
+                c.neutral.gamutCompressionStart = 0.65f; },
+                "--neutral-gamut-start requires a value",
+                { { "1.5", "--neutral-gamut-start requires a finite value in "
+                          "[0.000000, 0.990000]" } } },
+            { "--neutral-gamut-focus", G, "1", {}, [](C& c) {
+                c.neutral.gamutCompressionFocus = 1.0f; },
+                "--neutral-gamut-focus requires a value",
+                { { "2", "--neutral-gamut-focus requires a finite value in "
+                          "[0.000000, 1.000000]" } } },
             // M9c C3.
             { "--output-lut", G, "pinned", {}, [](C& c) {
                 c.outputLutMode = OutputLutMode::Pinned; },
@@ -871,8 +890,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 121);
-        CHECK(registry.options().size() == 121);
+        CHECK(table.size() == 124);
+        CHECK(registry.options().size() == 124);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -997,7 +1016,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 46);
+        CHECK(ownerCounts[G] == 49);
         CHECK(ownerCounts[Q] == 56);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1049,7 +1068,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 121);
+        CHECK(optionLines(usage).size() == 124);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1068,7 +1087,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 65);
+        CHECK(registry.options().size() == 68);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
@@ -1110,8 +1129,14 @@ namespace {
         }
         catch (const std::invalid_argument& error) {
             CHECK(std::string_view(error.what()) ==
-                "HDR output transports currently require --output-operator aces2");
+                "HDR output transports require --output-operator aces2 or neutral");
         }
+        // M9c C4: Iridium Neutral bakes the output LUT, so HDR transports accept it.
+        ApplicationConfig neutral{};
+        Cli::CliOptionRegistry neutralHdr;
+        AppCli::registerRendererOptions(neutralHdr, neutral);
+        neutralHdr.parse(Args{ "--output-transport", "hdr10", "--output-operator", "neutral" });
+        CHECK(neutral.outputOperator == OutputTransformOperator::IridiumNeutral);
         return true;
     }
 

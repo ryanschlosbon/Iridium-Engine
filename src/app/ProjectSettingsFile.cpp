@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -12,7 +13,9 @@ namespace Iridium {
     namespace {
 
         using Json = nlohmann::json;
-        constexpr int SchemaVersion = 1;
+        // 2 (M9c C4): adds "output" (operator, Iridium Neutral controls). A version 1
+        // file has none and loads as ACES 2.
+        constexpr int SchemaVersion = 2;
 
         // Reads `object[key]` into `value` when present and of a compatible
         // type; anything else keeps the current value.
@@ -53,6 +56,11 @@ namespace Iridium {
             { DisplayPeakSource::WindowsProfile, "windows" },
             { DisplayPeakSource::MonitorEdid, "edid" },
             { DisplayPeakSource::WindowsProfile, "display" } };   // C3 draft name
+        // Only the operators that bake the output LUT persist; legacy fitted and
+        // identity are launch-time diagnostics (--output-operator).
+        constexpr std::pair<Color::OutputOperator, const char*> OperatorNames[]{
+            { Color::OutputOperator::Aces2, "aces2" },
+            { Color::OutputOperator::IridiumNeutral, "neutral" } };
         constexpr std::pair<ExposureMode, const char*> ExposureNames[]{
             { ExposureMode::Manual, "manual" }, { ExposureMode::Auto, "auto" } };
         constexpr std::pair<ExposureAdaptation, const char*> AdaptationNames[]{
@@ -240,6 +248,21 @@ namespace Iridium {
                 edge != display->end() && edge->is_string())
                 config.aces2AcademyExactGamutEdge = edge->get<std::string>() == "academy";
         }
+        if (const auto output = root.find("output"); output != root.end() && output->is_object()) {
+            readEnum(*output, "operator", config.outputOperator, OperatorNames);
+            float white = config.neutral.referenceWhiteNits;
+            read(*output, "reference_white_nits", white);
+            if (std::isfinite(white) && white >= 80.0f && white <= 1000.0f)
+                config.neutral.referenceWhiteNits = white;
+            float start = config.neutral.gamutCompressionStart;
+            read(*output, "neutral_gamut_start", start);
+            if (std::isfinite(start) && start >= 0.0f && start <= 0.99f)
+                config.neutral.gamutCompressionStart = start;
+            float focus = config.neutral.gamutCompressionFocus;
+            read(*output, "neutral_gamut_focus", focus);
+            if (std::isfinite(focus) && focus >= 0.0f && focus <= 1.0f)
+                config.neutral.gamutCompressionFocus = focus;
+        }
         if (const auto aa = root.find("anti_aliasing"); aa != root.end() && aa->is_object()) {
             readEnum(*aa, "mode", config.antiAliasing, AntiAliasingNames);
             if (const auto taa = aa->find("taa"); taa != aa->end() && taa->is_object()) {
@@ -280,6 +303,11 @@ namespace Iridium {
                 { "output_lut", enumName(config.outputLutMode, OutputLutNames) },
                 { "peak_source", enumName(config.peakSource, PeakSourceNames) },
                 { "aces2_gamut_edge", config.aces2AcademyExactGamutEdge ? "academy" : "smooth" } } },
+            { "output", { { "operator", config.outputOperator == Color::OutputOperator::IridiumNeutral
+                    ? "neutral" : "aces2" },
+                { "reference_white_nits", config.neutral.referenceWhiteNits },
+                { "neutral_gamut_start", config.neutral.gamutCompressionStart },
+                { "neutral_gamut_focus", config.neutral.gamutCompressionFocus } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {

@@ -71,6 +71,11 @@ namespace Iridium {
         editor_->setOutputLutSettings(mode, source, academyExactGamutEdge);
     }
 
+    void EditorHost::setOutputOperatorSettings(Color::OutputOperator outputOperator,
+        const NeutralOperatorSettings& neutral) {
+        editor_->setOutputOperatorSettings(outputOperator, neutral);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),
