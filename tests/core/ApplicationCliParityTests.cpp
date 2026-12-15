@@ -488,10 +488,10 @@ namespace {
                 c.outputLutMode = OutputLutMode::Generated; },
                 "--output-lut requires pinned or generated",
                 { { "academy", "--output-lut requires pinned or generated" } } },
-            { "--display-peak-source", G, "display", {}, [](C& c) {
-                c.peakSource = DisplayPeakSource::Display; },
-                "--display-peak-source requires setting or display",
-                { { "edid", "--display-peak-source requires setting or display" } } },
+            { "--display-peak-source", G, "edid", {}, [](C& c) {
+                c.peakSource = DisplayPeakSource::MonitorEdid; },
+                "--display-peak-source requires setting, windows, or edid",
+                { { "panel", "--display-peak-source requires setting, windows, or edid" } } },
             { "--output-transport", G, "hdr10", {}, [](C& c) {
                 c.outputTransport = Color::OutputTransport::Hdr10Pq; },
                 "--output-transport requires auto, sdr, scrgb, or hdr10",

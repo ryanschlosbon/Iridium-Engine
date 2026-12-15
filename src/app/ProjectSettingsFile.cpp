@@ -49,7 +49,10 @@ namespace Iridium {
         constexpr std::pair<OutputLutMode, const char*> OutputLutNames[]{
             { OutputLutMode::Pinned, "pinned" }, { OutputLutMode::Generated, "generated" } };
         constexpr std::pair<DisplayPeakSource, const char*> PeakSourceNames[]{
-            { DisplayPeakSource::Setting, "setting" }, { DisplayPeakSource::Display, "display" } };
+            { DisplayPeakSource::Setting, "setting" },
+            { DisplayPeakSource::WindowsProfile, "windows" },
+            { DisplayPeakSource::MonitorEdid, "edid" },
+            { DisplayPeakSource::WindowsProfile, "display" } };   // C3 draft name
         constexpr std::pair<ExposureMode, const char*> ExposureNames[]{
             { ExposureMode::Manual, "manual" }, { ExposureMode::Auto, "auto" } };
         constexpr std::pair<ExposureAdaptation, const char*> AdaptationNames[]{

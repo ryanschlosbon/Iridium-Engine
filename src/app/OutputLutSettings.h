@@ -13,12 +13,20 @@ namespace Iridium {
         Generated,
     };
 
-    // M9c C3 (ADR-0018 decision 2): where the HDR peak comes from. Setting: the
-    // project/CLI peak (as before). Display: the monitor's reported peak (DXGI),
-    // falling back to the setting when the query fails or is implausible.
+    // M9c C3 (ADR-0018 decision 2): where the HDR peak comes from.
+    //   Setting: the project/CLI peak.
+    //   WindowsProfile: what Windows reports for the display (DXGI). This is the
+    //     associated colour profile when there is one (e.g. a vendor True Black 400
+    //     profile, or a Windows HDR Calibration profile), otherwise the EDID.
+    //   MonitorEdid: the monitor's own EDID HDR metadata for the active connection.
+    // Monitors do not report their OSD HDR mode (owner's AW3225QF over DisplayPort:
+    // EDID 993.5 nits in every mode; Windows 460.4 from Dell's True Black 400 profile),
+    // so modes are chosen by picking the matching source. Implausible or missing
+    // values fall back to the setting.
     enum class DisplayPeakSource : uint8_t {
         Setting,
-        Display,
+        WindowsProfile,
+        MonitorEdid,
     };
 
 } // namespace Iridium

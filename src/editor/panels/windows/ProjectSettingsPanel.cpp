@@ -2,6 +2,7 @@
 #include "editor/EditorUIState.h"
 #include "editor/Reflection.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
+#include <cstdio>
 #include <imgui.h>
 #include <array>
 #include <iterator>
@@ -166,23 +167,52 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                 ImGui::SetTooltip("Academy table: the pinned 1000-nit HDR rendering, clipped at\n"
                     "the display peak. Fitted: the engine evaluates ACES 2 for the\n"
                     "peak below, so highlights roll off into what the display can show.");
-            int peakSource = outputSettings->peakSource == Iridium::DisplayPeakSource::Display ? 1 : 0;
-            const char* peakItems[] = { "Setting below", "Reported by the display" };
+            int peakSource = static_cast<int>(outputSettings->peakSource);
+            const char* peakItems[] = { "Setting below", "Windows (display colour profile)",
+                "Monitor EDID" };
             if (ImGui::Combo("Peak from", &peakSource, peakItems, IM_ARRAYSIZE(peakItems))) {
-                outputSettings->peakSource = peakSource == 1
-                    ? Iridium::DisplayPeakSource::Display : Iridium::DisplayPeakSource::Setting;
+                outputSettings->peakSource = static_cast<Iridium::DisplayPeakSource>(peakSource);
                 changed = true;
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Reported by the display: Windows' value for the monitor\n"
-                    "(it changes with the monitor's HDR mode, e.g. True Black 400 vs\n"
-                    "Peak 1000); the setting is used if the report is implausible.");
+                ImGui::SetTooltip("Monitors do not tell the PC their OSD HDR mode, so pick the\n"
+                    "source that matches it. Windows: the value Windows reports, from the\n"
+                    "display's colour profile (e.g. a vendor True Black 400 profile or a\n"
+                    "Windows HDR Calibration profile) or else the EDID. Monitor EDID: the\n"
+                    "monitor's own figure for this connection (usually its brightest mode).\n"
+                    "Implausible or missing values fall back to the setting.");
+            // One-click presets for the two common OLED modes: they pick the source
+            // whose value matches each mode (owner's AW3225QF: Windows 460 from the
+            // Dell True Black 400 profile; EDID 994).
+            char trueBlack[64], peak1000[64];
+            std::snprintf(trueBlack, sizeof(trueBlack), "True Black 400 (%.0f nits)##tb400",
+                outputSettings->windowsPeakNits);
+            std::snprintf(peak1000, sizeof(peak1000), "Peak 1000 (%.0f nits)##p1000",
+                outputSettings->edidPeakNits);
+            ImGui::BeginDisabled(outputSettings->windowsPeakNits < 100.0f);
+            if (ImGui::Button(trueBlack)) {
+                outputSettings->peakSource = Iridium::DisplayPeakSource::WindowsProfile;
+                changed = true;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Peak from Windows (the display colour profile). Matches a\n"
+                    "True Black 400 mode when Windows has the vendor's True Black profile.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(outputSettings->edidPeakNits < 100.0f);
+            if (ImGui::Button(peak1000)) {
+                outputSettings->peakSource = Iridium::DisplayPeakSource::MonitorEdid;
+                changed = true;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Peak from the monitor's EDID: its brightest HDR mode.");
             if (!outputSettings->displayStatus.empty())
                 ImGui::TextDisabled("%s", outputSettings->displayStatus.c_str());
             if (!outputSettings->outputLutStatus.empty())
                 ImGui::TextDisabled("%s", outputSettings->outputLutStatus.c_str());
         }
-        ImGui::BeginDisabled(outputSettings->peakSource == Iridium::DisplayPeakSource::Display);
+        ImGui::BeginDisabled(outputSettings->peakSource != Iridium::DisplayPeakSource::Setting);
         changed |= Reflection::DrawField("Display peak (nits)",
             outputSettings->peakNits, outputSettings->paperWhiteNits, 10000.0f);
         ImGui::EndDisabled();

@@ -766,28 +766,37 @@ namespace Iridium {
     }
 
     float FrameOrchestrator::effectivePeakNits() const {
-        // M9c C3: the monitor's reported peak when chosen and plausible (some
-        // monitors report 0 or 10,000), otherwise the setting.
-        if (config_.peakSource == DisplayPeakSource::Display && displayCapabilities_ &&
-            displayCapabilities_->maxLuminanceNits >= 100.0f &&
-            displayCapabilities_->maxLuminanceNits <= 10000.0f)
-            return displayCapabilities_->maxLuminanceNits;
+        // M9c C3: the chosen report when plausible (some monitors report 0 or
+        // 10,000), otherwise the setting.
+        const auto plausible = [](float nits) { return nits >= 100.0f && nits <= 10000.0f; };
+        if (displayCapabilities_) {
+            if (config_.peakSource == DisplayPeakSource::WindowsProfile &&
+                plausible(displayCapabilities_->maxLuminanceNits))
+                return displayCapabilities_->maxLuminanceNits;
+            if (config_.peakSource == DisplayPeakSource::MonitorEdid &&
+                displayCapabilities_->edidHdrMetadata &&
+                plausible(displayCapabilities_->edidMaxLuminanceNits))
+                return displayCapabilities_->edidMaxLuminanceNits;
+        }
         return static_cast<float>(config_.peakNits);
     }
 
     void FrameOrchestrator::refreshDisplayCapabilities() {
         lastDisplayQuery_ = std::chrono::steady_clock::now();
         displayCapabilities_ = Platform::queryDisplayCapabilities(window);
-        char text[256];
+        char text[384];
         if (displayCapabilities_) {
             const auto& d = *displayCapabilities_;
+            char edid[96] = "no EDID HDR metadata";
+            if (d.edidHdrMetadata)
+                std::snprintf(edid, sizeof(edid), "EDID %.0f nits, frame avg %.0f, min %.5f",
+                    d.edidMaxLuminanceNits, d.edidMaxFrameAverageNits, d.edidMinLuminanceNits);
             std::snprintf(text, sizeof(text),
-                "Display: %s peak %.0f nits, min %.4f, full frame %.0f, HDR %s, %u bits; "
-                "red (%.4f, %.4f) green (%.4f, %.4f) blue (%.4f, %.4f)",
-                d.deviceName.c_str(), d.maxLuminanceNits, d.minLuminanceNits,
-                d.maxFullFrameLuminanceNits, d.hdrColorSpaceActive ? "on" : "off",
-                d.bitsPerColor, d.primariesXy[0], d.primariesXy[1], d.primariesXy[2],
-                d.primariesXy[3], d.primariesXy[4], d.primariesXy[5]);
+                "Display: %s on %s, HDR %s, %u bits. Windows %.0f nits, full frame %.0f, "
+                "min %.4f; %s",
+                d.monitorName.empty() ? "monitor" : d.monitorName.c_str(),
+                d.deviceName.c_str(), d.hdrColorSpaceActive ? "on" : "off", d.bitsPerColor,
+                d.maxLuminanceNits, d.maxFullFrameLuminanceNits, d.minLuminanceNits, edid);
         }
         else {
             std::snprintf(text, sizeof(text),
@@ -797,7 +806,10 @@ namespace Iridium {
         if (displayStatus_ != text) {
             displayStatus_ = text;
             std::printf("%s\n", text);
-            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_);
+            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_,
+                displayCapabilities_ ? displayCapabilities_->maxLuminanceNits : 0.0f,
+                displayCapabilities_ && displayCapabilities_->edidHdrMetadata
+                    ? displayCapabilities_->edidMaxLuminanceNits : 0.0f);
         }
     }
 
@@ -805,7 +817,7 @@ namespace Iridium {
         // M9c C3: a monitor HDR-mode change (True Black 400 / Peak 1000) changes the
         // reported peak without recreating the swapchain. Interactive runs using the
         // display's peak re-query every two seconds; measurement runs never do.
-        if (policy_.deterministicContent || config_.peakSource != DisplayPeakSource::Display)
+        if (policy_.deterministicContent || config_.peakSource == DisplayPeakSource::Setting)
             return;
         if (std::chrono::steady_clock::now() - lastDisplayQuery_ >= std::chrono::seconds(2))
             refreshDisplayCapabilities();
@@ -873,7 +885,10 @@ namespace Iridium {
                     published->hdr ? "P3-D65 1000-nit PQ" : "Rec.709 100-nit sRGB");
             outputLutStatus_ = text;
             std::printf("%s\n", text);
-            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_);
+            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_,
+                displayCapabilities_ ? displayCapabilities_->maxLuminanceNits : 0.0f,
+                displayCapabilities_ && displayCapabilities_->edidHdrMetadata
+                    ? displayCapabilities_->edidMaxLuminanceNits : 0.0f);
         }
     }
 

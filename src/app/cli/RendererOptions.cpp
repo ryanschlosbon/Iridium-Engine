@@ -218,13 +218,15 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("--output-lut requires pinned or generated");
             });
         addValueOption(registry, owner, "--display-peak-source", "SOURCE",
-            "setting (default: --peak-nits / project) or display (the monitor's reported peak)",
-            "--display-peak-source requires setting or display",
+            "setting (--peak-nits / project), windows (Windows' value: the display's colour profile or EDID), or edid (the monitor's EDID)",
+            "--display-peak-source requires setting, windows, or edid",
             [&c](std::string_view value) {
                 if (value == "setting") c.peakSource = DisplayPeakSource::Setting;
-                else if (value == "display") c.peakSource = DisplayPeakSource::Display;
+                else if (value == "windows" || value == "display")
+                    c.peakSource = DisplayPeakSource::WindowsProfile;
+                else if (value == "edid") c.peakSource = DisplayPeakSource::MonitorEdid;
                 else throw std::invalid_argument(
-                    "--display-peak-source requires setting or display");
+                    "--display-peak-source requires setting, windows, or edid");
             });
         addValueOption(registry, owner, "--output-transport", "NAME",
             "auto, sdr (default), scrgb, or hdr10",

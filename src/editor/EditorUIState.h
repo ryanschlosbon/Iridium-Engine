@@ -29,6 +29,8 @@ struct EditorOutputSettings {
     Iridium::DisplayPeakSource peakSource = Iridium::DisplayPeakSource::Setting;
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
+    float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)
+    float edidPeakNits = 0.0f;      // the monitor's EDID (0: none)
     // M9.2c: the active mode, and why the last switch failed (if it did).
     Iridium::AntiAliasingMode antiAliasing = Iridium::AntiAliasingMode::None;
     std::string antiAliasingDiagnostic;

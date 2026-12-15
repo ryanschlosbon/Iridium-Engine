@@ -114,6 +114,11 @@ if(TARGET iridium_qualification)
             SOURCES core/ApplicationConfigTests.cpp
             LIBS iridium_qualification)
 
+    # M9c C3: EDID HDR static metadata parsing.
+    iridium_add_test(DisplayCapabilitiesTests
+            SOURCES core/DisplayCapabilitiesTests.cpp
+            LIBS iridium_platform)
+
     # M9c C3: the output LUT service (generated ACES 2 bake, request superseding).
     iridium_add_test(OutputLutServiceTests
             SOURCES core/OutputLutServiceTests.cpp

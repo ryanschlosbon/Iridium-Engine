@@ -210,7 +210,10 @@ void EditorSystem::setOutputLutSettings(Iridium::OutputLutMode mode,
     uiState.outputSettings.peakSource = source;
 }
 
-void EditorSystem::setOutputLutStatus(std::string displayStatus, std::string lutStatus) {
+void EditorSystem::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
+    float windowsPeakNits, float edidPeakNits) {
+    uiState.outputSettings.windowsPeakNits = windowsPeakNits;
+    uiState.outputSettings.edidPeakNits = edidPeakNits;
     uiState.outputSettings.displayStatus = std::move(displayStatus);
     uiState.outputSettings.outputLutStatus = std::move(lutStatus);
 }

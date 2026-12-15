@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -22,7 +24,30 @@ namespace Iridium::Platform {
         std::array<float, 8> primariesXy{};
         bool hdrColorSpaceActive = false; // Windows HDR is on for this output
         uint32_t bitsPerColor = 0;
+
+        // The monitor's own EDID (CTA-861 HDR static metadata block) for the active
+        // connection. The luminance fields above are Windows' view, which comes from
+        // the colour profile associated with the display when there is one (e.g. a
+        // vendor "True Black 400" profile) and otherwise from this EDID. Monitors do
+        // not report their OSD HDR mode: the EDID is per connection, not per mode.
+        std::string monitorName;          // EDID display product name
+        bool edidHdrMetadata = false;
+        float edidMaxLuminanceNits = 0.0f;
+        float edidMaxFrameAverageNits = 0.0f;
+        float edidMinLuminanceNits = 0.0f;
     };
+
+    // The HDR static metadata of an EDID (base block plus CTA-861 extensions):
+    // desired content max luminance, max frame-average and min, in nits. False when
+    // the EDID has no such block. Exposed for tests.
+    struct EdidHdrMetadata {
+        std::string monitorName;
+        bool present = false;
+        float maxLuminanceNits = 0.0f;
+        float maxFrameAverageNits = 0.0f;
+        float minLuminanceNits = 0.0f;
+    };
+    [[nodiscard]] EdidHdrMetadata parseEdidHdrMetadata(const uint8_t* edid, size_t size);
 
     [[nodiscard]] std::optional<DisplayCapabilities> queryDisplayCapabilities(
         GLFWwindow* window);
