@@ -24,6 +24,7 @@ namespace Iridium {
         bool hdr = false;               // HDR transports share one PQ Rec.2100 LUT
         float peakNits = 1000.0f;       // HDR only (SDR is the 100-nit rendering)
         Color::ColourPrimaries limitingPrimaries = Color::Aces2Gamut::P3D65;  // HDR only
+        bool academyExactGamutEdge = false;   // generated only (see Aces2DisplayParameters)
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;
     };

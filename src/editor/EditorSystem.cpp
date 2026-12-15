@@ -205,7 +205,8 @@ void EditorSystem::setOutputTransportStatus(
 }
 
 void EditorSystem::setOutputLutSettings(Iridium::OutputLutMode mode,
-    Iridium::DisplayPeakSource source) {
+    Iridium::DisplayPeakSource source, bool academyExactGamutEdge) {
+    uiState.outputSettings.aces2AcademyExactGamutEdge = academyExactGamutEdge;
     uiState.outputSettings.outputLutMode = mode;
     uiState.outputSettings.peakSource = source;
 }

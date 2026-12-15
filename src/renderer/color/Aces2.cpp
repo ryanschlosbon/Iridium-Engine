@@ -736,11 +736,16 @@ namespace {
         return smoothMinScaled(lowerM, upperM, cusp[1]);
     }
 
-    [[nodiscard]] inline float remapM(float m, float gamutM, float reachM) noexcept {
+    [[nodiscard]] inline float remapM(float m, float gamutM, float reachM,
+        bool academyExact) noexcept {
         const float ratio = gamutM / reachM;
         const float proportion = std::max(ratio, CompressionThreshold);
         const float threshold = proportion * gamutM;
-        if (m <= threshold || proportion >= 1.0f) return m;
+        // The reference returns m uncompressed when the gamut boundary lies beyond
+        // the reach boundary; the default clamps to the gamut boundary (continuous
+        // with the neighbouring compressed hues). See Aces2DisplayParameters.
+        if (proportion >= 1.0f) return academyExact ? m : std::min(m, gamutM);
+        if (m <= threshold) return m;
         const float mOffset = m - threshold;
         const float gamutOffset = gamutM - threshold;
         const float reachOffset = reachM - threshold;
@@ -883,7 +888,8 @@ namespace {
         if (boundaryM <= 0.0f) return { j, 0.0f, h };
         const float reachBoundaryM = lineHullIntersectionM(sourceIntersect, slope,
             s.modelGammaInverse, s.limitJMax, reachM, s.limitJMax);
-        const float remapped = remapM(m, boundaryM, reachBoundaryM);
+        const float remapped = remapM(m, boundaryM, reachBoundaryM,
+            s.parameters.academyExactGamutEdge);
         return { sourceIntersect + remapped * slope, remapped, h };
     }
 

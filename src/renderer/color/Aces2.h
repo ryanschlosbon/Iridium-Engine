@@ -67,6 +67,13 @@ namespace Iridium::Color {
         // Optional linear scale applied after the limiting-gamut clamp (cinema
         // variants); 1 for every video/HDR transform.
         float linearScale = 1.0f;
+        // M9c C3 (owner gate 1): the reference's gamut compression returns M
+        // uncompressed where the gamut boundary lies beyond the reach boundary
+        // (remapM: gamutM / reachM >= 1), leaving a hard 9-20-code edge where that
+        // condition flips (blue-violet at the boundary). By default the engine clamps
+        // M to the gamut boundary there instead (continuous). True reproduces the
+        // Academy/OCIO behaviour exactly (oracle comparisons, interchange checks).
+        bool academyExactGamutEdge = false;
     };
 
     // Display encodings the pinned LUTs store.

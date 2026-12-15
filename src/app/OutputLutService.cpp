@@ -26,6 +26,7 @@ namespace Iridium {
         [[nodiscard]] Color::Aces2DisplayParameters parametersOf(
             const OutputLutRequest& request) noexcept {
             Color::Aces2DisplayParameters parameters{};
+            parameters.academyExactGamutEdge = request.academyExactGamutEdge;
             if (request.hdr) {
                 parameters.peakLuminanceNits = request.peakNits;
                 parameters.limitingPrimaries = request.limitingPrimaries;
@@ -80,7 +81,9 @@ namespace Iridium {
 
     bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept {
         if (a.mode != b.mode || a.hdr != b.hdr) return false;
-        if (a.mode == OutputLutMode::Pinned || !a.hdr) return true;
+        if (a.mode == OutputLutMode::Pinned) return true;
+        if (a.academyExactGamutEdge != b.academyExactGamutEdge) return false;
+        if (!a.hdr) return true;
         return a.peakNits == b.peakNits &&
             samePrimaries(a.limitingPrimaries, b.limitingPrimaries);
     }

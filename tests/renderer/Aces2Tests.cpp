@@ -43,6 +43,12 @@ namespace {
         return { peak, Aces2Gamut::P3D65, Aces2Gamut::Rec2020 };
     }
 
+    // The Academy/OCIO behaviour at the gamut edge, for oracle comparisons.
+    Aces2DisplayParameters academyExact(Aces2DisplayParameters parameters) {
+        parameters.academyExactGamutEdge = true;
+        return parameters;
+    }
+
     double shaperInverse(double coordinate, double minimumLog2, double maximumLog2) {
         const double offset = std::pow(2.0, minimumLog2);
         const double span = std::log2(std::pow(2.0, maximumLog2) + offset) - minimumLog2;
@@ -109,7 +115,7 @@ namespace {
 
     // Direct OCIO 2.4.2 evaluations recorded in the pinned LUT sidecars.
     void referenceVectors() {
-        const Aces2OutputTransform sdr(sdrParameters());
+        const Aces2OutputTransform sdr(academyExact(sdrParameters()));
         const std::array sdrVectors{
             Vector{ { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } },
             Vector{ { 0.18f, 0.18f, 0.18f }, { 0.3491874f, 0.3491881f, 0.3491878f } },
@@ -130,7 +136,7 @@ namespace {
                 }
             }
         }
-        const Aces2OutputTransform hdr(hdrParameters(1000.0f));
+        const Aces2OutputTransform hdr(academyExact(hdrParameters(1000.0f)));
         const std::array hdrVectors{
             Vector{ { 0.0f, 0.0f, 0.0f }, { 7.309427e-07f, 7.309427e-07f, 7.309427e-07f } },
             Vector{ { 0.18f, 0.18f, 0.18f }, { 0.32983688f, 0.32983717f, 0.32983705f } },
@@ -349,18 +355,46 @@ namespace {
         }
     }
 
+    // M9c C3 (owner gate 1): the default smooths the reference's gamut-edge switch;
+    // it differs from Academy-exact only where that switch acts, by a few codes.
+    void smoothGamutEdge() {
+        std::vector<float> axis(48);
+        for (uint32_t i = 0; i < axis.size(); ++i)
+            axis[i] = static_cast<float>(shaperInverse(i / 47.0, -10.0, 16.0));
+        const Aces2OutputTransform smooth(hdrParameters(1000.0f));
+        const Aces2OutputTransform exact(academyExact(hdrParameters(1000.0f)));
+        size_t differing = 0, total = 0;
+        float maximum = 0.0f;
+        for (const float r : axis) for (const float g : axis) for (const float b : axis) {
+            const glm::vec3 a = smooth.evaluateEncoded({ r, g, b }, Aces2Encoding::St2084Pq);
+            const glm::vec3 e = exact.evaluateEncoded({ r, g, b }, Aces2Encoding::St2084Pq);
+            const float d = (std::max)({ std::abs(a.x - e.x), std::abs(a.y - e.y),
+                std::abs(a.z - e.z) });
+            ++total;
+            if (d > 1.0e-6f) ++differing;
+            maximum = (std::max)(maximum, d);
+            check(finite(a), "smoothed output finite");
+        }
+        std::cout << "  smooth vs Academy-exact: " << differing << " of " << total
+            << " differ, max " << maximum << " PQ\n";
+        check(differing * 50 < total, "smoothing acts on under 2% of the lattice");
+        check(maximum <= 0.05f, "smoothing changes PQ by at most 0.05");
+    }
+
 } // namespace
 
 int main() {
     try {
         referenceVectors();
-        oracleLattice("aces2_rec709_100nit_srgb_128.irlt", Aces2OutputTransform(sdrParameters()),
+        oracleLattice("aces2_rec709_100nit_srgb_128.irlt",
+            Aces2OutputTransform(academyExact(sdrParameters())),
             Aces2Encoding::SrgbPiecewise, 0.5 / 255.0, 1e-4);
         oracleLattice("aces2_p3d65_1000nit_rec2100_pq_128.irlt",
-            Aces2OutputTransform(hdrParameters(1000.0f)), Aces2Encoding::St2084Pq,
+            Aces2OutputTransform(academyExact(hdrParameters(1000.0f))), Aces2Encoding::St2084Pq,
             1.0 / 1023.0, 5e-5);
         peakSweep();
         noCollapseAtPeaks();
+        smoothGamutEdge();
         robustness();
         determinismAndConcurrency();
         encodings();

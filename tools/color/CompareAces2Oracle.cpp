@@ -277,10 +277,12 @@ int main(int argc, char** argv) {
 
     const std::array<Profile, 2> profiles{
         Profile{ "sdr-rec709-100-srgb", "aces2_rec709_100nit_srgb_128.irlt",
-            Aces2DisplayParameters{ 100.0f, Aces2Gamut::Rec709, Aces2Gamut::Rec709 },
+            Aces2DisplayParameters{ 100.0f, Aces2Gamut::Rec709, Aces2Gamut::Rec709,
+                false, 1.0f, true },   // Academy-exact gamut edge (oracle)
             Aces2Encoding::SrgbPiecewise, 0.5 / 255.0, 1e-4 },
         Profile{ "hdr-p3d65-1000-rec2100-pq", "aces2_p3d65_1000nit_rec2100_pq_128.irlt",
-            Aces2DisplayParameters{ 1000.0f, Aces2Gamut::P3D65, Aces2Gamut::Rec2020 },
+            Aces2DisplayParameters{ 1000.0f, Aces2Gamut::P3D65, Aces2Gamut::Rec2020,
+                false, 1.0f, true },
             Aces2Encoding::St2084Pq, 1.0 / 1023.0, 5e-5 },
     };
 

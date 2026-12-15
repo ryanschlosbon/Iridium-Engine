@@ -274,7 +274,10 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--bloom ') { '--bloom'; 'off' })
             $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' })
             # M9c C3 (D-C3c): the measurement route keeps the Academy-pinned LUT.
-            $(if ($usage -match '--output-lut') { '--output-lut'; 'pinned' }))
+            $(if ($usage -match '--output-lut') { '--output-lut'; 'pinned' })
+            # ...and a peak independent of the attached monitor (owner gate 1 made
+            # the display's report the product default).
+            $(if ($usage -match '--display-peak-source') { '--display-peak-source'; 'setting' }))
     }
     return $M7RRouteSupport[$exe]
 }

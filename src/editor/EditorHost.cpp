@@ -66,8 +66,9 @@ namespace Iridium {
             std::move(diagnostic));
     }
 
-    void EditorHost::setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source) {
-        editor_->setOutputLutSettings(mode, source);
+    void EditorHost::setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source,
+        bool academyExactGamutEdge) {
+        editor_->setOutputLutSettings(mode, source, academyExactGamutEdge);
     }
 
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,

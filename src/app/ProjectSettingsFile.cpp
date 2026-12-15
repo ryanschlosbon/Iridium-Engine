@@ -236,6 +236,9 @@ namespace Iridium {
             read(*display, "peak_nits", config.peakNits);
             readEnum(*display, "output_lut", config.outputLutMode, OutputLutNames);
             readEnum(*display, "peak_source", config.peakSource, PeakSourceNames);
+            if (const auto edge = display->find("aces2_gamut_edge");
+                edge != display->end() && edge->is_string())
+                config.aces2AcademyExactGamutEdge = edge->get<std::string>() == "academy";
         }
         if (const auto aa = root.find("anti_aliasing"); aa != root.end() && aa->is_object()) {
             readEnum(*aa, "mode", config.antiAliasing, AntiAliasingNames);
@@ -275,7 +278,8 @@ namespace Iridium {
                 { "paper_white_nits", config.paperWhiteNits },
                 { "peak_nits", config.peakNits },
                 { "output_lut", enumName(config.outputLutMode, OutputLutNames) },
-                { "peak_source", enumName(config.peakSource, PeakSourceNames) } } },
+                { "peak_source", enumName(config.peakSource, PeakSourceNames) },
+                { "aces2_gamut_edge", config.aces2AcademyExactGamutEdge ? "academy" : "smooth" } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {

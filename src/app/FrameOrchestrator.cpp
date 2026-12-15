@@ -77,7 +77,8 @@ namespace Iridium {
         editorHost_.setExposureStatus(config_.exposureMode,
             config_.autoExposureSettings.value_or(AutoExposureSettings{}), {});
         editorHost_.setEditorPreferences(config_.editorPreferences);
-        editorHost_.setOutputLutSettings(config_.outputLutMode, config_.peakSource);   // M9c C3
+        editorHost_.setOutputLutSettings(config_.outputLutMode, config_.peakSource,
+            config_.aces2AcademyExactGamutEdge);   // M9c C3
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -324,6 +325,7 @@ namespace Iridium {
             config_.peakNits = outputSettings.peakNits;
             config_.outputLutMode = outputSettings.outputLutMode;   // M9c C3
             config_.peakSource = outputSettings.peakSource;
+            config_.aces2AcademyExactGamutEdge = outputSettings.aces2AcademyExactGamutEdge;
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -846,6 +848,7 @@ namespace Iridium {
             .hdr = outputTransformLutTransport_ != Color::OutputTransport::SdrSrgb,
             .peakNits = effectivePeakNits(),
             .limitingPrimaries = Color::Aces2Gamut::P3D65,
+            .academyExactGamutEdge = config_.aces2AcademyExactGamutEdge,
         });
     }
 

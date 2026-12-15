@@ -25,8 +25,9 @@ struct EditorOutputSettings {
     float peakNits = 1000.0f;
     // M9c C3: the output LUT (Academy-pinned or engine ACES 2 fitted to the
     // display) and the peak source, plus what the engine reports back.
-    Iridium::OutputLutMode outputLutMode = Iridium::OutputLutMode::Pinned;
-    Iridium::DisplayPeakSource peakSource = Iridium::DisplayPeakSource::Setting;
+    Iridium::OutputLutMode outputLutMode = Iridium::OutputLutMode::Generated;
+    Iridium::DisplayPeakSource peakSource = Iridium::DisplayPeakSource::WindowsProfile;
+    bool aces2AcademyExactGamutEdge = false;
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

@@ -109,7 +109,8 @@ public:
     void setPreferences(const Iridium::EditorPreferences& preferences);
     [[nodiscard]] int layeredInterfaceOverride() const noexcept { return uiState.layeredInterfaceOverride; }
     // M9c C3: the output LUT settings (startup) and status (each publication).
-    void setOutputLutSettings(Iridium::OutputLutMode mode, Iridium::DisplayPeakSource source);
+    void setOutputLutSettings(Iridium::OutputLutMode mode, Iridium::DisplayPeakSource source,
+        bool academyExactGamutEdge);
     void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits);
     void setOutputTransportStatus(

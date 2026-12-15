@@ -106,8 +106,12 @@ namespace Iridium {
         double peakNits = 1000.0;
         // M9c C3: the output LUT (pinned Academy or engine-generated for the
         // display) and where the HDR peak comes from.
-        OutputLutMode outputLutMode = OutputLutMode::Pinned;
-        DisplayPeakSource peakSource = DisplayPeakSource::Setting;
+        // Owner gate 1 (2026-12-14): the default is ACES 2 fitted to the display,
+        // peak from Windows (the display's colour profile), the gamut edge smoothed.
+        // The measurement route pins pinned / setting (Get-M7RRouteArgs).
+        OutputLutMode outputLutMode = OutputLutMode::Generated;
+        DisplayPeakSource peakSource = DisplayPeakSource::WindowsProfile;
+        bool aces2AcademyExactGamutEdge = false;
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

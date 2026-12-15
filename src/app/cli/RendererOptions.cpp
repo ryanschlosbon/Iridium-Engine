@@ -210,7 +210,7 @@ namespace Iridium::AppCli {
                 }
             });
         addValueOption(registry, owner, "--output-lut", "MODE",
-            "pinned (default: the Academy-baked LUTs) or generated (engine ACES 2 fitted to the display)",
+            "generated (default: engine ACES 2 fitted to the display) or pinned (the Academy-baked LUTs)",
             "--output-lut requires pinned or generated",
             [&c](std::string_view value) {
                 if (value == "pinned") c.outputLutMode = OutputLutMode::Pinned;
@@ -218,7 +218,7 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("--output-lut requires pinned or generated");
             });
         addValueOption(registry, owner, "--display-peak-source", "SOURCE",
-            "setting (--peak-nits / project), windows (Windows' value: the display's colour profile or EDID), or edid (the monitor's EDID)",
+            "windows (default: Windows' value, the display's colour profile or EDID), edid (the monitor's EDID), or setting (--peak-nits / project)",
             "--display-peak-source requires setting, windows, or edid",
             [&c](std::string_view value) {
                 if (value == "setting") c.peakSource = DisplayPeakSource::Setting;
@@ -227,6 +227,14 @@ namespace Iridium::AppCli {
                 else if (value == "edid") c.peakSource = DisplayPeakSource::MonitorEdid;
                 else throw std::invalid_argument(
                     "--display-peak-source requires setting, windows, or edid");
+            });
+        addValueOption(registry, owner, "--aces2-gamut-edge", "MODE",
+            "smooth (default) or academy (the reference's hard switch, for interchange checks)",
+            "--aces2-gamut-edge requires smooth or academy",
+            [&c](std::string_view value) {
+                if (value == "smooth") c.aces2AcademyExactGamutEdge = false;
+                else if (value == "academy") c.aces2AcademyExactGamutEdge = true;
+                else throw std::invalid_argument("--aces2-gamut-edge requires smooth or academy");
             });
         addValueOption(registry, owner, "--output-transport", "NAME",
             "auto, sdr (default), scrgb, or hdr10",

@@ -131,7 +131,8 @@ namespace Iridium {
             const std::array<bool, 3>& supported, std::string diagnostic);
         void setAntiAliasingStatus(AntiAliasingMode active, std::string diagnostic);
         // M9c C3.
-        void setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source);
+        void setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source,
+            bool academyExactGamutEdge);
         void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
             float windowsPeakNits, float edidPeakNits);
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);

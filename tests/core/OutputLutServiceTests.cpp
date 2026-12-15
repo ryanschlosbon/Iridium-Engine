@@ -27,7 +27,8 @@ namespace {
         for (const bool hdr : { false, true }) {
             const Color::AcesOutputLut reference = pinned(hdr);
             const Color::AcesOutputLut baked = OutputLutService::bakeNow(
-                { .mode = OutputLutMode::Generated, .hdr = hdr, .peakNits = 1000.0f },
+                { .mode = OutputLutMode::Generated, .hdr = hdr, .peakNits = 1000.0f,
+                    .academyExactGamutEdge = true },   // oracle comparison
                 &tasks);
             CHECK(baked.size == reference.size && baked.minimumLog2 == reference.minimumLog2 &&
                 baked.maximumLog2 == reference.maximumLog2);

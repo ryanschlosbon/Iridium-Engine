@@ -167,6 +167,15 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                 ImGui::SetTooltip("Academy table: the pinned 1000-nit HDR rendering, clipped at\n"
                     "the display peak. Fitted: the engine evaluates ACES 2 for the\n"
                     "peak below, so highlights roll off into what the display can show.");
+            ImGui::BeginDisabled(outputSettings->outputLutMode != Iridium::OutputLutMode::Generated);
+            changed |= ImGui::Checkbox("ACES 2 Academy-exact gamut edge",
+                &outputSettings->aces2AcademyExactGamutEdge);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Off (default): the engine smooths a hard switch in the ACES 2\n"
+                    "reference's gamut compression (a small edge in blue-violets at the\n"
+                    "display gamut boundary). On: reproduce the Academy reference exactly,\n"
+                    "for comparisons with other ACES 2 tools.");
             int peakSource = static_cast<int>(outputSettings->peakSource);
             const char* peakItems[] = { "Setting below", "Windows (display colour profile)",
                 "Monitor EDID" };

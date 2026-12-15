@@ -201,6 +201,7 @@ namespace {
         field("outputOperator", exact(enumValue(c.outputOperator)));
         field("outputLutMode", exact(enumValue(c.outputLutMode)));
         field("peakSource", exact(enumValue(c.peakSource)));
+        flag("aces2AcademyExactGamutEdge", c.aces2AcademyExactGamutEdge);
         field("outputTransport", exact(enumValue(c.outputTransport)));
         field("paperWhiteNits", exact(c.paperWhiteNits));
         field("peakNits", exact(c.peakNits));
@@ -484,14 +485,18 @@ namespace {
                 "--output-operator requires aces2, legacy, or identity",
                 { { "reinhard", "--output-operator requires aces2, legacy, or identity" } } },
             // M9c C3.
-            { "--output-lut", G, "generated", {}, [](C& c) {
-                c.outputLutMode = OutputLutMode::Generated; },
+            { "--output-lut", G, "pinned", {}, [](C& c) {
+                c.outputLutMode = OutputLutMode::Pinned; },
                 "--output-lut requires pinned or generated",
                 { { "academy", "--output-lut requires pinned or generated" } } },
             { "--display-peak-source", G, "edid", {}, [](C& c) {
                 c.peakSource = DisplayPeakSource::MonitorEdid; },
                 "--display-peak-source requires setting, windows, or edid",
                 { { "panel", "--display-peak-source requires setting, windows, or edid" } } },
+            { "--aces2-gamut-edge", G, "academy", {}, [](C& c) {
+                c.aces2AcademyExactGamutEdge = true; },
+                "--aces2-gamut-edge requires smooth or academy",
+                { { "exact", "--aces2-gamut-edge requires smooth or academy" } } },
             { "--output-transport", G, "hdr10", {}, [](C& c) {
                 c.outputTransport = Color::OutputTransport::Hdr10Pq; },
                 "--output-transport requires auto, sdr, scrgb, or hdr10",
@@ -866,8 +871,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 120);
-        CHECK(registry.options().size() == 120);
+        CHECK(table.size() == 121);
+        CHECK(registry.options().size() == 121);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -992,7 +997,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 45);
+        CHECK(ownerCounts[G] == 46);
         CHECK(ownerCounts[Q] == 56);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1044,7 +1049,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 120);
+        CHECK(optionLines(usage).size() == 121);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1063,7 +1068,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 64);
+        CHECK(registry.options().size() == 65);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
