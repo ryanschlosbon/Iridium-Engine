@@ -22,6 +22,12 @@ namespace Iridium {
     bool loadProjectSettings(const std::filesystem::path& path, ApplicationConfig& config,
         std::string& diagnostic);
 
+    // M9c C5: reads a grade from a JSON file holding the project file's "grading"
+    // fields (at the root, or under "grading"). Returns false with a diagnostic when
+    // the file is missing or malformed; values are sanitised.
+    bool loadColorGradeFile(const std::filesystem::path& path, Color::ColorGrade& grade,
+        std::string& diagnostic);
+
     // Writes the persisted subset of `config` atomically (temporary file, then
     // rename). Returns false with a diagnostic on failure.
     bool saveProjectSettings(const std::filesystem::path& path, const ApplicationConfig& config,

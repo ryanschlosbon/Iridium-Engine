@@ -4,6 +4,7 @@
 #include "core/tasks/TaskSystem.h"
 #include "renderer/color/Aces2.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/OutputOperator.h"
 
 #include <cstdint>
@@ -32,6 +33,9 @@ namespace Iridium {
         float referenceWhiteNits = 203.0f;
         float gamutCompressionStart = 0.8f;
         float gamutCompressionFocus = 0.0f;
+        // M9c C5: the scene-referred grade folded in before the operator. A
+        // non-identity grade always generates (pinned tables are ungraded).
+        Color::ColorGrade grade{};
         // Generated table shape (owner gate 1: 192^3 RGBA16F, shaper top at the
         // transform's input clamp). 128 / unfitted / float reproduces the pinned
         // Academy tables' shape (oracle comparisons).
@@ -42,7 +46,7 @@ namespace Iridium {
         // Pinned tables exist for ACES 2 only; every other operator generates.
         [[nodiscard]] bool generates() const noexcept {
             return mode == OutputLutMode::Generated ||
-                outputOperator != Color::OutputOperator::Aces2;
+                outputOperator != Color::OutputOperator::Aces2 || !grade.isIdentity();
         }
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;

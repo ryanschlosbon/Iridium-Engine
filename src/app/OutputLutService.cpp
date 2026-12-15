@@ -46,15 +46,31 @@ namespace Iridium {
             return parameters;
         }
 
+        // The shaper top: the operator's input limit, or, when a grade darkens the
+        // top, the scene value the grade takes up to that limit (grey ramp, in
+        // doublings, capped at half-float range).
+        [[nodiscard]] float shaperTop(const Color::IOutputOperator& op,
+            const Color::ColorGradeFunction& grade) {
+            const float limit = op.traits().inputLimit;
+            if (grade.isIdentity()) return limit;
+            float top = limit;
+            const auto reaches = [&](float s) {
+                const glm::vec3 g = grade.apply(glm::vec3(s));
+                return std::min({ g.x, g.y, g.z }) >= limit;
+            };
+            while (!reaches(top) && top < 32768.0f) top *= 2.0f;
+            return std::min(top, 65504.0f);
+        }
+
         [[nodiscard]] Color::AcesOutputLut emptyLut(const OutputLutRequest& request,
-            const Color::IOutputOperator& op) {
+            const Color::IOutputOperator& op, const Color::ColorGradeFunction& grade) {
             Color::AcesOutputLut lut;
             lut.size = (std::max)(request.lutSize, 2u);
             lut.minimumLog2 = MinimumLog2;
             // Above the input clamp the operator is constant per channel, which
             // the sampler's coordinate clamp reproduces (lane L-precision).
             lut.maximumLog2 = request.fitShaperToInputClamp
-                ? std::log2(op.traits().inputLimit) : MaximumLog2;
+                ? std::log2(shaperTop(op, grade)) : MaximumLog2;
             if (request.halfPrecision) lut.rgba16f.resize(lut.nodeCount() * 4);
             else lut.rgba32f.resize(lut.nodeCount() * 4);
             return lut;
@@ -62,15 +78,16 @@ namespace Iridium {
 
         // One y-slice (size x size nodes), at its atlas texels
         // (Color::AcesOutputLut::texelIndex).
-        void bakeSlice(const Color::IOutputOperator& op,
+        void bakeSlice(const Color::IOutputOperator& op, const Color::ColorGradeFunction& grade,
             Color::Aces2Encoding encoding, const std::vector<float>& axis,
             uint32_t y, Color::AcesOutputLut& lut) {
             const uint32_t n = lut.size;
             const uint32_t columns = lut.tileColumns();
             for (uint32_t z = 0; z < n; ++z) {
                 for (uint32_t x = 0; x < n; ++x) {
+                    // An identity grade returns its input untouched (bit-exact).
                     const glm::vec3 encoded = Color::encodeAces2Display(
-                        op.evaluate({ axis[x], axis[y], axis[z] }), encoding);
+                        op.evaluate(grade.apply({ axis[x], axis[y], axis[z] })), encoding);
                     const size_t texel =
                         Color::AcesOutputLut::texelIndex(n, columns, x, y, z) * 4;
                     if (lut.halfPrecision()) {
@@ -115,6 +132,7 @@ namespace Iridium {
         if (a.outputOperator == Color::OutputOperator::IridiumNeutral &&
             (a.gamutCompressionStart != b.gamutCompressionStart ||
                 a.gamutCompressionFocus != b.gamutCompressionFocus)) return false;
+        if (!(a.grade == b.grade)) return false;
         if (a.academyExactGamutEdge != b.academyExactGamutEdge ||
             a.lutSize != b.lutSize || a.fitShaperToInputClamp != b.fitShaperToInputClamp ||
             a.halfPrecision != b.halfPrecision) return false;
@@ -129,18 +147,20 @@ namespace Iridium {
                   "output_lut.bake"),
               request(requestIn),
               op(Color::makeOutputOperator(requestIn.outputOperator, parametersOf(requestIn))),
+              grade(requestIn.grade),
               encoding(requestIn.hdr ? Color::Aces2Encoding::St2084Pq
                   : Color::Aces2Encoding::SrgbPiecewise),
-              lut(emptyLut(requestIn, *op)), axis(shaperAxis(lut)),
+              lut(emptyLut(requestIn, *op, grade)), axis(shaperAxis(lut)),
               started(std::chrono::steady_clock::now()) {}
 
         void execute(Tasks::TaskRange range, uint32_t) override {
             for (uint32_t y = range.begin; y < range.end; ++y)
-                bakeSlice(*op, encoding, axis, y, lut);
+                bakeSlice(*op, grade, encoding, axis, y, lut);
         }
 
         OutputLutRequest request;
         std::shared_ptr<const Color::IOutputOperator> op;
+        Color::ColorGradeFunction grade;
         Color::Aces2Encoding encoding;
         Color::AcesOutputLut lut;
         std::vector<float> axis;
@@ -232,7 +252,7 @@ namespace Iridium {
         }
         else {
             for (uint32_t y = 0; y < bake.lut.size; ++y)
-                bakeSlice(*bake.op, bake.encoding, bake.axis, y, bake.lut);
+                bakeSlice(*bake.op, bake.grade, bake.encoding, bake.axis, y, bake.lut);
         }
         return std::move(bake.lut);
     }

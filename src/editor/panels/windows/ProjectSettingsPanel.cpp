@@ -291,6 +291,33 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
 
         ImGui::TextDisabled(
             "Double-click or Ctrl-click a numeric control to type a value.");
+        // M9c C5: the project's scene-referred grade, folded into the output table
+        // (a change rebakes it; no per-pixel cost).
+        if (ImGui::TreeNode("Grading (project)")) {
+            Iridium::Color::ColorGrade& g = outputSettings->grade;
+            ImGui::TextDisabled("White balance");
+            changed |= Reflection::DrawField("Temperature (K)", g.temperatureKelvin, 1500.0f, 20000.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The colour temperature of the light to neutralise. 6504 K\n"
+                    "changes nothing; lower values cool the image, higher warm it.");
+            changed |= Reflection::DrawField("Tint", g.tint, -1.0f, 1.0f);
+            ImGui::TextDisabled("Tone and colour (ACEScct)");
+            changed |= Reflection::DrawField("Contrast", g.contrast, 0.0f, 4.0f);
+            changed |= Reflection::DrawField("Saturation", g.saturation, 0.0f, 4.0f);
+            ImGui::TextDisabled("ASC CDL (per channel)");
+            changed |= ImGui::DragFloat3("Slope", &g.slope.x, 0.005f, 0.0f, 8.0f);
+            changed |= ImGui::DragFloat3("Offset", &g.offset.x, 0.002f, -1.0f, 1.0f);
+            changed |= ImGui::DragFloat3("Power", &g.power.x, 0.005f, 0.1f, 8.0f);
+            ImGui::TextDisabled("Lift / gamma / gain (per channel)");
+            changed |= ImGui::DragFloat3("Lift", &g.lift.x, 0.002f, -1.0f, 1.0f);
+            changed |= ImGui::DragFloat3("Gamma", &g.gamma.x, 0.005f, 0.1f, 8.0f);
+            changed |= ImGui::DragFloat3("Gain", &g.gain.x, 0.005f, 0.0f, 8.0f);
+            if (ImGui::Button("Reset grade")) {
+                g = Iridium::Color::ColorGrade{};
+                changed = true;
+            }
+            ImGui::TreePop();
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;

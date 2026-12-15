@@ -14,11 +14,12 @@
 //       generated LUT (OutputLutService: 192^3 RGBA16F, shaper fitted, at --peak for
 //       HDR), baked exactly as the engine bakes it (M9c C3).
 //   --operator aces2|neutral|agx|pbr-neutral [--reference-white NITS] [--neutral-gamut-start F]
-//       [--neutral-gamut-focus F]:
+//       [--neutral-gamut-focus F] [--grade-file PATH]:
 //       the operator the generated LUT bakes (M9c C4; implies --generated for neutral).
 #include "capture/PfmImage.h"
 #include "capture/TgaImage.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/color/SceneColor.h"
 #ifdef IRIDIUM_COLOR_VERIFY_GENERATED
@@ -29,6 +30,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -59,6 +61,7 @@ namespace {
         float referenceWhite = 203.0f;
         float neutralGamutStart = 0.8f;
         float neutralGamutFocus = 1.0f;   // the engine default (owner gate 2)
+        Iridium::Color::ColorGrade grade{};   // M9c C5 (--grade-file)
     };
 
     Options parse(int argc, char** argv) {
@@ -93,6 +96,31 @@ namespace {
             else if (option == "--reference-white") options.referenceWhite = std::stof(value());
             else if (option == "--neutral-gamut-start") options.neutralGamutStart = std::stof(value());
             else if (option == "--neutral-gamut-focus") options.neutralGamutFocus = std::stof(value());
+            else if (option == "--grade-file") {
+                // The engine's --grade-file fields (ProjectSettingsFile readGrade).
+                std::ifstream stream(value(), std::ios::binary);
+                const nlohmann::json root = nlohmann::json::parse(stream);
+                const auto& j = root.contains("grading") ? root.at("grading") : root;
+                Iridium::Color::ColorGrade& g = options.grade;
+                const auto vec = [&j](const char* key, glm::vec3& v) {
+                    if (j.contains(key)) {
+                        const auto a = j.at(key).get<std::array<float, 3>>();
+                        v = { a[0], a[1], a[2] };
+                    }
+                };
+                g.temperatureKelvin = j.value("temperature_k", g.temperatureKelvin);
+                g.tint = j.value("tint", g.tint);
+                g.contrast = j.value("contrast", g.contrast);
+                vec("slope", g.slope);
+                vec("offset", g.offset);
+                vec("power", g.power);
+                g.saturation = j.value("saturation", g.saturation);
+                vec("lift", g.lift);
+                vec("gamma", g.gamma);
+                vec("gain", g.gain);
+                g = Iridium::Color::sanitised(g);
+                options.generated = true;
+            }
             else throw std::runtime_error("Unknown option " + option);
         }
         if (options.scene.empty() || options.final.empty())
@@ -130,7 +158,8 @@ int main(int argc, char** argv) {
                 .outputOperator = options.op,
                 .referenceWhiteNits = options.referenceWhite,
                 .gamutCompressionStart = options.neutralGamutStart,
-                .gamutCompressionFocus = options.neutralGamutFocus }, &tasks);
+                .gamutCompressionFocus = options.neutralGamutFocus,
+                .grade = options.grade }, &tasks);
             std::cout << "generated LUT " << lut.size << "^3 " << (lut.halfPrecision() ? "RGBA16F" : "RGBA32F")
                 << ", shaper top 2^" << lut.maximumLog2 << '\n';
 #else

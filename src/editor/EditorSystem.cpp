@@ -212,9 +212,10 @@ void EditorSystem::setOutputLutSettings(Iridium::OutputLutMode mode,
 }
 
 void EditorSystem::setOutputOperatorSettings(Iridium::Color::OutputOperator outputOperator,
-    const Iridium::NeutralOperatorSettings& neutral) {
+    const Iridium::NeutralOperatorSettings& neutral, const Iridium::Color::ColorGrade& grade) {
     uiState.outputSettings.outputOperator = outputOperator;
     uiState.outputSettings.neutral = neutral;
+    uiState.outputSettings.grade = grade;
 }
 
 void EditorSystem::setOutputLutStatus(std::string displayStatus, std::string lutStatus,

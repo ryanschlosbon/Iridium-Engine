@@ -72,8 +72,8 @@ namespace Iridium {
     }
 
     void EditorHost::setOutputOperatorSettings(Color::OutputOperator outputOperator,
-        const NeutralOperatorSettings& neutral) {
-        editor_->setOutputOperatorSettings(outputOperator, neutral);
+        const NeutralOperatorSettings& neutral, const Color::ColorGrade& grade) {
+        editor_->setOutputOperatorSettings(outputOperator, neutral, grade);
     }
 
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,

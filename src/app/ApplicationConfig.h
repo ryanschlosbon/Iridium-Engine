@@ -7,6 +7,7 @@
 #include <string_view>
 #include <optional>
 #include "app/OutputLutSettings.h"
+#include "renderer/color/ColorGrade.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
@@ -116,6 +117,8 @@ namespace Iridium {
         bool aces2AcademyExactGamutEdge = false;
         // M9c C4: Iridium Neutral's controls (used when outputOperator selects it).
         NeutralOperatorSettings neutral{};
+        // M9c C5: the project's scene-referred grade (folded into the output table).
+        Color::ColorGrade grade{};
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

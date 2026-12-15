@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/OutputLutSettings.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ShadowTypes.h"
@@ -33,6 +34,8 @@ struct EditorOutputSettings {
     Iridium::Color::OutputOperator outputOperator =
         Iridium::Color::OutputOperator::IridiumNeutral;
     Iridium::NeutralOperatorSettings neutral{};
+    // M9c C5: the project grade.
+    Iridium::Color::ColorGrade grade{};
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

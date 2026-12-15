@@ -114,7 +114,7 @@ public:
     void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits);
     void setOutputOperatorSettings(Iridium::Color::OutputOperator outputOperator,
-        const Iridium::NeutralOperatorSettings& neutral);
+        const Iridium::NeutralOperatorSettings& neutral, const Iridium::Color::ColorGrade& grade);
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,

@@ -136,7 +136,7 @@ namespace Iridium {
         void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
             float windowsPeakNits, float edidPeakNits);
         void setOutputOperatorSettings(Color::OutputOperator outputOperator,
-            const NeutralOperatorSettings& neutral);
+            const NeutralOperatorSettings& neutral, const Color::ColorGrade& grade);
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,

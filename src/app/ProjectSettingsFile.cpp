@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -141,6 +142,34 @@ namespace Iridium {
             readEnum(j, "anti_firefly", b.karis, KarisNames);
         }
 
+        // M9c C5: the project grade ("grading"); vectors as [r, g, b].
+        Json gradeJson(const Color::ColorGrade& g) {
+            const auto v = [](glm::vec3 x) { return std::array<float, 3>{ x.x, x.y, x.z }; };
+            return { { "temperature_k", g.temperatureKelvin }, { "tint", g.tint },
+                { "contrast", g.contrast }, { "slope", v(g.slope) }, { "offset", v(g.offset) },
+                { "power", v(g.power) }, { "saturation", g.saturation }, { "lift", v(g.lift) },
+                { "gamma", v(g.gamma) }, { "gain", v(g.gain) } };
+        }
+
+        void readGrade(const Json& j, Color::ColorGrade& g) {
+            const auto vec = [&j](const char* key, glm::vec3& x) {
+                std::array<float, 3> a{ x.x, x.y, x.z };
+                read(j, key, a);
+                x = { a[0], a[1], a[2] };
+            };
+            read(j, "temperature_k", g.temperatureKelvin);
+            read(j, "tint", g.tint);
+            read(j, "contrast", g.contrast);
+            vec("slope", g.slope);
+            vec("offset", g.offset);
+            vec("power", g.power);
+            read(j, "saturation", g.saturation);
+            vec("lift", g.lift);
+            vec("gamma", g.gamma);
+            vec("gain", g.gain);
+            g = Color::sanitised(g);
+        }
+
         Json shadowJson(const ProjectShadowSettings& s) {
             return { { "filter", enumName(s.filterMode, FilterNames) },
                 { "quality", enumName(s.qualityProfile, QualityNames) },
@@ -272,6 +301,8 @@ namespace Iridium {
             if (std::isfinite(focus) && focus >= 0.0f && focus <= 1.0f)
                 config.neutral.gamutCompressionFocus = focus;
         }
+        if (const auto grading = root.find("grading"); grading != root.end() && grading->is_object())
+            readGrade(*grading, config.grade);
         if (const auto aa = root.find("anti_aliasing"); aa != root.end() && aa->is_object()) {
             readEnum(*aa, "mode", config.antiAliasing, AntiAliasingNames);
             if (const auto taa = aa->find("taa"); taa != aa->end() && taa->is_object()) {
@@ -301,6 +332,33 @@ namespace Iridium {
         return true;
     }
 
+    bool loadColorGradeFile(const std::filesystem::path& path, Color::ColorGrade& grade,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        try {
+            std::ifstream stream(path, std::ios::binary);
+            if (!stream) {
+                diagnostic = "Cannot open grade file " + path.string();
+                return false;
+            }
+            const Json root = Json::parse(stream);
+            const auto nested = root.find("grading");
+            const Json& j = nested != root.end() && nested->is_object() ? *nested : root;
+            if (!j.is_object()) {
+                diagnostic = "Grade file " + path.string() + " is not a JSON object";
+                return false;
+            }
+            Color::ColorGrade loaded{};
+            readGrade(j, loaded);
+            grade = loaded;
+            return true;
+        }
+        catch (const std::exception& exception) {
+            diagnostic = "Grade file " + path.string() + ": " + exception.what();
+            return false;
+        }
+    }
+
     bool saveProjectSettings(const std::filesystem::path& path, const ApplicationConfig& config,
         std::string& diagnostic) {
         diagnostic.clear();
@@ -326,6 +384,7 @@ namespace Iridium {
             }() },
             { "bloom", bloomJson(config.bloom) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
+            { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },
             { "reflection_probes", probeJson(config.reflectionProbeSettings) },
         };

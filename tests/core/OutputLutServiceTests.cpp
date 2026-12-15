@@ -151,6 +151,46 @@ namespace {
         return true;
     }
 
+    // M9c C5: a grade folds in before the operator (nodes = operator(grade(x))), forces
+    // a generated table, joins request equality, and a darkening grade raises the
+    // shaper top so the operator's range stays reachable.
+    bool gradedBake() {
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4 });
+        Color::ColorGrade grade;
+        grade.gain = glm::vec3(0.5f);
+        grade.temperatureKelvin = 5000.0f;
+        OutputLutRequest request{ .mode = OutputLutMode::Pinned, .hdr = false,
+            .outputOperator = Color::OutputOperator::IridiumNeutral, .grade = grade };
+        CHECK(request.generates());
+        OutputLutRequest ungraded = request;
+        ungraded.grade = {};
+        CHECK(!(ungraded == request));
+        const Color::AcesOutputLut lut = OutputLutService::bakeNow(request, &tasks);
+        const Color::AcesOutputLut plain = OutputLutService::bakeNow(ungraded, &tasks);
+        CHECK(lut.maximumLog2 > plain.maximumLog2);
+        Color::OutputOperatorParameters parameters{};
+        const auto op = Color::makeOutputOperator(Color::OutputOperator::IridiumNeutral, parameters);
+        const Color::ColorGradeFunction f(grade);
+        const auto axis = [&lut](uint32_t i) {
+            const double l = lut.minimumLog2 + (static_cast<double>(i) / (lut.size - 1)) *
+                (static_cast<double>(lut.maximumLog2) - lut.minimumLog2);
+            return static_cast<float>(std::exp2(l) - std::exp2(-10.0));
+        };
+        for (const uint32_t x : { 10u, 100u, 180u })
+            for (const uint32_t y : { 50u, 150u })
+                for (const uint32_t z : { 20u, 120u }) {
+                    const glm::vec3 e = Color::encodeAces2Display(
+                        op->evaluate(f.apply({ axis(x), axis(y), axis(z) })),
+                        Color::Aces2Encoding::SrgbPiecewise);
+                    const size_t texel = Color::AcesOutputLut::texelIndex(
+                        lut.size, lut.tileColumns(), x, y, z) * 4;
+                    CHECK(lut.rgba16f[texel] == glm::packHalf1x16(e.x) &&
+                        lut.rgba16f[texel + 1] == glm::packHalf1x16(e.y) &&
+                        lut.rgba16f[texel + 2] == glm::packHalf1x16(e.z));
+                }
+        return true;
+    }
+
     bool requestsSupersedeCorrectly() {
         Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 2 });
         OutputLutService service(tasks);
@@ -202,6 +242,7 @@ int main() {
         std::pair{ "generated bake matches pinned", generatedBakeMatchesPinned },
         std::pair{ "production shape (192^3 RGBA16F, fitted shaper)", productionShape },
         std::pair{ "Iridium Neutral bake", neutralBake },
+        std::pair{ "graded bake", gradedBake },
         std::pair{ "requests supersede correctly", requestsSupersedeCorrectly },
     };
     for (const auto& [name, run] : tests) {

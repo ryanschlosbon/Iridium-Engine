@@ -283,6 +283,11 @@ iridium_add_test(IridiumNeutralTests
         SOURCES renderer/IridiumNeutralTests.cpp
         LIBS iridium_color)
 
+# M9c C5: scene-referred grading.
+iridium_add_test(ColorGradeTests
+        SOURCES renderer/ColorGradeTests.cpp
+        LIBS iridium_color)
+
 # M9c C4: AgX and Khronos PBR Neutral (compatibility operators).
 iridium_add_test(CompatibilityOperatorTests
         SOURCES renderer/CompatibilityOperatorTests.cpp

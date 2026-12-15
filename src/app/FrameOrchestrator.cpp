@@ -79,7 +79,8 @@ namespace Iridium {
         editorHost_.setEditorPreferences(config_.editorPreferences);
         editorHost_.setOutputLutSettings(config_.outputLutMode, config_.peakSource,
             config_.aces2AcademyExactGamutEdge);   // M9c C3
-        editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral);   // C4
+        editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral,
+            config_.grade);   // C4, C5
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -333,6 +334,7 @@ namespace Iridium {
                 Color::bakesToOutputLut(outputSettings.outputOperator))
                 config_.outputOperator = outputSettings.outputOperator;
             config_.neutral = outputSettings.neutral;
+            config_.grade = Color::sanitised(outputSettings.grade);   // M9c C5
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -870,6 +872,7 @@ namespace Iridium {
             .referenceWhiteNits = config_.neutral.referenceWhiteNits,
             .gamutCompressionStart = config_.neutral.gamutCompressionStart,
             .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
+            .grade = config_.grade,
         });
     }
 

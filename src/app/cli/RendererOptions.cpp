@@ -2,6 +2,7 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/cli/CliValueParsers.h"
+#include "app/ProjectSettingsFile.h"
 #include "renderer/color/OutputOperator.h"
 
 #include <array>
@@ -296,6 +297,15 @@ namespace Iridium::AppCli {
             [&c](std::string_view value) {
                 c.neutral.gamutCompressionFocus = static_cast<float>(
                     parseFiniteRange(value, "--neutral-gamut-focus", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--grade-file", "PATH",
+            "Scene grade from a JSON file with the project file's \"grading\" fields "
+            "(white balance, contrast, CDL, lift/gamma/gain)",
+            "--grade-file requires a path",
+            [&c](std::string_view value) {
+                std::string diagnostic;
+                if (!loadColorGradeFile(std::filesystem::path(value), c.grade, diagnostic))
+                    throw std::invalid_argument(diagnostic);
             });
         addValueOption(registry, owner, "--peak-nits", "NITS",
             "HDR mastering/display peak (default 1000)",

@@ -14,6 +14,7 @@
 // Since R2.9 the parse result is ApplicationConfig plus the qualification
 // library's QualificationOptions (CombinedConfig).
 
+#include "app/ProjectSettingsFile.h"
 #include "app/ApplicationConfig.h"
 #include "app/cli/ApplicationCliOptions.h"
 #include "qualification/QualificationOptions.h"
@@ -205,6 +206,16 @@ namespace {
         field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
         field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
+        {
+            const Color::ColorGrade& g = c.grade;   // M9c C5
+            field("grade.white", exact(g.temperatureKelvin) + "/" + exact(g.tint));
+            field("grade.contrast", exact(g.contrast) + "/" + exact(g.saturation));
+            for (const auto& [label, v] : { std::pair{ "grade.slope", g.slope },
+                     std::pair{ "grade.offset", g.offset }, std::pair{ "grade.power", g.power },
+                     std::pair{ "grade.lift", g.lift }, std::pair{ "grade.gamma", g.gamma },
+                     std::pair{ "grade.gain", g.gain } })
+                field(label, exact(v.x) + "/" + exact(v.y) + "/" + exact(v.z));
+        }
         field("outputTransport", exact(enumValue(c.outputTransport)));
         field("paperWhiteNits", exact(c.paperWhiteNits));
         field("peakNits", exact(c.peakNits));
@@ -498,6 +509,13 @@ namespace {
                 "--neutral-gamut-start requires a value",
                 { { "1.5", "--neutral-gamut-start requires a finite value in "
                           "[0.000000, 0.990000]" } } },
+            { "--grade-file", G, PROJECT_ROOT_DIR "assets/benchmarks/m9c/grades/warm-contrast.json",
+                {}, [](C& c) {
+                    std::string diagnostic;
+                    (void)loadColorGradeFile(PROJECT_ROOT_DIR
+                        "assets/benchmarks/m9c/grades/warm-contrast.json", c.grade, diagnostic); },
+                "--grade-file requires a path",
+                { { "missing-grade.json", "Cannot open grade file missing-grade.json" } } },
             { "--neutral-gamut-focus", G, "0.5", {}, [](C& c) {
                 c.neutral.gamutCompressionFocus = 0.5f; },
                 "--neutral-gamut-focus requires a value",
@@ -890,8 +908,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 124);
-        CHECK(registry.options().size() == 124);
+        CHECK(table.size() == 125);
+        CHECK(registry.options().size() == 125);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1016,7 +1034,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 49);
+        CHECK(ownerCounts[G] == 50);
         CHECK(ownerCounts[Q] == 56);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1068,7 +1086,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 124);
+        CHECK(optionLines(usage).size() == 125);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1087,7 +1105,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 68);
+        CHECK(registry.options().size() == 69);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

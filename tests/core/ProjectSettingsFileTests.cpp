@@ -60,6 +60,10 @@ namespace {
         authored.neutral.referenceWhiteNits = 250.0f;
         authored.neutral.gamutCompressionStart = 0.7f;
         authored.neutral.gamutCompressionFocus = 0.5f;
+        authored.grade.temperatureKelvin = 5200.0f;   // M9c C5
+        authored.grade.contrast = 1.2f;
+        authored.grade.slope = { 1.1f, 1.0f, 0.9f };
+        authored.grade.lift = { 0.01f, 0.0f, -0.01f };
         authored.shadowSettings.qualityProfile = ShadowQualityProfile::High;
         authored.shadowSettings.maximumPenumbraTexels = 32.0f;
         authored.reflectionProbeSettings.prefilterSampleCount = 128;
@@ -84,6 +88,7 @@ namespace {
         CHECK(loaded.aces2AcademyExactGamutEdge);
         CHECK(loaded.outputOperator == Color::OutputOperator::IridiumNeutral);
         CHECK(loaded.neutral == authored.neutral);
+        CHECK(loaded.grade == authored.grade);
         CHECK(loaded.shadowSettings.qualityProfile == ShadowQualityProfile::High);
         CHECK(loaded.shadowSettings.maximumPenumbraTexels == 32.0f);
         CHECK(loaded.reflectionProbeSettings.prefilterSampleCount == 128u);
