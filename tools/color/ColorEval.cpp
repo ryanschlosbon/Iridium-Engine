@@ -1054,13 +1054,13 @@ namespace {
     // is a defective node (for example an evaluator failure baked as black).
     Json auditLutNodes(const col::AcesOutputLut& lut, const std::string& name) {
         const int64_t n = lut.size;
-        const size_t stride = lut.size;
+        const uint32_t columns = lut.tileColumns();
         const auto at = [&](int64_t r, int64_t g, int64_t b, size_t c) {
             const auto clampIndex = [n](int64_t i) {
-                return static_cast<size_t>(std::clamp<int64_t>(i, 0, n - 1));
+                return static_cast<uint32_t>(std::clamp<int64_t>(i, 0, n - 1));
             };
-            return static_cast<double>(lut.rgba32f[(clampIndex(g) * stride * stride +
-                clampIndex(b) * stride + clampIndex(r)) * 4u + c]);
+            return static_cast<double>(lut.rgba32f[col::AcesOutputLut::texelIndex(
+                lut.size, columns, clampIndex(r), clampIndex(g), clampIndex(b)) * 4u + c]);
         };
         double minimum = 1.0e30, maximum = -1.0e30;
         size_t below = 0, above = 0, over002 = 0, over01 = 0, over05 = 0;

@@ -129,6 +129,19 @@ namespace {
         CHECK(validTextureTopology(desc));
         desc.arrayLayers = 0;
         CHECK(!validTextureTopology(desc));
+        // M9c C3 Texture3D: one layer, one level, uncompressed; depth scales the
+        // size. Every other topology keeps depth 1.
+        TextureDesc volume{ .width = 4, .height = 2, .format = TextureFormat::RGBA16_SFloat,
+            .topology = TextureTopology::Texture3D, .depth = 3 };
+        CHECK(validTextureTopology(volume) && textureDataSize(volume) == 4u * 2u * 3u * 8u);
+        volume.mipLevels = 2;
+        CHECK(!validTextureTopology(volume));
+        volume.mipLevels = 1;
+        volume.format = TextureFormat::BC7_UNorm;
+        CHECK(!validTextureTopology(volume));
+        TextureDesc flat{ .width = 4, .height = 4, .format = TextureFormat::RGBA8_UNorm,
+            .depth = 2 };
+        CHECK(!validTextureTopology(flat));
         return true;
     }
 

@@ -71,6 +71,12 @@ namespace {
         const Color::Aces2OutputTransform transform(parameters);
         CHECK(lut.size == 192 && lut.halfPrecision() && lut.rgba32f.empty());
         CHECK(lut.rgba16f.size() == lut.nodeCount() * 4);
+        // The 2D tile atlas: 64 tiles of 192^2 a row, 3 rows (12288 x 576).
+        CHECK(lut.tileColumns() == 64 && lut.width() == 12288 && lut.height() == 576);
+        CHECK(Color::AcesOutputLut::atlasColumns(128) == 128 &&
+            Color::AcesOutputLut::texelIndex(128, 128, 3, 5, 7) == (5u * 128 + 7) * 128 + 3);
+        CHECK(Color::AcesOutputLut::texelIndex(192, 64, 3, 5, 130) ==
+            (2u * 192 + 5) * 12288 + 2 * 192 + 3);
         CHECK(lut.minimumLog2 == -10.0f &&
             lut.maximumLog2 == std::log2(transform.summary().forwardLimit));
         CHECK(lut.maximumLog2 > 5.0f && lut.maximumLog2 < 16.0f);
@@ -84,7 +90,8 @@ namespace {
                 for (const uint32_t z : { 5u, 150u }) {
                     const glm::vec3 e = transform.evaluateEncoded({ axis(x), axis(y), axis(z) },
                         Color::Aces2Encoding::St2084Pq);
-                    const size_t texel = ((static_cast<size_t>(y) * 192 + z) * 192 + x) * 4;
+                    const size_t texel = (static_cast<size_t>((z / 64) * 192 + y) * 12288 +
+                        (z % 64) * 192 + x) * 4;
                     CHECK(lut.rgba16f[texel] == glm::packHalf1x16(e.x) &&
                         lut.rgba16f[texel + 1] == glm::packHalf1x16(e.y) &&
                         lut.rgba16f[texel + 2] == glm::packHalf1x16(e.z));

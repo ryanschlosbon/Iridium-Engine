@@ -56,6 +56,7 @@ $ArgsA = @($ArgsA | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 $ArgsB = @($ArgsB | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 $ExtraArgs = @($ExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 . (Join-Path $PSScriptRoot '..\m7r\M7RFixtures.ps1')
+Enable-M7RDisplayRequired
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Order = @('A', 'B', 'B', 'A', 'A', 'B', 'B', 'A', 'A', 'B')
 $EngineProcessName = 'IridiumEngine'

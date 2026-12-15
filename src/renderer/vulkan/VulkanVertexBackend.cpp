@@ -1,6 +1,7 @@
 #include "VulkanVertexBackend.h"
 #include "VulkanProductionRenderGraph.h"
 #include "VulkanGBufferLayout.h"
+#include "renderer/color/AcesOutputLut.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/rhi/MaterialTableCapacity.h"
 #include "renderer/rhi/TextureFilteringSettings.h"
@@ -514,13 +515,14 @@ namespace Iridium {
         if (payload == nullptr || payload->retired ||
             (payload->format != TextureFormat::RGBA32_SFloat &&
                 payload->format != TextureFormat::RGBA16_SFloat) ||
-            payload->image.viewType != VK_IMAGE_VIEW_TYPE_3D || shape.size < 2 ||
-            payload->width != shape.size || payload->height != shape.size ||
-            payload->image.depth != shape.size ||
+            payload->image.viewType != VK_IMAGE_VIEW_TYPE_2D || shape.size < 2 ||
+            payload->width != Color::AcesOutputLut::atlasColumns(shape.size) * shape.size ||
+            static_cast<uint64_t>(payload->width) * payload->height !=
+                static_cast<uint64_t>(shape.size) * shape.size * shape.size ||
             !(shape.logRange > 0.0f) || !std::isfinite(shape.logRange)) {
             throw std::invalid_argument(
-                "ACES 2 output LUT must be a size^3 RGBA32F/RGBA16F 3D texture "
-                "matching its shape.");
+                "ACES 2 output LUT must be the size^3 RGBA32F/RGBA16F 2D tile atlas "
+                "of its shape.");
         }
         // M9c C3: no frame drain. The output feature rewrites each frame slot's
         // LUT binding as that slot next records; the caller frees the previous

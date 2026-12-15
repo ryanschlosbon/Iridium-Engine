@@ -119,9 +119,10 @@ std::array<float, 3> sampleAcesOutputLutEncoded(const AcesOutputLut& lut,
         fraction[channel] = coordinate - static_cast<float>(lower[channel]);
     }
 
-    const auto texel = [&lut](uint32_t x, uint32_t y, uint32_t z) {
-        const size_t index = (static_cast<size_t>(y) * lut.size * lut.size +
-            static_cast<size_t>(z) * lut.size + x) * 4u;
+    const uint32_t columns = lut.tileColumns();
+    const auto texel = [&lut, columns](uint32_t x, uint32_t y, uint32_t z) {
+        const size_t index =
+            AcesOutputLut::texelIndex(lut.size, columns, x, y, z) * 4u;
         if (lut.halfPrecision())
             return std::array<float, 3>{ glm::unpackHalf1x16(lut.rgba16f[index]),
                 glm::unpackHalf1x16(lut.rgba16f[index + 1u]),

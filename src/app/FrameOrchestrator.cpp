@@ -863,21 +863,18 @@ namespace Iridium {
         if (!outputLut) return;
         if (outputLut->minimumLog2 != -10.0f)
             throw std::runtime_error("output LUT shaper must start at 2^-10");
-        // Node (x, y, z) at texture coordinate (x, z, y): the bytes upload as they are.
+        // The 2D tile atlas, uploaded as stored (AcesOutputLut::texelIndex).
         const TextureDesc outputLutDesc{
-            .width = outputLut->size,
-            .height = outputLut->size,
+            .width = outputLut->width(),
+            .height = outputLut->height(),
             .format = outputLut->halfPrecision() ? TextureFormat::RGBA16_SFloat
                 : TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
-            .topology = TextureTopology::Texture3D,
-            .depth = outputLut->size,
             .sampler = {
                 .minFilter = FilterMode::Nearest,
                 .magFilter = FilterMode::Nearest,
                 .addressU = SamplerAddressMode::ClampToEdge,
                 .addressV = SamplerAddressMode::ClampToEdge,
-                .addressW = SamplerAddressMode::ClampToEdge,
             },
         };
         const TextureHandle replacement = renderBackend->allocateTexture(outputLutDesc,

@@ -306,9 +306,9 @@ namespace Iridium {
         [[nodiscard]] virtual EnvironmentLightingHandles getEnvironmentLighting() const { return {}; }
         virtual void setEnvironmentLightingSettings(
             const EnvironmentLightingSettings&) {}
-        // The output transform's LUT (M9c C3): a size^3 Texture3D, RGBA32F or
-        // RGBA16F, node (x, y, z) at texture coordinate (x, z, y), over the log2
-        // shaper [2^-10, 2^-10 + 2^max] whose span `shape` carries.
+        // The output transform's LUT (M9c C3): the size^3 2D tile atlas of
+        // Color::AcesOutputLut (RGBA32F or RGBA16F; a size x size tile per blue
+        // node), over the log2 shaper [2^-10, 2^-10 + 2^max] whose span `shape` carries.
         virtual void setOutputTransformLut(TextureHandle lutHandle,
             const OutputLutShape& shape) = 0;
     };

@@ -233,9 +233,9 @@ namespace Iridium::ColorEval {
                     lut->maximumLog2) * (lut->size - 1u);
                 index[c] = static_cast<uint32_t>(std::lround(coordinate));
             }
-            // Layout: (g * size * size + b * size + r) * 4, as the sampler.
-            const size_t texel = (static_cast<size_t>(index[1]) * lut->size * lut->size +
-                static_cast<size_t>(index[2]) * lut->size + index[0]) * 4u;
+            // The atlas layout the sampler reads (r across, g down, a tile per b).
+            const size_t texel = Color::AcesOutputLut::texelIndex(lut->size,
+                lut->tileColumns(), index[0], index[1], index[2]) * 4u;
             // Clamped to [0, 1] exactly as the tetrahedral sampler clamps its result.
             return Vec3{ std::clamp(static_cast<double>(lut->rgba32f[texel]), 0.0, 1.0),
                 std::clamp(static_cast<double>(lut->rgba32f[texel + 1u]), 0.0, 1.0),

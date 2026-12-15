@@ -1,5 +1,6 @@
 #include "renderer/vulkan/VulkanOutputPass.h"
 
+#include "renderer/color/AcesOutputLut.h"
 #include "renderer/vulkan/VulkanFrameTargets.h"
 #include "utils/File.h"
 
@@ -347,7 +348,9 @@ namespace Iridium {
             (gridOverlay.visible ? 1u << 5u : 0u) |
             (motionVectorView ? 1u << 6u : 0u) |
             (autoExposure ? 1u << 7u : 0u) |
-            (bloom.active ? 1u << 8u : 0u);
+            (bloom.active ? 1u << 8u : 0u) |
+            // M9c C3: the LUT atlas's tiles per row (output.frag lutTileColumns).
+            (Color::AcesOutputLut::atlasColumns(lut.size) << 16u);
         push.bloomLut = { bloom.intensity, bloom.additive ? 1.0f : 0.0f, 1.0f / lut.logRange,
             static_cast<float>(lut.size - 1u) };
         vkCmdPushConstants(commandBuffer, pipelineLayout_,

@@ -130,18 +130,15 @@ namespace {
             std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "color" /
             "aces2_rec709_100nit_srgb_128.irlt");
         const TextureHandle texture = backend.allocateTexture(TextureDesc{
-            .width = lut.size,
-            .height = lut.size,
+            .width = lut.width(),
+            .height = lut.height(),
             .format = TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
-            .topology = TextureTopology::Texture3D,
-            .depth = lut.size,
             .sampler = {
                 .minFilter = FilterMode::Nearest,
                 .magFilter = FilterMode::Nearest,
                 .addressU = SamplerAddressMode::ClampToEdge,
                 .addressV = SamplerAddressMode::ClampToEdge,
-                .addressW = SamplerAddressMode::ClampToEdge,
             },
         }, std::as_bytes(std::span(lut.rgba32f)));
         backend.setOutputTransformLut(texture, { .size = lut.size, .logRange = lut.logRange() });
@@ -240,6 +237,58 @@ namespace {
             try { backend->submitFrame(RenderFrame{}); }
             catch (const std::logic_error&) { rejected = true; }
             CHECK(rejected);
+            backend->cleanup();
+        }
+        if (validation.messages() != 0u) std::cout << validation.text();
+        CHECK(validation.messages() == 0u);
+        return true;
+    }
+
+    // M9c C3: a generated-shape output LUT (the 192^3 RGBA16F 2D tile atlas) binds
+    // and renders; a table that is not its shape's atlas is refused. A Texture3D
+    // (RHI capability kept for later volume work) allocates, uploads and frees.
+    bool testOutputLutAtlasAndTexture3D() {
+        HiddenWindow window;
+        ValidationCapture validation;
+        {
+            std::unique_ptr<IRenderBackend> backend =
+                createRenderBackend(RenderBackendCreateInfo{});
+            backend->init(window.get(), deviceConfig());
+            const TextureHandle pinned = installOutputLut(*backend);
+
+            constexpr uint32_t size = 192;
+            const uint32_t width = Color::AcesOutputLut::atlasColumns(size) * size;
+            const uint32_t height = size * size * size / width;
+            CHECK(width == 12288 && height == 576);
+            const TextureDesc atlasDesc{ .width = width, .height = height,
+                .format = TextureFormat::RGBA16_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest,
+                    .magFilter = FilterMode::Nearest } };
+            const std::vector<std::byte> atlasBytes(
+                static_cast<size_t>(textureDataSize(atlasDesc)), std::byte{ 0x3c });
+            const TextureHandle atlas = backend->allocateTexture(atlasDesc, atlasBytes);
+            backend->setOutputTransformLut(atlas, { .size = size, .logRange = 21.58f });
+            backend->freeTexture(pinned);
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            bool rejected = false;
+            try { backend->setOutputTransformLut(atlas, { .size = 128, .logRange = 26.0f }); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+
+            const TextureDesc volumeDesc{ .width = 4, .height = 4,
+                .format = TextureFormat::RGBA16_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .topology = TextureTopology::Texture3D, .depth = 4 };
+            CHECK(validTextureTopology(volumeDesc) && textureDataSize(volumeDesc) == 512u);
+            const std::vector<std::byte> volumeBytes(512, std::byte{ 0x11 });
+            const TextureHandle volume = backend->allocateTexture(volumeDesc, volumeBytes);
+            CHECK(volume.isValid());
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->freeTexture(volume);
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->freeTexture(atlas);
             backend->cleanup();
         }
         if (validation.messages() != 0u) std::cout << validation.text();
@@ -715,6 +764,7 @@ namespace {
 int main() {
     constexpr TestCase tests[] = {
         { "Headless frames without an editor bridge", testHeadlessFramesWithoutEditorBridge },
+        { "Output LUT atlas and Texture3D", testOutputLutAtlasAndTexture3D },
         { "Editor bridge frames", testEditorBridgeFrames },
         { "Progressive texture levels", testProgressiveTextureLevels },
         { "Geometry arena in parts", testGeometryArenaInParts },

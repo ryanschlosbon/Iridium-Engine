@@ -152,6 +152,23 @@ function Select-M7RTimingRoutes([string[]] $keys) {
     return @(@($M7RTimingRoutes) + @($M7CTimingRoutes) | Where-Object { $keys -contains $_.Key })
 }
 
+# Keeps the display (and system) awake for the rest of this PowerShell process (M9c C3).
+# A visible timing window does not count as input: the power plan's display-off timer
+# fired during an engine launch on 2026-12-15, hung the driver and needed a hard reset.
+# The request ends when the process exits.
+function Enable-M7RDisplayRequired {
+    if (-not ('IridiumExecutionState' -as [type])) {
+        Add-Type -Namespace '' -Name 'IridiumExecutionState' -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern uint SetThreadExecutionState(uint flags);
+'@
+    }
+    # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    if ([IridiumExecutionState]::SetThreadExecutionState([uint32]'0x80000003') -eq 0) {
+        Write-Warning 'Could not keep the display awake; a display-off timeout may interrupt the run.'
+    }
+}
+
 function Get-M7RRepoRoot { (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 
 # --- Local asset library ---------------------------------------------------------------

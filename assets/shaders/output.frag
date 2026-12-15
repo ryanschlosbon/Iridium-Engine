@@ -5,9 +5,11 @@
 layout(location = 0) in vec2 fragTexCoord;
 layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D sceneColor;
-// M9c C3: a size^3 3D texture; node (x, y, z) sits at texture coordinate (x, z, y)
-// (the tiled byte order uploaded unchanged). Its size and shaper span are pushed.
-layout(set = 0, binding = 1) uniform sampler3D aces2Lut;
+// M9c C3: a 2D atlas of size x size tiles, one per blue node b at tile
+// (b % columns, b / columns), red across and green down (AcesOutputLut::texelIndex);
+// the pinned 128^3 is one row of tiles, the pre-C3 layout. Size and shaper span are
+// pushed. (A 3D texture cost 13-80 us more at 4K: D-C3 2D atlas.)
+layout(set = 0, binding = 1) uniform sampler2D aces2Lut;
 layout(set = 0, binding = 2) uniform sampler2D selectionMask;
 layout(set = 0, binding = 3) uniform sampler2D opaqueDepth;
 // M9.1: per-pixel motion (current minus previous UV), for its debug view.
@@ -75,8 +77,19 @@ vec3 motionVectorColor(vec2 motion) {
 // (pinned Academy 128^3 [2^-10, 2^16]; generated 192^3 fitted to the input clamp).
 const float LUT_MIN_LOG2 = -10.0;
 
-vec3 lutTexel(ivec3 coordinate) {
-    return texelFetch(aces2Lut, coordinate.xzy, 0).rgb;
+// Tiles per atlas row, pushed in packedModes bits 16-31 (a texture-size query here
+// cost ~14 us at 4K: each pixel waited on it before its first fetch).
+int lutTileColumns() { return int(push.packedModes >> 16u); }
+
+ivec2 lutTile(int blue, int size, int columns) {
+    // Exact in float for these small integers: one reciprocal, not an integer divide.
+    int row = int((float(blue) + 0.5) / float(columns));
+    return ivec2((blue - row * columns) * size, row * size);
+}
+
+// Node (red, green) of the blue tile `tile`.
+vec3 lutTexel(ivec2 tile, ivec2 redGreen) {
+    return texelFetch(aces2Lut, tile + redGreen, 0).rgb;
 }
 
 vec3 sampleAces2Encoded(vec3 sceneAcesCg) {
@@ -96,39 +109,43 @@ vec3 sampleAces2Encoded(vec3 sceneAcesCg) {
     ivec3 lower = ivec3(floor(shaper));
     ivec3 upper = min(lower + ivec3(1), ivec3(lastNode));
     vec3 f = shaper - vec3(lower);
+    int size = lastNode + 1;
+    int columns = lutTileColumns();
+    ivec2 tileLower = lutTile(lower.b, size, columns);
+    ivec2 tileUpper = lutTile(upper.b, size, columns);
     vec3 result;
     if (f.r >= f.g) {
         if (f.g >= f.b) {
-            result = (1.0 - f.r) * lutTexel(lower);
-            result += (f.r - f.g) * lutTexel(ivec3(upper.r, lower.g, lower.b));
-            result += (f.g - f.b) * lutTexel(ivec3(upper.r, upper.g, lower.b));
-            result += f.b * lutTexel(upper);
+            result = (1.0 - f.r) * lutTexel(tileLower, lower.rg);
+            result += (f.r - f.g) * lutTexel(tileLower, ivec2(upper.r, lower.g));
+            result += (f.g - f.b) * lutTexel(tileLower, ivec2(upper.r, upper.g));
+            result += f.b * lutTexel(tileUpper, upper.rg);
         } else if (f.r >= f.b) {
-            result = (1.0 - f.r) * lutTexel(lower);
-            result += (f.r - f.b) * lutTexel(ivec3(upper.r, lower.g, lower.b));
-            result += (f.b - f.g) * lutTexel(ivec3(upper.r, lower.g, upper.b));
-            result += f.g * lutTexel(upper);
+            result = (1.0 - f.r) * lutTexel(tileLower, lower.rg);
+            result += (f.r - f.b) * lutTexel(tileLower, ivec2(upper.r, lower.g));
+            result += (f.b - f.g) * lutTexel(tileUpper, ivec2(upper.r, lower.g));
+            result += f.g * lutTexel(tileUpper, upper.rg);
         } else {
-            result = (1.0 - f.b) * lutTexel(lower);
-            result += (f.b - f.r) * lutTexel(ivec3(lower.r, lower.g, upper.b));
-            result += (f.r - f.g) * lutTexel(ivec3(upper.r, lower.g, upper.b));
-            result += f.g * lutTexel(upper);
+            result = (1.0 - f.b) * lutTexel(tileLower, lower.rg);
+            result += (f.b - f.r) * lutTexel(tileUpper, ivec2(lower.r, lower.g));
+            result += (f.r - f.g) * lutTexel(tileUpper, ivec2(upper.r, lower.g));
+            result += f.g * lutTexel(tileUpper, upper.rg);
         }
     } else if (f.b >= f.g) {
-        result = (1.0 - f.b) * lutTexel(lower);
-        result += (f.b - f.g) * lutTexel(ivec3(lower.r, lower.g, upper.b));
-        result += (f.g - f.r) * lutTexel(ivec3(lower.r, upper.g, upper.b));
-        result += f.r * lutTexel(upper);
+        result = (1.0 - f.b) * lutTexel(tileLower, lower.rg);
+        result += (f.b - f.g) * lutTexel(tileUpper, ivec2(lower.r, lower.g));
+        result += (f.g - f.r) * lutTexel(tileUpper, ivec2(lower.r, upper.g));
+        result += f.r * lutTexel(tileUpper, upper.rg);
     } else if (f.b >= f.r) {
-        result = (1.0 - f.g) * lutTexel(lower);
-        result += (f.g - f.b) * lutTexel(ivec3(lower.r, upper.g, lower.b));
-        result += (f.b - f.r) * lutTexel(ivec3(lower.r, upper.g, upper.b));
-        result += f.r * lutTexel(upper);
+        result = (1.0 - f.g) * lutTexel(tileLower, lower.rg);
+        result += (f.g - f.b) * lutTexel(tileLower, ivec2(lower.r, upper.g));
+        result += (f.b - f.r) * lutTexel(tileUpper, ivec2(lower.r, upper.g));
+        result += f.r * lutTexel(tileUpper, upper.rg);
     } else {
-        result = (1.0 - f.g) * lutTexel(lower);
-        result += (f.g - f.r) * lutTexel(ivec3(lower.r, upper.g, lower.b));
-        result += (f.r - f.b) * lutTexel(ivec3(upper.r, upper.g, lower.b));
-        result += f.b * lutTexel(upper);
+        result = (1.0 - f.g) * lutTexel(tileLower, lower.rg);
+        result += (f.g - f.r) * lutTexel(tileLower, ivec2(lower.r, upper.g));
+        result += (f.r - f.b) * lutTexel(tileLower, ivec2(upper.r, upper.g));
+        result += f.b * lutTexel(tileUpper, upper.rg);
     }
     return clamp(result, 0.0, 1.0);
 }

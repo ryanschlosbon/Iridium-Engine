@@ -57,16 +57,19 @@ namespace Iridium {
             return lut;
         }
 
-        // One y-slice (size x size nodes): texel ((y * size + z) * size + x).
+        // One y-slice (size x size nodes), at its atlas texels
+        // (Color::AcesOutputLut::texelIndex).
         void bakeSlice(const Color::Aces2OutputTransform& transform,
             Color::Aces2Encoding encoding, const std::vector<float>& axis,
             uint32_t y, Color::AcesOutputLut& lut) {
             const uint32_t n = lut.size;
+            const uint32_t columns = lut.tileColumns();
             for (uint32_t z = 0; z < n; ++z) {
                 for (uint32_t x = 0; x < n; ++x) {
                     const glm::vec3 encoded = transform.evaluateEncoded(
                         { axis[x], axis[y], axis[z] }, encoding);
-                    const size_t texel = ((static_cast<size_t>(y) * n + z) * n + x) * 4;
+                    const size_t texel =
+                        Color::AcesOutputLut::texelIndex(n, columns, x, y, z) * 4;
                     if (lut.halfPrecision()) {
                         lut.rgba16f[texel + 0] = glm::packHalf1x16(encoded.x);
                         lut.rgba16f[texel + 1] = glm::packHalf1x16(encoded.y);

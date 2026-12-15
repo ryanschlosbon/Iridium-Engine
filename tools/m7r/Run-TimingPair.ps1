@@ -40,6 +40,7 @@ $sideArgs = @{
 }
 $windowArgs = if ($WindowMonitor) { @('--window-monitor', $WindowMonitor) } else { @('--hidden-window') }
 . (Join-Path $PSScriptRoot 'M7RFixtures.ps1')
+Enable-M7RDisplayRequired
 $root = Get-M7RRepoRoot
 if (-not $CandidateRoot) { $CandidateRoot = $root }
 if (-not $ArtifactRoot) { $ArtifactRoot = $root }
