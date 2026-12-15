@@ -24,7 +24,8 @@ namespace Iridium {
             float peakNits = 1000.0f;
             uint32_t packedModes = 0;
             // M9.4: x intensity, y 1 = additive (threshold) composite.
-            alignas(16) glm::vec4 bloom{};
+            // M9c C3: z 1 / the LUT shaper's log2 span, w the LUT size - 1.
+            alignas(16) glm::vec4 bloomLut{};
         };
         // 144 B: the backend requires 144 B of push constants (M9.1).
         static_assert(sizeof(OutputPushConstants) == 144);
@@ -306,7 +307,7 @@ namespace Iridium {
         uint32_t outputTransport, float paperWhiteNits,
         float peakNits, bool selectionActive,
         const ViewportGridOverlay& gridOverlay, bool motionVectorView,
-        bool autoExposure, const OutputBloom& bloom) const {
+        bool autoExposure, const OutputBloom& bloom, const OutputLutShape& lut) const {
         if (frameIndex >= descriptorSets_.size()) {
             throw std::out_of_range("Output descriptor frame index is out of range.");
         }
@@ -347,7 +348,8 @@ namespace Iridium {
             (motionVectorView ? 1u << 6u : 0u) |
             (autoExposure ? 1u << 7u : 0u) |
             (bloom.active ? 1u << 8u : 0u);
-        push.bloom = { bloom.intensity, bloom.additive ? 1.0f : 0.0f, 0.0f, 0.0f };
+        push.bloomLut = { bloom.intensity, bloom.additive ? 1.0f : 0.0f, 1.0f / lut.logRange,
+            static_cast<float>(lut.size - 1u) };
         vkCmdPushConstants(commandBuffer, pipelineLayout_,
             VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
         const VkViewport viewport{ 0.0f, 0.0f, static_cast<float>(extent.width),

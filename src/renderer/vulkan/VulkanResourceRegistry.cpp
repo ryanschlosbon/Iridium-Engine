@@ -367,6 +367,7 @@ namespace Iridium {
 
         const bool cube = desc.topology == TextureTopology::Cube;
         const VkImageViewType viewType = cube ? VK_IMAGE_VIEW_TYPE_CUBE :
+            desc.topology == TextureTopology::Texture3D ? VK_IMAGE_VIEW_TYPE_3D :
             (desc.topology == TextureTopology::Texture2DArray
                 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
         payload.image = allocator_->createImage2D({ desc.width, desc.height }, format,
@@ -375,7 +376,7 @@ namespace Iridium {
                 ? ProfileMemoryCategory::Environment
                 : ProfileMemoryCategory::Texture, desc.mipLevels,
             desc.arrayLayers,
-            cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0, viewType);
+            cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0, viewType, desc.depth);
 
         try {
             payload.samplerCacheIndex = acquireSampler(desc.sampler);
@@ -392,7 +393,10 @@ namespace Iridium {
     TextureHandle VulkanResourceRegistry::registerTexture(
         VulkanTexturePayload& payload) {
         const TextureHandle handle = textureVault_.allocate(payload);
-        if (indexedTextureTable_.active()) {
+        // The indexed material table's shaders sample 2D: a 3D view stays out
+        // of it (its slot keeps the fallback).
+        if (indexedTextureTable_.active() &&
+            payload.image.viewType != VK_IMAGE_VIEW_TYPE_3D) {
             if (handle.getIndex() >= indexedTextureTable_.maximumCapacity()) {
                 uploads_->flush();
                 textureVault_.free(handle);

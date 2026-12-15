@@ -58,7 +58,7 @@ namespace Iridium {
             return outputOperator_;
         }
         // The caller has validated the LUT and drained the frames in flight.
-        void setLut(TextureHandle lut);
+        void setLut(TextureHandle lut, const OutputLutShape& shape);
         // M9.5: the state buffer bound when no adapted exposure exists
         // (before rebuildDescriptors; VulkanExposureFeature owns it).
         void setExposureFallback(VkBuffer buffer) noexcept {
@@ -110,6 +110,10 @@ namespace Iridium {
         // so publishing a LUT never drains the frames in flight.
         uint64_t lutGeneration_ = 0;
         std::vector<uint64_t> slotLutGeneration_;
+        // The shape travels with the binding: a slot pushes the shape of the
+        // LUT it has bound.
+        OutputLutShape lutShape_{};
+        std::vector<OutputLutShape> slotLutShape_;
 
         // Staged for the frame's callbacks (see VulkanFeatureContext.h).
         FrameInputs staged_{};

@@ -4,6 +4,8 @@
 // wins, repeats do nothing).
 #include "app/OutputLutService.h"
 
+#include <glm/gtc/packing.hpp>
+
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -28,7 +30,8 @@ namespace {
             const Color::AcesOutputLut reference = pinned(hdr);
             const Color::AcesOutputLut baked = OutputLutService::bakeNow(
                 { .mode = OutputLutMode::Generated, .hdr = hdr, .peakNits = 1000.0f,
-                    .academyExactGamutEdge = true },   // oracle comparison
+                    .academyExactGamutEdge = true,   // oracle comparison: the pinned shape
+                    .lutSize = 128, .fitShaperToInputClamp = false, .halfPrecision = false },
                 &tasks);
             CHECK(baked.size == reference.size && baked.minimumLog2 == reference.minimumLog2 &&
                 baked.maximumLog2 == reference.maximumLog2);
@@ -51,6 +54,46 @@ namespace {
             CHECK(maximum <= (hdr ? 1.0 / 1023.0 : 0.5 / 255.0));
             CHECK(singularities == (hdr ? 0u : 4u));
         }
+        return true;
+    }
+
+    // Owner gate 1: generated tables are 192^3 RGBA16F with the shaper top at the
+    // transform's input clamp; each node is the direct evaluation rounded to half.
+    bool productionShape() {
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4 });
+        const OutputLutRequest request{ .mode = OutputLutMode::Generated, .hdr = true,
+            .peakNits = 460.0f };
+        const Color::AcesOutputLut lut = OutputLutService::bakeNow(request, &tasks);
+        Color::Aces2DisplayParameters parameters{};
+        parameters.peakLuminanceNits = 460.0f;
+        parameters.limitingPrimaries = Color::Aces2Gamut::P3D65;
+        parameters.encodingPrimaries = Color::Aces2Gamut::Rec2020;
+        const Color::Aces2OutputTransform transform(parameters);
+        CHECK(lut.size == 192 && lut.halfPrecision() && lut.rgba32f.empty());
+        CHECK(lut.rgba16f.size() == lut.nodeCount() * 4);
+        CHECK(lut.minimumLog2 == -10.0f &&
+            lut.maximumLog2 == std::log2(transform.summary().forwardLimit));
+        CHECK(lut.maximumLog2 > 5.0f && lut.maximumLog2 < 16.0f);
+        const auto axis = [&lut](uint32_t i) {
+            const double l = lut.minimumLog2 + (static_cast<double>(i) / (lut.size - 1)) *
+                (static_cast<double>(lut.maximumLog2) - lut.minimumLog2);
+            return static_cast<float>(std::exp2(l) - std::exp2(-10.0));
+        };
+        for (const uint32_t x : { 0u, 37u, 120u, 191u })
+            for (const uint32_t y : { 0u, 64u, 191u })
+                for (const uint32_t z : { 5u, 150u }) {
+                    const glm::vec3 e = transform.evaluateEncoded({ axis(x), axis(y), axis(z) },
+                        Color::Aces2Encoding::St2084Pq);
+                    const size_t texel = ((static_cast<size_t>(y) * 192 + z) * 192 + x) * 4;
+                    CHECK(lut.rgba16f[texel] == glm::packHalf1x16(e.x) &&
+                        lut.rgba16f[texel + 1] == glm::packHalf1x16(e.y) &&
+                        lut.rgba16f[texel + 2] == glm::packHalf1x16(e.z));
+                }
+        // The CPU twin samples it: an exact node returns its (half) value.
+        const std::array<float, 3> node = Color::sampleAcesOutputLutEncoded(lut,
+            { axis(120), axis(64), axis(150) });
+        CHECK(std::isfinite(node[0]) && node[0] >= 0.0f && node[0] <= 1.0f);
+        std::cout << "  production: 192^3 RGBA16F, shaper top 2^" << lut.maximumLog2 << '\n';
         return true;
     }
 
@@ -103,6 +146,7 @@ namespace {
 int main() {
     const std::array tests{
         std::pair{ "generated bake matches pinned", generatedBakeMatchesPinned },
+        std::pair{ "production shape (192^3 RGBA16F, fitted shaper)", productionShape },
         std::pair{ "requests supersede correctly", requestsSupersedeCorrectly },
     };
     for (const auto& [name, run] : tests) {

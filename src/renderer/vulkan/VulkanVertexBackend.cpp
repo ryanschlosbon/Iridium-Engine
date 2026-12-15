@@ -508,18 +508,24 @@ namespace Iridium {
         lighting_.setEnvironmentSettings(settings);
     }
 
-    void VulkanVertexBackend::setOutputTransformLut(TextureHandle lutHandle) {
+    void VulkanVertexBackend::setOutputTransformLut(TextureHandle lutHandle,
+        const OutputLutShape& shape) {
         VulkanTexturePayload* payload = resources_.textures().get(lutHandle);
         if (payload == nullptr || payload->retired ||
-            payload->format != TextureFormat::RGBA32_SFloat ||
-            payload->width != 16384 || payload->height != 128) {
+            (payload->format != TextureFormat::RGBA32_SFloat &&
+                payload->format != TextureFormat::RGBA16_SFloat) ||
+            payload->image.viewType != VK_IMAGE_VIEW_TYPE_3D || shape.size < 2 ||
+            payload->width != shape.size || payload->height != shape.size ||
+            payload->image.depth != shape.size ||
+            !(shape.logRange > 0.0f) || !std::isfinite(shape.logRange)) {
             throw std::invalid_argument(
-                "ACES 2 output LUT must be the pinned 128^3 RGBA32F asset.");
+                "ACES 2 output LUT must be a size^3 RGBA32F/RGBA16F 3D texture "
+                "matching its shape.");
         }
         // M9c C3: no frame drain. The output feature rewrites each frame slot's
         // LUT binding as that slot next records; the caller frees the previous
         // LUT through the deletion queue (destroyed after its last frame).
-        output_.setLut(lutHandle);
+        output_.setLut(lutHandle, shape);
     }
 
     void VulkanVertexBackend::applyOutputSettings(

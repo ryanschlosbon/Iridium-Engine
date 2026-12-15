@@ -474,7 +474,8 @@ namespace Iridium {
         }
         void setEnvironmentLightingSettings(
             const EnvironmentLightingSettings& settings) override;
-        void setOutputTransformLut(TextureHandle lutHandle) override;
+        void setOutputTransformLut(TextureHandle lutHandle,
+            const OutputLutShape& shape) override;
     };
 
 } // namespace Iridium

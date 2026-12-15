@@ -150,7 +150,8 @@ namespace {
     void bakeMatchesOutputLutService() {
         Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4 });
         const col::AcesOutputLut service = OutputLutService::bakeNow(
-            { .mode = OutputLutMode::Generated, .hdr = true, .peakNits = 460.0f }, &tasks);
+            { .mode = OutputLutMode::Generated, .hdr = true, .peakNits = 460.0f,
+                .lutSize = 128, .fitShaperToInputClamp = false, .halfPrecision = false }, &tasks);
         const Config c(ev::engineHdrConfig(460.0f));
         const col::AcesOutputLut ours = ev::bakeEngineLut(c.transform, c.config.encoding, ev::LutShape{});
         check(service.size == ours.size && service.minimumLog2 == ours.minimumLog2 &&

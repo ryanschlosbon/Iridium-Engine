@@ -10,10 +10,17 @@
 //       [--lut assets/color/aces2_rec709_100nit_srgb_128.irlt] [--json out.json]
 //   IridiumColorVerify --scene S.pfm --final F.pfm --transport hdr10|scrgb \
 //       --exposure-ev 1.5 --paper-white 203 --peak 1000 [--lut ...]
+//   --generated [--gamut-edge smooth|academy]: instead of a pinned file, the engine's
+//       generated LUT (OutputLutService: 192^3 RGBA16F, shaper fitted, at --peak for
+//       HDR), baked exactly as the engine bakes it (M9c C3).
 #include "capture/PfmImage.h"
 #include "capture/TgaImage.h"
 #include "renderer/color/AcesOutputLut.h"
 #include "renderer/color/SceneColor.h"
+#ifdef IRIDIUM_COLOR_VERIFY_GENERATED
+#include "app/OutputLutService.h"
+#include "core/tasks/TaskSystem.h"
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -41,6 +48,8 @@ namespace {
         double peak = 1000.0;
         std::optional<fs::path> lut;
         std::optional<fs::path> json;
+        bool generated = false;
+        bool academyExactGamutEdge = false;
     };
 
     Options parse(int argc, char** argv) {
@@ -59,6 +68,8 @@ namespace {
             else if (option == "--peak") options.peak = std::stod(value());
             else if (option == "--lut") options.lut = fs::path(value());
             else if (option == "--json") options.json = fs::path(value());
+            else if (option == "--generated") options.generated = true;
+            else if (option == "--gamut-edge") options.academyExactGamutEdge = value() == "academy";
             else throw std::runtime_error("Unknown option " + option);
         }
         if (options.scene.empty() || options.final.empty())
@@ -86,7 +97,22 @@ int main(int argc, char** argv) {
         const fs::path lutPath = options.lut.value_or(sdr
             ? fs::path("assets/color/aces2_rec709_100nit_srgb_128.irlt")
             : fs::path("assets/color/aces2_p3d65_1000nit_rec2100_pq_128.irlt"));
-        const Iridium::Color::AcesOutputLut lut = Iridium::Color::loadAcesOutputLut(lutPath);
+        Iridium::Color::AcesOutputLut lut;
+        if (options.generated) {
+#ifdef IRIDIUM_COLOR_VERIFY_GENERATED
+            Iridium::Tasks::TaskSystem tasks(Iridium::Tasks::TaskSystemConfig{ .workerThreadCount = 8 });
+            lut = Iridium::OutputLutService::bakeNow({ .mode = Iridium::OutputLutMode::Generated,
+                .hdr = !sdr, .peakNits = static_cast<float>(options.peak),
+                .academyExactGamutEdge = options.academyExactGamutEdge }, &tasks);
+            std::cout << "generated LUT " << lut.size << "^3 " << (lut.halfPrecision() ? "RGBA16F" : "RGBA32F")
+                << ", shaper top 2^" << lut.maximumLog2 << '\n';
+#else
+            throw std::runtime_error("--generated needs the qualification build");
+#endif
+        }
+        else {
+            lut = Iridium::Color::loadAcesOutputLut(lutPath);
+        }
         const Iridium::PfmImage scene = Iridium::readPfm(options.scene);
         const float exposure = std::exp2(static_cast<float>(options.exposureEv));
 

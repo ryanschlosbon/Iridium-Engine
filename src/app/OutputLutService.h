@@ -25,6 +25,12 @@ namespace Iridium {
         float peakNits = 1000.0f;       // HDR only (SDR is the 100-nit rendering)
         Color::ColourPrimaries limitingPrimaries = Color::Aces2Gamut::P3D65;  // HDR only
         bool academyExactGamutEdge = false;   // generated only (see Aces2DisplayParameters)
+        // Generated table shape (owner gate 1: 192^3 RGBA16F, shaper top at the
+        // transform's input clamp). 128 / unfitted / float reproduces the pinned
+        // Academy tables' shape (oracle comparisons).
+        uint32_t lutSize = 192;
+        bool fitShaperToInputClamp = true;
+        bool halfPrecision = true;
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;
     };

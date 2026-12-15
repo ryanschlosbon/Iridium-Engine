@@ -834,9 +834,15 @@ namespace Iridium {
         }
         outputTransformLutTransport_ = effectiveTransport;
         requestOutputLut();
-        // The first LUT is needed before the first frame: wait for its bake here
-        // (startup or a transport-class change, never a steady frame).
-        if (!outputTransformLut.isValid()) outputLuts_->waitForPending();
+        // A LUT of the right class is needed before the next frame: an SDR table
+        // encodes sRGB codes and an HDR one PQ, so a frame must never pair one with
+        // the other transport. Wait for the bake here (startup or a transport-class
+        // change, both already a swapchain rebuild; never a steady frame). A peak
+        // change within a class keeps the old table until the new one is ready.
+        const bool hdr = effectiveTransport != Color::OutputTransport::SdrSrgb;
+        const auto& published = outputLuts_->published();
+        if (!outputTransformLut.isValid() || !published || published->hdr != hdr)
+            outputLuts_->waitForPending();
         publishOutputLut();
     }
 
@@ -855,11 +861,17 @@ namespace Iridium {
     void FrameOrchestrator::publishOutputLut() {
         std::optional<Color::AcesOutputLut> outputLut = outputLuts_->takeReady();
         if (!outputLut) return;
+        if (outputLut->minimumLog2 != -10.0f)
+            throw std::runtime_error("output LUT shaper must start at 2^-10");
+        // Node (x, y, z) at texture coordinate (x, z, y): the bytes upload as they are.
         const TextureDesc outputLutDesc{
-            .width = outputLut->width(),
-            .height = outputLut->height(),
-            .format = TextureFormat::RGBA32_SFloat,
+            .width = outputLut->size,
+            .height = outputLut->size,
+            .format = outputLut->halfPrecision() ? TextureFormat::RGBA16_SFloat
+                : TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
+            .topology = TextureTopology::Texture3D,
+            .depth = outputLut->size,
             .sampler = {
                 .minFilter = FilterMode::Nearest,
                 .magFilter = FilterMode::Nearest,
@@ -868,20 +880,23 @@ namespace Iridium {
                 .addressW = SamplerAddressMode::ClampToEdge,
             },
         };
-        const TextureHandle replacement = renderBackend->allocateTexture(
-            outputLutDesc, std::as_bytes(std::span(outputLut->rgba32f)));
+        const TextureHandle replacement = renderBackend->allocateTexture(outputLutDesc,
+            outputLut->halfPrecision() ? std::as_bytes(std::span(outputLut->rgba16f))
+                : std::as_bytes(std::span(outputLut->rgba32f)));
         // No frame drain (M9c C3): frames in flight keep the old LUT, which the
         // deletion queue destroys after its last frame.
-        renderBackend->setOutputTransformLut(replacement);
+        renderBackend->setOutputTransformLut(replacement,
+            { .size = outputLut->size, .logRange = outputLut->logRange() });
         if (outputTransformLut.isValid()) renderBackend->freeTexture(outputTransformLut);
         outputTransformLut = replacement;
         if (const auto& published = outputLuts_->published()) {
             char text[192];
             if (published->mode == OutputLutMode::Generated)
                 std::snprintf(text, sizeof(text),
-                    "Output LUT: engine ACES 2 %s, peak %.0f nits, baked in %.1f ms",
+                    "Output LUT: engine ACES 2 %s, peak %.0f nits, %u^3 %s, shaper top 2^%.2f, baked in %.1f ms",
                     published->hdr ? "HDR (P3-D65 limited, Rec.2100 PQ)" : "SDR (Rec.709, 100 nits)",
-                    published->hdr ? published->peakNits : 100.0f,
+                    published->hdr ? published->peakNits : 100.0f, outputLut->size,
+                    outputLut->halfPrecision() ? "RGBA16F" : "RGBA32F", outputLut->maximumLog2,
                     outputLuts_->lastBakeMilliseconds());
             else
                 std::snprintf(text, sizeof(text), "Output LUT: pinned Academy ACES 2 %s",

@@ -5,7 +5,9 @@
 layout(location = 0) in vec2 fragTexCoord;
 layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D sceneColor;
-layout(set = 0, binding = 1) uniform sampler2D aces2Lut;
+// M9c C3: a size^3 3D texture; node (x, y, z) sits at texture coordinate (x, z, y)
+// (the tiled byte order uploaded unchanged). Its size and shaper span are pushed.
+layout(set = 0, binding = 1) uniform sampler3D aces2Lut;
 layout(set = 0, binding = 2) uniform sampler2D selectionMask;
 layout(set = 0, binding = 3) uniform sampler2D opaqueDepth;
 // M9.1: per-pixel motion (current minus previous UV), for its debug view.
@@ -27,7 +29,9 @@ layout(push_constant) uniform OutputPushConstants {
     float paperWhiteNits;
     float peakNits;
     uint packedModes;
-    vec4 bloom;   // M9.4: x intensity, y 1 = additive (threshold set)
+    // M9.4: x bloom intensity, y 1 = additive (threshold set).
+    // M9c C3: z 1 / the LUT shaper's log2 span, w the LUT size - 1.
+    vec4 bloomLut;
 } push;
 
 uint outputOperator() { return push.packedModes & 0x3u; }
@@ -47,9 +51,9 @@ vec3 compositeBloom(vec3 scene) {
         textureLod(bloomChain, fragTexCoord + vec2(texel.x, -texel.y), 0.0).rgb +
         textureLod(bloomChain, fragTexCoord + vec2(-texel.x, texel.y), 0.0).rgb +
         textureLod(bloomChain, fragTexCoord + vec2(texel.x, texel.y), 0.0).rgb) * 0.25;
-    float intensity = push.bloom.x;
+    float intensity = push.bloomLut.x;
     // lerp written so that intensity 0 returns the scene exactly (also +Inf).
-    return push.bloom.y > 0.5 ? scene + bloom * intensity
+    return push.bloomLut.y > 0.5 ? scene + bloom * intensity
         : scene * (1.0 - intensity) + bloom * intensity;
 }
 
@@ -67,13 +71,12 @@ vec3 motionVectorColor(vec2 motion) {
     return rgb * brightness;
 }
 
-const int LUT_SIZE = 128;
+// Every table's shaper starts at 2^-10 (OutputLutShape); the top and size vary
+// (pinned Academy 128^3 [2^-10, 2^16]; generated 192^3 fitted to the input clamp).
 const float LUT_MIN_LOG2 = -10.0;
-const float LUT_MAX_LOG2 = 16.0;
 
 vec3 lutTexel(ivec3 coordinate) {
-    return texelFetch(aces2Lut,
-        ivec2(coordinate.x + coordinate.z * LUT_SIZE, coordinate.y), 0).rgb;
+    return texelFetch(aces2Lut, coordinate.xzy, 0).rgb;
 }
 
 vec3 sampleAces2Encoded(vec3 sceneAcesCg) {
@@ -83,13 +86,15 @@ vec3 sampleAces2Encoded(vec3 sceneAcesCg) {
         safeValue[channel] = isnan(value) || value < 0.0 ? 0.0 :
             (isinf(value) ? 65536.0 : value);
     }
-    float logRange = log2(exp2(LUT_MAX_LOG2) + exp2(LUT_MIN_LOG2)) -
-        LUT_MIN_LOG2;
+    // The reciprocal is pushed: the pre-C3 shader's constant division compiled to
+    // this multiply, so the pinned tables give the same bytes.
+    float inverseLogRange = push.bloomLut.z;
+    int lastNode = int(push.bloomLut.w);
     vec3 shaper = clamp((log2(safeValue + exp2(LUT_MIN_LOG2)) -
-        LUT_MIN_LOG2) / logRange, 0.0, 1.0) *
-        float(LUT_SIZE - 1);
+        LUT_MIN_LOG2) * inverseLogRange, 0.0, 1.0) *
+        push.bloomLut.w;
     ivec3 lower = ivec3(floor(shaper));
-    ivec3 upper = min(lower + ivec3(1), ivec3(LUT_SIZE - 1));
+    ivec3 upper = min(lower + ivec3(1), ivec3(lastNode));
     vec3 f = shaper - vec3(lower);
     vec3 result;
     if (f.r >= f.g) {

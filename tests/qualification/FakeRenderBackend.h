@@ -217,7 +217,7 @@ namespace IridiumTest {
             record(BackendCall::Kind::FreeMaterial, handle.getIndex());
         }
         void setEnvironmentLighting(const EnvironmentLightingHandles&) override {}
-        void setOutputTransformLut(TextureHandle) override {}
+        void setOutputTransformLut(TextureHandle, const OutputLutShape&) override {}
 
         // Also used by FakeQualificationBackend, so render-backend and
         // qualification-backend calls share one ordered log.

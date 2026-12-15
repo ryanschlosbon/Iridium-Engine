@@ -43,6 +43,7 @@ namespace Iridium {
         VkDeviceSize memoryOffset = 0;
         VkImageView view = VK_NULL_HANDLE;
         VkExtent2D extent{};
+        uint32_t depth = 1;   // VK_IMAGE_VIEW_TYPE_3D images (M9c C3)
         VkFormat format = VK_FORMAT_UNDEFINED;
         VkImageAspectFlags aspect = 0;
         uint32_t mipLevels = 1;
@@ -150,7 +151,8 @@ namespace Iridium {
             uint32_t mipLevels = 1,
             uint32_t arrayLayers = 1,
             VkImageCreateFlags flags = 0,
-            VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_2D);
+            VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_2D,
+            uint32_t depth = 1);   // > 1 only with VK_IMAGE_VIEW_TYPE_3D
 
         // ---- M7R R4b.4 transient aliasing ------------------------------------
         // The requirements createImage2D's image would have, without creating

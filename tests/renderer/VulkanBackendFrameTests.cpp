@@ -130,10 +130,12 @@ namespace {
             std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "color" /
             "aces2_rec709_100nit_srgb_128.irlt");
         const TextureHandle texture = backend.allocateTexture(TextureDesc{
-            .width = lut.width(),
-            .height = lut.height(),
+            .width = lut.size,
+            .height = lut.size,
             .format = TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
+            .topology = TextureTopology::Texture3D,
+            .depth = lut.size,
             .sampler = {
                 .minFilter = FilterMode::Nearest,
                 .magFilter = FilterMode::Nearest,
@@ -142,7 +144,7 @@ namespace {
                 .addressW = SamplerAddressMode::ClampToEdge,
             },
         }, std::as_bytes(std::span(lut.rgba32f)));
-        backend.setOutputTransformLut(texture);
+        backend.setOutputTransformLut(texture, { .size = lut.size, .logRange = lut.logRange() });
         return texture;
     }
 

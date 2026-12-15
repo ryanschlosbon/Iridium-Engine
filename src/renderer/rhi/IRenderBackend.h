@@ -33,6 +33,13 @@ struct GLFWwindow;
 
 namespace Iridium {
 
+    // M9c C3: the output LUT's shape. The shaper bottom is 2^-10 for every
+    // table (the output pass assumes it); logRange = log2(2^max + 2^-10) + 10.
+    struct OutputLutShape {
+        uint32_t size = 128;
+        float logRange = 26.0f;   // the pinned Academy tables' [2^-10, 2^16]
+    };
+
     struct EnvironmentLightingHandles {
         TextureHandle radiance;
         TextureHandle irradiance;
@@ -299,7 +306,11 @@ namespace Iridium {
         [[nodiscard]] virtual EnvironmentLightingHandles getEnvironmentLighting() const { return {}; }
         virtual void setEnvironmentLightingSettings(
             const EnvironmentLightingSettings&) {}
-        virtual void setOutputTransformLut(TextureHandle lutHandle) = 0;
+        // The output transform's LUT (M9c C3): a size^3 Texture3D, RGBA32F or
+        // RGBA16F, node (x, y, z) at texture coordinate (x, z, y), over the log2
+        // shaper [2^-10, 2^-10 + 2^max] whose span `shape` carries.
+        virtual void setOutputTransformLut(TextureHandle lutHandle,
+            const OutputLutShape& shape) = 0;
     };
 
 } // namespace Iridium

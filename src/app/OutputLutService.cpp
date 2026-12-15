@@ -1,5 +1,8 @@
 #include "app/OutputLutService.h"
 
+#include <glm/gtc/packing.hpp>
+
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -9,8 +12,8 @@ namespace Iridium {
     namespace {
 
         // The pinned LUTs' shaper (assets/color/*.json): log2 offset over
-        // [2^-10, 2^16], 128 nodes per axis.
-        constexpr uint32_t LutSize = 128;
+        // [2^-10, 2^16]. Generated tables keep the bottom (the output pass assumes
+        // it) and may fit the top to the transform's input clamp.
         constexpr float MinimumLog2 = -10.0f;
         constexpr float MaximumLog2 = 16.0f;
 
@@ -40,39 +43,55 @@ namespace Iridium {
             return parameters;
         }
 
-        [[nodiscard]] Color::AcesOutputLut emptyLut() {
+        [[nodiscard]] Color::AcesOutputLut emptyLut(const OutputLutRequest& request,
+            const Color::Aces2OutputTransform& transform) {
             Color::AcesOutputLut lut;
-            lut.size = LutSize;
+            lut.size = (std::max)(request.lutSize, 2u);
             lut.minimumLog2 = MinimumLog2;
-            lut.maximumLog2 = MaximumLog2;
-            lut.rgba32f.resize(static_cast<size_t>(LutSize) * LutSize * LutSize * 4);
+            // Above the input clamp the transform is constant per channel, which
+            // the sampler's coordinate clamp reproduces (lane L-precision).
+            lut.maximumLog2 = request.fitShaperToInputClamp
+                ? std::log2(transform.summary().forwardLimit) : MaximumLog2;
+            if (request.halfPrecision) lut.rgba16f.resize(lut.nodeCount() * 4);
+            else lut.rgba32f.resize(lut.nodeCount() * 4);
             return lut;
         }
 
-        // One y-slice (128 x 128 nodes) of the tiled layout: texel (x + z * size, y).
+        // One y-slice (size x size nodes): texel ((y * size + z) * size + x).
         void bakeSlice(const Color::Aces2OutputTransform& transform,
-            Color::Aces2Encoding encoding, const std::array<float, LutSize>& axis,
+            Color::Aces2Encoding encoding, const std::vector<float>& axis,
             uint32_t y, Color::AcesOutputLut& lut) {
-            for (uint32_t z = 0; z < LutSize; ++z) {
-                for (uint32_t x = 0; x < LutSize; ++x) {
+            const uint32_t n = lut.size;
+            for (uint32_t z = 0; z < n; ++z) {
+                for (uint32_t x = 0; x < n; ++x) {
                     const glm::vec3 encoded = transform.evaluateEncoded(
                         { axis[x], axis[y], axis[z] }, encoding);
-                    const size_t texel = ((static_cast<size_t>(y) * LutSize + z) * LutSize + x) * 4;
-                    lut.rgba32f[texel + 0] = encoded.x;
-                    lut.rgba32f[texel + 1] = encoded.y;
-                    lut.rgba32f[texel + 2] = encoded.z;
-                    lut.rgba32f[texel + 3] = 1.0f;
+                    const size_t texel = ((static_cast<size_t>(y) * n + z) * n + x) * 4;
+                    if (lut.halfPrecision()) {
+                        lut.rgba16f[texel + 0] = glm::packHalf1x16(encoded.x);
+                        lut.rgba16f[texel + 1] = glm::packHalf1x16(encoded.y);
+                        lut.rgba16f[texel + 2] = glm::packHalf1x16(encoded.z);
+                        lut.rgba16f[texel + 3] = glm::packHalf1x16(1.0f);
+                    }
+                    else {
+                        lut.rgba32f[texel + 0] = encoded.x;
+                        lut.rgba32f[texel + 1] = encoded.y;
+                        lut.rgba32f[texel + 2] = encoded.z;
+                        lut.rgba32f[texel + 3] = 1.0f;
+                    }
                 }
             }
         }
 
-        [[nodiscard]] std::array<float, LutSize> shaperAxis() {
-            std::array<float, LutSize> axis{};
-            for (uint32_t i = 0; i < LutSize; ++i) {
+        [[nodiscard]] std::vector<float> shaperAxis(const Color::AcesOutputLut& lut) {
+            std::vector<float> axis(lut.size);
+            for (uint32_t i = 0; i < lut.size; ++i) {
                 // As tools/color/BakeAces2Lut.py shaper_inverse, rounded to float.
-                const double log2Value = MinimumLog2 +
-                    (static_cast<double>(i) / (LutSize - 1)) * (MaximumLog2 - MinimumLog2);
-                axis[i] = static_cast<float>(std::exp2(log2Value) - std::exp2(MinimumLog2));
+                const double log2Value = lut.minimumLog2 +
+                    (static_cast<double>(i) / (lut.size - 1)) *
+                    (static_cast<double>(lut.maximumLog2) - lut.minimumLog2);
+                axis[i] = static_cast<float>(std::exp2(log2Value) -
+                    std::exp2(static_cast<double>(lut.minimumLog2)));
             }
             return axis;
         }
@@ -82,7 +101,9 @@ namespace Iridium {
     bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept {
         if (a.mode != b.mode || a.hdr != b.hdr) return false;
         if (a.mode == OutputLutMode::Pinned) return true;
-        if (a.academyExactGamutEdge != b.academyExactGamutEdge) return false;
+        if (a.academyExactGamutEdge != b.academyExactGamutEdge ||
+            a.lutSize != b.lutSize || a.fitShaperToInputClamp != b.fitShaperToInputClamp ||
+            a.halfPrecision != b.halfPrecision) return false;
         if (!a.hdr) return true;
         return a.peakNits == b.peakNits &&
             samePrimaries(a.limitingPrimaries, b.limitingPrimaries);
@@ -90,11 +111,12 @@ namespace Iridium {
 
     struct OutputLutService::Bake final : Tasks::TaskSet {
         Bake(const OutputLutRequest& requestIn)
-            : TaskSet(Tasks::TaskPriority::Background, LutSize, 1, "output_lut.bake"),
+            : TaskSet(Tasks::TaskPriority::Background, (std::max)(requestIn.lutSize, 2u), 1,
+                  "output_lut.bake"),
               request(requestIn), transform(parametersOf(requestIn)),
               encoding(requestIn.hdr ? Color::Aces2Encoding::St2084Pq
                   : Color::Aces2Encoding::SrgbPiecewise),
-              axis(shaperAxis()), lut(emptyLut()),
+              lut(emptyLut(requestIn, transform)), axis(shaperAxis(lut)),
               started(std::chrono::steady_clock::now()) {}
 
         void execute(Tasks::TaskRange range, uint32_t) override {
@@ -105,8 +127,8 @@ namespace Iridium {
         OutputLutRequest request;
         Color::Aces2OutputTransform transform;
         Color::Aces2Encoding encoding;
-        std::array<float, LutSize> axis;
         Color::AcesOutputLut lut;
+        std::vector<float> axis;
         std::chrono::steady_clock::time_point started;
     };
 
@@ -194,7 +216,7 @@ namespace Iridium {
             tasks->wait(bake);
         }
         else {
-            for (uint32_t y = 0; y < LutSize; ++y)
+            for (uint32_t y = 0; y < bake.lut.size; ++y)
                 bakeSlice(bake.transform, bake.encoding, bake.axis, y, bake.lut);
         }
         return std::move(bake.lut);

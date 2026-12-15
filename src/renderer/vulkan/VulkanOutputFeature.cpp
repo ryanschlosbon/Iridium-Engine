@@ -75,6 +75,7 @@ namespace Iridium {
         manualExposureEv_ = 0.0f;
         outputOperator_ = OutputTransformOperator::Aces2;
         lut_ = {};
+        lutShape_ = {};
         context_ = nullptr;
     }
 
@@ -93,13 +94,15 @@ namespace Iridium {
         }
         // Every slot now holds the current LUT.
         slotLutGeneration_.assign(context_->frameTargets.size(), lutGeneration_);
+        slotLutShape_.assign(context_->frameTargets.size(), lutShape_);
     }
 
-    void VulkanOutputFeature::setLut(TextureHandle lut) {
+    void VulkanOutputFeature::setLut(TextureHandle lut, const OutputLutShape& shape) {
         // M9c C3: no descriptor rebuild here (that freed and rewrote the sets of
         // frames still in flight and needed a full drain). The slots update their
         // own LUT binding as they record (executeOutputTransform).
         lut_ = lut;
+        lutShape_ = shape;
         ++lutGeneration_;
     }
 
@@ -137,6 +140,7 @@ namespace Iridium {
                 lut != nullptr && !lut->retired) {
                 self.outputPass_.setSceneView(frameIndex, lut->image.view, lut->sampler, 1);
                 self.slotLutGeneration_[frameIndex] = self.lutGeneration_;
+                self.slotLutShape_[frameIndex] = self.lutShape_;
             }
         }
         const VkExtent2D extent = shared.frameTargets.extent();
@@ -166,7 +170,9 @@ namespace Iridium {
             self.staged_.paperWhiteNits, self.staged_.peakNits,
             self.staged_.selectionOutline, self.gridOverlay_,
             self.staged_.motionVectorView, autoExposure,
-            { bloom, self.staged_.bloomIntensity, self.staged_.bloomAdditive });
+            { bloom, self.staged_.bloomIntensity, self.staged_.bloomAdditive },
+            frameIndex < self.slotLutShape_.size() ? self.slotLutShape_[frameIndex]
+                : self.lutShape_);
         context.endRendering();
         if (shared.telemetry.collecting()) {
             shared.telemetry.recordPipelineBind(pipelineIdentity(

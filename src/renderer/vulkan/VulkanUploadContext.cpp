@@ -89,9 +89,11 @@ namespace Iridium {
                     region.imageSubresource.mipLevel = level;
                     region.imageSubresource.baseArrayLayer = layer;
                     region.imageSubresource.layerCount = 1;
-                    region.imageExtent = { width, height, 1 };
+                    // 3D images have one level (VulkanResourceAllocator).
+                    region.imageExtent = { width, height, destination.depth };
                     push(region);
-                    byteOffset += mipByteSize(destination.format, width, height);
+                    byteOffset += mipByteSize(destination.format, width, height) *
+                        destination.depth;
                     width = width > 1 ? width / 2 : 1;
                     height = height > 1 ? height / 2 : 1;
                 }

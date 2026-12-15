@@ -52,6 +52,11 @@ iridium_add_executable(IridiumAces2Oracle
 iridium_add_executable(IridiumColorVerify
         SOURCES color/ColorVerifyCapture.cpp
         LIBS iridium_color iridium_capture nlohmann_json::nlohmann_json)
+# --generated bakes the engine's display-fitted LUT exactly as the engine does (M9c C3).
+if(TARGET iridium_qualification)
+    target_link_libraries(IridiumColorVerify PRIVATE iridium_qualification)
+    target_compile_definitions(IridiumColorVerify PRIVATE IRIDIUM_COLOR_VERIFY_GENERATED=1)
+endif()
 
 # Diagnostic probe of the engine ACES 2 at given LUT nodes (M9c C3).
 iridium_add_executable(IridiumAces2Probe
