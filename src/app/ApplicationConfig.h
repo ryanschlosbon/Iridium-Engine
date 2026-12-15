@@ -100,7 +100,9 @@ namespace Iridium {
         ProjectShadowSettings shadowSettings{};
         ProjectReflectionProbeSettings reflectionProbeSettings{};
         double manualExposureEv = 0.0;
-        OutputTransformOperator outputOperator = OutputTransformOperator::Aces2;
+        // M9c owner gate 2 (2026-12-15): Iridium Neutral, gamut focus 1, is the
+        // default; ACES 2 stays for interchange. The measurement route pins ACES 2.
+        OutputTransformOperator outputOperator = OutputTransformOperator::IridiumNeutral;
 		Color::OutputTransport outputTransport = Color::OutputTransport::SdrSrgb;
         double paperWhiteNits = 203.0;
         double peakNits = 1000.0;

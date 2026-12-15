@@ -110,7 +110,10 @@ namespace {
         CHECK(config.antiAliasing == defaults.antiAliasing);       // missing: kept
         CHECK(config.textureAnisotropy == defaults.textureAnisotropy); // invalid level: kept
         CHECK(defaults.textureAnisotropy == DefaultTextureAnisotropy);
-        // M9c C4: a schema 1 file has no "output" section and loads as ACES 2.
+        // M9c C4: a schema 1 file has no "output" section and keeps ACES 2, although
+        // the engine default is Iridium Neutral (owner gate 2).
+        CHECK(defaults.outputOperator == Color::OutputOperator::IridiumNeutral);
+        CHECK(defaults.neutral.gamutCompressionFocus == 1.0f);
         CHECK(config.outputOperator == Color::OutputOperator::Aces2);
         CHECK(config.neutral == NeutralOperatorSettings{});
 
@@ -123,7 +126,7 @@ namespace {
         }
         ApplicationConfig legacy{};
         CHECK(loadProjectSettings(legacyPath, legacy, diagnostic));
-        CHECK(legacy.outputOperator == Color::OutputOperator::Aces2);
+        CHECK(legacy.outputOperator == Color::OutputOperator::IridiumNeutral);   // kept
         CHECK(legacy.neutral.referenceWhiteNits == 203.0f);         // out of range: kept
         CHECK(legacy.neutral.gamutCompressionStart == 0.5f);
 

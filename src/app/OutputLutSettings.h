@@ -37,8 +37,9 @@ namespace Iridium {
         float referenceWhiteNits = 203.0f;
         float gamutCompressionStart = 0.8f;
         // Lightness out-of-gamut colours compress toward: 0 their own (constant
-        // lightness), 1 the display gamut cusp's (keeps more chroma).
-        float gamutCompressionFocus = 0.0f;
+        // lightness), 1 the display gamut cusp's (keeps more chroma; owner gate 2
+        // default, 2026-12-15).
+        float gamutCompressionFocus = 1.0f;
 
         friend bool operator==(const NeutralOperatorSettings&,
             const NeutralOperatorSettings&) = default;

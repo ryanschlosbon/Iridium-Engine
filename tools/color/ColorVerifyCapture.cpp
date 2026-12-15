@@ -56,7 +56,7 @@ namespace {
         bool neutral = false;
         float referenceWhite = 203.0f;
         float neutralGamutStart = 0.8f;
-        float neutralGamutFocus = 0.0f;
+        float neutralGamutFocus = 1.0f;   // the engine default (owner gate 2)
     };
 
     Options parse(int argc, char** argv) {

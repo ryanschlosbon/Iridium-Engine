@@ -248,6 +248,11 @@ namespace Iridium {
                 edge != display->end() && edge->is_string())
                 config.aces2AcademyExactGamutEdge = edge->get<std::string>() == "academy";
         }
+        // A schema 1 file predates operators: it keeps ACES 2, the look it was made
+        // with (the engine default became Iridium Neutral at owner gate 2).
+        int schema = 1;
+        read(root, "schema_version", schema);
+        if (schema < 2) config.outputOperator = Color::OutputOperator::Aces2;
         if (const auto output = root.find("output"); output != root.end() && output->is_object()) {
             readEnum(*output, "operator", config.outputOperator, OperatorNames);
             float white = config.neutral.referenceWhiteNits;

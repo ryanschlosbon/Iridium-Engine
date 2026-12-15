@@ -193,7 +193,7 @@ namespace Iridium::AppCli {
             "--exposure-ev requires a value",
             [&c](std::string_view value) { c.manualExposureEv = parseExposure(value); });
         addValueOption(registry, owner, "--output-operator", "NAME",
-            "aces2 (default), neutral (Iridium Neutral), legacy, or identity",
+            "neutral (Iridium Neutral, default), aces2, legacy, or identity",
             "--output-operator requires aces2, neutral, legacy, or identity",
             [&c](std::string_view value) {
                 if (value == "aces2") {
@@ -283,8 +283,8 @@ namespace Iridium::AppCli {
                     parseFiniteRange(value, "--neutral-gamut-start", 0.0, 0.99));
             });
         addValueOption(registry, owner, "--neutral-gamut-focus", "FRACTION",
-            "Iridium Neutral: 0 compresses out-of-gamut colours at constant lightness "
-            "(default), 1 toward the display gamut cusp's lightness (keeps more chroma)",
+            "Iridium Neutral: 0 compresses out-of-gamut colours at constant lightness, "
+            "1 toward the display gamut cusp's lightness (keeps more chroma; default)",
             "--neutral-gamut-focus requires a value",
             [&c](std::string_view value) {
                 c.neutral.gamutCompressionFocus = static_cast<float>(

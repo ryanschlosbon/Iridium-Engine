@@ -498,8 +498,8 @@ namespace {
                 "--neutral-gamut-start requires a value",
                 { { "1.5", "--neutral-gamut-start requires a finite value in "
                           "[0.000000, 0.990000]" } } },
-            { "--neutral-gamut-focus", G, "1", {}, [](C& c) {
-                c.neutral.gamutCompressionFocus = 1.0f; },
+            { "--neutral-gamut-focus", G, "0.5", {}, [](C& c) {
+                c.neutral.gamutCompressionFocus = 0.5f; },
                 "--neutral-gamut-focus requires a value",
                 { { "2", "--neutral-gamut-focus requires a finite value in "
                           "[0.000000, 1.000000]" } } },
