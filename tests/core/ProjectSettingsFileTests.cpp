@@ -60,6 +60,17 @@ namespace {
         authored.depthOfField.strength = 1.5f;
         authored.depthOfField.maxRadiusPixels = 64u;
         authored.depthOfField.rings = 12u;
+        authored.lensEffects.vignette = true;            // M9c C9
+        authored.lensEffects.vignetteIntensity = 1.5f;
+        authored.lensEffects.chromaticAberration = true;
+        authored.lensEffects.chromaticAberrationSamples = 7u;
+        authored.lensEffects.filmGrain = true;
+        authored.lensEffects.grainSize = 2.0f;
+        authored.lensEffects.flare = true;               // C9b
+        authored.lensEffects.flareGhosts = 3u;
+        authored.lensEffects.flareThreshold = 6.0f;
+        authored.lensEffects.flareBlades = 5;
+        authored.lensEffects.flareBladeRotationDegrees = 15.0f;
         authored.textureAnisotropy = 4;
         authored.manualExposureEv = 1.25;
         authored.paperWhiteNits = 240.0;
@@ -92,6 +103,7 @@ namespace {
         CHECK(loaded.bloom == authored.bloom);
         CHECK(loaded.motionBlur == authored.motionBlur);
         CHECK(loaded.depthOfField == authored.depthOfField);
+        CHECK(loaded.lensEffects == authored.lensEffects);
         CHECK(loaded.textureAnisotropy == 4u);
         CHECK(loaded.manualExposureEv == authored.manualExposureEv);
         CHECK(loaded.paperWhiteNits == authored.paperWhiteNits);

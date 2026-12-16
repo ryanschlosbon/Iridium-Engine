@@ -86,6 +86,15 @@ namespace Iridium {
         AssetGuid gradeLut{};
         PostOverride gradeLutStrength{};
 
+        // M9c C9: lens effects, resolved from the project's effective values (an
+        // effect switched off has strength 0, so a volume can switch it on locally).
+        PostOverride lensVignetteIntensity{};
+        PostOverride lensVignetteFalloff{};
+        PostOverride lensChromaticAberration{};
+        PostOverride lensGrainIntensity{};
+        PostOverride lensGrainSize{};
+        PostOverride lensFlareIntensity{};
+
         // Volumes (and the camera's own effects) that contributed a nonzero weight.
         uint32_t contributors = 0;
 
@@ -139,6 +148,25 @@ namespace Iridium {
                 g.lutStrength = gradeLutStrength.apply(0.0f);
             }
             return Color::sanitised(g);
+        }
+
+        // M9c C9: the effective lens settings (an effect is on where its strength is
+        // positive after the volumes).
+        [[nodiscard]] LensEffectsSettings apply(LensEffectsSettings base) const noexcept {
+            base.vignetteIntensity =
+                lensVignetteIntensity.apply(base.vignette ? base.vignetteIntensity : 0.0f);
+            base.vignetteFalloff = lensVignetteFalloff.apply(base.vignetteFalloff);
+            base.chromaticAberrationStrength = lensChromaticAberration.apply(
+                base.chromaticAberration ? base.chromaticAberrationStrength : 0.0f);
+            base.grainIntensity =
+                lensGrainIntensity.apply(base.filmGrain ? base.grainIntensity : 0.0f);
+            base.grainSize = lensGrainSize.apply(base.grainSize);
+            // C9b: flare intensity (the pass runs only while the project's flare is on).
+            base.flareIntensity = lensFlareIntensity.apply(base.flareIntensity);
+            base.vignette = base.vignetteIntensity > 0.0f;
+            base.chromaticAberration = base.chromaticAberrationStrength > 0.0f;
+            base.filmGrain = base.grainIntensity > 0.0f;
+            return base;
         }
 
         [[nodiscard]] BloomSettings apply(BloomSettings base) const noexcept {

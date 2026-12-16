@@ -71,5 +71,13 @@
     "cookKey": "5bb159c7f1615f965433eb36b006a9e5e39a6d6c42e08e415fd4201f31fc90ff",
     "artifactSha256": "a7473dfd3751cc0e03331c8e547fcf77171dc852f5a0ce825ff0d35282c84dab",
     "artifactBytes": 2844
+  },
+  "m9c_c9Supersession": {
+    "contract": "M9c-C9-post-lens-component",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "76f9dac2d7dae46ee8ba346b41e41987140e20a9cd012c40dcf88f9d103d76c5",
+    "cookKey": "d2141ce83fd6625f4155a33c11d1f12a4e96a92170c99d102edaaa75f841544a",
+    "artifactSha256": "186dcfda39fc76c6d0b539b905da7413500d555e331c852de31d993322ac5d83",
+    "artifactBytes": 2972
   }
 }

@@ -123,6 +123,10 @@ namespace Iridium {
         // topology. On failure the previous settings remain active.
         [[nodiscard]] virtual bool setDepthOfField(
             const DepthOfFieldSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M9c C9): lens effects. Vignette, chromatic aberration and grain
+        // take effect next frame. On failure the previous settings remain active.
+        [[nodiscard]] virtual bool setLensEffects(
+            const LensEffectsSettings& settings, std::string& diagnostic) = 0;
         // Between frames (M7-AF): the anisotropic filtering level of material
         // textures (1, 2, 4, 8 or 16; clamped to the device limit, see
         // RenderBackendRuntimeInfo::textureAnisotropy). Applies from the next

@@ -53,6 +53,9 @@ struct EditorOutputSettings {
     // M9c C8: the active depth-of-field settings, and why the last switch failed.
     Iridium::DepthOfFieldSettings depthOfField{};
     std::string depthOfFieldDiagnostic;
+    // M9c C9: the active lens effects, and why the last switch failed.
+    Iridium::LensEffectsSettings lensEffects{};
+    std::string lensEffectsDiagnostic;
     std::string bloomDiagnostic;
     // M7-AF: requested and applied material texture anisotropy (1 = off),
     // and why the last switch failed or was clamped.

@@ -182,6 +182,11 @@ namespace Iridium {
         // settings driving depth of field (and nothing else, unless
         // --qualification-physical-camera is also given; the lens's f-number wins).
         std::optional<std::array<float, 5>> lens;
+        // M9c C9 --qualification-vignette STRENGTH: the free camera's true settings
+        // drive the natural vignette at this strength (0..1; its f-number from
+        // --qualification-lens or --qualification-physical-camera, else 2.8). Without it
+        // evidence cameras never vignette.
+        std::optional<float> naturalVignette;
         // M9c C8 --capture-accumulate: a --capture-frames range is averaged (scene-linear
         // float captures) into one image, written for the range's last frame, instead of
         // one image per frame (accumulation references without per-frame files).

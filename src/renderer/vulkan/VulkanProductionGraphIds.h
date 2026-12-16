@@ -133,6 +133,11 @@ namespace Iridium {
         RenderGraph::GraphResourceId temporalInput;
         RenderGraph::PassId bloom;
         RenderGraph::GraphResourceId bloomChain;
+        // M9c C9b: the lens flare (invalid when off).
+        RenderGraph::PassId lensFlare;            // the gather
+        RenderGraph::PassId lensFlareChainPass;   // prefilter and downsamples
+        RenderGraph::GraphResourceId lensFlareColor;
+        RenderGraph::GraphResourceId lensFlareChain;
         RenderGraph::PassId outputTransform;
         RenderGraph::PassId finalCaptureHook;
         // "ui-compose" (HDR10 composition) or "ui-present".

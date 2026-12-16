@@ -112,6 +112,7 @@ namespace Iridium {
         PhysicalExposureInputs physicalExposure{};
         PhysicalMotionBlurInputs physicalMotionBlur{};   // M9c C7
         PhysicalDepthOfFieldInputs physicalDepthOfField{};   // M9c C8
+        PhysicalLensInputs physicalLens{};   // M9c C9
     };
 
     struct RenderExtractionInputs {

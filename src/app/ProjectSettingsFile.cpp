@@ -178,6 +178,63 @@ namespace Iridium {
             d.rings = std::clamp(d.rings, 2u, 16u);
         }
 
+        // M9c C9.
+        Json lensEffectsJson(const LensEffectsSettings& l) {
+            return { { "vignette", l.vignette }, { "vignette_intensity", l.vignetteIntensity },
+                { "vignette_falloff", l.vignetteFalloff },
+                { "vignette_roundness", l.vignetteRoundness },
+                { "chromatic_aberration", l.chromaticAberration },
+                { "chromatic_aberration_strength", l.chromaticAberrationStrength },
+                { "chromatic_aberration_samples", l.chromaticAberrationSamples },
+                { "film_grain", l.filmGrain }, { "grain_intensity", l.grainIntensity },
+                { "grain_size", l.grainSize }, { "grain_colour", l.grainColour },
+                { "grain_response", l.grainResponse },
+                { "flare", l.flare }, { "flare_intensity", l.flareIntensity },
+                { "flare_threshold", l.flareThreshold },
+                { "flare_ghosts", l.flareGhosts }, { "flare_ghost_size", l.flareGhostSize },
+                { "flare_starburst", l.flareStarburst },
+                { "flare_starburst_length", l.flareStarburstLength },
+                { "flare_blades", l.flareBlades },
+                { "flare_blade_rotation_degrees", l.flareBladeRotationDegrees } };
+        }
+
+        void readLensEffects(const Json& j, LensEffectsSettings& l) {
+            const LensEffectsSettings defaults{};
+            const auto number = [&j](const char* key, float& value, float fallback,
+                float low, float high) {
+                read(j, key, value);
+                if (!std::isfinite(value)) value = fallback;
+                value = std::clamp(value, low, high);
+            };
+            read(j, "vignette", l.vignette);
+            number("vignette_intensity", l.vignetteIntensity, defaults.vignetteIntensity, 0.0f, 4.0f);
+            number("vignette_falloff", l.vignetteFalloff, defaults.vignetteFalloff, 0.5f, 8.0f);
+            number("vignette_roundness", l.vignetteRoundness, defaults.vignetteRoundness, 0.0f, 1.0f);
+            read(j, "chromatic_aberration", l.chromaticAberration);
+            number("chromatic_aberration_strength", l.chromaticAberrationStrength,
+                defaults.chromaticAberrationStrength, 0.0f, 2.0f);
+            read(j, "chromatic_aberration_samples", l.chromaticAberrationSamples);
+            l.chromaticAberrationSamples = std::clamp(l.chromaticAberrationSamples, 3u, 16u);
+            read(j, "film_grain", l.filmGrain);
+            number("grain_intensity", l.grainIntensity, defaults.grainIntensity, 0.0f, 1.0f);
+            number("grain_size", l.grainSize, defaults.grainSize, 0.5f, 8.0f);
+            number("grain_colour", l.grainColour, defaults.grainColour, 0.0f, 1.0f);
+            number("grain_response", l.grainResponse, defaults.grainResponse, 0.0f, 2.0f);
+            read(j, "flare", l.flare);   // C9b
+            number("flare_intensity", l.flareIntensity, defaults.flareIntensity, 0.0f, 4.0f);
+            number("flare_threshold", l.flareThreshold, defaults.flareThreshold, 0.0f, 64.0f);
+            read(j, "flare_ghosts", l.flareGhosts);
+            l.flareGhosts = (std::min)(l.flareGhosts, 8u);
+            number("flare_ghost_size", l.flareGhostSize, defaults.flareGhostSize, 0.25f, 4.0f);
+            number("flare_starburst", l.flareStarburst, defaults.flareStarburst, 0.0f, 4.0f);
+            number("flare_starburst_length", l.flareStarburstLength,
+                defaults.flareStarburstLength, 0.25f, 4.0f);
+            read(j, "flare_blades", l.flareBlades);
+            l.flareBlades = std::clamp(l.flareBlades, 0, 16);
+            number("flare_blade_rotation_degrees", l.flareBladeRotationDegrees,
+                defaults.flareBladeRotationDegrees, -360.0f, 360.0f);
+        }
+
         void readBloom(const Json& j, BloomSettings& b) {
             read(j, "enabled", b.enabled);
             read(j, "intensity", b.intensity);
@@ -424,6 +481,8 @@ namespace Iridium {
             readMotionBlur(*blur, config.motionBlur);   // M9c C7
         if (const auto dof = root.find("depth_of_field"); dof != root.end() && dof->is_object())
             readDepthOfField(*dof, config.depthOfField);   // M9c C8
+        if (const auto lens = root.find("lens_effects"); lens != root.end() && lens->is_object())
+            readLensEffects(*lens, config.lensEffects);   // M9c C9
         if (const auto textures = root.find("texture_filtering");
             textures != root.end() && textures->is_object()) {
             uint32_t anisotropy = config.textureAnisotropy;
@@ -524,6 +583,7 @@ namespace Iridium {
             { "bloom", bloomJson(config.bloom) },
             { "motion_blur", motionBlurJson(config.motionBlur) },
             { "depth_of_field", depthOfFieldJson(config.depthOfField) },
+            { "lens_effects", lensEffectsJson(config.lensEffects) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
             { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },

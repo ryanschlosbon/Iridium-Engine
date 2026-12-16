@@ -231,6 +231,10 @@ namespace Iridium {
             CorePostGradingComponentId, "Post: Grading", 12, 380.0f,
             true, false, true), PostGradingComponent{}, postGradingFields());
         if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostLensComponent>(   // M9c C9
+            CorePostLensComponentId, "Post: Lens", 13, 260.0f,
+            true, false, true), PostLensComponent{}, postLensFields());
+        if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();
         return { std::move(registry), std::move(status) };

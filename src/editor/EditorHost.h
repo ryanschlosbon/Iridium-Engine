@@ -142,6 +142,7 @@ namespace Iridium {
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);
         void setDepthOfFieldStatus(const DepthOfFieldSettings& active, std::string diagnostic);
+        void setLensEffectsStatus(const LensEffectsSettings& active, std::string diagnostic);
         void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
             std::string diagnostic);
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,

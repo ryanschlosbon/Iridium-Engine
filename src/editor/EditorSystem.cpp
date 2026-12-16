@@ -263,6 +263,12 @@ void EditorSystem::setDepthOfFieldStatus(const Iridium::DepthOfFieldSettings& ac
     uiState.outputSettings.depthOfFieldDiagnostic = std::move(diagnostic);
 }
 
+void EditorSystem::setLensEffectsStatus(const Iridium::LensEffectsSettings& active,
+    std::string diagnostic) {
+    uiState.outputSettings.lensEffects = active;
+    uiState.outputSettings.lensEffectsDiagnostic = std::move(diagnostic);
+}
+
 void EditorSystem::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
     std::string diagnostic) {
     uiState.outputSettings.textureAnisotropy = requested;

@@ -130,4 +130,21 @@ namespace Iridium {
         float lutStrength = 1.0f;
     };
 
+    // M9c C9: lens effects on a volume (or the camera's own). An override moves the
+    // project's effective value toward the volume's (an effect switched off in the
+    // project has strength 0 there, so a volume can switch it on locally). Flare
+    // intensity applies only while the project's flare pass runs (graph-shaping).
+    struct PostLensComponent {
+        bool overrideVignette = false;
+        float vignetteIntensity = 1.0f;     // stops at the corner
+        float vignetteFalloff = 2.5f;
+        bool overrideChromaticAberration = false;
+        float chromaticAberrationStrength = 0.5f;
+        bool overrideGrain = false;
+        float grainIntensity = 0.3f;
+        float grainSize = 1.0f;
+        bool overrideFlare = false;
+        float flareIntensity = 1.0f;
+    };
+
 } // namespace Iridium

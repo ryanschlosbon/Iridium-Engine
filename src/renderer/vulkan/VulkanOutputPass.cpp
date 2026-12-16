@@ -33,6 +33,18 @@ namespace Iridium {
         static_assert(offsetof(OutputPushConstants, gridPlane) == 64);
         static_assert(offsetof(OutputPushConstants, manualExposureEv) == 112);
 
+        // M9c C9: the lens variant's push block (output.frag IRIDIUM_LENS), 208 B; its
+        // own pipeline layout, so the default keeps 144 B.
+        struct OutputLensPushConstants {
+            OutputPushConstants base{};
+            alignas(16) std::array<float, 4> lensA{};
+            alignas(16) std::array<float, 4> lensB{};
+            alignas(16) std::array<float, 4> lensC{};
+            alignas(16) std::array<float, 4> lensD{};
+        };
+        static_assert(sizeof(OutputLensPushConstants) == 208);
+        static_assert(offsetof(OutputLensPushConstants, lensA) == 144);
+
         [[nodiscard]] VkShaderModule createShaderModule(VkDevice device,
             const std::vector<char>& code) {
             VkShaderModuleCreateInfo info{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
@@ -64,8 +76,9 @@ namespace Iridium {
             // 0 scene, 1 ACES2 LUT, 2 selection mask, 3 depth, 4 velocity (M9.1),
             // 5 exposure state (M9.5, storage buffer), 6 bloom chain (M9.4),
             // 7 volume grade parameters (M9c C5b; the feature binds them per slot),
-            // 8 volume grade look LUT (M9c C5c, ColorLut atlas; likewise).
-            std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
+            // 8 volume grade look LUT (M9c C5c, ColorLut atlas; likewise),
+            // 9 lens flare (M9c C9b; the feature binds it per frame while declared).
+            std::array<VkDescriptorSetLayoutBinding, 10> bindings{};
             for (uint32_t index = 0; index < bindings.size(); ++index) {
                 bindings[index].binding = index;
                 bindings[index].descriptorType = index == 5
@@ -83,23 +96,43 @@ namespace Iridium {
                 throw std::runtime_error("Failed to create output descriptor layout.");
             }
 
-            VkPipelineLayoutCreateInfo layoutInfo{
-                VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
-            layoutInfo.setLayoutCount = 1;
-            layoutInfo.pSetLayouts = &descriptorSetLayout_;
-            const VkPushConstantRange pushConstant{
-                VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(OutputPushConstants) };
-            layoutInfo.pushConstantRangeCount = 1;
-            layoutInfo.pPushConstantRanges = &pushConstant;
-            if (vkCreatePipelineLayout(device_, &layoutInfo, nullptr,
-                &pipelineLayout_) != VK_SUCCESS) {
-                throw std::runtime_error("Failed to create output pipeline layout.");
+            const auto createLayout = [&](uint32_t pushBytes, VkPipelineLayout& layout) {
+                VkPipelineLayoutCreateInfo layoutInfo{
+                    VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+                layoutInfo.setLayoutCount = 1;
+                layoutInfo.pSetLayouts = &descriptorSetLayout_;
+                const VkPushConstantRange pushConstant{
+                    VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushBytes };
+                layoutInfo.pushConstantRangeCount = 1;
+                layoutInfo.pPushConstantRanges = &pushConstant;
+                if (vkCreatePipelineLayout(device_, &layoutInfo, nullptr,
+                    &layout) != VK_SUCCESS) {
+                    throw std::runtime_error("Failed to create output pipeline layout.");
+                }
+            };
+            createLayout(sizeof(OutputPushConstants), pipelineLayout_);
+            createPipeline("assets/shaders/output_frag.spv", pipelineLayout_, outputFormat,
+                pipeline_);
+            // M9c C9: the lens variant, where the device takes its 208 B push block.
+            if (context.getPhysicalDeviceProperties().limits.maxPushConstantsSize >=
+                sizeof(OutputLensPushConstants)) {
+                createLayout(sizeof(OutputLensPushConstants), lensPipelineLayout_);
+                createPipeline("assets/shaders/output_lens_frag.spv", lensPipelineLayout_,
+                    outputFormat, lensPipeline_);
             }
+        }
+        catch (...) {
+            cleanup();
+            throw;
+        }
+    }
 
+    void VulkanOutputPass::createPipeline(const char* fragmentPath, VkPipelineLayout layout,
+        VkFormat outputFormat, VkPipeline& pipeline) {
+        {
             const auto vertexCode = readFile(std::string(PROJECT_ROOT_DIR) +
                 "assets/shaders/output_vert.spv");
-            const auto fragmentCode = readFile(std::string(PROJECT_ROOT_DIR) +
-                "assets/shaders/output_frag.spv");
+            const auto fragmentCode = readFile(std::string(PROJECT_ROOT_DIR) + fragmentPath);
             const VkShaderModule vertex = createShaderModule(device_, vertexCode);
             VkShaderModule fragment = VK_NULL_HANDLE;
             try {
@@ -156,7 +189,7 @@ namespace Iridium {
                 pipelineInfo.pMultisampleState = &multisample;
                 pipelineInfo.pColorBlendState = &blending;
                 pipelineInfo.pDynamicState = &dynamic;
-                pipelineInfo.layout = pipelineLayout_;
+                pipelineInfo.layout = layout;
                 // R4a: recorded with dynamic rendering into the output target.
                 VkPipelineRenderingCreateInfo rendering{
                     VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
@@ -165,7 +198,7 @@ namespace Iridium {
                 pipelineInfo.pNext = &rendering;
                 pipelineInfo.renderPass = VK_NULL_HANDLE;
                 if (vkCreateGraphicsPipelines(device_, pipelineCache_, 1,
-                    &pipelineInfo, nullptr, &pipeline_) != VK_SUCCESS) {
+                    &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS) {
                     throw std::runtime_error("Failed to create output pipeline.");
                 }
             }
@@ -178,10 +211,6 @@ namespace Iridium {
             }
             vkDestroyShaderModule(device_, fragment, nullptr);
             vkDestroyShaderModule(device_, vertex, nullptr);
-        }
-        catch (...) {
-            cleanup();
-            throw;
         }
     }
 
@@ -211,7 +240,7 @@ namespace Iridium {
                     frameTargets.sampler(),
                     frameTargets.get(index).velocity.view,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-                std::array<VkWriteDescriptorSet, 6> writes{};
+                std::array<VkWriteDescriptorSet, 7> writes{};
                 writes[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
                 writes[0].dstSet = set;
                 writes[0].dstBinding = 0;
@@ -244,16 +273,19 @@ namespace Iridium {
                 // colour is a valid image in the declared layout.
                 writes[4] = writes[0];
                 writes[4].dstBinding = 6;
-                uint32_t writeCount = 5;
+                // M9c C9b: likewise binding 9 without the lens flare.
+                writes[5] = writes[0];
+                writes[5].dstBinding = 9;
+                uint32_t writeCount = 6;
                 if (lutView != VK_NULL_HANDLE && lutSampler != VK_NULL_HANDLE) {
-                    writes[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-                    writes[5].dstSet = set;
-                    writes[5].dstBinding = 1;
-                    writes[5].descriptorCount = 1;
-                    writes[5].descriptorType =
+                    writes[6] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+                    writes[6].dstSet = set;
+                    writes[6].dstBinding = 1;
+                    writes[6].descriptorCount = 1;
+                    writes[6].descriptorType =
                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    writes[5].pImageInfo = &lut;
-                    writeCount = 6;
+                    writes[6].pImageInfo = &lut;
+                    writeCount = 7;
                 }
                 vkUpdateDescriptorSets(device_, writeCount, writes.data(), 0, nullptr);
                 // M9.5: the fallback until a frame binds its adapted state.
@@ -311,14 +343,20 @@ namespace Iridium {
         float peakNits, bool selectionActive,
         const ViewportGridOverlay& gridOverlay, bool motionVectorView,
         bool autoExposure, const OutputBloom& bloom, const OutputLutShape& lut,
-        bool gradeLut, float ditherStrength, uint32_t ditherFrame) const {
+        bool gradeLut, float ditherStrength, uint32_t ditherFrame,
+        const Lens::ShaderParameters* lens) const {
         if (frameIndex >= descriptorSets_.size()) {
             throw std::out_of_range("Output descriptor frame index is out of range.");
         }
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+        // M9c C9: the lens variant only while an effect is active.
+        const bool lensActive = lens != nullptr && lens->active && lensPipeline_ != VK_NULL_HANDLE;
+        const VkPipelineLayout layout = lensActive ? lensPipelineLayout_ : pipelineLayout_;
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            lensActive ? lensPipeline_ : pipeline_);
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            pipelineLayout_, 0, 1, &descriptorSets_[frameIndex], 0, nullptr);
-        OutputPushConstants push{};
+            layout, 0, 1, &descriptorSets_[frameIndex], 0, nullptr);
+        OutputLensPushConstants lensPush{};
+        OutputPushConstants& push = lensPush.base;
         push.inverseViewProjection = gridOverlay.inverseViewProjection;
         glm::vec3 axisU = gridOverlay.axisU;
         glm::vec3 axisV = gridOverlay.axisV;
@@ -359,8 +397,18 @@ namespace Iridium {
             (Color::AcesOutputLut::atlasColumns(lut.size) << 16u);
         push.bloomLut = { bloom.intensity, bloom.additive ? 1.0f : 0.0f, 1.0f / lut.logRange,
             static_cast<float>(lut.size - 1u) };
-        vkCmdPushConstants(commandBuffer, pipelineLayout_,
-            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+        if (lensActive) {
+            lensPush.lensA = lens->a;
+            lensPush.lensB = lens->b;
+            lensPush.lensC = lens->c;
+            lensPush.lensD = lens->d;
+            vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                sizeof(lensPush), &lensPush);
+        }
+        else {
+            vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                sizeof(push), &push);
+        }
         const VkViewport viewport{ 0.0f, 0.0f, static_cast<float>(extent.width),
             static_cast<float>(extent.height), 0.0f, 1.0f };
         const VkRect2D scissor{ { 0, 0 }, extent };
@@ -373,15 +421,20 @@ namespace Iridium {
         clearDescriptors();
         if (device_ != VK_NULL_HANDLE) {
             if (pipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device_, pipeline_, nullptr);
+            if (lensPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device_, lensPipeline_, nullptr);
             if (pipelineLayout_ != VK_NULL_HANDLE) {
                 vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
             }
+            if (lensPipelineLayout_ != VK_NULL_HANDLE)
+                vkDestroyPipelineLayout(device_, lensPipelineLayout_, nullptr);
             if (descriptorSetLayout_ != VK_NULL_HANDLE) {
                 vkDestroyDescriptorSetLayout(device_, descriptorSetLayout_, nullptr);
             }
         }
         pipeline_ = VK_NULL_HANDLE;
         pipelineLayout_ = VK_NULL_HANDLE;
+        lensPipeline_ = VK_NULL_HANDLE;
+        lensPipelineLayout_ = VK_NULL_HANDLE;
         descriptorSetLayout_ = VK_NULL_HANDLE;
         allocator_ = nullptr;
         device_ = VK_NULL_HANDLE;

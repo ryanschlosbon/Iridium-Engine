@@ -182,6 +182,10 @@ namespace Iridium {
         // M9c C8b (D-C8a): defocus the single-frame scene colour before the TAA resolve
         // (before motion blur when that is also before TAA). Only with TAA.
         bool depthOfFieldBeforeTemporalAa = false;
+        // M9c C9b: the lens flare. Declares post.lens-flare, which reads the post colour
+        // (bloom's input) into its own thresholded quarter-resolution chain and writes the
+        // flare colour that the output transform reads.
+        bool lensFlare = false;
     };
 
     [[nodiscard]] RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(

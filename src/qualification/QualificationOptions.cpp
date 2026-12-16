@@ -432,6 +432,19 @@ namespace Iridium {
                         "[0.7, 64], a positive focus distance, 0-16 blades and curvature in [0, 1]");
                 q.lens = v;
             });
+        addValueOption(registry, owner, "--qualification-vignette", "STRENGTH",
+            "Evidence runs: the free camera's true settings drive the natural lens vignette at this strength, 0-1 (M9c)",
+            "--qualification-vignette requires a strength in [0, 1]",
+            [&q](std::string_view value) {
+                float strength = 0.0f;
+                const auto [end, error] = std::from_chars(value.data(),
+                    value.data() + value.size(), strength);
+                if (error != std::errc{} || end != value.data() + value.size() ||
+                    !(strength >= 0.0f && strength <= 1.0f))
+                    throw std::invalid_argument(
+                        "--qualification-vignette requires a strength in [0, 1]");
+                q.naturalVignette = strength;
+            });
         addValueOption(registry, owner, "--qualification-volume-grade", "PATH",
             "A global post-process volume with this grade (the project file's \"grading\" fields; M9c)",
             "--qualification-volume-grade requires a path",

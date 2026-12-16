@@ -8,6 +8,7 @@
 #include "scene/components/TransformComponent.h"
 #include "scene/runtime/PostProcessComponentFields.h"
 #include "renderer/color/ColorLooks.h"
+#include "renderer/rhi/LensEffects.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -291,6 +292,93 @@ namespace {
         return true;
     }
 
+    // M9c C9: lens overrides start from the project's effective values (an effect
+    // switched off has strength 0), so a volume can switch an effect on locally;
+    // no volume leaves the effects exactly as authored.
+    bool lensEffectsBlend() {
+        Iridium::LensEffectsSettings project{};
+        project.filmGrain = true;
+        project.grainIntensity = 0.4f;
+        Iridium::SceneWorld world;
+        Iridium::PostProcessResolver resolver;
+        Iridium::LensEffectsSettings resolved =
+            resolver.resolve(world, {}).apply(project);
+        CHECK(resolved.filmGrain && resolved.grainIntensity == 0.4f &&
+            resolved.grainSize == project.grainSize && !resolved.vignette &&
+            !resolved.chromaticAberration);
+        Iridium::PostProcessVolumeComponent volume{};
+        volume.blendWeight = 0.5f;
+        const Entity entity = addVolume(world, 1, volume);
+        Iridium::PostLensComponent lens{};
+        lens.overrideChromaticAberration = true;
+        lens.chromaticAberrationStrength = 1.0f;
+        lens.overrideGrain = true;
+        lens.grainIntensity = 0.0f;
+        lens.grainSize = 3.0f;
+        lens.vignetteIntensity = 2.0f;   // not overridden: ignored
+        world.registry().addComponent<Iridium::PostLensComponent>(entity, lens);
+        resolved = resolver.resolve(world, {}).apply(project);
+        CHECK(resolved.chromaticAberration);
+        CHECK(near(resolved.chromaticAberrationStrength, 0.5f));
+        CHECK(resolved.filmGrain && near(resolved.grainIntensity, 0.2f));
+        CHECK(near(resolved.grainSize, 2.0f));
+        CHECK(!resolved.vignette && resolved.vignetteIntensity == 0.0f);
+        // The camera's own lens component applies last at full weight: grain off.
+        const Entity camera = world.createEntity(uuid(9));
+        world.registry().addComponent<Iridium::PostLensComponent>(camera, lens);
+        resolved = resolver.resolve(world, {}, camera).apply(project);
+        CHECK(!resolved.filmGrain && near(resolved.chromaticAberrationStrength, 1.0f));
+        return true;
+    }
+
+    // M9c C9: the lens terms (output.frag's IRIDIUM_LENS twin).
+    bool lensTerms() {
+        namespace L = Iridium::Lens;
+        // Chromatic aberration: every channel has weight at 3 and 16 samples, so the
+        // per-channel normalisation keeps neutrals neutral.
+        for (uint32_t count : { 3u, 5u, 16u }) {
+            std::array<float, 3> sum{};
+            for (uint32_t i = 0; i < count; ++i) {
+                const auto w = L::spectralWeight((static_cast<float>(i) + 0.5f) /
+                    static_cast<float>(count));
+                for (int c = 0; c < 3; ++c) sum[c] += w[c];
+            }
+            CHECK(sum[0] > 0.5f && sum[1] > 0.5f && sum[2] > 0.5f);
+        }
+        // The red end weighs red; the blue end blue.
+        CHECK(L::spectralWeight(0.95f)[0] > L::spectralWeight(0.95f)[2]);
+        CHECK(L::spectralWeight(0.05f)[2] > L::spectralWeight(0.05f)[0]);
+        // Natural vignette: 1 on axis, cos^4 alone once stopped down, more falloff wide
+        // open, monotone with the field angle.
+        CHECK(L::naturalVignette(0.0f, 1.4f) == 1.0f);
+        const float t = 0.845f;   // the 16:9 corner at a 45 degree vertical field of view
+        const float cos4 = std::pow(1.0f / (1.0f + t * t), 2.0f);
+        CHECK(near(L::naturalVignette(t, 5.6f), cos4, 1e-6f));
+        CHECK(L::naturalVignette(t, 1.4f) < 0.8f * cos4 && L::naturalVignette(t, 1.4f) > 0.5f * cos4);
+        float previous = 1.0f;
+        for (float tan = 0.05f; tan < 1.5f; tan += 0.05f) {
+            const float v = L::naturalVignette(tan, 2.0f);
+            CHECK(v <= previous);
+            previous = v;
+        }
+        CHECK(near(L::circleOverlap(1.0f, 0.0f), 1.0f) && L::circleOverlap(0.5f, 2.0f) == 0.0f);
+        // Stylistic vignette: exactly 1 at the centre, the stops at the corner.
+        CHECK(L::stylisticVignette(0.0f, 0.0f, 16.0f / 9.0f, 1.0f, 2.5f, 1.0f) == 1.0f);
+        CHECK(near(L::stylisticVignette(1.0f, 1.0f, 16.0f / 9.0f, 1.5f, 2.5f, 1.0f), std::exp2(-1.5f), 1e-5f));
+        CHECK(near(L::stylisticVignette(-1.0f, 1.0f, 16.0f / 9.0f, 1.5f, 2.5f, 0.0f), std::exp2(-1.5f), 1e-5f));
+        // Every effect off: inactive (the default output shader runs).
+        const Iridium::LensEffectsSettings off{};
+        CHECK(!L::shaderParameters(off, {}, 0.7f, 0.4f, 3840, 2160, 7).active);
+        Iridium::PhysicalLensInputs physical{};
+        physical.vignette = true;
+        CHECK(L::shaderParameters(off, physical, 0.7f, 0.4f, 3840, 2160, 7).active);
+        Iridium::LensEffectsSettings grain{};
+        grain.filmGrain = true;
+        const auto p = L::shaderParameters(grain, {}, 0.7f, 0.4f, 3840, 2160, 7);
+        CHECK(p.active && near(p.c[1], 2.0f) && near(p.c[0], 0.15f));
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -302,6 +390,8 @@ int main() {
         std::pair{ "camera effects apply last", cameraEffectsApplyLast },
         std::pair{ "grading blends", gradingBlends },
         std::pair{ "perceptual grading blends", perceptualGradingBlends },
+        std::pair{ "lens effects blend", lensEffectsBlend },   // M9c C9
+        std::pair{ "lens terms", lensTerms },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

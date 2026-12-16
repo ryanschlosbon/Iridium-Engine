@@ -238,7 +238,8 @@ try {
                 $(if ($Validation) { '--validation' } else { '--no-validation' })
             ) + $cacheArgs + $engineExtra + $ExtraArgs
             $result = Invoke-MeasuredEngine $exePath $arguments $log $root
-            $validationLines = @(Select-String -Path $log -Pattern '^\[Validation\]:' -ErrorAction SilentlyContinue).Count
+            # The validation layer writes to stderr (M9c C9b: counted there too; stdout alone missed it).
+            $validationLines = @(Select-String -Path @($log, "$log.err") -Pattern '^\[Validation\]:' -ErrorAction SilentlyContinue).Count
             $records = @(Get-CaptureRecords $captureDir)
             $expected = @($fixtureRange.frames)
             if ($Reference -and $Accumulate) { $expected = @($fixtureRange.last) }

@@ -148,6 +148,20 @@ namespace {
             exact(c.depthOfField.strength) + "/" + exact(c.depthOfField.maxRadiusPixels) + "/" +
             exact(c.depthOfField.rings) +
             (c.depthOfField.beforeTemporalAa ? "/before-taa" : "/after-taa"));
+        field("lensEffects", std::string(c.lensEffects.vignette ? "v:" : "-:") +   // M9c C9
+            exact(c.lensEffects.vignetteIntensity) + "/" + exact(c.lensEffects.vignetteFalloff) +
+            "/" + exact(c.lensEffects.vignetteRoundness) +
+            (c.lensEffects.chromaticAberration ? " ca:" : " -:") +
+            exact(c.lensEffects.chromaticAberrationStrength) + "/" +
+            exact(c.lensEffects.chromaticAberrationSamples) +
+            (c.lensEffects.filmGrain ? " g:" : " -:") + exact(c.lensEffects.grainIntensity) +
+            "/" + exact(c.lensEffects.grainSize) + "/" + exact(c.lensEffects.grainColour) + "/" +
+            exact(c.lensEffects.grainResponse) + (c.lensEffects.flare ? " f:" : " -:") +
+            exact(c.lensEffects.flareIntensity) + "/" + exact(c.lensEffects.flareThreshold) + "/" +
+            exact(c.lensEffects.flareGhosts) + "/" +
+            exact(c.lensEffects.flareGhostSize) + "/" + exact(c.lensEffects.flareStarburst) + "/" +
+            exact(c.lensEffects.flareStarburstLength) + "/" + exact(c.lensEffects.flareBlades) +
+            "/" + exact(c.lensEffects.flareBladeRotationDegrees));
         field("bloom.settings", exact(c.bloom.intensity) + "/" + exact(c.bloom.threshold) +
             "/" + exact(c.bloom.knee) + "/" + exact(c.bloom.levels) + "/" +
             exact(static_cast<int>(c.bloom.karis)));
@@ -296,6 +310,7 @@ namespace {
             ? exact(*c.outputScreenshotFrame) : std::string("none"));
         field("volumeGradeFile", c.volumeGradeFile
             ? c.volumeGradeFile->generic_string() : std::string("none"));
+        field("naturalVignette", c.naturalVignette ? exact(*c.naturalVignette) : std::string("none"));
         field("simulateDeviceLostReportFrame", c.simulateDeviceLostReportFrame
             ? exact(*c.simulateDeviceLostReportFrame) : std::string("none"));
         return s.str();
@@ -712,6 +727,44 @@ namespace {
                     c.depthOfField.beforeTemporalAa = false; },
                 "--depth-of-field-order requires after-taa or before-taa",
                 { { "before", "--depth-of-field-order requires after-taa or before-taa" } } },
+            // M9c C9: off by default, so the rows select on.
+            { "--lens-vignette", G, "1.5,3,0.5", {}, [](C& c) {
+                c.lensEffects.vignette = true;
+                c.lensEffects.vignetteIntensity = 1.5f;
+                c.lensEffects.vignetteFalloff = 3.0f;
+                c.lensEffects.vignetteRoundness = 0.5f; },
+                "--lens-vignette requires off or three comma-separated numbers",
+                { { "1,3", "--lens-vignette requires off or three comma-separated numbers" },
+                  { "5,3,1", "--lens-vignette requires off or three comma-separated numbers" } } },
+            { "--lens-chromatic-aberration", G, "1,7", {}, [](C& c) {
+                c.lensEffects.chromaticAberration = true;
+                c.lensEffects.chromaticAberrationStrength = 1.0f;
+                c.lensEffects.chromaticAberrationSamples = 7u; },
+                "--lens-chromatic-aberration requires off or two comma-separated numbers",
+                { { "1,2", "--lens-chromatic-aberration requires off or two comma-separated numbers" },
+                  { "on", "--lens-chromatic-aberration requires off or two comma-separated numbers" } } },
+            { "--lens-grain", G, "0.5,2,0.5,1", {}, [](C& c) {
+                c.lensEffects.filmGrain = true;
+                c.lensEffects.grainIntensity = 0.5f;
+                c.lensEffects.grainSize = 2.0f;
+                c.lensEffects.grainColour = 0.5f;
+                c.lensEffects.grainResponse = 1.0f; },
+                "--lens-grain requires off or four comma-separated numbers",
+                { { "0.5,2,0.5", "--lens-grain requires off or four comma-separated numbers" },
+                  { "2,2,0.5,1", "--lens-grain requires off or four comma-separated numbers" } } },
+            { "--lens-flare", G, "2,4,4,1.5,0.5,2,6,30", {}, [](C& c) {
+                c.lensEffects.flare = true;
+                c.lensEffects.flareIntensity = 2.0f;
+                c.lensEffects.flareThreshold = 4.0f;
+                c.lensEffects.flareGhosts = 4u;
+                c.lensEffects.flareGhostSize = 1.5f;
+                c.lensEffects.flareStarburst = 0.5f;
+                c.lensEffects.flareStarburstLength = 2.0f;
+                c.lensEffects.flareBlades = 6;
+                c.lensEffects.flareBladeRotationDegrees = 30.0f; },
+                "--lens-flare requires off or eight comma-separated numbers",
+                { { "1,2,6,1,1,1,7", "--lens-flare requires off or eight comma-separated numbers" },
+                  { "1,2,9,1,1,1,7,0", "--lens-flare requires off or eight comma-separated numbers" } } },
             // M7-AF; 16x by default, so the row selects off.
             { "--texture-anisotropy", G, "1", {}, [](C& c) { c.textureAnisotropy = 1u; },
                 "--texture-anisotropy requires 1, 2, 4, 8 or 16",
@@ -880,6 +933,10 @@ namespace {
                 { { "2.8,3,7,0.25", "--qualification-lens requires five comma-separated numbers" },
                   { "0.5,3,7,0,0", "--qualification-lens requires an f-number in [0.7, 64], a "
                       "positive focus distance, 0-16 blades and curvature in [0, 1]" } } },
+            // M9c C9.
+            { "--qualification-vignette", Q, "0.75", {}, [](C& c) { c.naturalVignette = 0.75f; },
+                "--qualification-vignette requires a strength in [0, 1]",
+                { { "2", "--qualification-vignette requires a strength in [0, 1]" } } },
             // M9c C3.
             // M9c C5b.
             { "--qualification-volume-grade", Q, "grade.json", {}, [](C& c) {
@@ -1012,8 +1069,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 140);
-        CHECK(registry.options().size() == 140);
+        CHECK(table.size() == 145);
+        CHECK(registry.options().size() == 145);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1138,8 +1195,8 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 60);
-        CHECK(ownerCounts[Q] == 61);
+        CHECK(ownerCounts[G] == 64);
+        CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -1190,7 +1247,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 140);
+        CHECK(optionLines(usage).size() == 145);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1209,7 +1266,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 79);
+        CHECK(registry.options().size() == 83);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

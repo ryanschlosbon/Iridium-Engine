@@ -62,6 +62,7 @@ namespace Iridium {
             ids.depthOfFieldGather.isValid();   // M9c C8
         exposureState_ = ids.exposureCurrent;
         bloomChain_ = ids.bloomChain;
+        lensFlare_ = ids.lensFlareColor;   // M9c C9b
         hdr10EncodePass_ = ids.hdr10EncodePresent;
     }
 
@@ -219,6 +220,16 @@ namespace Iridium {
             self.outputPass_.setSceneView(frameIndex,
                 context.graph.image(frameIndex, self.bloomChain_).view,
                 shared.frameTargets.sampler(), 6);
+        // M9c C9b: this frame's lens flare (binding 9).
+        const bool flare = self.lensFlare_.isValid() && self.staged_.lensFlare;
+        if (flare)
+            self.outputPass_.setSceneView(frameIndex,
+                context.graph.image(frameIndex, self.lensFlare_).view,
+                shared.frameTargets.sampler(), 9);
+        // M9c C9: the lens variant's parameters (inactive with every effect off).
+        const Lens::ShaderParameters lens = Lens::shaderParameters(self.staged_.lensEffects,
+            self.staged_.physicalLens, self.staged_.tanHalfFovX, self.staged_.tanHalfFovY,
+            extent.width, extent.height, self.staged_.ditherFrame, flare);
         VulkanRenderingOverrides rendering{};
         rendering.renderArea = { { 0, 0 }, extent };
         context.beginRendering(rendering);
@@ -239,7 +250,7 @@ namespace Iridium {
             // M9c C6: SDR codes are dithered here; HDR10 in its encode pass.
             self.staged_.transport == Color::OutputTransport::SdrSrgb
                 ? self.staged_.ditherStrength : 0.0f,
-            self.staged_.ditherFrame);
+            self.staged_.ditherFrame, &lens);
         context.endRendering();
         if (shared.telemetry.collecting()) {
             shared.telemetry.recordPipelineBind(pipelineIdentity(

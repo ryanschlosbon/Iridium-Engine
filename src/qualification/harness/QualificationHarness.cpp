@@ -545,7 +545,7 @@ namespace Iridium {
                 options_.validateDepthPyramidCapture && measured == 0u;
             context.requests.suppressGridOverlay =
                 benchmark_.has_value() || frame_.captureId.has_value();
-            if (options_.physicalCamera || options_.lens) {
+            if (options_.physicalCamera || options_.lens || options_.naturalVignette) {
                 CameraComponent lens{};
                 lens.physicalEnabled = true;
                 if (options_.physicalCamera) {
@@ -558,8 +558,10 @@ namespace Iridium {
                     // M9c C8: a lens alone drives depth of field only.
                     lens.driveExposure = false;
                     lens.driveMotionBlur = false;
-                    lens.driveVignette = false;
                 }
+                // M9c C9: the natural vignette only when asked for.
+                lens.driveVignette = options_.naturalVignette.has_value();
+                lens.vignetteStrength = options_.naturalVignette.value_or(1.0f);
                 if (options_.lens) {
                     const std::array<float, 5>& v = *options_.lens;
                     lens.apertureFNumber = v[0];

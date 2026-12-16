@@ -75,7 +75,8 @@ namespace Iridium {
 
     void blendPostEffects(PostProcessOverrides& overrides,
         const PostExposureComponent* exposure, const PostBloomComponent* bloom,
-        float weight, const PostGradingComponent* grading) noexcept {
+        float weight, const PostGradingComponent* grading,
+        const PostLensComponent* lens) noexcept {
         if (!(weight > 0.0f)) return;
         weight = (std::min)(weight, 1.0f);
         if (exposure && postExposureValid(*exposure)) {
@@ -165,6 +166,19 @@ namespace Iridium {
                 }
             }
         }
+        if (lens && postLensValid(*lens)) {   // M9c C9
+            if (lens->overrideVignette) {
+                overrides.lensVignetteIntensity.blend(lens->vignetteIntensity, weight);
+                overrides.lensVignetteFalloff.blend(lens->vignetteFalloff, weight);
+            }
+            if (lens->overrideChromaticAberration)
+                overrides.lensChromaticAberration.blend(lens->chromaticAberrationStrength, weight);
+            if (lens->overrideGrain) {
+                overrides.lensGrainIntensity.blend(lens->grainIntensity, weight);
+                overrides.lensGrainSize.blend(lens->grainSize, weight);
+            }
+            if (lens->overrideFlare) overrides.lensFlareIntensity.blend(lens->flareIntensity, weight);
+        }
     }
 
     const PostProcessOverrides& PostProcessResolver::resolve(const SceneWorld& world,
@@ -204,15 +218,17 @@ namespace Iridium {
             blendPostEffects(result_,
                 find<PostExposureComponent>(registry, candidate.entity),
                 find<PostBloomComponent>(registry, candidate.entity),
-                candidate.weight, find<PostGradingComponent>(registry, candidate.entity));
+                candidate.weight, find<PostGradingComponent>(registry, candidate.entity),
+                find<PostLensComponent>(registry, candidate.entity));
             ++result_.contributors;
         }
         if (!activeCamera.isNull()) {
             const auto* exposure = find<PostExposureComponent>(registry, activeCamera);
             const auto* bloom = find<PostBloomComponent>(registry, activeCamera);
             const auto* grading = find<PostGradingComponent>(registry, activeCamera);
-            if (exposure || bloom || grading) {
-                blendPostEffects(result_, exposure, bloom, 1.0f, grading);
+            const auto* lens = find<PostLensComponent>(registry, activeCamera);
+            if (exposure || bloom || grading || lens) {
+                blendPostEffects(result_, exposure, bloom, 1.0f, grading, lens);
                 ++result_.contributors;
             }
         }

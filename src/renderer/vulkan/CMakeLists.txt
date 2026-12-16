@@ -20,6 +20,7 @@ add_library(iridium_vulkan STATIC
         VulkanBloomFeature.cpp
         VulkanMotionBlurFeature.cpp
         VulkanDepthOfFieldFeature.cpp
+        VulkanLensFlareFeature.cpp
         VulkanExposureFeature.cpp
         VulkanExtensionHooks.cpp
         VulkanForwardFeature.cpp

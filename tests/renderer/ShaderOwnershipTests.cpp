@@ -288,10 +288,16 @@ namespace {
         const CompiledShader& output = shader("output_frag.spv");
         IRIDIUM_CHECK(output.depfile.primarySource() == "output.frag");
         IRIDIUM_CHECK(output.depfile.includes("include/scene_color.glsl"));
+        IRIDIUM_CHECK(shader("output_lens_frag.spv").depfile.primarySource() == "output.frag");
         for (const char* function : { "acesCgToLinearSrgb", "sampleAces2Encoded",
                 "decodeSt2084ToNits" }) {
+            // M9c C9: the lens variant is the same source (output.frag, IRIDIUM_LENS).
             const auto owners = modulesLinking(function);
-            IRIDIUM_CHECK_MSG(owners.size() == 1u && owners.front() == "output_frag.spv",
+            bool onlyOutput = !owners.empty();
+            for (const auto& owner : owners)
+                onlyOutput = onlyOutput &&
+                    (owner == "output_frag.spv" || owner == "output_lens_frag.spv");
+            IRIDIUM_CHECK_MSG(onlyOutput && owners.size() <= 2u,
                 function << " linked by " << owners.size() << " modules");
         }
         IRIDIUM_CHECK(modulesLinking("ACESFilm").empty());

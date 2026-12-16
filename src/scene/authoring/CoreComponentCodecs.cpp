@@ -143,6 +143,9 @@ namespace Iridium {
         status = add(codec(CorePostGradingComponentId, 12,
             componentFieldBindings(postGradingFields()), callbacks.postGrading));
         if (!status) return { std::move(registry), std::move(status) };
+        status = add(codec(CorePostLensComponentId, 13,   // M9c C9
+            componentFieldBindings(postLensFields()), callbacks.postLens));
+        if (!status) return { std::move(registry), std::move(status) };
         status = registry.freezeAndValidate(runtimeRegistry);
         return { std::move(registry), std::move(status) };
     }

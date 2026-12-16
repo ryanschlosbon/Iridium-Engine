@@ -68,6 +68,8 @@ namespace Iridium {
         bloom_.configure(config.bloom);   // M9.4
         motionBlur_.configure(config.motionBlur);   // M9c C7
         depthOfField_.configure(config.depthOfField);   // M9c C8
+        lensEffects_ = config.lensEffects;   // M9c C9
+        lensFlare_.configure(config.lensEffects);   // C9b
         uploadQueueMode_ = config.uploadQueue;
         experimentalShadowLodErrorTexels_ =
             config.experimentalShadowLodErrorTexels;
@@ -298,6 +300,8 @@ namespace Iridium {
         bloom_.create(*featureContext_);   // M9.4
         motionBlur_.create(*featureContext_);   // M9c C7
         depthOfField_.create(*featureContext_);   // M9c C8
+        lensFlare_.create(*featureContext_);   // M9c C9b
+        lensFlare_.setExposureFallback(exposure_.fallbackState());
         bloom_.setExposureSource(&exposure_);   // exposed-unit threshold
         output_.create(*featureContext_);
         output_.setExposureFallback(exposure_.fallbackState());
@@ -649,6 +653,7 @@ namespace Iridium {
         bloom_.destroy();
         motionBlur_.destroy();
         depthOfField_.destroy();
+        lensFlare_.destroy();
         exposure_.destroy();
 
         forward_.destroy();
@@ -722,6 +727,7 @@ namespace Iridium {
             .depthOfField = depthOfField_.graphEnabled(),
             .depthOfFieldTileSize = depthOfField_.tileSize(),
             .depthOfFieldBeforeTemporalAa = depthOfField_.settings().beforeTemporalAa,
+            .lensFlare = lensFlare_.graphEnabled(),   // M9c C9b
         };
     }
 
@@ -1233,6 +1239,26 @@ namespace Iridium {
             "Depth of field");
     }
 
+    bool VulkanVertexBackend::setLensEffects(const LensEffectsSettings& settings,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Lens effects can only change between frames of an initialized backend";
+            return false;
+        }
+        // Vignette, chromatic aberration and grain apply from the next frame; turning the
+        // flare on or off changes the graph (C9b).
+        const LensEffectsSettings previous = lensEffects_;
+        lensEffects_ = settings;
+        if (settings.flare == lensFlare_.graphEnabled()) return true;
+        const auto apply = [this](const LensEffectsSettings& value) {
+            lensEffects_ = value;
+            lensFlare_.configure(value);
+        };
+        apply(settings);
+        return rebuildFrameTargets([&] { apply(previous); }, diagnostic, "Lens flare");
+    }
+
     bool VulkanVertexBackend::setBloom(const BloomSettings& settings,
         std::string& diagnostic) {
         diagnostic.clear();
@@ -1647,6 +1673,13 @@ namespace Iridium {
         // as compensation; its passes drain with the output transform.
         exposure_.applyFrameOverrides(frame.post);   // M9c C1c volumes
         bloom_.applyFrameOverrides(frame.post);
+        // M9c C9: the lens effects after the volumes; the field of view from the
+        // (unjittered) projection.
+        frameLensEffects_ = frame.post.apply(lensEffects_);
+        framePhysicalLens_ = frame.physicalLens;
+        frameTanHalfFovX_ = 1.0f / (std::max)(std::abs(frame.view.projection[0][0]), 1.0e-6f);
+        frameTanHalfFovY_ = 1.0f / (std::max)(std::abs(frame.view.projection[1][1]), 1.0e-6f);
+        lensFlare_.stageFrame(frameLensEffects_, framePhysicalLens_, exposure_.manualMultiplier());
         exposure_.stage({ frame.viewDeltaSeconds, output_.manualExposure(),
             frame.physicalExposure });
         // M9.2: TAA pre-exposes with the output's manual EV, or (M9.5) with
@@ -2070,6 +2103,11 @@ namespace Iridium {
             .bloomAdditive = bloom_.composite().additive,
             .ditherStrength = ditherStrength_,
             .ditherFrame = ditherFrame_,
+            .lensEffects = frameLensEffects_,   // M9c C9
+            .physicalLens = framePhysicalLens_,
+            .tanHalfFovX = frameTanHalfFovX_,
+            .tanHalfFovY = frameTanHalfFovY_,
+            .lensFlare = lensFlare_.contributes(),
         });
         // R3c.4 drain point: final-output captures and the retained views.
         const IVulkanEditorUi* editor = editorUi();

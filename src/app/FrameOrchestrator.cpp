@@ -75,6 +75,7 @@ namespace Iridium {
         editorHost_.setBloomStatus(config_.bloom, {});
         editorHost_.setMotionBlurStatus(config_.motionBlur, {});   // M9c C7
         editorHost_.setDepthOfFieldStatus(config_.depthOfField, {});   // M9c C8
+        editorHost_.setLensEffectsStatus(config_.lensEffects, {});   // M9c C9
         editorHost_.setTextureAnisotropyStatus(config_.textureAnisotropy,
             renderRuntimeInfo_.textureAnisotropy, {});
         editorHost_.setExposureStatus(config_.exposureMode,
@@ -411,6 +412,8 @@ namespace Iridium {
                 pendingMotionBlur_ = outputSettings.motionBlur;
             if (outputSettings.depthOfField != config_.depthOfField)   // M9c C8
                 pendingDepthOfField_ = outputSettings.depthOfField;
+            if (outputSettings.lensEffects != config_.lensEffects)   // M9c C9
+                pendingLensEffects_ = outputSettings.lensEffects;
             if (outputSettings.textureAnisotropy != config_.textureAnisotropy)
                 pendingTextureAnisotropy_ = outputSettings.textureAnisotropy;
             if (outputSettings.exposureMode != config_.exposureMode ||
@@ -647,6 +650,9 @@ namespace Iridium {
             .physicalDepthOfField = physicalDepthOfFieldOf(viewCamera.isNull()
                 ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
                 : registry.getComponent<CameraComponent>(viewCamera)),
+            .physicalLens = physicalLensOf(viewCamera.isNull()   // M9c C9
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(
@@ -725,6 +731,11 @@ namespace Iridium {
             const DepthOfFieldSettings requested = *pendingDepthOfField_;
             pendingDepthOfField_.reset();
             if (switchDepthOfField(requested)) return;
+        }
+        if (pendingLensEffects_) {   // M9c C9
+            const LensEffectsSettings requested = *pendingLensEffects_;
+            pendingLensEffects_.reset();
+            if (switchLensEffects(requested)) return;
         }
         if (pendingTextureAnisotropy_) {
             const uint32_t requested = *pendingTextureAnisotropy_;
@@ -1202,6 +1213,18 @@ namespace Iridium {
         else
             std::cerr << "Motion blur switch failed: " << diagnostic << '\n';
         editorHost_.setMotionBlurStatus(config_.motionBlur, std::move(diagnostic));
+        return topology;
+    }
+
+    bool FrameOrchestrator::switchLensEffects(const LensEffectsSettings& requested) {
+        // C9b: turning the flare on or off changes the graph.
+        const bool topology = requested.flare != config_.lensEffects.flare;
+        std::string diagnostic;
+        if (renderBackend->setLensEffects(requested, diagnostic))
+            config_.lensEffects = requested;
+        else
+            std::cerr << "Lens effects switch failed: " << diagnostic << '\n';
+        editorHost_.setLensEffectsStatus(config_.lensEffects, std::move(diagnostic));
         return topology;
     }
 

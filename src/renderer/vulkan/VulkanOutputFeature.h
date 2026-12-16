@@ -39,6 +39,14 @@ namespace Iridium {
             // M9c C6: final-output dither (0: off) and its pattern's frame.
             float ditherStrength = 0.0f;
             uint32_t ditherFrame = 0;
+            // M9c C9: lens effects (volumes applied), the camera's natural vignette
+            // and the view's field of view; inactive: the default output shader.
+            LensEffectsSettings lensEffects{};
+            PhysicalLensInputs physicalLens{};
+            float tanHalfFovX = 1.0f;
+            float tanHalfFovY = 1.0f;
+            // M9c C9b: composite the lens flare (binding 9; read only when declared).
+            bool lensFlare = false;
         };
 
         VulkanOutputFeature() = default;
@@ -107,6 +115,7 @@ namespace Iridium {
         bool taaActive_ = false;
         RenderGraph::GraphResourceId exposureState_{};   // M9.5 (auto only)
         RenderGraph::GraphResourceId bloomChain_{};      // M9.4 (bloom only)
+        RenderGraph::GraphResourceId lensFlare_{};       // M9c C9b (flare only)
         RenderGraph::PassId hdr10EncodePass_{};
         float manualExposureEv_ = 0.0f;
         OutputTransformOperator outputOperator_ = OutputTransformOperator::Aces2;

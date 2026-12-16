@@ -242,6 +242,7 @@ namespace Iridium {
             .bloom = config_.bloom,
             .motionBlur = config_.motionBlur,   // M9c C7
             .depthOfField = config_.depthOfField,   // M9c C8
+            .lensEffects = config_.lensEffects,   // M9c C9
             .textureAnisotropy = config_.textureAnisotropy,
             .cpuProfiler = &cpuProfiler_,
             .enableGpuProfiling = config_.enableGpuProfiling,

@@ -104,6 +104,27 @@ namespace {
         return true;
     }
 
+    // M9c C9: the natural vignette follows its switch and strength; the aperture shape
+    // (for the flare) whenever the true settings are on.
+    bool physicalLensFollowsSwitches() {
+        Iridium::CameraComponent camera{};
+        Iridium::PhysicalLensInputs lens = Iridium::physicalLensOf(camera);
+        CHECK(!lens.vignette && !lens.aperture);   // off by default
+        camera.physicalEnabled = true;
+        camera.apertureFNumber = 2.0f;
+        camera.apertureBlades = 5;
+        camera.vignetteStrength = 0.5f;
+        lens = Iridium::physicalLensOf(camera);
+        CHECK(lens.vignette && near(lens.vignetteStrength, 0.5f) && near(lens.fNumber, 2.0f));
+        CHECK(lens.aperture && lens.apertureBlades == 5);
+        camera.driveVignette = false;
+        lens = Iridium::physicalLensOf(camera);
+        CHECK(!lens.vignette && lens.aperture);
+        camera.enabled = false;
+        CHECK(!Iridium::physicalLensOf(camera).aperture);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -111,6 +132,7 @@ int main() {
         std::pair{ "selects by priority then UUID", selectsByPriorityThenUuid },
         std::pair{ "view from camera entity", viewFromCameraEntity },
         std::pair{ "physical exposure follows switches", physicalExposureFollowsSwitches },
+        std::pair{ "physical lens follows switches", physicalLensFollowsSwitches },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

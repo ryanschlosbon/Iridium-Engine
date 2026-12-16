@@ -1,0 +1,187 @@
+#version 450
+
+// M9c C9b lens flare ("post.lens-flare"), composited by the output transform before exposure.
+// Three modes: the chain pass (post.lens-flare.chain) runs the prefilter and the
+// downsamples (barriers between them); the flare pass (post.lens-flare) the gather:
+// - Prefilter (0): the post colour (bloom's input, scene-linear AP1) -> chain level 0 at a
+//   quarter of the scene: four bilinear taps (a 4 x 4 box), each keeping only the light above
+//   the threshold (exposed units, soft knee, as bloom's). Thresholding at full resolution
+//   keeps small bright sources, which a threshold on blurred levels would lose.
+// - Downsample (1): level i-1 -> level i (2 x 2 box). Every level carries the thresholded
+//   light's energy.
+// - Gather (2): the flare colour at level 0's extent. Two terms, each a fixed share of the
+//   light, so the flare is never a sprite:
+//   - Ghosts: images of the scene reflected between lens surfaces, mirrored through the
+//     optical centre at a fixed magnification s (negative: inverted) and spread over the
+//     aperture's shape at radius rho (defocus): ghost(p) = T / s^2 * mean_{o in rho A}
+//     L(c + (p - o - c) / s), so a source of energy E puts T * E into its ghost. Each ghost
+//     has a coating tint.
+//   - Starburst: Fraunhofer diffraction at straight blade edges, spikes along the edge
+//     normals (N for an even blade count, 2N for odd; none for a round aperture), falling as
+//     1 / t^2 along the spike from 1.5 chain texels out (the pattern's core is the image
+//     itself) and stretching with wavelength (red longest).
+//   Taps read the chain level matching their spacing, so sparse taps never show as dots.
+//   Light from outside the frame is unknown: taps fade to zero at the border.
+// Real ghost shares (well under 1%) show only from the sun; the shares here are an older
+// lens's, and the threshold (default 2) keeps them to highlights; at threshold 0 every light
+// contributes (the lens's veiling glare).
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D source;   // bilinear, clamp, explicit lod
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D destination;
+// The adapted exposure (y: the output multiplier); read in Auto mode only.
+layout(set = 0, binding = 2, std430) readonly buffer ExposureState {
+    vec4 exposureState;
+};
+
+layout(push_constant) uniform LensFlarePush {
+    vec4 target;      // xy destination size, zw 1 / size
+    vec4 read;        // xy 1 / the read image's size, z its lod, w mode
+    vec4 lens;        // x aspect (width / height), y chain levels, z ghosts (0-8), w ghost size
+    vec4 aperture;    // x blades (< 3: round), y curvature, z rotation (rad), w starburst share
+    vec4 starburst;   // x length (fraction of the height), y chain level-0 height (texels),
+                      // z ghost scale (flare intensity), w threshold (exposed units, 0: off)
+    vec4 exposure;    // x manual multiplier, y 1: the adapted exposure (Auto)
+} push;
+
+const float Pi = 3.14159265358979;
+const vec3 Ap1Luma = vec3(0.2722287, 0.6740818, 0.0536895);
+const int GhostRings = 3;      // 1 + 4 R (R + 1) = 37 taps per ghost
+const int StarburstTaps = 16;  // per spike
+
+// Ghosts: x magnification (negative: mirrored through the centre), y aperture radius as a
+// fraction of the frame height (ghost size 1), z the share of the light it carries.
+const vec3 Ghosts[8] = vec3[8](
+    vec3(-0.55, 0.045, 1.0e-2), vec3(-1.25, 0.070, 7.0e-3), vec3(-0.30, 0.030, 1.2e-2),
+    vec3(0.45, 0.055, 5.0e-3), vec3(-2.10, 0.120, 4.0e-3), vec3(-0.80, 0.090, 6.0e-3),
+    vec3(1.40, 0.100, 3.0e-3), vec3(-0.15, 0.022, 1.5e-2));
+// Coating reflections (normalised to unit AP1 luminance below).
+const vec3 GhostTints[8] = vec3[8](
+    vec3(1.00, 0.75, 1.10), vec3(0.70, 1.15, 0.80), vec3(1.25, 1.00, 0.60),
+    vec3(0.60, 0.95, 1.40), vec3(1.05, 0.80, 1.30), vec3(0.65, 1.10, 1.15),
+    vec3(1.30, 0.95, 0.65), vec3(1.00, 1.00, 1.00));
+// Relative wavelengths of the AP1 channels (spike length scales with wavelength).
+const vec3 Wavelength = vec3(1.15, 1.0, 0.85);
+
+// The aperture's radius toward angle a (unit circumradius): a regular polygon with a vertex
+// at the rotation + 90 degrees, rounded toward the circle by the curvature.
+float apertureRadius(float a) {
+    float blades = push.aperture.x;
+    if (blades < 3.0) return 1.0;
+    float sector = 2.0 * Pi / blades;
+    float local = mod(a - push.aperture.z - 0.5 * Pi, sector) - 0.5 * sector;
+    float polygon = cos(0.5 * sector) / cos(local);
+    return mix(polygon, 1.0, push.aperture.y);
+}
+
+// The light above the threshold (exposed units, soft knee of half the threshold, on the
+// brightest channel, as bloom's). 0: all light.
+vec3 aboveThreshold(vec3 color) {
+    color = any(isnan(color)) || any(isinf(color)) ? vec3(0.0)
+        : min(max(color, vec3(0.0)), vec3(65504.0));
+    float limit = push.starburst.w;
+    if (limit <= 0.0) return color;
+    float knee = 0.5 * limit;
+    float exposure = push.exposure.y > 0.5 ? exposureState.y : push.exposure.x;
+    float brightness = max(color.r, max(color.g, color.b)) * exposure;
+    float soft = clamp(brightness - limit + knee, 0.0, 2.0 * knee);
+    soft = soft * soft / (4.0 * knee + 1.0e-5);
+    return color * max(max(soft, brightness - limit) / max(brightness, 1.0e-5), 0.0);
+}
+
+// The chain at uv, faded to zero at the frame border (no light is known outside it).
+vec3 chain(vec2 uv, int level) {
+    vec2 inside = smoothstep(vec2(0.0), vec2(0.02), uv) * smoothstep(vec2(1.0), vec2(0.98), uv);
+    if (inside.x * inside.y <= 0.0) return vec3(0.0);
+    return textureLod(source, uv, float(level)).rgb * (inside.x * inside.y);
+}
+
+int levelFor(float spacingHeight) {
+    float texels = spacingHeight * push.starburst.y;
+    return int(clamp(round(log2(max(texels, 1.0))), 0.0, push.lens.y - 1.0));
+}
+
+vec3 ghost(vec2 uv, int index) {
+    vec3 g = Ghosts[index];
+    float s = g.x;
+    float rho = g.y * push.lens.w;
+    vec2 rhoUv = vec2(rho / push.lens.x, rho);
+    int level = levelFor(rho / float(GhostRings) / abs(s));
+    vec3 sum = chain(0.5 + (uv - 0.5) / s, level);
+    float weights = 1.0;
+    for (int ring = 1; ring <= GhostRings; ++ring) {
+        int count = 8 * ring;
+        float radius = float(ring) / float(GhostRings);
+        for (int k = 0; k < count; ++k) {
+            float a = (float(k) + 0.5 * float(ring & 1)) * (2.0 * Pi / float(count));
+            float shape = apertureRadius(a);
+            vec2 o = vec2(cos(a), sin(a)) * (radius * shape) * rhoUv;
+            float w = shape * shape;   // the polygon's area element
+            sum += w * chain(0.5 + (uv - o - 0.5) / s, level);
+            weights += w;
+        }
+    }
+    vec3 tint = GhostTints[index] / dot(GhostTints[index], Ap1Luma);
+    return sum / weights * (g.z / (s * s)) * tint;
+}
+
+vec3 starburst(vec2 uv) {
+    float blades = push.aperture.x;
+    if (blades < 3.0 || push.aperture.w <= 0.0) return vec3(0.0);
+    int n = int(blades);
+    bool even = (n & 1) == 0;
+    int spikes = even ? n : 2 * n;
+    // The spikes start 1.5 chain texels from the source: the diffraction pattern's core is
+    // the image itself, which the scene already holds.
+    float start = 1.5 / push.starburst.y;
+    float spikeLength = max(push.starburst.x, 2.0 * start);
+    float span = spikeLength - start;
+    vec3 sum = vec3(0.0);
+    for (int j = 0; j < spikes; ++j) {
+        // Edge normals sit between the vertices (vertex 0 at rotation + 90 degrees);
+        // odd counts add the opposite directions.
+        int edge = even ? j : j % n;
+        float a = push.aperture.z + 0.5 * Pi + (float(edge) + 0.5) * (2.0 * Pi / blades) +
+            (!even && j >= n ? Pi : 0.0);
+        vec2 direction = vec2(cos(a) / push.lens.x, sin(a));
+        for (int i = 0; i < StarburstTaps; ++i) {
+            float u = (float(i) + 0.5) / float(StarburstTaps);
+            float t = start + span * u * u;
+            float dt = span * 2.0 * u / float(StarburstTaps);
+            // Straight-edge diffraction: 1 / t^2, scaled with wavelength (I = lambda / t^2
+            // keeps each channel's profile f(t / lambda) / lambda).
+            vec3 kernel = dt * Wavelength / (t * t);
+            sum += kernel * chain(uv - direction * t, levelFor(dt));
+        }
+    }
+    // Normalise so the spikes (green) carry the starburst share of the light.
+    float norm = float(spikes) * (1.0 / start - 1.0 / spikeLength);
+    return sum * (push.aperture.w / norm);
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(push.target.xy)))) return;
+    vec2 uv = (vec2(pixel) + 0.5) * push.target.zw;
+    uint mode = uint(push.read.w);
+    vec3 light = vec3(0.0);
+    if (mode == 0u) {
+        // Four bilinear taps one full-resolution pixel from the centre: a 4 x 4 box.
+        vec2 d = push.read.xy;
+        light = 0.25 * (aboveThreshold(textureLod(source, uv + vec2(-d.x, -d.y), 0.0).rgb) +
+            aboveThreshold(textureLod(source, uv + vec2(d.x, -d.y), 0.0).rgb) +
+            aboveThreshold(textureLod(source, uv + vec2(-d.x, d.y), 0.0).rgb) +
+            aboveThreshold(textureLod(source, uv + vec2(d.x, d.y), 0.0).rgb));
+    }
+    else if (mode == 1u) {
+        light = textureLod(source, uv, push.read.z).rgb;
+    }
+    else {
+        int ghosts = int(push.lens.z);
+        for (int index = 0; index < ghosts; ++index) light += ghost(uv, index);
+        light *= push.starburst.z;
+        light += starburst(uv);
+    }
+    imageStore(destination, pixel, vec4(min(light, vec3(65504.0)), 1.0));
+}

@@ -606,6 +606,83 @@ namespace Iridium::AppCli {
                     "--depth-of-field-order requires after-taa or before-taa");
             });
 
+        // M9c C9: lens effects (each off by default).
+        addValueOption(registry, owner, "--lens-vignette", "off|INTENSITY,FALLOFF,ROUNDNESS",
+            "Stylistic vignette: stops of darkening at the corner 0-4, radial falloff 0.5-8, roundness 0-1 (0 follows the frame's aspect); default off",
+            "--lens-vignette requires off or three comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-vignette requires off or three comma-separated numbers";
+                if (value == "off") { c.lensEffects.vignette = false; return; }
+                const std::array<float, 3> v = parseNumberList<3>(value, message);
+                if (v[0] < 0.0f || v[0] > 4.0f || v[1] < 0.5f || v[1] > 8.0f ||
+                    v[2] < 0.0f || v[2] > 1.0f)
+                    throw std::invalid_argument(message);
+                c.lensEffects.vignette = true;
+                c.lensEffects.vignetteIntensity = v[0];
+                c.lensEffects.vignetteFalloff = v[1];
+                c.lensEffects.vignetteRoundness = v[2];
+            });
+        addValueOption(registry, owner, "--lens-chromatic-aberration", "off|STRENGTH,SAMPLES",
+            "Lateral chromatic aberration: strength 0-2 (1 = the spectrum's ends 0.6% of the half-diagonal apart at the corner), 3-16 spectral samples; default off",
+            "--lens-chromatic-aberration requires off or two comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-chromatic-aberration requires off or two comma-separated numbers";
+                if (value == "off") { c.lensEffects.chromaticAberration = false; return; }
+                const std::array<float, 2> v = parseNumberList<2>(value, message);
+                if (v[0] < 0.0f || v[0] > 2.0f || v[1] < 3.0f || v[1] > 16.0f ||
+                    v[1] != std::floor(v[1]))
+                    throw std::invalid_argument(message);
+                c.lensEffects.chromaticAberration = true;
+                c.lensEffects.chromaticAberrationStrength = v[0];
+                c.lensEffects.chromaticAberrationSamples = static_cast<uint32_t>(v[1]);
+            });
+        addValueOption(registry, owner, "--lens-grain", "off|INTENSITY,SIZE,COLOUR,RESPONSE",
+            "Film grain: intensity 0-1 (x 0.5 stops), size 0.5-8 px at 1080 lines, colour 0-1 (0 monochrome), highlight response 0-2; default off",
+            "--lens-grain requires off or four comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-grain requires off or four comma-separated numbers";
+                if (value == "off") { c.lensEffects.filmGrain = false; return; }
+                const std::array<float, 4> v = parseNumberList<4>(value, message);
+                if (v[0] < 0.0f || v[0] > 1.0f || v[1] < 0.5f || v[1] > 8.0f ||
+                    v[2] < 0.0f || v[2] > 1.0f || v[3] < 0.0f || v[3] > 2.0f)
+                    throw std::invalid_argument(message);
+                c.lensEffects.filmGrain = true;
+                c.lensEffects.grainIntensity = v[0];
+                c.lensEffects.grainSize = v[1];
+                c.lensEffects.grainColour = v[2];
+                c.lensEffects.grainResponse = v[3];
+            });
+
+        // M9c C9b.
+        addValueOption(registry, owner, "--lens-flare",
+            "off|INTENSITY,THRESHOLD,GHOSTS,GHOST_SIZE,STARBURST,LENGTH,BLADES,ROTATION",
+            "Lens flare from the bloom chain: intensity 0-4, threshold 0-64 (exposed units; 0: all light), 0-8 ghosts, ghost size 0.25-4, starburst 0-4, starburst length 0.25-4, and the aperture's 0-16 blades and rotation in degrees when the camera's true settings are off; default off",
+            "--lens-flare requires off or eight comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-flare requires off or eight comma-separated numbers";
+                if (value == "off") { c.lensEffects.flare = false; return; }
+                const std::array<float, 8> v = parseNumberList<8>(value, message);
+                if (v[0] < 0.0f || v[0] > 4.0f || v[1] < 0.0f || v[1] > 64.0f ||
+                    v[2] < 0.0f || v[2] > 8.0f || v[2] != std::floor(v[2]) ||
+                    v[3] < 0.25f || v[3] > 4.0f || v[4] < 0.0f || v[4] > 4.0f ||
+                    v[5] < 0.25f || v[5] > 4.0f ||
+                    v[6] < 0.0f || v[6] > 16.0f || v[6] != std::floor(v[6]))
+                    throw std::invalid_argument(message);
+                c.lensEffects.flare = true;
+                c.lensEffects.flareIntensity = v[0];
+                c.lensEffects.flareThreshold = v[1];
+                c.lensEffects.flareGhosts = static_cast<uint32_t>(v[2]);
+                c.lensEffects.flareGhostSize = v[3];
+                c.lensEffects.flareStarburst = v[4];
+                c.lensEffects.flareStarburstLength = v[5];
+                c.lensEffects.flareBlades = static_cast<int32_t>(v[6]);
+                c.lensEffects.flareBladeRotationDegrees = v[7];
+            });
+
         addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
             "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
             "--texture-anisotropy requires 1, 2, 4, 8 or 16",

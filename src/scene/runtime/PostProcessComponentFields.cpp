@@ -15,6 +15,7 @@ namespace Iridium {
         using E = PostExposureComponent;
         using B = PostBloomComponent;
         using G = PostGradingComponent;
+        using L = PostLensComponent;
 
         // Orders are the serialization and cooked orders (v1); append only.
         const std::array<ComponentField, 7> kVolumeFields{ {
@@ -169,12 +170,36 @@ namespace Iridium {
                 0.0f, 1.0f),
         } };
 
+        // M9c C9 (v1). Ranges as LensEffectsSettings.
+        const std::array<ComponentField, 10> kLensFields{ {
+            IRIDIUM_FIELD_BOOL(L, overrideVignette, "override_vignette", "overrideVignette",
+                "Override vignette"),
+            IRIDIUM_FIELD_FLOAT(L, vignetteIntensity, "vignette_intensity", "vignetteIntensity",
+                "Vignette (stops at corner)", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(L, vignetteFalloff, "vignette_falloff", "vignetteFalloff",
+                "Vignette falloff", 0.5f, 8.0f),
+            IRIDIUM_FIELD_BOOL(L, overrideChromaticAberration, "override_chromatic_aberration",
+                "overrideChromaticAberration", "Override chromatic aberration"),
+            IRIDIUM_FIELD_FLOAT(L, chromaticAberrationStrength, "chromatic_aberration_strength",
+                "chromaticAberrationStrength", "Chromatic aberration", 0.0f, 2.0f),
+            IRIDIUM_FIELD_BOOL(L, overrideGrain, "override_grain", "overrideGrain",
+                "Override film grain"),
+            IRIDIUM_FIELD_FLOAT(L, grainIntensity, "grain_intensity", "grainIntensity",
+                "Grain intensity", 0.0f, 1.0f),
+            IRIDIUM_FIELD_FLOAT(L, grainSize, "grain_size", "grainSize", "Grain size", 0.5f, 8.0f),
+            IRIDIUM_FIELD_BOOL(L, overrideFlare, "override_flare", "overrideFlare",
+                "Override lens flare"),
+            IRIDIUM_FIELD_FLOAT(L, flareIntensity, "flare_intensity", "flareIntensity",
+                "Flare intensity", 0.0f, 4.0f),
+        } };
+
     } // namespace
 
     std::span<const ComponentField> postProcessVolumeFields() { return kVolumeFields; }
     std::span<const ComponentField> postExposureFields() { return kExposureFields; }
     std::span<const ComponentField> postBloomFields() { return kBloomFields; }
     std::span<const ComponentField> postGradingFields() { return kGradingFields; }
+    std::span<const ComponentField> postLensFields() { return kLensFields; }
 
     bool postProcessVolumeValid(const PostProcessVolumeComponent& value) {
         return componentFieldsValid(kVolumeFields, &value);
@@ -192,6 +217,10 @@ namespace Iridium {
 
     bool postGradingValid(const PostGradingComponent& value) {
         return componentFieldsValid(kGradingFields, &value);
+    }
+
+    bool postLensValid(const PostLensComponent& value) {
+        return componentFieldsValid(kLensFields, &value);
     }
 
     void setPostGradingFromGrade(PostGradingComponent& c,

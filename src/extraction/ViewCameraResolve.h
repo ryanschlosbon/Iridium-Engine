@@ -39,4 +39,10 @@ namespace Iridium {
     // strength is positive (PhysicalCamera::drivesDepthOfField).
     [[nodiscard]] PhysicalDepthOfFieldInputs physicalDepthOfFieldOf(const CameraComponent& camera);
 
+    // M9c C9: a camera's natural vignette: active only when the camera is enabled and
+    // valid, its true settings are on, it drives the vignette and its strength is
+    // positive (PhysicalCamera::drivesVignette). C9b: its aperture shape (for the flare)
+    // whenever its true settings are on.
+    [[nodiscard]] PhysicalLensInputs physicalLensOf(const CameraComponent& camera);
+
 } // namespace Iridium

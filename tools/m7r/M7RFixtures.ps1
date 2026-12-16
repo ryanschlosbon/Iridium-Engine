@@ -302,7 +302,12 @@ function Get-M7RRouteArgs([string] $exe) {
             # M9c C7: motion blur off (its product default; pinned against project files).
             $(if ($usage -match '--motion-blur ') { '--motion-blur'; 'off' })
             # M9c C8: depth of field off (likewise).
-            $(if ($usage -match '--depth-of-field ') { '--depth-of-field'; 'off' }))
+            $(if ($usage -match '--depth-of-field ') { '--depth-of-field'; 'off' })
+            # M9c C9: lens effects off (likewise).
+            $(if ($usage -match '--lens-vignette ') { '--lens-vignette'; 'off' })
+            $(if ($usage -match '--lens-chromatic-aberration ') { '--lens-chromatic-aberration'; 'off' })
+            $(if ($usage -match '--lens-grain ') { '--lens-grain'; 'off' })
+            $(if ($usage -match '--lens-flare ') { '--lens-flare'; 'off' }))
     }
     return $M7RRouteSupport[$exe]
 }

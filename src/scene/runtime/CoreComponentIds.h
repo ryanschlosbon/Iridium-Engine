@@ -30,5 +30,7 @@ namespace Iridium {
         "iridium.component.post_bloom";
     inline constexpr std::string_view CorePostGradingComponentId =
         "iridium.component.post_grading";
+    inline constexpr std::string_view CorePostLensComponentId =
+        "iridium.component.post_lens";
 
 } // namespace Iridium

@@ -244,6 +244,8 @@ namespace Iridium {
         PhysicalMotionBlurInputs physicalMotionBlur{};
         // M9c C8: the view camera's lens (inactive by default).
         PhysicalDepthOfFieldInputs physicalDepthOfField{};
+        // M9c C9: the view camera's natural vignette (inactive by default).
+        PhysicalLensInputs physicalLens{};
         // Not visible unless the editor supplies one.
         ViewportGridOverlay gridOverlay{};
 

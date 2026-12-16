@@ -605,6 +605,17 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
         ImGui::SetNextItemWidth(160);
         ImGui::SliderFloat("Depth of field strength", &lens.depthOfFieldStrength, 0.0f, 2.0f);
         ImGui::EndDisabled();
+        // M9c C9: the natural lens vignette (cos^4 plus the aperture's optical vignetting).
+        ImGui::Separator();
+        ImGui::Checkbox("Drive vignette", &lens.driveVignette);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The lens's natural darkening toward the corners, from the\n"
+                "field of view and the aperture (wider apertures vignette more).");
+        }
+        ImGui::BeginDisabled(!lens.driveVignette);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Vignette strength", &lens.vignetteStrength, 0.0f, 1.0f);
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::EndPopup();
     }

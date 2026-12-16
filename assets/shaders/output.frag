@@ -27,6 +27,10 @@ layout(set = 0, binding = 6) uniform sampler2D bloomChain;
 layout(set = 0, binding = 7) uniform sampler2D gradeParameters;
 // M9c C5c: the volume grade's look LUT (ColorLut atlas: texel (r + size * b, g)).
 layout(set = 0, binding = 8) uniform sampler2D gradeLook;
+#ifdef IRIDIUM_LENS
+// M9c C9b: the lens flare (quarter resolution, scene-linear AP1, before exposure).
+layout(set = 0, binding = 9) uniform sampler2D lensFlare;
+#endif
 layout(push_constant) uniform OutputPushConstants {
     mat4 inverseViewProjection;
     vec4 gridPlane;
@@ -39,6 +43,19 @@ layout(push_constant) uniform OutputPushConstants {
     // M9.4: x bloom intensity, y 1 = additive (threshold set).
     // M9c C3: z 1 / the LUT shaper's log2 span, w the LUT size - 1.
     vec4 bloomLut;
+#ifdef IRIDIUM_LENS
+    // M9c C9 (renderer/rhi/LensEffects.h twin; the lens variant's push block only):
+    // A x natural-vignette strength (0: off), y the aperture-to-barrel radius ratio,
+    //   z stylistic stops at the corner (0: off), w stylistic falloff.
+    // B xy tan of the half field of view, z the stylistic aspect weight, w the
+    //   chromatic-aberration magnification at the spectrum's ends (0: off).
+    // C x grain sigma in stops (0: off), y grain cell in pixels, z colour, w response.
+    // D x the grain frame (bits), y chromatic-aberration samples, z 1: add the lens flare.
+    vec4 lensA;
+    vec4 lensB;
+    vec4 lensC;
+    vec4 lensD;
+#endif
 } push;
 
 uint outputOperator() { return push.packedModes & 0x3u; }
@@ -240,6 +257,99 @@ vec3 compositeBloom(vec3 scene) {
     return push.bloomLut.y > 0.5 ? scene + bloom * intensity
         : scene * (1.0 - intensity) + bloom * intensity;
 }
+
+#ifdef IRIDIUM_LENS
+// M9c C9: lens effects (renderer/rhi/LensEffects.h is the CPU twin).
+const float LENS_PI = 3.14159265358979;
+
+// The share of an aperture of radius r (<= 1) that a barrel opening of radius 1,
+// displaced by d, leaves clear: the optical (cat's-eye) vignetting.
+float lensCircleOverlap(float r, float d) {
+    if (d <= 1.0 - r) return 1.0;
+    if (d >= 1.0 + r) return 0.0;
+    float r2 = r * r;
+    float a1 = r2 * acos(clamp((d * d + r2 - 1.0) / (2.0 * d * r), -1.0, 1.0));
+    float a2 = acos(clamp((d * d + 1.0 - r2) / (2.0 * d), -1.0, 1.0));
+    float k = 0.5 * sqrt(max((-d + r + 1.0) * (d + r - 1.0) * (d - r + 1.0) * (d + r + 1.0), 0.0));
+    return clamp((a1 + a2 - k) / (LENS_PI * r2), 0.0, 1.0);
+}
+
+float lensVignette(vec2 uv) {
+    float v = 1.0;
+    vec2 d = uv * 2.0 - 1.0;
+    if (push.lensA.x > 0.0) {
+        vec2 t = d * push.lensB.xy;
+        float tan2 = dot(t, t);
+        float cos2 = 1.0 / (1.0 + tan2);
+        float natural = cos2 * cos2 * lensCircleOverlap(push.lensA.y, 0.6 * sqrt(tan2));
+        v *= exp2(push.lensA.x * log2(max(natural, 1.0e-6)));
+    }
+    if (push.lensA.z > 0.0) {
+        vec2 a = vec2(d.x * push.lensB.z, d.y);
+        float r = sqrt(dot(a, a) / (push.lensB.z * push.lensB.z + 1.0));
+        v *= exp2(-push.lensA.z * pow(r, push.lensA.w));
+    }
+    return v;
+}
+
+// Weights of a sample at u (0 the blue end of the spectrum, 1 the red end), per
+// channel; normalised per channel over the samples, so neutrals stay neutral.
+vec3 lensSpectralWeight(float u) {
+    vec3 x = (vec3(u) - vec3(0.85, 0.5, 0.15)) / 0.35;
+    return max(vec3(1.0) - x * x, vec3(0.0));
+}
+
+vec3 lensDispersedScene(vec2 uv) {
+    int count = int(push.lensD.y);
+    vec2 offset = uv - 0.5;
+    vec3 sum = vec3(0.0);
+    vec3 weights = vec3(0.0);
+    for (int i = 0; i < count; ++i) {
+        float u = (float(i) + 0.5) / float(count);
+        vec3 w = lensSpectralWeight(u);
+        float scale = 1.0 + push.lensB.w * (2.0 * u - 1.0);
+        sum += w * texture(sceneColor, 0.5 + offset * scale).rgb;
+        weights += w;
+    }
+    return sum / weights;
+}
+
+// Unit-variance triangular noise per channel at a grain cell (PCG3D).
+vec3 grainCell(vec2 cell, uint frame) {
+    uvec2 c = uvec2(ivec2(cell) + ivec2(32768));
+    uvec3 a = ditherHash(uvec3(c, frame));
+    uvec3 b = ditherHash(uvec3(c.yx ^ uvec2(0x5bd1e995u, 0x27d4eb2du), frame + 0x9e3779b9u));
+    vec3 u = vec3(a >> 8u) * (1.0 / 16777216.0) + vec3(b >> 8u) * (1.0 / 16777216.0) - 1.0;
+    return u * 2.449489743;
+}
+
+vec3 grainNoise(vec2 pixel, float cellPixels, uint frame) {
+    if (cellPixels <= 1.0) return grainCell(floor(pixel), frame);
+    vec2 p = pixel / cellPixels - 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    f = f * f * (3.0 - 2.0 * f);
+    vec3 n = mix(mix(grainCell(i, frame), grainCell(i + vec2(1.0, 0.0), frame), f.x),
+        mix(grainCell(i + vec2(0.0, 1.0), frame), grainCell(i + vec2(1.0), frame), f.x), f.y);
+    // Interpolation lowers the variance; restore unit variance exactly.
+    vec2 keep = (1.0 - f) * (1.0 - f) + f * f;
+    return n * inversesqrt(keep.x * keep.y);
+}
+
+// Scene-referred grain on the exposed AP1 colour: a log-exposure perturbation that
+// fades toward the highlights. The -sigma^2 ln2 / 2 term keeps the mean exposure (a
+// log-normal's mean is exp((sigma ln2)^2 / 2)), so grain adds no brightness.
+vec3 applyGrain(vec3 exposed, vec2 pixel) {
+    vec3 g = grainNoise(pixel, push.lensC.y, floatBitsToUint(push.lensD.x));
+    float a = push.lensC.z;
+    float mono = (g.r + g.g + g.b) * 0.5773502692;
+    vec3 n = mix(vec3(mono), g, a) *
+        inversesqrt((1.0 - a) * (1.0 - a) + a * a + 1.1547005384 * a * (1.0 - a));
+    float luminance = max(dot(exposed, vec3(0.2722287168, 0.6740817658, 0.0536895174)), 1.0e-6);
+    float sigma = push.lensC.x / (1.0 + push.lensC.w * luminance / 0.18);
+    return exposed * exp2(sigma * n - 0.3465735903 * sigma * sigma);
+}
+#endif
 
 // Hue is the screen-space direction, brightness log2 of the pixels moved
 // (white at 64 px); black is no motion and magenta no previous position.
@@ -560,10 +670,23 @@ void main() {
             ivec2(gl_FragCoord.xy), 0).xy), 1.0);
         return;
     }
+#ifdef IRIDIUM_LENS
+    vec3 sceneLinear = push.lensB.w != 0.0 ? lensDispersedScene(fragTexCoord)
+        : texture(sceneColor, fragTexCoord).rgb;
+#else
     vec3 sceneLinear = texture(sceneColor, fragTexCoord).rgb;
+#endif
     if (bloomActive()) sceneLinear = compositeBloom(sceneLinear);
+#ifdef IRIDIUM_LENS
+    if (push.lensD.z > 0.0) sceneLinear += texture(lensFlare, fragTexCoord).rgb;
+#endif
     vec3 sceneAcesCg = sceneLinear *
         (autoExposure() ? exposureState.y : exp2(push.manualExposureEv));
+#ifdef IRIDIUM_LENS
+    // M9c C9: vignette, then grain on the exposed scene (before the grade and operator).
+    sceneAcesCg *= lensVignette(fragTexCoord);
+    if (push.lensC.x > 0.0) sceneAcesCg = applyGrain(sceneAcesCg, gl_FragCoord.xy);
+#endif
     // M9c C5b: volume / camera grade before the table (which folds the project grade
     // and the operator).
     if (gradeLutActive()) sceneAcesCg = applyVolumeGrade(sceneAcesCg);

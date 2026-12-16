@@ -841,6 +841,58 @@ namespace {
     // M9c C8: depth of field. Absent when off; on the resolved colour after metering
     // (D-C8c), before motion blur; setup then gather; motion blur, bloom and the output
     // read its colour.
+    // M9c C9b: the lens flare reads the post colour (bloom's input) into its own mipped
+    // quarter-resolution chain, writes its colour and the output transform reads it;
+    // independent of bloom; off, nothing changes.
+    bool testLensFlareDeclaration() {
+        VulkanProductionGraphFeatures offFeatures{};
+        offFeatures.temporalAntiAliasing = true;
+        offFeatures.autoExposure = true;
+        offFeatures.bloomLevels = 6;
+        const RenderGraph::CompiledGraph off = layeredGraph({}, offFeatures);
+        const GraphQuery offGraph(off);
+        IRIDIUM_CHECK(!offGraph.hasPass("post.lens-flare"));
+        IRIDIUM_CHECK(!offGraph.hasPass("post.lens-flare.chain"));
+        IRIDIUM_CHECK(offGraph.resource("lens-flare.color") == nullptr);
+
+        VulkanProductionGraphFeatures onFeatures = offFeatures;
+        onFeatures.lensFlare = true;
+        const RenderGraph::CompiledGraph on = layeredGraph({}, onFeatures);
+        const GraphQuery graph(on);
+        IRIDIUM_CHECK(on.topologyHash() != off.topologyHash());
+        IRIDIUM_CHECK(graph.pass("post.lens-flare")->queue == RenderGraph::QueueClass::Compute);
+        IRIDIUM_CHECK(graph.pass("post.lens-flare.chain")->queue ==
+            RenderGraph::QueueClass::Compute);
+        IRIDIUM_CHECK(graph.reads("post.lens-flare.chain", "taa.history.current",
+            Access::SampledRead));
+        IRIDIUM_CHECK(graph.reads("post.lens-flare.chain", "exposure.current",
+            Access::StorageRead));
+        IRIDIUM_CHECK(graph.writes("post.lens-flare.chain", "lens-flare.chain",
+            Access::StorageReadWrite));
+        IRIDIUM_CHECK(graph.reads("post.lens-flare", "lens-flare.chain", Access::SampledRead));
+        IRIDIUM_CHECK(graph.writes("post.lens-flare", "lens-flare.color", Access::StorageWrite));
+        IRIDIUM_CHECK(graph.reads("output-transform", "lens-flare.color", Access::SampledRead));
+        IRIDIUM_CHECK(graph.ordered({ "post.exposure.adapt", "post.lens-flare.chain",
+            "post.lens-flare", "output-transform" }));
+        // 1920 x 1080: the chain's level 1, 480 x 270.
+        const auto* flare = graph.resource("lens-flare.color");
+        IRIDIUM_CHECK(flare != nullptr && flare->desc.image.extent.width == 480u &&
+            flare->desc.image.extent.height == 270u &&
+            flare->desc.image.format == RenderGraph::Format::Rgba16Float &&
+            flare->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
+        const auto* chain = graph.resource("lens-flare.chain");
+        IRIDIUM_CHECK(chain != nullptr && chain->desc.image.mipLevels == 6u &&
+            chain->desc.image.extent.width == 480u);
+        IRIDIUM_CHECK(on.historyPairs().size() == off.historyPairs().size());
+        // Independent of bloom.
+        VulkanProductionGraphFeatures noBloom = onFeatures;
+        noBloom.bloomLevels = 0;
+        const RenderGraph::CompiledGraph withoutBloom = layeredGraph({}, noBloom);
+        IRIDIUM_CHECK(GraphQuery(withoutBloom).hasPass("post.lens-flare"));
+        IRIDIUM_CHECK(!GraphQuery(withoutBloom).hasPass("post.bloom"));
+        return true;
+    }
+
     bool testDepthOfFieldDeclaration() {
         for (const bool taa : { false, true }) {
             VulkanProductionGraphFeatures offFeatures{};
@@ -994,6 +1046,7 @@ int main() {
         { "bloom declaration (M9.4)", testBloomDeclaration },
         { "motion blur declaration (M9c C7)", testMotionBlurDeclaration },
         { "depth of field declaration (M9c C8)", testDepthOfFieldDeclaration },
+        { "lens flare declaration (M9c C9b)", testLensFlareDeclaration },
         { "visibility path declaration (M7.11b)", testVisibilityDeclaration },
     };
     return Iridium::Test::runTests(tests);

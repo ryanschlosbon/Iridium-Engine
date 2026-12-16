@@ -15,6 +15,7 @@ namespace Iridium {
     struct PostExposureComponent;
     struct PostBloomComponent;
     struct PostGradingComponent;
+    struct PostLensComponent;
 
     // M9c C1c: weight of a volume at a world position (the volume's rigid world
     // frame: transform scale is ignored; the shape fields size it). 1 inside the
@@ -27,7 +28,8 @@ namespace Iridium {
     // Blends one contributor's overridden fields into `overrides` at `weight`.
     void blendPostEffects(PostProcessOverrides& overrides,
         const PostExposureComponent* exposure, const PostBloomComponent* bloom,
-        float weight, const PostGradingComponent* grading = nullptr) noexcept;
+        float weight, const PostGradingComponent* grading = nullptr,
+        const PostLensComponent* lens = nullptr) noexcept;
 
     // M9c C5d: the grade a grading component's overridden groups describe (identity
     // elsewhere). Its inverse is setPostGradingFromGrade (PostProcessComponentFields.h).

@@ -2,6 +2,7 @@
 
 #include "renderer/vulkan/VulkanRenderGraphExecutor.h"
 #include "renderer/vulkan/VulkanBloomFeature.h"
+#include "renderer/vulkan/VulkanLensFlareFeature.h"
 #include "renderer/vulkan/VulkanExposureFeature.h"
 #include "renderer/vulkan/VulkanGBufferLayout.h"
 #include "renderer/lighting/ClusteredLighting.h"
@@ -1137,6 +1138,35 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         const RenderGraph::PassHandle bloomHook = graph.addPass("bloom-hook");
         graph.read(bloomHook, post, Access::SampledRead);
     }
+    // M9c C9b: the lens flare from the post colour (bloom's input): post.lens-flare.chain
+    // builds its own thresholded, mipped chain at a quarter of the scene (levels written
+    // then read inside the pass, as bloom's); post.lens-flare samples it into the flare
+    // colour. Every texel of both is written: whole-resource writes.
+    RenderGraph::ResourceHandle lensFlare{};
+    if (features.lensFlare) {
+        const VkExtent2D flareExtent{ lensFlareSize(sceneExtent.width),
+            lensFlareSize(sceneExtent.height) };
+        RenderGraph::ResourceDesc chainDesc = imageDesc(RenderGraph::Format::Rgba16Float,
+            { flareExtent.width, flareExtent.height });
+        chainDesc.image.mipLevels = static_cast<uint16_t>(
+            lensFlareChainLevels(flareExtent.width, flareExtent.height));
+        RenderGraph::ResourceHandle flareChain =
+            graph.createResource("lens-flare.chain", chainDesc);
+        lensFlare = graph.createResource("lens-flare.color",
+            imageDesc(RenderGraph::Format::Rgba16Float, { flareExtent.width, flareExtent.height }));
+        const RenderGraph::PassHandle chainPass = graph.addPass(
+            "post.lens-flare.chain", RenderGraph::QueueClass::Compute);
+        graph.read(chainPass, post, Access::SampledRead);
+        // The adapted exposure puts the threshold in exposed units.
+        if (exposureState.isValid()) graph.read(chainPass, exposureState, Access::StorageRead);
+        flareChain = graph.write(chainPass, flareChain, Access::StorageReadWrite);
+        graph.declareWholeResourceWrite(flareChain);
+        const RenderGraph::PassHandle flare = graph.addPass(
+            "post.lens-flare", RenderGraph::QueueClass::Compute);
+        graph.read(flare, flareChain, Access::SampledRead);
+        lensFlare = graph.write(flare, lensFlare, Access::StorageWrite);
+        graph.declareWholeResourceWrite(lensFlare);
+    }
 
     const RenderGraph::PassHandle outputTransform =
         graph.addPass("output-transform");
@@ -1151,6 +1181,8 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // M9.4: the chain's level 0, composited before exposure.
     if (bloomChain.isValid())
         graph.read(outputTransform, bloomChain, Access::SampledRead);
+    if (lensFlare.isValid())   // M9c C9b
+        graph.read(outputTransform, lensFlare, Access::SampledRead);
     output = graph.write(outputTransform, output,
         Access::ColorAttachment, LoadOp::Clear, StoreOp::Store, opaqueBlack);
 
@@ -1349,6 +1381,10 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     }
     ids.bloom = pass("post.bloom");
     ids.bloomChain = resource("bloom.chain");
+    ids.lensFlare = pass("post.lens-flare");   // M9c C9b
+    ids.lensFlareChainPass = pass("post.lens-flare.chain");
+    ids.lensFlareColor = resource("lens-flare.color");
+    ids.lensFlareChain = resource("lens-flare.chain");
     ids.outputTransform = pass("output-transform");
     ids.finalCaptureHook = pass("final-capture-hook");
     ids.ui = pass("ui-compose");

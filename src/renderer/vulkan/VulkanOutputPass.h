@@ -3,6 +3,7 @@
 #include "DescriptorAllocator.h"
 #include "VkContext.h"
 #include "renderer/rhi/IRenderBackend.h"
+#include "renderer/rhi/LensEffects.h"
 #include "renderer/rhi/ViewportGridOverlay.h"
 
 #include <vulkan/vulkan.h>
@@ -44,7 +45,12 @@ namespace Iridium {
             const ViewportGridOverlay& gridOverlay, bool motionVectorView = false,
             bool autoExposure = false, const OutputBloom& bloom = {},
             const OutputLutShape& lut = {}, bool gradeLut = false,
-            float ditherStrength = 0.0f, uint32_t ditherFrame = 0) const;
+            float ditherStrength = 0.0f, uint32_t ditherFrame = 0,
+            const Lens::ShaderParameters* lens = nullptr) const;
+        // M9c C9: whether the device runs the lens variant (its 208 B push block).
+        [[nodiscard]] bool lensEffectsSupported() const noexcept {
+            return lensPipeline_ != VK_NULL_HANDLE;
+        }
         // M9.5: binding 5, the exposure state the shader reads in auto mode.
         // The fallback is bound by rebuildDescriptors (set it before); a
         // frame with an adapted state rebinds its slot's set (not in flight).
@@ -64,6 +70,10 @@ namespace Iridium {
         VkDescriptorSetLayout descriptorSetLayout_ = VK_NULL_HANDLE;
         VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline pipeline_ = VK_NULL_HANDLE;
+        VkPipelineLayout lensPipelineLayout_ = VK_NULL_HANDLE;   // M9c C9
+        VkPipeline lensPipeline_ = VK_NULL_HANDLE;
+        void createPipeline(const char* fragmentPath, VkPipelineLayout layout,
+            VkFormat outputFormat, VkPipeline& pipeline);
         VkBuffer exposureFallback_ = VK_NULL_HANDLE;
         std::vector<VkDescriptorSet> descriptorSets_;
     };

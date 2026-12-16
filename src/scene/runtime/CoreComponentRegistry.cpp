@@ -240,6 +240,11 @@ namespace Iridium {
             componentFieldProperties(postGradingFields(), &gradingDefaults),
             callbacks.postGrading));
         if (!status) return { std::move(registry), std::move(status) };
+        const PostLensComponent lensDefaults{};   // M9c C9
+        status = add(descriptor(CorePostLensComponentId, "PLN1",
+            componentFieldProperties(postLensFields(), &lensDefaults),
+            callbacks.postLens));
+        if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();
         return { std::move(registry), std::move(status) };

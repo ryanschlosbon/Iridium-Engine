@@ -105,6 +105,12 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve.comp"
         "${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve_defocus_comp.spv"
         -DIRIDIUM_TAA_DEFOCUS=1)
 
+# M9c C9: the output transform with lens effects (vignette, chromatic aberration,
+# grain), used only while one is active; the default output shader is unchanged.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/output.frag"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/output_lens_frag.spv"
+        -DIRIDIUM_LENS=1)
+
 # M9.1: direct G-buffer and forward-opaque draws emit motion (previous
 # transform in the push block); forward-opaque writes velocity.
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material.vert"

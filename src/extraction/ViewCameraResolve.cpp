@@ -66,6 +66,19 @@ namespace Iridium {
             .strength = camera.depthOfFieldStrength };
     }
 
+    PhysicalLensInputs physicalLensOf(const CameraComponent& camera) {
+        if (!camera.enabled || !camera.physicalEnabled || !cameraComponentValid(camera))
+            return {};
+        PhysicalLensInputs lens{ .fNumber = camera.apertureFNumber, .aperture = true,
+            .apertureBlades = camera.apertureBlades, .bladeCurvature = camera.bladeCurvature,
+            .bladeRotationDegrees = camera.bladeRotationDegrees };
+        if (PhysicalCamera::drivesVignette(camera)) {
+            lens.vignette = true;
+            lens.vignetteStrength = camera.vignetteStrength;
+        }
+        return lens;
+    }
+
     bool renderCameraFromEntity(const CameraComponent& camera,
         const glm::mat4& worldMatrix, RenderCamera& result) {
         const glm::vec3 up(worldMatrix[1]);

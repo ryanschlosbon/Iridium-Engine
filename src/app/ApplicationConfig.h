@@ -94,6 +94,9 @@ namespace Iridium {
         // setting depth_of_field). Off by default (M9c goal 6); it blurs only through
         // a camera whose true settings drive depth of field.
         DepthOfFieldSettings depthOfField{};
+        // M9c C9: lens effects (--lens-* options; project setting lens_effects). All off
+        // by default; the natural vignette follows the camera's true settings.
+        LensEffectsSettings lensEffects{};
         // M7-AF: material texture anisotropic filtering (--texture-anisotropy
         // 1|2|4|8|16; project setting texture_filtering.anisotropy). 16x is
         // the product default; measurement tools pin 1 (the M7R route).

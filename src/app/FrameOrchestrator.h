@@ -154,6 +154,7 @@ namespace Iridium {
         bool switchBloom(const BloomSettings& requested);
         bool switchMotionBlur(const MotionBlurSettings& requested);   // M9c C7
         bool switchDepthOfField(const DepthOfFieldSettings& requested);   // M9c C8
+        bool switchLensEffects(const LensEffectsSettings& requested);   // M9c C9
         // M7-AF: between frames; never changes the graph.
         void switchTextureAnisotropy(uint32_t requested);
         // Applies an editor exposure request; returns whether the graph changed.
@@ -233,6 +234,7 @@ namespace Iridium {
         std::optional<BloomSettings> pendingBloom_;
         std::optional<MotionBlurSettings> pendingMotionBlur_;   // M9c C7
         std::optional<DepthOfFieldSettings> pendingDepthOfField_;   // M9c C8
+        std::optional<LensEffectsSettings> pendingLensEffects_;   // M9c C9
         std::optional<uint32_t> pendingTextureAnisotropy_;
         std::optional<std::chrono::steady_clock::time_point> settingsChangedAt_;
         std::optional<std::chrono::steady_clock::time_point> preferencesChangedAt_;

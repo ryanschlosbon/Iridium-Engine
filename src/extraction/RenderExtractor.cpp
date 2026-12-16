@@ -1007,6 +1007,7 @@ namespace Iridium {
                 : inputs.physicalMotionBlur,
             .physicalDepthOfField = assetPreviewActive ? PhysicalDepthOfFieldInputs{}
                 : inputs.physicalDepthOfField,
+            .physicalLens = assetPreviewActive ? PhysicalLensInputs{} : inputs.physicalLens,
         };
     }
 

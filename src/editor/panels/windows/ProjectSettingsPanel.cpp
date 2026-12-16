@@ -908,6 +908,90 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             if (!outputSettings->depthOfFieldDiagnostic.empty())
                 ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
                     outputSettings->depthOfFieldDiagnostic.c_str());
+
+            // M9c C9: lens effects (each off by default; post-process volumes can
+            // override their strengths).
+            ImGui::SeparatorText("Lens effects");
+            Iridium::LensEffectsSettings& lens = outputSettings->lensEffects;
+            if (ImGui::Checkbox("Vignette", &lens.vignette)) outputSettings->changed = true;
+            tip("A stylistic darkening toward the corners. The natural lens vignette is "
+                "separate: it follows the viewing camera's true settings (Inspector, Camera).");
+            ImGui::BeginDisabled(!lens.vignette);
+            slider("Intensity (stops)##vignette", lens.vignetteIntensity, 0.0f, 4.0f, "%.2f",
+                "Darkening at the frame corner, in stops.");
+            slider("Falloff##vignette", lens.vignetteFalloff, 0.5f, 8.0f, "%.2f",
+                "How the darkening grows toward the edge: higher keeps more of the frame clear.");
+            slider("Roundness##vignette", lens.vignetteRoundness, 0.0f, 1.0f, "%.2f",
+                "1 is circular; 0 follows the frame's aspect.");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Chromatic aberration", &lens.chromaticAberration))
+                outputSettings->changed = true;
+            tip("Lateral colour fringes toward the frame edges, as a lens focuses each "
+                "wavelength at a slightly different magnification. Neutral colours stay neutral.");
+            ImGui::BeginDisabled(!lens.chromaticAberration);
+            slider("Strength##ca", lens.chromaticAberrationStrength, 0.0f, 2.0f, "%.2f",
+                "1 separates the spectrum's ends by 0.6% of the half-diagonal at the corner.");
+            int caSamples = static_cast<int>(lens.chromaticAberrationSamples);
+            if (ImGui::SliderInt("Spectral samples", &caSamples, 3, 16, "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                lens.chromaticAberrationSamples = static_cast<uint32_t>(caSamples);
+                outputSettings->changed = true;
+            }
+            tip("Samples across the spectrum: more gives smoother fringes at a higher cost.");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Film grain", &lens.filmGrain)) outputSettings->changed = true;
+            tip("Grain in the scene's light, before tone mapping, so it looks the same in SDR "
+                "and HDR. Repeats exactly for the same frame.");
+            ImGui::BeginDisabled(!lens.filmGrain);
+            slider("Intensity##grain", lens.grainIntensity, 0.0f, 1.0f, "%.2f",
+                "1 is a standard deviation of half a stop.");
+            slider("Size##grain", lens.grainSize, 0.5f, 8.0f, "%.2f",
+                "Grain size in pixels at 1080 lines (it scales with the output height).");
+            slider("Colour##grain", lens.grainColour, 0.0f, 1.0f, "%.2f",
+                "0 is monochrome grain; 1 is independent per channel.");
+            slider("Highlight response##grain", lens.grainResponse, 0.0f, 2.0f, "%.2f",
+                "How much the grain fades toward the highlights (0: even at every level).");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Lens flare", &lens.flare)) outputSettings->changed = true;
+            tip("Ghosts (the scene reflected between lens surfaces, mirrored through the "
+                "centre in the aperture's shape) and a diffraction starburst from the blades, "
+                "taken from the bloom chain: only bright sources show. Turning it on or off "
+                "rebuilds the frame graph.");
+            ImGui::BeginDisabled(!lens.flare);
+            slider("Intensity##flare", lens.flareIntensity, 0.0f, 4.0f, "%.2f",
+                "Scales the light the ghosts and starburst take from each source.");
+            slider("Threshold##flare", lens.flareThreshold, 0.0f, 64.0f, "%.2f",
+                "Only light brighter than this (exposed units, 1 is about diffuse white) "
+                "feeds the flare. 0 takes all light: the lens's faint veiling glare.");
+            int ghosts = static_cast<int>(lens.flareGhosts);
+            if (ImGui::SliderInt("Ghosts", &ghosts, 0, 8, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                lens.flareGhosts = static_cast<uint32_t>(ghosts);
+                outputSettings->changed = true;
+            }
+            slider("Ghost size", lens.flareGhostSize, 0.25f, 4.0f, "%.2f",
+                "Scales the ghosts' aperture images.");
+            slider("Starburst", lens.flareStarburst, 0.0f, 4.0f, "%.2f",
+                "Diffraction spikes from the blades (0: none; a round aperture has none).");
+            slider("Starburst length", lens.flareStarburstLength, 0.25f, 4.0f, "%.2f",
+                "1 reaches a quarter of the frame height.");
+            int blades = lens.flareBlades;
+            if (ImGui::SliderInt("Blades##flare", &blades, 0, 16, blades < 3 ? "Round" : "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                lens.flareBlades = blades;
+                outputSettings->changed = true;
+            }
+            tip("The aperture when the viewing camera's true settings are off (with them on, "
+                "the camera's blades, curvature and rotation apply).");
+            slider("Blade rotation##flare", lens.flareBladeRotationDegrees, 0.0f, 360.0f,
+                "%.0f deg", "Rotates the aperture (and so the spikes).");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset lens effect defaults")) {
+                lens = Iridium::LensEffectsSettings{};
+                outputSettings->changed = true;
+            }
+            if (!outputSettings->lensEffectsDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->lensEffectsDiagnostic.c_str());
         }
         if (show(6)) {
             // M7-AF: material texture anisotropic filtering (applies live).
