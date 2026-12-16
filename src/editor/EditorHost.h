@@ -140,6 +140,7 @@ namespace Iridium {
         void setOutputDitherSettings(const OutputDitherSettings& dither);   // M9c C6
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
+        void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);
         void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
             std::string diagnostic);
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,

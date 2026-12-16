@@ -108,6 +108,13 @@ namespace Iridium {
         RenderGraph::GraphResourceId exposurePrevious;
         RenderGraph::GraphResourceId exposureCurrent;
         // M9.4 bloom (invalid when off; bloomHook is declared instead).
+        // M9c C7: motion blur, and the colour bloom and the output read (the
+        // blurred colour when declared, else resolvedSceneColor).
+        RenderGraph::PassId motionBlur;
+        RenderGraph::GraphResourceId motionBlurTileMax;
+        RenderGraph::GraphResourceId motionBlurNeighborMax;
+        RenderGraph::GraphResourceId motionBlurColor;
+        RenderGraph::GraphResourceId postSceneColor;
         RenderGraph::PassId bloom;
         RenderGraph::GraphResourceId bloomChain;
         RenderGraph::PassId outputTransform;

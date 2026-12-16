@@ -298,7 +298,9 @@ function Get-M7RRouteArgs([string] $exe) {
             # the display's report the product default).
             $(if ($usage -match '--display-peak-source') { '--display-peak-source'; 'setting' })
             # M9c C6 (D-C6a): final-output dither off, so byte-exact fixtures stay exact.
-            $(if ($usage -match '--output-dither ') { '--output-dither'; 'off' }))
+            $(if ($usage -match '--output-dither ') { '--output-dither'; 'off' })
+            # M9c C7: motion blur off (its product default; pinned against project files).
+            $(if ($usage -match '--motion-blur ') { '--motion-blur'; 'off' }))
     }
     return $M7RRouteSupport[$exe]
 }

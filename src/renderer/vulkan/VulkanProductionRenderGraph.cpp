@@ -1014,6 +1014,34 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         exposureMetering = graph.write(adapt, exposureMetering, Access::StorageWrite);
     }
 
+    // M9c C7: motion blur on the resolved colour, after metering (D-C8c). Three
+    // dispatches inside one pass (tile max -> neighbour max -> gather, barriers
+    // inside, as bloom's levels); every texel of the three transients is written
+    // before it is read. Bloom and the output read `post`.
+    RenderGraph::ResourceHandle post = resolved;
+    if (features.motionBlur) {
+        const uint32_t tile = (std::max)(features.motionBlurTileSize, 1u);
+        const VkExtent2D tiles{ (sceneExtent.width + tile - 1u) / tile,
+            (sceneExtent.height + tile - 1u) / tile };
+        RenderGraph::ResourceHandle tileMax = graph.createResource("motion-blur.tile-max",
+            imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle neighborMax = graph.createResource(
+            "motion-blur.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle blurred = graph.createResource("motion-blur.color",
+            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
+        const RenderGraph::PassHandle blur = graph.addPass(
+            "post.motion-blur", RenderGraph::QueueClass::Compute);
+        graph.read(blur, resolved, Access::SampledRead);
+        graph.read(blur, depth, Access::SampledRead);
+        graph.read(blur, velocity, Access::SampledRead);
+        tileMax = graph.write(blur, tileMax, Access::StorageReadWrite);
+        neighborMax = graph.write(blur, neighborMax, Access::StorageReadWrite);
+        post = graph.write(blur, blurred, Access::StorageWrite);
+        graph.declareWholeResourceWrite(tileMax);
+        graph.declareWholeResourceWrite(neighborMax);
+        graph.declareWholeResourceWrite(post);
+    }
+
     // M9.4: the bloom chain from the resolved colour. Off, the inactive hook
     // keeps the M7R topology. On, every texel of every level is written
     // before it is read (level-to-level barriers stay inside the pass), so
@@ -1027,7 +1055,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         bloomChain = graph.createResource("bloom.chain", chainDesc);
         const RenderGraph::PassHandle bloom = graph.addPass(
             "post.bloom", RenderGraph::QueueClass::Compute);
-        graph.read(bloom, resolved, Access::SampledRead);
+        graph.read(bloom, post, Access::SampledRead);
         // The adapted exposure puts the threshold in exposed units.
         if (exposureState.isValid()) graph.read(bloom, exposureState, Access::StorageRead);
         bloomChain = graph.write(bloom, bloomChain, Access::StorageReadWrite);
@@ -1035,12 +1063,12 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     }
     else {
         const RenderGraph::PassHandle bloomHook = graph.addPass("bloom-hook");
-        graph.read(bloomHook, resolved, Access::SampledRead);
+        graph.read(bloomHook, post, Access::SampledRead);
     }
 
     const RenderGraph::PassHandle outputTransform =
         graph.addPass("output-transform");
-    graph.read(outputTransform, resolved, Access::SampledRead);
+    graph.read(outputTransform, post, Access::SampledRead);
     graph.read(outputTransform, emissive, Access::SampledRead);
     graph.read(outputTransform, depth, Access::SampledRead);
     // M9.1: the motion-vector debug view.
@@ -1060,6 +1088,9 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // M9.2: the resolved scene colour (scene-resolved captures).
     if (features.temporalAntiAliasing)
         graph.read(finalCaptureHook, resolved, Access::TransferSource);
+    // M9c C7: the blurred colour (scene-resolved captures with motion blur).
+    if (features.motionBlur)
+        graph.read(finalCaptureHook, post, Access::TransferSource);
     // M9.5: the exposure state and metering (qualification readback).
     if (features.autoExposure) {
         graph.read(finalCaptureHook, exposureState, Access::TransferSource);
@@ -1207,6 +1238,13 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.exposureMetering = resource("exposure.metering");
     ids.exposurePrevious = resource("exposure.previous");
     ids.exposureCurrent = resource("exposure.current");
+    // M9c C7: what bloom and the output read (the blurred colour when declared).
+    ids.motionBlur = pass("post.motion-blur");
+    ids.motionBlurTileMax = resource("motion-blur.tile-max");
+    ids.motionBlurNeighborMax = resource("motion-blur.neighbor-max");
+    ids.motionBlurColor = resource("motion-blur.color");
+    ids.postSceneColor = ids.motionBlurColor.isValid() ? ids.motionBlurColor
+        : ids.resolvedSceneColor;
     ids.bloom = pass("post.bloom");
     ids.bloomChain = resource("bloom.chain");
     ids.outputTransform = pass("output-transform");

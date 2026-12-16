@@ -29,4 +29,9 @@ namespace Iridium {
     // positive (PhysicalCamera::drivesExposure).
     [[nodiscard]] PhysicalExposureInputs physicalExposureOf(const CameraComponent& camera);
 
+    // M9c C7: a camera's physical shutter for motion blur: active only when the
+    // camera is enabled and valid, its true settings are on, it drives motion blur and
+    // its strength is positive.
+    [[nodiscard]] PhysicalMotionBlurInputs physicalMotionBlurOf(const CameraComponent& camera);
+
 } // namespace Iridium

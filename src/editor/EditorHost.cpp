@@ -108,6 +108,11 @@ namespace Iridium {
         editor_->setBloomStatus(active, std::move(diagnostic));
     }
 
+    void EditorHost::setMotionBlurStatus(const MotionBlurSettings& active,
+        std::string diagnostic) {
+        editor_->setMotionBlurStatus(active, std::move(diagnostic));
+    }
+
     void EditorHost::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
         std::string diagnostic) {
         editor_->setTextureAnisotropyStatus(requested, effective, std::move(diagnostic));

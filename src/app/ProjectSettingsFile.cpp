@@ -135,6 +135,27 @@ namespace Iridium {
                 { "tint", b.tint }, { "levels", b.levels },
                 { "anti_firefly", enumName(b.karis, KarisNames) } };
         }
+        // M9c C7.
+        Json motionBlurJson(const MotionBlurSettings& m) {
+            return { { "enabled", m.enabled }, { "strength", m.strength },
+                { "shutter_angle_degrees", m.shutterAngleDegrees },
+                { "max_radius_pixels", m.maxRadiusPixels }, { "samples", m.samples } };
+        }
+
+        void readMotionBlur(const Json& j, MotionBlurSettings& m) {
+            read(j, "enabled", m.enabled);
+            read(j, "strength", m.strength);
+            read(j, "shutter_angle_degrees", m.shutterAngleDegrees);
+            read(j, "max_radius_pixels", m.maxRadiusPixels);
+            read(j, "samples", m.samples);
+            if (!std::isfinite(m.strength)) m.strength = 1.0f;
+            if (!std::isfinite(m.shutterAngleDegrees)) m.shutterAngleDegrees = 180.0f;
+            m.strength = std::clamp(m.strength, 0.0f, 2.0f);
+            m.shutterAngleDegrees = std::clamp(m.shutterAngleDegrees, 0.0f, 360.0f);
+            m.maxRadiusPixels = std::clamp(m.maxRadiusPixels, 8u, 128u);
+            m.samples = std::clamp(m.samples, 4u, 64u);
+        }
+
         void readBloom(const Json& j, BloomSettings& b) {
             read(j, "enabled", b.enabled);
             read(j, "intensity", b.intensity);
@@ -377,6 +398,8 @@ namespace Iridium {
         }
         if (const auto bloom = root.find("bloom"); bloom != root.end() && bloom->is_object())
             readBloom(*bloom, config.bloom);
+        if (const auto blur = root.find("motion_blur"); blur != root.end() && blur->is_object())
+            readMotionBlur(*blur, config.motionBlur);   // M9c C7
         if (const auto textures = root.find("texture_filtering");
             textures != root.end() && textures->is_object()) {
             uint32_t anisotropy = config.textureAnisotropy;
@@ -475,6 +498,7 @@ namespace Iridium {
                 return exposure;
             }() },
             { "bloom", bloomJson(config.bloom) },
+            { "motion_blur", motionBlurJson(config.motionBlur) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
             { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },

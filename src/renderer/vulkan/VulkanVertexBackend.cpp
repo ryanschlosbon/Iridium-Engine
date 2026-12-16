@@ -66,6 +66,7 @@ namespace Iridium {
         taaTuning_ = config.taaTuning;
         exposure_.configure(config.exposureMode, config.autoExposure);   // M9.5
         bloom_.configure(config.bloom);   // M9.4
+        motionBlur_.configure(config.motionBlur);   // M9c C7
         uploadQueueMode_ = config.uploadQueue;
         experimentalShadowLodErrorTexels_ =
             config.experimentalShadowLodErrorTexels;
@@ -294,6 +295,7 @@ namespace Iridium {
         exposure_.create(*featureContext_);   // M9.5 (before its consumers)
         taa_.create(*featureContext_);   // M9.2
         bloom_.create(*featureContext_);   // M9.4
+        motionBlur_.create(*featureContext_);   // M9c C7
         bloom_.setExposureSource(&exposure_);   // exposed-unit threshold
         output_.create(*featureContext_);
         output_.setExposureFallback(exposure_.fallbackState());
@@ -643,6 +645,7 @@ namespace Iridium {
         output_.destroy();
         taa_.destroy();
         bloom_.destroy();
+        motionBlur_.destroy();
         exposure_.destroy();
 
         forward_.destroy();
@@ -710,6 +713,8 @@ namespace Iridium {
             .temporalAntiAliasing = antiAliasing_ == AntiAliasingMode::Taa,
             .autoExposure = exposure_.mode() == ExposureMode::Auto,
             .bloomLevels = bloom_.graphLevels(),
+            .motionBlur = motionBlur_.graphEnabled(),
+            .motionBlurTileSize = motionBlur_.tileSize(),
         };
     }
 
@@ -1180,6 +1185,25 @@ namespace Iridium {
         return rebuildFrameTargets([&] { antiAliasing_ = previous; }, diagnostic, "Anti-aliasing");
     }
 
+    bool VulkanVertexBackend::setMotionBlur(const MotionBlurSettings& settings,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Motion blur can only change between frames of an initialized backend";
+            return false;
+        }
+        // Strength, shutter angle and samples apply from the next frame; turning it
+        // on or off, or a new maximum radius (the tile size), changes the graph.
+        const MotionBlurSettings previous = motionBlur_.settings();
+        const bool previousEnabled = motionBlur_.graphEnabled();
+        const uint32_t previousTile = motionBlur_.tileSize();
+        motionBlur_.configure(settings);
+        if (motionBlur_.graphEnabled() == previousEnabled &&
+            (!previousEnabled || motionBlur_.tileSize() == previousTile)) return true;
+        return rebuildFrameTargets([&] { motionBlur_.configure(previous); }, diagnostic,
+            "Motion blur");
+    }
+
     bool VulkanVertexBackend::setBloom(const BloomSettings& settings,
         std::string& diagnostic) {
         diagnostic.clear();
@@ -1601,6 +1625,8 @@ namespace Iridium {
         taa_.stageFrame(frame.view, output.manualExposureEv,
             frame.viewDeltaSeconds, sceneExtent_, taaTuning_,
             view_.globalSet(scheduler.currentFrameIndex()), exposure_);
+        motionBlur_.stageFrame(frame.physicalMotionBlur, frame.viewDeltaSeconds,   // M9c C7
+            view_.globalSet(scheduler.currentFrameIndex()));
         submitForwardQueues(frame.forwardOpaqueQueue,
             frame.forwardOpaquePreviousTransforms, frame.sortedSurfaceQueue,
             frame.compatibilityTransparentQueue, frame.instanceTransforms, frame);
@@ -2018,9 +2044,10 @@ namespace Iridium {
         VulkanCaptureHookPayload finalSource =
             captureSource(outputTransport_ == Color::OutputTransport::SdrSrgb
                 ? FrameCapturePoint::FinalSdr : FrameCapturePoint::FinalOutput);
-        // M9.2: the post chain's scene colour (TAA history slot or scene.color).
+        // M9.2: the post chain's scene colour (TAA history slot or scene.color;
+        // M9c C7: the motion-blurred colour when motion blur is on).
         finalSource.sceneResolved = &renderGraph_.image(scheduler.currentFrameIndex(),
-            graphIds_.resolvedSceneColor);
+            graphIds_.postSceneColor);
         finalSource.sceneResolvedFormat = frameTargets.format();
         if (graphIds_.exposureCurrent.isValid()) {   // M9.5
             finalSource.exposureState = &renderGraph_.buffer(scheduler.currentFrameIndex(),

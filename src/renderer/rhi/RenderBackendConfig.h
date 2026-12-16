@@ -142,6 +142,31 @@ namespace Iridium {
         friend bool operator==(const BloomSettings&, const BloomSettings&) = default;
     };
 
+    // M9c C7: motion blur (off by default, M9c goal 6). The blur half-length is the
+    // surface's screen motion over the shutter interval: velocity x shutter / 2, where
+    // the shutter is the physical camera's (shutter time / frame time, when its true
+    // settings drive motion blur) or shutterAngleDegrees / 360 otherwise (a
+    // frame-rate-independent look), times strength.
+    struct MotionBlurSettings {
+        bool enabled = false;
+        float strength = 1.0f;               // 0..2
+        float shutterAngleDegrees = 180.0f;  // 0..360 (180: the film standard)
+        // The longest blur half-length in pixels at the render extent; also the tile
+        // size of the reconstruction (graph-shaping). 8..128.
+        uint32_t maxRadiusPixels = 32u;
+        uint32_t samples = 16u;              // gather taps per pixel, 4..64
+
+        friend bool operator==(const MotionBlurSettings&, const MotionBlurSettings&) = default;
+    };
+
+    // M9c C7: this frame's physical shutter, when the active camera's true settings
+    // drive motion blur (inactive: the project shutter angle applies).
+    struct PhysicalMotionBlurInputs {
+        bool active = false;
+        float shutterSeconds = 1.0f / 60.0f;
+        float strength = 1.0f;   // the camera's motion-blur strength
+    };
+
     struct RenderBackendConfig {
         bool enableValidation = false;
         // Adds Khronos synchronization validation when enableValidation is set.
@@ -176,6 +201,8 @@ namespace Iridium {
         AutoExposureSettings autoExposure{};
         // M9.4: off until admission; enabled adds post.bloom.
         BloomSettings bloom{};
+        // M9c C7: off by default; enabled adds post.motion-blur.
+        MotionBlurSettings motionBlur{};
         // M7-AF: anisotropic filtering level of material textures (1 = off,
         // the M7R route; powers of two up to 16, clamped to the device).
         uint32_t textureAnisotropy = 1;

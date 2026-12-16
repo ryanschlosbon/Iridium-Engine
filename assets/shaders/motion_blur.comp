@@ -1,0 +1,180 @@
+#version 450
+
+// M9c C7: motion blur (McGuire et al. 2012, "A Reconstruction Filter for Plausible
+// Motion Blur", with the Guertin et al. 2014 / Jimenez 2014 refinements: sampling
+// alternates the dominant (neighbour-max) and the pixel's own direction, a fixed
+// per-pixel jitter, soft depth classification, screen-edge clamping).
+//
+// Three modes in one shader, dispatched in order inside "post.motion-blur":
+//   0 tile max: per K x K tile, the longest blur half-vector (pixels, clamped to K)
+//   1 neighbour max: per tile, the longest of its 3 x 3 neighbourhood
+//   2 gather: per pixel, the reconstruction along the dominant and own motion
+//
+// Blur half-vector (pixels) = velocity (UV per frame) x extent x shutter / 2, the
+// shutter as a fraction of the frame (shutter angle / 360, or the physical camera's
+// shutter time over the frame time), clamped to the maximum radius K. Velocity is
+// current minus previous UV, so a surface swept from uv - v to uv during the shutter;
+// the blur is centred on the pixel. "No history" pixels (|v| >= 3.5) blur nothing.
+// Pixels without geometry (depth 1) take the camera's motion, as the TAA resolve.
+
+#include "include/view_uniforms.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D sceneColor;     // bilinear, clamp
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;     // point
+layout(set = 1, binding = 2) uniform sampler2D motionVectors;  // point
+layout(set = 1, binding = 3, rg16f) uniform image2D tileMax;
+layout(set = 1, binding = 4, rg16f) uniform image2D neighborMax;
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D blurred;
+
+layout(push_constant) uniform MotionBlurPushConstants {
+    vec4 extent;      // xy size, zw 1 / size
+    vec4 blur;        // x shutter fraction x strength / 2, y max radius K (px), z samples
+    uvec4 control;    // x mode, y tile size K, z tiles x, w tiles y
+} push;
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+const float NoHistoryMotion = 3.5;
+
+ivec2 clampPixel(ivec2 p) { return clamp(p, ivec2(0), ivec2(push.extent.xy) - 1); }
+
+// The blur half-vector in pixels at a pixel (camera motion where there is no geometry).
+vec2 blurVector(ivec2 pixel) {
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    vec2 uv = (vec2(pixel) + 0.5) * push.extent.zw;
+    vec2 motion;
+    if (depth >= 1.0) {
+        vec4 view = ubo.inverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+        vec4 world = ubo.inverseView * (view / view.w);
+        vec4 previous = ubo.previousViewProjection * world;
+        if (previous.w <= 0.0) return vec2(0.0);
+        motion = uv - (previous.xy / previous.w * 0.5 + 0.5);
+    }
+    else {
+        motion = texelFetch(motionVectors, pixel, 0).xy;
+        if (any(greaterThanEqual(abs(motion), vec2(NoHistoryMotion)))) return vec2(0.0);
+    }
+    vec2 v = motion * push.extent.xy * push.blur.x;
+    float len = length(v);
+    return len > push.blur.y ? v * (push.blur.y / len) : v;
+}
+
+// View distance (positive, metres) from the depth buffer; the sky is far.
+float viewDistance(ivec2 pixel) {
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    vec2 ndc = (vec2(pixel) + 0.5) * push.extent.zw * 2.0 - 1.0;
+    vec4 view = ubo.inverseProjection * vec4(ndc, min(depth, 0.999999), 1.0);
+    return max(-view.z / view.w, 1.0e-4);
+}
+
+// 1 when `candidate` is in front of (or level with) `reference`, fading over a soft
+// extent of 1% of the distance.
+float inFront(float candidate, float reference) {
+    float extent = max(0.01 * max(candidate, reference), 1.0e-3);
+    return clamp(1.0 - (candidate - reference) / extent, 0.0, 1.0);
+}
+
+float cone(float distance, float halfLength) {
+    return clamp(1.0 - distance / max(halfLength, 1.0e-3), 0.0, 1.0);
+}
+
+float cylinder(float distance, float halfLength) {
+    return 1.0 - smoothstep(0.95 * halfLength, 1.05 * halfLength, distance);
+}
+
+// Interleaved gradient noise on the pixel only: a fixed pattern, no temporal noise.
+float pixelJitter(ivec2 pixel) {
+    return fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+}
+
+shared vec3 tileCandidates[256];   // xy vector, z squared length
+
+void tileMaxPass() {
+    uint tile = push.control.y;
+    ivec2 tileCoord = ivec2(gl_WorkGroupID.xy);
+    ivec2 origin = tileCoord * int(tile);
+    vec3 best = vec3(0.0);
+    for (uint y = gl_LocalInvocationID.y; y < tile; y += 16u)
+        for (uint x = gl_LocalInvocationID.x; x < tile; x += 16u) {
+            ivec2 pixel = origin + ivec2(x, y);
+            if (any(greaterThanEqual(pixel, ivec2(push.extent.xy)))) continue;
+            vec2 v = blurVector(pixel);
+            float len2 = dot(v, v);
+            if (len2 > best.z) best = vec3(v, len2);
+        }
+    uint index = gl_LocalInvocationIndex;
+    tileCandidates[index] = best;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (index < stride && tileCandidates[index + stride].z > tileCandidates[index].z)
+            tileCandidates[index] = tileCandidates[index + stride];
+        barrier();
+    }
+    if (index == 0u) imageStore(tileMax, tileCoord, vec4(tileCandidates[0].xy, 0.0, 0.0));
+}
+
+void neighborMaxPass() {
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 tiles = ivec2(push.control.zw);
+    if (any(greaterThanEqual(tile, tiles))) return;
+    vec2 best = vec2(0.0);
+    float bestLen2 = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 n = clamp(tile + ivec2(x, y), ivec2(0), tiles - 1);
+            vec2 v = imageLoad(tileMax, n).xy;
+            float len2 = dot(v, v);
+            if (len2 > bestLen2) { best = v; bestLen2 = len2; }
+        }
+    imageStore(neighborMax, tile, vec4(best, 0.0, 0.0));
+}
+
+void gatherPass() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(push.extent.xy)))) return;
+    vec3 centerColor = texelFetch(sceneColor, pixel, 0).rgb;
+    vec2 vN = imageLoad(neighborMax, pixel / int(push.control.y)).xy;
+    float lenN = length(vN);
+    // Still neighbourhood: nothing moves far enough to show.
+    if (lenN < 0.5) {
+        imageStore(blurred, pixel, vec4(centerColor, 1.0));
+        return;
+    }
+    vec2 vX = blurVector(pixel);
+    float lenX = length(vX);
+    float zX = viewDistance(pixel);
+    float halfX = max(lenX, 0.5);
+    float weight = 1.0 / halfX;
+    vec3 sum = centerColor * weight;
+    uint samples = uint(push.blur.z);
+    float jitter = pixelJitter(pixel) - 0.5;
+    vec2 center = vec2(pixel) + 0.5;
+    for (uint i = 0u; i < samples; ++i) {
+        // Symmetric offsets in (-1, 1), jittered per pixel; odd samples follow the
+        // pixel's own motion when it has one (Guertin 2014), even ones the dominant.
+        float t = mix(-1.0, 1.0, (float(i) + jitter + 1.0) / float(samples + 1u));
+        vec2 direction = ((i & 1u) == 1u && lenX > 0.5) ? vX : vN;
+        vec2 offset = direction * t;
+        ivec2 y = clampPixel(ivec2(floor(center + offset)));
+        float distance = length(offset);
+        vec2 vY = blurVector(y);
+        float halfY = max(length(vY), 0.5);
+        float zY = viewDistance(y);
+        float foreground = inFront(zY, zX);
+        float background = inFront(zX, zY);
+        float alpha = foreground * cone(distance, halfY) + background * cone(distance, halfX) +
+            cylinder(distance, halfY) * cylinder(distance, halfX) * 2.0;
+        // Colour at the exact offset (bilinear): no stepping between taps, which a
+        // fixed per-pixel jitter would otherwise show as a hatch pattern.
+        vec2 position = clamp(center + offset, vec2(0.5), push.extent.xy - 0.5);
+        sum += textureLod(sceneColor, position * push.extent.zw, 0.0).rgb * alpha;
+        weight += alpha;
+    }
+    imageStore(blurred, pixel, vec4(sum / weight, 1.0));
+}
+
+void main() {
+    if (push.control.x == 0u) tileMaxPass();
+    else if (push.control.x == 1u) neighborMaxPass();
+    else gatherPass();
+}

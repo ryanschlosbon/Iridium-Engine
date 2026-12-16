@@ -107,6 +107,7 @@ namespace Iridium {
         // M9c C1d: the scene view camera's physical exposure (ignored for the
         // asset preview).
         PhysicalExposureInputs physicalExposure{};
+        PhysicalMotionBlurInputs physicalMotionBlur{};   // M9c C7
     };
 
     struct RenderExtractionInputs {

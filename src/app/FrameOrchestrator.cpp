@@ -73,6 +73,7 @@ namespace Iridium {
         editorHost_.setTemporalAntiAliasingTuning(
             config_.taaTuning.value_or(TemporalAntiAliasingTuning{}));
         editorHost_.setBloomStatus(config_.bloom, {});
+        editorHost_.setMotionBlurStatus(config_.motionBlur, {});   // M9c C7
         editorHost_.setTextureAnisotropyStatus(config_.textureAnisotropy,
             renderRuntimeInfo_.textureAnisotropy, {});
         editorHost_.setExposureStatus(config_.exposureMode,
@@ -405,6 +406,8 @@ namespace Iridium {
             }
             if (outputSettings.bloom != config_.bloom)
                 pendingBloom_ = outputSettings.bloom;
+            if (outputSettings.motionBlur != config_.motionBlur)   // M9c C7
+                pendingMotionBlur_ = outputSettings.motionBlur;
             if (outputSettings.textureAnisotropy != config_.textureAnisotropy)
                 pendingTextureAnisotropy_ = outputSettings.textureAnisotropy;
             if (outputSettings.exposureMode != config_.exposureMode ||
@@ -634,6 +637,9 @@ namespace Iridium {
             .physicalExposure = physicalExposureOf(viewCamera.isNull()
                 ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
                 : registry.getComponent<CameraComponent>(viewCamera)),
+            .physicalMotionBlur = physicalMotionBlurOf(viewCamera.isNull()
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(
@@ -702,6 +708,11 @@ namespace Iridium {
             const BloomSettings requested = *pendingBloom_;
             pendingBloom_.reset();
             if (switchBloom(requested)) return;
+        }
+        if (pendingMotionBlur_) {   // M9c C7
+            const MotionBlurSettings requested = *pendingMotionBlur_;
+            pendingMotionBlur_.reset();
+            if (switchMotionBlur(requested)) return;
         }
         if (pendingTextureAnisotropy_) {
             const uint32_t requested = *pendingTextureAnisotropy_;
@@ -1167,6 +1178,18 @@ namespace Iridium {
         else
             std::cerr << "Bloom switch failed: " << diagnostic << '\n';
         editorHost_.setBloomStatus(config_.bloom, std::move(diagnostic));
+        return topology;
+    }
+
+    bool FrameOrchestrator::switchMotionBlur(const MotionBlurSettings& requested) {
+        const bool topology = requested.enabled != config_.motionBlur.enabled ||
+            (requested.enabled && requested.maxRadiusPixels != config_.motionBlur.maxRadiusPixels);
+        std::string diagnostic;
+        if (renderBackend->setMotionBlur(requested, diagnostic))
+            config_.motionBlur = requested;
+        else
+            std::cerr << "Motion blur switch failed: " << diagnostic << '\n';
+        editorHost_.setMotionBlurStatus(config_.motionBlur, std::move(diagnostic));
         return topology;
     }
 

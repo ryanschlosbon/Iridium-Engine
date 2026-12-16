@@ -47,6 +47,9 @@ struct EditorOutputSettings {
     std::string antiAliasingDiagnostic;
     // M9.4: the active bloom settings, and why the last switch failed.
     Iridium::BloomSettings bloom{};
+    // M9c C7: the active motion blur settings, and why the last switch failed.
+    Iridium::MotionBlurSettings motionBlur{};
+    std::string motionBlurDiagnostic;
     std::string bloomDiagnostic;
     // M7-AF: requested and applied material texture anisotropy (1 = off),
     // and why the last switch failed or was clamped.

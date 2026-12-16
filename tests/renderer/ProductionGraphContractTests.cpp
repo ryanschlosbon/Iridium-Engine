@@ -765,6 +765,50 @@ namespace {
         return true;
     }
 
+    // M9c C7: motion blur is declared only when enabled, after exposure metering
+    // (which keeps reading the resolved colour, D-C8c), and bloom and the output read
+    // its colour.
+    bool testMotionBlurDeclaration() {
+        for (const bool taa : { false, true }) {
+            VulkanProductionGraphFeatures offFeatures{};
+            offFeatures.temporalAntiAliasing = taa;
+            offFeatures.autoExposure = true;
+            offFeatures.bloomLevels = 6;
+            const RenderGraph::CompiledGraph off = layeredGraph({}, offFeatures);
+            const GraphQuery offGraph(off);
+            IRIDIUM_CHECK(!offGraph.hasPass("post.motion-blur"));
+            IRIDIUM_CHECK(offGraph.resource("motion-blur.color") == nullptr);
+
+            VulkanProductionGraphFeatures onFeatures = offFeatures;
+            onFeatures.motionBlur = true;
+            onFeatures.motionBlurTileSize = 32;
+            const RenderGraph::CompiledGraph on = layeredGraph({}, onFeatures);
+            const GraphQuery graph(on);
+            IRIDIUM_CHECK(on.topologyHash() != off.topologyHash());
+            IRIDIUM_CHECK(graph.pass("post.motion-blur")->queue == RenderGraph::QueueClass::Compute);
+            const std::string_view resolved = taa ? "taa.history.current" : "scene.color";
+            IRIDIUM_CHECK(graph.reads("post.motion-blur", resolved, Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("post.motion-blur", "depth.opaque", Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("post.motion-blur", "gbuffer.velocity", Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("post.exposure.histogram", resolved, Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("post.bloom", "motion-blur.color", Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("output-transform", "motion-blur.color", Access::SampledRead));
+            IRIDIUM_CHECK(!graph.reads("post.bloom", resolved, Access::SampledRead));
+            IRIDIUM_CHECK(graph.ordered({ "post.exposure.adapt", "post.motion-blur", "post.bloom",
+                "output-transform" }));
+            // 1920 x 1080 in 32-pixel tiles: 60 x 34.
+            const auto* tiles = graph.resource("motion-blur.tile-max");
+            IRIDIUM_CHECK(tiles != nullptr && tiles->desc.image.extent.width == 60u &&
+                tiles->desc.image.extent.height == 34u &&
+                tiles->desc.image.format == RenderGraph::Format::Rg16Float);
+            const auto* color = graph.resource("motion-blur.color");
+            IRIDIUM_CHECK(color != nullptr && color->desc.image.extent.width == 1920u &&
+                color->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
+            IRIDIUM_CHECK(on.historyPairs().size() == off.historyPairs().size());
+        }
+        return true;
+    }
+
 } // namespace
 
     // M7.11b: --opaque-path visibility. The opaque compaction feeds
@@ -822,6 +866,7 @@ int main() {
             testDeclaredWorkKeepsOrderAndSlots },
         { "auto-exposure declaration (M9.5)", testAutoExposureDeclaration },
         { "bloom declaration (M9.4)", testBloomDeclaration },
+        { "motion blur declaration (M9c C7)", testMotionBlurDeclaration },
         { "visibility path declaration (M7.11b)", testVisibilityDeclaration },
     };
     return Iridium::Test::runTests(tests);

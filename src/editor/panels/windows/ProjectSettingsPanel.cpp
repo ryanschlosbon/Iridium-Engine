@@ -822,6 +822,45 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             }
             if (!outputSettings->bloomDiagnostic.empty())
                 ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s", outputSettings->bloomDiagnostic.c_str());
+
+            // M9c C7: motion blur.
+            ImGui::SeparatorText("Motion blur");
+            Iridium::MotionBlurSettings& blur = outputSettings->motionBlur;
+            if (ImGui::Checkbox("Motion blur", &blur.enabled)) outputSettings->changed = true;
+            tip("Smears moving things along their motion over the shutter interval, as a camera "
+                "does. Off by default. Turning it on or off rebuilds the frame graph at the next "
+                "frame boundary.");
+            ImGui::BeginDisabled(!blur.enabled);
+            slider("Strength", blur.strength, 0.0f, 2.0f, "%.2f",
+                "Scales the blur length (1 = the shutter's true length).");
+            slider("Shutter angle", blur.shutterAngleDegrees, 0.0f, 360.0f, "%.0f deg",
+                "How long the shutter stays open, as a fraction of a frame (180 = half, the film "
+                "standard). Looks the same at any frame rate. A scene camera whose true settings "
+                "drive motion blur uses its shutter speed instead.");
+            int radius = static_cast<int>(blur.maxRadiusPixels);
+            if (ImGui::SliderInt("Maximum radius (px)", &radius, 8, 128, "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                blur.maxRadiusPixels = static_cast<uint32_t>(radius);
+                outputSettings->changed = true;
+            }
+            tip("The longest blur, in pixels either side, before clamping. Also the reconstruction's "
+                "tile size: changing it rebuilds the frame graph.");
+            int samples = static_cast<int>(blur.samples);
+            if (ImGui::SliderInt("Samples", &samples, 4, 64, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                blur.samples = static_cast<uint32_t>(samples);
+                outputSettings->changed = true;
+            }
+            tip("Taps per pixel along the motion: more is smoother and costs more.");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset motion blur defaults")) {
+                const bool enabled = blur.enabled;
+                blur = Iridium::MotionBlurSettings{};
+                blur.enabled = enabled;
+                outputSettings->changed = true;
+            }
+            if (!outputSettings->motionBlurDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->motionBlurDiagnostic.c_str());
         }
         if (show(6)) {
             // M7-AF: material texture anisotropic filtering (applies live).

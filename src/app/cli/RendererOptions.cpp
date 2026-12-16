@@ -522,6 +522,33 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("--bloom requires off or on");
             });
 
+        // M9c C7.
+        addValueOption(registry, owner, "--motion-blur", "off|on",
+            "Motion blur from the per-pixel velocity and the shutter (default off)",
+            "--motion-blur requires off or on",
+            [&c](std::string_view value) {
+                if (value == "on") c.motionBlur.enabled = true;
+                else if (value == "off") c.motionBlur.enabled = false;
+                else throw std::invalid_argument("--motion-blur requires off or on");
+            });
+        addValueOption(registry, owner, "--motion-blur-settings",
+            "STRENGTH,SHUTTER_ANGLE,MAX_RADIUS,SAMPLES",
+            "Motion blur tuning: strength 0-2, shutter angle 0-360 degrees (without a physical camera), maximum blur radius 8-128 px, 4-64 samples",
+            "--motion-blur-settings requires four comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--motion-blur-settings requires four comma-separated numbers";
+                const std::array<float, 4> v = parseNumberList<4>(value, message);
+                if (v[0] < 0.0f || v[0] > 2.0f || v[1] < 0.0f || v[1] > 360.0f ||
+                    v[2] < 8.0f || v[2] > 128.0f || v[2] != std::floor(v[2]) ||
+                    v[3] < 4.0f || v[3] > 64.0f || v[3] != std::floor(v[3]))
+                    throw std::invalid_argument(message);
+                c.motionBlur.strength = v[0];
+                c.motionBlur.shutterAngleDegrees = v[1];
+                c.motionBlur.maxRadiusPixels = static_cast<uint32_t>(v[2]);
+                c.motionBlur.samples = static_cast<uint32_t>(v[3]);
+            });
+
         addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
             "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
             "--texture-anisotropy requires 1, 2, 4, 8 or 16",

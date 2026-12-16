@@ -163,6 +163,12 @@ namespace Iridium {
         // replaces it with post.bloom (the transient mipped "bloom.chain",
         // a whole-resource write), which the output transform reads.
         uint32_t bloomLevels = 0;
+        // M9c C7: motion blur. Declares post.motion-blur after exposure metering
+        // (which keeps the pre-blur colour, D-C8c) with its tile, neighbour-max and
+        // colour transients; bloom and the output transform then read the blurred
+        // colour.
+        bool motionBlur = false;
+        uint32_t motionBlurTileSize = 32;   // pixels (the maximum blur radius)
     };
 
     [[nodiscard]] RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(

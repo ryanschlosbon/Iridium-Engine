@@ -70,6 +70,7 @@ namespace IridiumTest {
         bool setAntiAliasing(AntiAliasingMode, std::string&) override { return true; }
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning&) override {}
         bool setBloom(const BloomSettings&, std::string&) override { return true; }
+        bool setMotionBlur(const MotionBlurSettings&, std::string&) override { return true; }
         bool setTextureAnisotropy(uint32_t, std::string&) override { return true; }
         bool setExposure(ExposureMode, const AutoExposureSettings&, std::string&) override {
             return true;

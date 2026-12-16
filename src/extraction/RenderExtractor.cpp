@@ -996,6 +996,8 @@ namespace Iridium {
             .post = postOverrides,
             .physicalExposure = assetPreviewActive ? PhysicalExposureInputs{}
                 : inputs.physicalExposure,
+            .physicalMotionBlur = assetPreviewActive ? PhysicalMotionBlurInputs{}
+                : inputs.physicalMotionBlur,
         };
     }
 

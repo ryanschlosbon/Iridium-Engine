@@ -124,7 +124,7 @@ void VulkanBloomFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
     // A rebuild follows device idle; views of the previous plan are unused.
     releaseViews();
     bloomPass_ = ids.bloom;
-    sceneColor_ = ids.resolvedSceneColor;
+    sceneColor_ = ids.postSceneColor;   // M9c C7: blurred when motion blur is on
     // Karis Auto follows the plan: off when TAA resolves the scene colour.
     temporalResolve_ = ids.taaResolve.isValid();
     exposureState_ = ids.exposureCurrent;

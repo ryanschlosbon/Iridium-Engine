@@ -240,6 +240,8 @@ namespace Iridium {
         // M9c C1d: the view camera's physical exposure (inactive by default and
         // for the asset preview).
         PhysicalExposureInputs physicalExposure{};
+        // M9c C7: the view camera's physical shutter (inactive by default).
+        PhysicalMotionBlurInputs physicalMotionBlur{};
         // Not visible unless the editor supplies one.
         ViewportGridOverlay gridOverlay{};
 

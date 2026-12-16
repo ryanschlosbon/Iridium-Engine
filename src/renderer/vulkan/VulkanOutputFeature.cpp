@@ -54,8 +54,11 @@ namespace Iridium {
     void VulkanOutputFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
         bloomHookPass_ = ids.bloomHook;
         outputTransformPass_ = ids.outputTransform;
-        resolvedScene_ = ids.resolvedSceneColor;
-        taaActive_ = ids.taaResolve.isValid();
+        // M9c C7: the post chain's colour (motion-blurred when declared). A graph
+        // image (TAA history or the blur's colour) is rebound per frame; without
+        // either, binding 0 keeps the static lit-scene view.
+        resolvedScene_ = ids.postSceneColor;
+        taaActive_ = ids.taaResolve.isValid() || ids.motionBlur.isValid();
         exposureState_ = ids.exposureCurrent;
         bloomChain_ = ids.bloomChain;
         hdr10EncodePass_ = ids.hdr10EncodePresent;

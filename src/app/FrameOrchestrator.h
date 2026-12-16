@@ -152,6 +152,7 @@ namespace Iridium {
         void switchAntiAliasing(AntiAliasingMode requested);
         // M9.4: between frames; true when the graph was rebuilt.
         bool switchBloom(const BloomSettings& requested);
+        bool switchMotionBlur(const MotionBlurSettings& requested);   // M9c C7
         // M7-AF: between frames; never changes the graph.
         void switchTextureAnisotropy(uint32_t requested);
         // Applies an editor exposure request; returns whether the graph changed.
@@ -229,6 +230,7 @@ namespace Iridium {
         std::optional<Color::OutputTransport> pendingOutputTransport_;
         std::optional<AntiAliasingMode> pendingAntiAliasing_;
         std::optional<BloomSettings> pendingBloom_;
+        std::optional<MotionBlurSettings> pendingMotionBlur_;   // M9c C7
         std::optional<uint32_t> pendingTextureAnisotropy_;
         std::optional<std::chrono::steady_clock::time_point> settingsChangedAt_;
         std::optional<std::chrono::steady_clock::time_point> preferencesChangedAt_;

@@ -47,6 +47,14 @@ namespace Iridium {
             .influence = camera.exposureInfluence };
     }
 
+    PhysicalMotionBlurInputs physicalMotionBlurOf(const CameraComponent& camera) {
+        if (!camera.enabled || !camera.physicalEnabled || !camera.driveMotionBlur ||
+            !(camera.motionBlurStrength > 0.0f) || !cameraComponentValid(camera))
+            return {};
+        return { .active = true, .shutterSeconds = camera.shutterSeconds,
+            .strength = camera.motionBlurStrength };
+    }
+
     bool renderCameraFromEntity(const CameraComponent& camera,
         const glm::mat4& worldMatrix, RenderCamera& result) {
         const glm::vec3 up(worldMatrix[1]);

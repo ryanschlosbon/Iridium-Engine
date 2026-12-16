@@ -240,6 +240,7 @@ namespace Iridium {
             .exposureMode = config_.exposureMode,
             .autoExposure = config_.autoExposureSettings.value_or(AutoExposureSettings{}),
             .bloom = config_.bloom,
+            .motionBlur = config_.motionBlur,   // M9c C7
             .textureAnisotropy = config_.textureAnisotropy,
             .cpuProfiler = &cpuProfiler_,
             .enableGpuProfiling = config_.enableGpuProfiling,
