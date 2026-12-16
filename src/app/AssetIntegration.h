@@ -27,6 +27,7 @@
 #include "assets/AssetCatalogService.h"
 #include "assets/AssetManager.h"
 #include "assets/environment/AssetEnvironmentPreparationService.h"
+#include "assets/color/ColorLutPreparationService.h"
 #include "assets/model/AssetModelPreparationService.h"
 #include "assets/runtime/AssetRuntimeService.h"
 #include "assets/thumbnail/AssetThumbnailService.h"
@@ -116,6 +117,10 @@ namespace Iridium {
             environmentPreparation() const noexcept {
             return assetEnvironmentPreparationService_.get();
         }
+        // M9c C5c: look LUT loading (null in deterministic runs: no catalog).
+        [[nodiscard]] ColorLutPreparationService* colorLutPreparation() const noexcept {
+            return colorLutPreparationService_.get();
+        }
         [[nodiscard]] AssetActivityTracker* activity() noexcept {
             return &assetActivity_;
         }
@@ -179,6 +184,7 @@ namespace Iridium {
             assetModelPreparationService_;
         std::unique_ptr<AssetEnvironmentPreparationService>
             assetEnvironmentPreparationService_;
+        std::unique_ptr<ColorLutPreparationService> colorLutPreparationService_;
         std::unique_ptr<AssetThumbnailService> assetThumbnailService_;
         std::unique_ptr<AssetRuntimeService> assetRuntimeService_;
         AssetThumbnailUploadQueue pendingThumbnailUploads_;

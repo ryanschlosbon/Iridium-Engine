@@ -659,6 +659,7 @@ foreach(_asset_test IN ITEMS
         AssetSourceMonitorTests
         AssetThumbnailServiceTests
         BakedLightingProductTests
+        ColorLutAssetTests
         CompiledMaterialProductTests
         GltfModelImporterTests
         GltfModelLodCacheTests

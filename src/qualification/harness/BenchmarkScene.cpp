@@ -4,6 +4,7 @@
 // contract; keep it.
 
 #include "qualification/harness/QualificationHarness.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -736,8 +737,10 @@ namespace Iridium {
         if (!options_.volumeGradeFile) return;
         Color::ColorGrade grade{};
         std::string diagnostic;
-        if (!loadColorGradeFile(*options_.volumeGradeFile, grade, diagnostic))
+        std::shared_ptr<const Color::ColorLut> lut;   // M9c C5c: "lut_file"
+        if (!loadColorGradeFile(*options_.volumeGradeFile, grade, diagnostic, &lut))
             throw std::invalid_argument("--qualification-volume-grade: " + diagnostic);
+        if (lut) context.config.fileColorLuts[grade.lut] = std::move(lut);
         SceneWorld& sceneWorld = context.scene;
         Registry& registry = sceneWorld.registry();
         const Entity entity = sceneWorld.createEntity(
@@ -748,19 +751,7 @@ namespace Iridium {
         registry.addComponent<TransformComponent>(entity);
         registry.addComponent<RelationshipComponent>(entity);
         registry.addComponent<PostProcessVolumeComponent>(entity);   // Global, weight 1
-        PostGradingComponent& g = registry.addComponent<PostGradingComponent>(entity);
-        g.overrideWhiteBalance = g.overrideContrast = g.overrideSaturation = true;
-        g.overrideCdl = g.overrideLiftGammaGain = true;
-        g.temperatureKelvin = grade.temperatureKelvin;
-        g.tint = grade.tint;
-        g.contrast = grade.contrast;
-        g.saturation = grade.saturation;
-        g.slope = grade.slope;
-        g.offset = grade.offset;
-        g.power = grade.power;
-        g.lift = grade.lift;
-        g.gamma = grade.gamma;
-        g.gain = grade.gain;
+        setPostGradingFromGrade(registry.addComponent<PostGradingComponent>(entity), grade);
     }
 
     void QualificationHarness::constructProbeValidationEntities(

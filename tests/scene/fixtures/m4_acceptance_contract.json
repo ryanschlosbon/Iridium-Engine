@@ -62,5 +62,13 @@
     "cookKey": "f27033d4a20f45eb9908a5b0f09265a0cc6b99aa638ac120e6f99180329f35d0",
     "artifactSha256": "1477365b11ef3644a600624a34e183bdd7c3fd28a4965e8d21cac86a04438a00",
     "artifactBytes": 2612
+  },
+  "m9c_c5dSupersession": {
+    "contract": "M9c-C5c-C5d-grading-luts-and-perceptual-fields",
+    "canonicalSha256": "b09265e80869bc40ee9771755f43da67f35d5443c5ee96aa363ee538a561dd1a",
+    "runtimeComponentManifestSha256": "6b200d1c9f36a9dc6d9780f5207efcfdf61be6ed56f6d6ff8c303770bd0a6312",
+    "cookKey": "2c47c5d078e0d6a0d4cefc1cc30a63833b6bd591d465b256c960fe816e3f62f6",
+    "artifactSha256": "d9740874859ee41126122314a176d8584c2040129e8b27ba21c58ac90842485a",
+    "artifactBytes": 2612
   }
 }

@@ -1,6 +1,7 @@
 #include "app/ProjectSettingsFile.h"
 
 #include "renderer/color/OutputOperator.h"
+#include "utils/Sha256.h"
 
 #include <nlohmann/json.hpp>
 
@@ -9,6 +10,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <span>
 #include <system_error>
 
 namespace Iridium {
@@ -142,13 +145,44 @@ namespace Iridium {
             readEnum(j, "anti_firefly", b.karis, KarisNames);
         }
 
+        // M9c C5d: hue bands by name, and zone tints.
+        constexpr std::array<const char*, Color::HueBandCount> HueBandNames{
+            "red", "yellow", "green", "cyan", "blue", "magenta" };
+
+        Json hueBandsJson(const Color::ColorGrade& g) {
+            Json bands = Json::object();
+            for (int b = 0; b < Color::HueBandCount; ++b)
+                bands[HueBandNames[b]] = { { "hue_shift_degrees", g.hueBands[b].hueShiftDegrees },
+                    { "saturation", g.hueBands[b].saturation },
+                    { "exposure_stops", g.hueBands[b].exposureStops } };
+            return bands;
+        }
+
+        Json tintJson(const Color::ZoneTint& t) {
+            return { { "hue_degrees", t.hueDegrees }, { "strength", t.strength } };
+        }
+
+        void readTint(const Json& j, const char* key, Color::ZoneTint& t) {
+            if (!j.contains(key) || !j[key].is_object()) return;
+            read(j[key], "hue_degrees", t.hueDegrees);
+            read(j[key], "strength", t.strength);
+        }
+
         // M9c C5: the project grade ("grading"); vectors as [r, g, b].
         Json gradeJson(const Color::ColorGrade& g) {
             const auto v = [](glm::vec3 x) { return std::array<float, 3>{ x.x, x.y, x.z }; };
             return { { "temperature_k", g.temperatureKelvin }, { "tint", g.tint },
                 { "contrast", g.contrast }, { "slope", v(g.slope) }, { "offset", v(g.offset) },
                 { "power", v(g.power) }, { "saturation", g.saturation }, { "lift", v(g.lift) },
-                { "gamma", v(g.gamma) }, { "gain", v(g.gain) } };
+                { "gamma", v(g.gamma) }, { "gain", v(g.gain) },
+                // M9c C5d: the perceptual set.
+                { "perceptual_saturation", g.perceptualSaturation }, { "vibrance", g.vibrance },
+                { "hue_bands", hueBandsJson(g) }, { "shadow_tint", tintJson(g.shadowTint) },
+                { "midtone_tint", tintJson(g.midtoneTint) },
+                { "highlight_tint", tintJson(g.highlightTint) },
+                // M9c C5c: the look LUT asset (null: none).
+                { "lut", g.lut.isNil() ? Json(nullptr) : Json(g.lut.toString()) },
+                { "lut_strength", g.lutStrength } };
         }
 
         void readGrade(const Json& j, Color::ColorGrade& g) {
@@ -167,6 +201,25 @@ namespace Iridium {
             vec("lift", g.lift);
             vec("gamma", g.gamma);
             vec("gain", g.gain);
+            read(j, "perceptual_saturation", g.perceptualSaturation);
+            read(j, "vibrance", g.vibrance);
+            if (j.contains("hue_bands") && j["hue_bands"].is_object()) {
+                const Json& bands = j["hue_bands"];
+                for (int b = 0; b < Color::HueBandCount; ++b) {
+                    if (!bands.contains(HueBandNames[b])) continue;
+                    const Json& band = bands[HueBandNames[b]];
+                    read(band, "hue_shift_degrees", g.hueBands[b].hueShiftDegrees);
+                    read(band, "saturation", g.hueBands[b].saturation);
+                    read(band, "exposure_stops", g.hueBands[b].exposureStops);
+                }
+            }
+            readTint(j, "shadow_tint", g.shadowTint);
+            readTint(j, "midtone_tint", g.midtoneTint);
+            readTint(j, "highlight_tint", g.highlightTint);
+            if (const auto lut = j.find("lut"); lut != j.end() && lut->is_string()) {
+                if (const auto guid = AssetGuid::parse(lut->get<std::string>())) g.lut = *guid;
+            }
+            read(j, "lut_strength", g.lutStrength);
             g = Color::sanitised(g);
         }
 
@@ -333,7 +386,7 @@ namespace Iridium {
     }
 
     bool loadColorGradeFile(const std::filesystem::path& path, Color::ColorGrade& grade,
-        std::string& diagnostic) {
+        std::string& diagnostic, std::shared_ptr<const Color::ColorLut>* lut) {
         diagnostic.clear();
         try {
             std::ifstream stream(path, std::ios::binary);
@@ -350,6 +403,38 @@ namespace Iridium {
             }
             Color::ColorGrade loaded{};
             readGrade(j, loaded);
+            if (const auto file = j.find("lut_file"); file != j.end()) {   // M9c C5c
+                if (!lut || !file->is_string()) {
+                    diagnostic = "Grade file " + path.string() + ": lut_file is not supported here";
+                    return false;
+                }
+                const std::filesystem::path cubePath =
+                    path.parent_path() / std::filesystem::path(file->get<std::string>());
+                std::ifstream cube(cubePath, std::ios::binary);
+                if (!cube) {
+                    diagnostic = "Cannot open look LUT " + cubePath.string();
+                    return false;
+                }
+                const std::string text((std::istreambuf_iterator<char>(cube)),
+                    std::istreambuf_iterator<char>());
+                Color::CubeLutParseResult parsed = Color::parseCubeLut(text);
+                if (!parsed.lut) {
+                    diagnostic = "Look LUT " + cubePath.string() + ": " + parsed.error;
+                    return false;
+                }
+                // A GUID from the bytes: the same file is the same LUT in every run.
+                const std::string hash = sha256(std::as_bytes(std::span(text)));
+                std::array<uint8_t, 16> bytes{};
+                for (size_t i = 0; i < bytes.size(); ++i)
+                    bytes[i] = static_cast<uint8_t>(std::stoul(hash.substr(2 * i, 2), nullptr, 16));
+                uint64_t milliseconds = 0;
+                for (size_t i = 0; i < 6; ++i) milliseconds = (milliseconds << 8) | bytes[i];
+                std::array<uint8_t, 10> rest{};
+                std::copy(bytes.begin() + 6, bytes.end(), rest.begin());
+                loaded.lut = AssetGuid::fromUuidV7Fields(milliseconds, rest);
+                *lut = std::make_shared<const Color::ColorLut>(std::move(*parsed.lut));
+            }
+            loaded = Color::sanitised(loaded);
             grade = loaded;
             return true;
         }

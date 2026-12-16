@@ -6,6 +6,8 @@
 #include "scene/SceneWorld.h"
 #include "scene/components/PostProcessComponents.h"
 #include "scene/components/TransformComponent.h"
+#include "scene/runtime/PostProcessComponentFields.h"
+#include "renderer/color/ColorLooks.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -220,6 +222,75 @@ namespace {
         return true;
     }
 
+    // M9c C5d: perceptual groups blend from identity; zone tints blend as OKLab
+    // (a, b) vectors, so two opposite hues cancel instead of sweeping between them;
+    // a look applied to a component reads back as the look.
+    bool perceptualGradingBlends() {
+        Iridium::SceneWorld world;
+        Iridium::PostProcessVolumeComponent half{};
+        half.blendWeight = 0.5f;
+        const Entity entity = addVolume(world, 1, half);
+        Iridium::PostGradingComponent grading{};
+        grading.overridePerceptual = true;
+        grading.vibrance = 0.6f;
+        grading.overrideHueBands = true;
+        grading.greenSaturation = 0.0f;
+        grading.overrideZoneTints = true;
+        grading.shadowTintHue = 30.0f;
+        grading.shadowTintStrength = 0.4f;
+        world.registry().addComponent<Iridium::PostGradingComponent>(entity, grading);
+        Iridium::PostProcessResolver resolver;
+        Iridium::Color::ColorGrade g = resolver.resolve(world, {}).volumeGrade();
+        CHECK(near(g.vibrance, 0.3f, 1e-6f));
+        CHECK(near(g.hueBands[2].saturation, 0.5f, 1e-6f));
+        CHECK(near(g.hueBands[0].saturation, 1.0f, 1e-6f));
+        CHECK(near(g.shadowTint.hueDegrees, 30.0f, 1e-3f));
+        CHECK(near(g.shadowTint.strength, 0.2f, 1e-5f));
+        // An opposite tint at equal weight cancels.
+        Iridium::PostProcessOverrides overrides;
+        Iridium::PostGradingComponent warm{}, cool{};
+        warm.overrideZoneTints = cool.overrideZoneTints = true;
+        warm.highlightTintHue = 60.0f;
+        warm.highlightTintStrength = 0.3f;
+        cool.highlightTintHue = 240.0f;
+        cool.highlightTintStrength = 0.3f;
+        Iridium::blendPostEffects(overrides, nullptr, nullptr, 1.0f, &warm);
+        Iridium::blendPostEffects(overrides, nullptr, nullptr, 0.5f, &cool);
+        CHECK(near(overrides.volumeGrade().highlightTint.strength, 0.0f, 1e-6f));
+        // M9c C5c: a look LUT fades in with its volume's weight; a later contributor
+        // with a different LUT replaces it.
+        {
+            const Iridium::AssetGuid lutA = *Iridium::AssetGuid::parse("01890f4c-0000-7000-8000-00000000c5ca");
+            const Iridium::AssetGuid lutB = *Iridium::AssetGuid::parse("01890f4c-0000-7000-8000-00000000c5cb");
+            Iridium::PostProcessOverrides lut;
+            Iridium::PostGradingComponent first{}, second{};
+            first.overrideLut = second.overrideLut = true;
+            first.lut = lutA;
+            first.lutStrength = 0.8f;
+            Iridium::blendPostEffects(lut, nullptr, nullptr, 0.5f, &first);
+            Iridium::Color::ColorGrade fade = lut.volumeGrade();
+            CHECK(fade.lut == lutA && near(fade.lutStrength, 0.4f, 1e-6f));
+            second.lut = lutB;
+            Iridium::blendPostEffects(lut, nullptr, nullptr, 1.0f, &second);
+            fade = lut.volumeGrade();
+            CHECK(fade.lut == lutB && near(fade.lutStrength, 1.0f, 1e-6f));
+            Iridium::PostProcessOverrides none;
+            CHECK(none.volumeGrade().isIdentity());
+        }
+        // Look round trip through the component.
+        for (const Iridium::Color::ColorLook& look : Iridium::Color::builtInLooks()) {
+            Iridium::PostGradingComponent c{};
+            Iridium::setPostGradingFromGrade(c, look.grade);
+            CHECK(Iridium::postGradingValid(c));
+            const Iridium::Color::ColorGrade back = Iridium::gradeFromPostGrading(c);
+            CHECK(near(back.contrast, look.grade.contrast, 1e-5f));
+            CHECK(near(back.perceptualSaturation, look.grade.perceptualSaturation, 1e-5f));
+            CHECK(near(back.shadowTint.strength, look.grade.shadowTint.strength, 1e-5f));
+            CHECK(near(back.temperatureKelvin, look.grade.temperatureKelvin, 0.5f));
+        }
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -230,6 +301,7 @@ int main() {
         std::pair{ "deterministic across creation order", deterministicAcrossCreationOrder },
         std::pair{ "camera effects apply last", cameraEffectsApplyLast },
         std::pair{ "grading blends", gradingBlends },
+        std::pair{ "perceptual grading blends", perceptualGradingBlends },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

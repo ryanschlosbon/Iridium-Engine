@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/types/AssetGuid.h"
+
 #include <cstdint>
 
 #include <glm/glm.hpp>
@@ -90,6 +92,42 @@ namespace Iridium {
         glm::vec3 lift{ 0.0f };
         glm::vec3 gamma{ 1.0f };
         glm::vec3 gain{ 1.0f };
+        // M9c C5d: the perceptual set (OKLab), as Color::ColorGrade.
+        bool overridePerceptual = false;
+        float perceptualSaturation = 1.0f;
+        float vibrance = 0.0f;
+        bool overrideHueBands = false;
+        float redHueShift = 0.0f;
+        float redSaturation = 1.0f;
+        float redExposure = 0.0f;
+        float yellowHueShift = 0.0f;
+        float yellowSaturation = 1.0f;
+        float yellowExposure = 0.0f;
+        float greenHueShift = 0.0f;
+        float greenSaturation = 1.0f;
+        float greenExposure = 0.0f;
+        float cyanHueShift = 0.0f;
+        float cyanSaturation = 1.0f;
+        float cyanExposure = 0.0f;
+        float blueHueShift = 0.0f;
+        float blueSaturation = 1.0f;
+        float blueExposure = 0.0f;
+        float magentaHueShift = 0.0f;
+        float magentaSaturation = 1.0f;
+        float magentaExposure = 0.0f;
+        bool overrideZoneTints = false;
+        float shadowTintHue = 0.0f;
+        float shadowTintStrength = 0.0f;
+        float midtoneTintHue = 0.0f;
+        float midtoneTintStrength = 0.0f;
+        float highlightTintHue = 0.0f;
+        float highlightTintStrength = 0.0f;
+        // M9c C5c: an authored look LUT (iridium.color-lut asset), applied last.
+        // Overlapping volumes with different LUTs: the later one (higher priority,
+        // then the camera) wins; its strength blends in from 0 with the weight.
+        bool overrideLut = false;
+        AssetGuid lut{};
+        float lutStrength = 1.0f;
     };
 
 } // namespace Iridium

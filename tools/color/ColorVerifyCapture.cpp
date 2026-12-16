@@ -24,6 +24,7 @@
 #include "renderer/color/SceneColor.h"
 #ifdef IRIDIUM_COLOR_VERIFY_GENERATED
 #include "app/OutputLutService.h"
+#include "app/ProjectSettingsFile.h"
 #include "core/tasks/TaskSystem.h"
 #endif
 
@@ -36,6 +37,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,6 +46,22 @@
 namespace fs = std::filesystem;
 
 namespace {
+
+    // M9c C5: grade files through the engine's reader (the qualification build).
+    Iridium::Color::ColorGrade readGradeFile(const std::string& path,
+        std::shared_ptr<const Iridium::Color::ColorLut>& lut) {
+#ifdef IRIDIUM_COLOR_VERIFY_GENERATED
+        Iridium::Color::ColorGrade grade{};
+        std::string diagnostic;
+        if (!Iridium::loadColorGradeFile(path, grade, diagnostic, &lut))
+            throw std::runtime_error(diagnostic);
+        return grade;
+#else
+        (void)path;
+        (void)lut;
+        throw std::runtime_error("grade files need the qualification build");
+#endif
+    }
 
     struct Options {
         fs::path scene;
@@ -63,6 +81,8 @@ namespace {
         float neutralGamutFocus = 1.0f;   // the engine default (owner gate 2)
         Iridium::Color::ColorGrade grade{};   // M9c C5 (--grade-file)
         Iridium::Color::ColorGrade volumeGrade{};   // M9c C5b (--volume-grade-file)
+        std::shared_ptr<const Iridium::Color::ColorLut> gradeLut;    // M9c C5c ("lut_file")
+        std::shared_ptr<const Iridium::Color::ColorLut> volumeLut;
     };
 
     Options parse(int argc, char** argv) {
@@ -98,52 +118,13 @@ namespace {
             else if (option == "--neutral-gamut-start") options.neutralGamutStart = std::stof(value());
             else if (option == "--neutral-gamut-focus") options.neutralGamutFocus = std::stof(value());
             else if (option == "--volume-grade-file") {
-                // The volume grade the output pass evaluates per pixel before the LUT.
-                std::ifstream stream(value(), std::ios::binary);
-                const nlohmann::json root = nlohmann::json::parse(stream);
-                const auto& j = root.contains("grading") ? root.at("grading") : root;
-                Iridium::Color::ColorGrade& g = options.volumeGrade;
-                const auto vec = [&j](const char* key, glm::vec3& v) {
-                    if (j.contains(key)) {
-                        const auto a = j.at(key).get<std::array<float, 3>>();
-                        v = { a[0], a[1], a[2] };
-                    }
-                };
-                g.temperatureKelvin = j.value("temperature_k", g.temperatureKelvin);
-                g.tint = j.value("tint", g.tint);
-                g.contrast = j.value("contrast", g.contrast);
-                vec("slope", g.slope);
-                vec("offset", g.offset);
-                vec("power", g.power);
-                g.saturation = j.value("saturation", g.saturation);
-                vec("lift", g.lift);
-                vec("gamma", g.gamma);
-                vec("gain", g.gain);
-                g = Iridium::Color::sanitised(g);
+                // The volume grade the output pass evaluates per pixel before the LUT
+                // (the engine's grade-file reader; C5c: with its "lut_file").
+                options.volumeGrade = readGradeFile(value(), options.volumeLut);
             }
             else if (option == "--grade-file") {
-                // The engine's --grade-file fields (ProjectSettingsFile readGrade).
-                std::ifstream stream(value(), std::ios::binary);
-                const nlohmann::json root = nlohmann::json::parse(stream);
-                const auto& j = root.contains("grading") ? root.at("grading") : root;
-                Iridium::Color::ColorGrade& g = options.grade;
-                const auto vec = [&j](const char* key, glm::vec3& v) {
-                    if (j.contains(key)) {
-                        const auto a = j.at(key).get<std::array<float, 3>>();
-                        v = { a[0], a[1], a[2] };
-                    }
-                };
-                g.temperatureKelvin = j.value("temperature_k", g.temperatureKelvin);
-                g.tint = j.value("tint", g.tint);
-                g.contrast = j.value("contrast", g.contrast);
-                vec("slope", g.slope);
-                vec("offset", g.offset);
-                vec("power", g.power);
-                g.saturation = j.value("saturation", g.saturation);
-                vec("lift", g.lift);
-                vec("gamma", g.gamma);
-                vec("gain", g.gain);
-                g = Iridium::Color::sanitised(g);
+                // The engine's --grade-file (ProjectSettingsFile loadColorGradeFile).
+                options.grade = readGradeFile(value(), options.gradeLut);
                 options.generated = true;
             }
             else throw std::runtime_error("Unknown option " + option);
@@ -184,7 +165,7 @@ int main(int argc, char** argv) {
                 .referenceWhiteNits = options.referenceWhite,
                 .gamutCompressionStart = options.neutralGamutStart,
                 .gamutCompressionFocus = options.neutralGamutFocus,
-                .grade = options.grade }, &tasks);
+                .grade = options.grade, .gradeLut = options.gradeLut }, &tasks);
             std::cout << "generated LUT " << lut.size << "^3 " << (lut.halfPrecision() ? "RGBA16F" : "RGBA32F")
                 << ", shaper top 2^" << lut.maximumLog2 << '\n';
 #else
@@ -198,12 +179,13 @@ int main(int argc, char** argv) {
         const float exposure = std::exp2(static_cast<float>(options.exposureEv));
         // M9c C5b: the per-pixel volume grade, as the output pass applies it.
         const Iridium::Color::GradeShaderParameters volumeGrade =
-            Iridium::Color::ColorGradeFunction(options.volumeGrade).shaderParameters();
+            Iridium::Color::ColorGradeFunction(options.volumeGrade, options.volumeLut).shaderParameters();
         const bool volumeGraded = !options.volumeGrade.isIdentity();
         const auto expose = [&](size_t pixel) {
             glm::vec3 v(scene.rgb32f[pixel * 3] * exposure, scene.rgb32f[pixel * 3 + 1] * exposure,
                 scene.rgb32f[pixel * 3 + 2] * exposure);
-            if (volumeGraded) v = Iridium::Color::applyGradeShaderParameters(volumeGrade, v);
+            if (volumeGraded)
+                v = Iridium::Color::applyGradeShaderParameters(volumeGrade, v, options.volumeLut.get());
             return std::array<float, 3>{ v.x, v.y, v.z };
         };
 

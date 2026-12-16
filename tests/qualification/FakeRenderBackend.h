@@ -218,7 +218,7 @@ namespace IridiumTest {
         }
         void setEnvironmentLighting(const EnvironmentLightingHandles&) override {}
         void setOutputTransformLut(TextureHandle, const OutputLutShape&) override {}
-        void setOutputVolumeGrade(TextureHandle) override {}
+        void setOutputVolumeGrade(TextureHandle, TextureHandle) override {}
 
         // Also used by FakeQualificationBackend, so render-backend and
         // qualification-backend calls share one ordered log.

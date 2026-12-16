@@ -132,7 +132,7 @@ namespace Iridium {
         if (a.outputOperator == Color::OutputOperator::IridiumNeutral &&
             (a.gamutCompressionStart != b.gamutCompressionStart ||
                 a.gamutCompressionFocus != b.gamutCompressionFocus)) return false;
-        if (!(a.grade == b.grade)) return false;
+        if (!(a.grade == b.grade) || a.gradeLut != b.gradeLut) return false;
         if (a.academyExactGamutEdge != b.academyExactGamutEdge ||
             a.lutSize != b.lutSize || a.fitShaperToInputClamp != b.fitShaperToInputClamp ||
             a.halfPrecision != b.halfPrecision) return false;
@@ -147,7 +147,7 @@ namespace Iridium {
                   "output_lut.bake"),
               request(requestIn),
               op(Color::makeOutputOperator(requestIn.outputOperator, parametersOf(requestIn))),
-              grade(requestIn.grade),
+              grade(requestIn.grade, requestIn.gradeLut),
               encoding(requestIn.hdr ? Color::Aces2Encoding::St2084Pq
                   : Color::Aces2Encoding::SrgbPiecewise),
               lut(emptyLut(requestIn, *op, grade)), axis(shaperAxis(lut)),

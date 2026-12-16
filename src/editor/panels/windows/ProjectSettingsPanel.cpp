@@ -1,12 +1,15 @@
 #include "ProjectSettingsPanel.h"
 #include "editor/EditorUIState.h"
 #include "editor/Reflection.h"
+#include "editor/ColorLutPicker.h"
+#include "renderer/color/ColorLooks.h"
 #include "renderer/color/OutputOperator.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include <cstdio>
 #include <imgui.h>
 #include <array>
 #include <iterator>
+#include <string>
 
 ProjectSettingsPanel::ProjectSettingsPanel(bool* isOpenPtr,
     EditorOutputSettings* outputSettingsPtr,
@@ -312,6 +315,67 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             changed |= ImGui::DragFloat3("Lift", &g.lift.x, 0.002f, -1.0f, 1.0f);
             changed |= ImGui::DragFloat3("Gamma", &g.gamma.x, 0.005f, 0.1f, 8.0f);
             changed |= ImGui::DragFloat3("Gain", &g.gain.x, 0.005f, 0.0f, 8.0f);
+            // M9c C5d: the perceptual set (OKLab).
+            ImGui::TextDisabled("Perceptual (OKLab: lightness kept)");
+            changed |= Reflection::DrawField("Perceptual saturation", g.perceptualSaturation, 0.0f, 4.0f);
+            changed |= Reflection::DrawField("Vibrance", g.vibrance, -1.0f, 1.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Saturation that favours muted colours: raises dull tones\n"
+                    "more than already-vivid ones (negative quietens them).");
+            if (ImGui::TreeNode("Hue bands")) {
+                static constexpr const char* BandNames[] = {
+                    "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta" };
+                for (int b = 0; b < Iridium::Color::HueBandCount; ++b) {
+                    ImGui::PushID(b);
+                    ImGui::TextDisabled("%s", BandNames[b]);
+                    auto& band = g.hueBands[b];
+                    changed |= Reflection::DrawField("Hue shift (deg)", band.hueShiftDegrees, -60.0f, 60.0f);
+                    changed |= Reflection::DrawField("Saturation", band.saturation, 0.0f, 4.0f);
+                    changed |= Reflection::DrawField("Exposure (stops)", band.exposureStops, -4.0f, 4.0f);
+                    ImGui::PopID();
+                }
+                ImGui::TreePop();
+            }
+            if (ImGui::TreeNode("Shadow / midtone / highlight tints")) {
+                const auto tintRow = [&](const char* label, Iridium::Color::ZoneTint& t) {
+                    ImGui::PushID(label);
+                    ImGui::TextDisabled("%s", label);
+                    changed |= Reflection::DrawField("Hue (deg)", t.hueDegrees, -360.0f, 360.0f);
+                    changed |= Reflection::DrawField("Strength", t.strength, 0.0f, 1.0f);
+                    ImGui::PopID();
+                };
+                tintRow("Shadows", g.shadowTint);
+                tintRow("Midtones", g.midtoneTint);
+                tintRow("Highlights", g.highlightTint);
+                ImGui::TextDisabled("OKLab hues: red 29, orange 60, yellow 110, green 142,\n"
+                    "teal 205, blue 264, magenta 328.");
+                ImGui::TreePop();
+            }
+            // M9c C5c: the look LUT (applied last).
+            ImGui::TextDisabled("Look LUT (ACEScct)");
+            changed |= Iridium::drawColorLutPicker("Look LUT", g.lut, assetCatalog);
+            ImGui::BeginDisabled(g.lut.isNil());
+            changed |= Reflection::DrawField("LUT strength", g.lutStrength, 0.0f, 1.0f);
+            ImGui::EndDisabled();
+            {
+                const auto looks = Iridium::Color::builtInLooks();
+                if (ImGui::BeginCombo("Look", "Apply a look...")) {
+                    for (const auto& look : looks) {
+                        if (ImGui::Selectable(std::string(look.name).c_str())) {
+                            // A look sets the controls; the chosen LUT stays.
+                            const Iridium::AssetGuid keepLut = g.lut;
+                            const float keepStrength = g.lutStrength;
+                            g = look.grade;
+                            g.lut = keepLut;
+                            g.lutStrength = keepStrength;
+                            changed = true;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("%s", std::string(look.description).c_str());
+                    }
+                    ImGui::EndCombo();
+                }
+            }
             if (ImGui::Button("Reset grade")) {
                 g = Iridium::Color::ColorGrade{};
                 changed = true;

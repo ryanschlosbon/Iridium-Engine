@@ -81,8 +81,8 @@ namespace Iridium {
                 64.0f),
         } };
 
-        // M9c C5b (v1). Ranges as Color::sanitised.
-        const std::array<ComponentField, 15> kGradingFields{ {
+        // M9c C5b (v1); C5d perceptual set. Ranges as Color::sanitised.
+        const std::array<ComponentField, 15 + 3 + 19 + 7 + 3> kGradingFields{ {
             IRIDIUM_FIELD_BOOL(G, overrideWhiteBalance, "override_white_balance",
                 "overrideWhiteBalance", "Override white balance"),
             IRIDIUM_FIELD_FLOAT(G, temperatureKelvin, "temperature_k", "temperatureKelvin",
@@ -104,6 +104,69 @@ namespace Iridium {
             IRIDIUM_FIELD_VEC3(G, lift, "lift", "lift", "Lift", -1.0f, 1.0f),
             IRIDIUM_FIELD_VEC3(G, gamma, "gamma", "gamma", "Gamma", 0.1f, 8.0f),
             IRIDIUM_FIELD_VEC3(G, gain, "gain", "gain", "Gain", 0.0f, 8.0f),
+            // M9c C5d: the perceptual set.
+            IRIDIUM_FIELD_BOOL(G, overridePerceptual, "override_perceptual",
+                "overridePerceptual", "Override perceptual saturation / vibrance"),
+            IRIDIUM_FIELD_FLOAT(G, perceptualSaturation, "perceptual_saturation",
+                "perceptualSaturation", "Perceptual saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, vibrance, "vibrance", "vibrance", "Vibrance", -1.0f, 1.0f),
+            IRIDIUM_FIELD_BOOL(G, overrideHueBands, "override_hue_bands", "overrideHueBands",
+                "Override hue bands"),
+            IRIDIUM_FIELD_FLOAT(G, redHueShift, "red_hue_shift", "redHueShift",
+                "Red hue shift", -60.0f, 60.0f),
+            IRIDIUM_FIELD_FLOAT(G, redSaturation, "red_saturation", "redSaturation",
+                "Red saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, redExposure, "red_exposure", "redExposure",
+                "Red exposure (stops)", -4.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, yellowHueShift, "yellow_hue_shift", "yellowHueShift",
+                "Yellow hue shift", -60.0f, 60.0f),
+            IRIDIUM_FIELD_FLOAT(G, yellowSaturation, "yellow_saturation", "yellowSaturation",
+                "Yellow saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, yellowExposure, "yellow_exposure", "yellowExposure",
+                "Yellow exposure (stops)", -4.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, greenHueShift, "green_hue_shift", "greenHueShift",
+                "Green hue shift", -60.0f, 60.0f),
+            IRIDIUM_FIELD_FLOAT(G, greenSaturation, "green_saturation", "greenSaturation",
+                "Green saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, greenExposure, "green_exposure", "greenExposure",
+                "Green exposure (stops)", -4.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, cyanHueShift, "cyan_hue_shift", "cyanHueShift",
+                "Cyan hue shift", -60.0f, 60.0f),
+            IRIDIUM_FIELD_FLOAT(G, cyanSaturation, "cyan_saturation", "cyanSaturation",
+                "Cyan saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, cyanExposure, "cyan_exposure", "cyanExposure",
+                "Cyan exposure (stops)", -4.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, blueHueShift, "blue_hue_shift", "blueHueShift",
+                "Blue hue shift", -60.0f, 60.0f),
+            IRIDIUM_FIELD_FLOAT(G, blueSaturation, "blue_saturation", "blueSaturation",
+                "Blue saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, blueExposure, "blue_exposure", "blueExposure",
+                "Blue exposure (stops)", -4.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, magentaHueShift, "magenta_hue_shift", "magentaHueShift",
+                "Magenta hue shift", -60.0f, 60.0f),
+            IRIDIUM_FIELD_FLOAT(G, magentaSaturation, "magenta_saturation", "magentaSaturation",
+                "Magenta saturation", 0.0f, 4.0f),
+            IRIDIUM_FIELD_FLOAT(G, magentaExposure, "magenta_exposure", "magentaExposure",
+                "Magenta exposure (stops)", -4.0f, 4.0f),
+            IRIDIUM_FIELD_BOOL(G, overrideZoneTints, "override_zone_tints", "overrideZoneTints",
+                "Override shadow / midtone / highlight tints"),
+            IRIDIUM_FIELD_FLOAT(G, shadowTintHue, "shadow_tint_hue", "shadowTintHue",
+                "Shadow tint hue", -360.0f, 360.0f),
+            IRIDIUM_FIELD_FLOAT(G, shadowTintStrength, "shadow_tint_strength", "shadowTintStrength",
+                "Shadow tint strength", 0.0f, 1.0f),
+            IRIDIUM_FIELD_FLOAT(G, midtoneTintHue, "midtone_tint_hue", "midtoneTintHue",
+                "Midtone tint hue", -360.0f, 360.0f),
+            IRIDIUM_FIELD_FLOAT(G, midtoneTintStrength, "midtone_tint_strength", "midtoneTintStrength",
+                "Midtone tint strength", 0.0f, 1.0f),
+            IRIDIUM_FIELD_FLOAT(G, highlightTintHue, "highlight_tint_hue", "highlightTintHue",
+                "Highlight tint hue", -360.0f, 360.0f),
+            IRIDIUM_FIELD_FLOAT(G, highlightTintStrength, "highlight_tint_strength", "highlightTintStrength",
+                "Highlight tint strength", 0.0f, 1.0f),
+            // M9c C5c: the look LUT.
+            IRIDIUM_FIELD_BOOL(G, overrideLut, "override_lut", "overrideLut", "Override look LUT"),
+            IRIDIUM_FIELD_ASSET(G, lut, "lut", "lut", "Look LUT"),
+            IRIDIUM_FIELD_FLOAT(G, lutStrength, "lut_strength", "lutStrength", "LUT strength",
+                0.0f, 1.0f),
         } };
 
     } // namespace
@@ -130,5 +193,47 @@ namespace Iridium {
     bool postGradingValid(const PostGradingComponent& value) {
         return componentFieldsValid(kGradingFields, &value);
     }
+
+    void setPostGradingFromGrade(PostGradingComponent& c,
+        const Color::ColorGrade& grade) noexcept {
+        const Color::ColorGrade g = Color::sanitised(grade);
+        c.overrideWhiteBalance = c.overrideContrast = c.overrideSaturation = true;
+        c.overrideCdl = c.overrideLiftGammaGain = true;
+        c.overridePerceptual = c.overrideHueBands = c.overrideZoneTints = true;
+        c.temperatureKelvin = g.temperatureKelvin;
+        c.tint = g.tint;
+        c.contrast = g.contrast;
+        c.saturation = g.saturation;
+        c.slope = g.slope;
+        c.offset = g.offset;
+        c.power = g.power;
+        c.lift = g.lift;
+        c.gamma = g.gamma;
+        c.gain = g.gain;
+        c.perceptualSaturation = g.perceptualSaturation;
+        c.vibrance = g.vibrance;
+        float* bands[Color::HueBandCount][3] = {
+            { &c.redHueShift, &c.redSaturation, &c.redExposure },
+            { &c.yellowHueShift, &c.yellowSaturation, &c.yellowExposure },
+            { &c.greenHueShift, &c.greenSaturation, &c.greenExposure },
+            { &c.cyanHueShift, &c.cyanSaturation, &c.cyanExposure },
+            { &c.blueHueShift, &c.blueSaturation, &c.blueExposure },
+            { &c.magentaHueShift, &c.magentaSaturation, &c.magentaExposure } };
+        for (int b = 0; b < Color::HueBandCount; ++b) {
+            *bands[b][0] = g.hueBands[b].hueShiftDegrees;
+            *bands[b][1] = g.hueBands[b].saturation;
+            *bands[b][2] = g.hueBands[b].exposureStops;
+        }
+        c.shadowTintHue = g.shadowTint.hueDegrees;
+        c.shadowTintStrength = g.shadowTint.strength;
+        c.midtoneTintHue = g.midtoneTint.hueDegrees;
+        c.midtoneTintStrength = g.midtoneTint.strength;
+        c.highlightTintHue = g.highlightTint.hueDegrees;
+        c.highlightTintStrength = g.highlightTint.strength;
+        c.overrideLut = !g.lut.isNil();
+        c.lut = g.lut;
+        c.lutStrength = g.lutStrength;
+    }
+
 
 } // namespace Iridium

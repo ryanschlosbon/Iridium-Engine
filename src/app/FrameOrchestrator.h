@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "app/ColorLutLibrary.h"
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
 #include "app/FrameRatePacer.h"
@@ -129,8 +130,12 @@ namespace Iridium {
         // M9c C3: the output LUT service (pinned or generated for the display).
         void requestOutputLut();
         void publishOutputLut();
-        // M9c C5b: the volume / camera grade parameters for this frame's resolved grade.
-        void updateVolumeGrade(const Color::ColorGrade& volumeGrade);
+        // M9c C5b: the volume / camera grade parameters for this frame's resolved grade
+        // (C5c: and its look LUT atlas).
+        void updateVolumeGrade(const Color::ColorGrade& volumeGrade,
+            const std::shared_ptr<const Color::ColorLut>& lut);
+        // M9c C5c: the project and volume grades' look LUTs (loads, arrivals).
+        void refreshColorLuts();
         void refreshDisplayCapabilities();
         void refreshDisplayCapabilitiesIfDue();
         [[nodiscard]] float effectivePeakNits() const;
@@ -186,6 +191,16 @@ namespace Iridium {
         TextureHandle volumeGradeTexture_;   // M9c C5b (none: no volume grade)
         Color::ColorGrade volumeGrade_{};    // the grade it holds
         Color::ColorGrade resolvedVolumeGrade_{};   // the last frame's resolve
+        // M9c C5c: look LUTs. Lookups run when a grade's LUT changes, when a load
+        // finishes, and about every two seconds while a named LUT is missing.
+        ColorLutLibrary colorLuts_;
+        AssetGuid projectLutGuid_{};
+        AssetGuid volumeLutGuid_{};
+        std::shared_ptr<const Color::ColorLut> projectLut_;
+        std::shared_ptr<const Color::ColorLut> volumeLut_;
+        std::shared_ptr<const Color::ColorLut> volumeGradeLut_;   // the uploaded one
+        TextureHandle volumeLutTexture_{};
+        uint32_t lutLookupCountdown_ = 0;
         std::optional<Platform::DisplayCapabilities> displayCapabilities_;
         std::chrono::steady_clock::time_point lastDisplayQuery_{};
         std::string displayStatus_;

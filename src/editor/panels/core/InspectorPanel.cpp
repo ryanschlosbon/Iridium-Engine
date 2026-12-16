@@ -15,6 +15,7 @@
 #include "editor/Reflection.h"
 #include "renderer/rhi/Mesh.h"
 #include "scene/Components.h"
+#include "scene/runtime/CoreComponentIds.h"
 #include "scene/lighting/LightPhotometry.h"
 
 #include <algorithm>
@@ -2230,6 +2231,8 @@ void InspectorPanel::OnImGuiRender(
                     drawer->draw(context);
                 }
                 else {
+                    if (descriptor.id.value() == Iridium::CorePostGradingComponentId)
+                        drawGradingLook(context);   // M9c C5d
                     (void)Iridium::drawGenericEditorProperties(
                         descriptor, component, {
                             .registry = &registry,

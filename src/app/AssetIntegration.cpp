@@ -296,6 +296,12 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
+            colorLutPreparationService_ = std::make_unique<ColorLutPreparationService>(
+                tasks_, assetRoots, editorModelDdc_,
+                CookTarget{ .platform = "windows-x64", .profile = "editor",
+                    .qualityPolicy = "reference",
+                    .artifactContainerVersion = kCookedArtifactContainerVersion,
+                    .materialSchemaVersion = 2 });   // M9c C5c
             assetThumbnailService_ =
                 std::make_unique<AssetThumbnailService>(
                     tasks_,
@@ -552,6 +558,7 @@ namespace Iridium {
         assetThumbnailService_.reset();
         pendingThumbnailUploads_.clear();
         assetEnvironmentPreparationService_.reset();
+        colorLutPreparationService_.reset();
         assetModelPreparationService_.reset();
         editorModelDdc_.reset();
         assetRuntimeService_.reset();

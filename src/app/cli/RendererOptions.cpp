@@ -304,8 +304,10 @@ namespace Iridium::AppCli {
             "--grade-file requires a path",
             [&c](std::string_view value) {
                 std::string diagnostic;
-                if (!loadColorGradeFile(std::filesystem::path(value), c.grade, diagnostic))
+                std::shared_ptr<const Color::ColorLut> lut;   // M9c C5c: "lut_file"
+                if (!loadColorGradeFile(std::filesystem::path(value), c.grade, diagnostic, &lut))
                     throw std::invalid_argument(diagnostic);
+                if (lut) c.fileColorLuts[c.grade.lut] = std::move(lut);
             });
         addValueOption(registry, owner, "--peak-nits", "NITS",
             "HDR mastering/display peak (default 1000)",

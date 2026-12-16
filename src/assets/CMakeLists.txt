@@ -25,6 +25,9 @@ add_library(iridium_assets STATIC
         cooker/ImporterRegistry.cpp
         cooker/LocalDerivedDataCache.cpp
         cooker/TextFixtureImporter.cpp
+        color/ColorLutPreparationService.cpp
+        color/ColorLutProduct.cpp
+        color/CubeLutImporter.cpp
         environment/AssetEnvironmentPreparationService.cpp
         environment/BakedProbeEnvironmentImporter.cpp
         environment/EnvironmentConvolution.cpp

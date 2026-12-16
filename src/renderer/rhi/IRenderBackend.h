@@ -312,10 +312,12 @@ namespace Iridium {
         virtual void setOutputTransformLut(TextureHandle lutHandle,
             const OutputLutShape& shape) = 0;
         // M9c C5b: the volume / camera grade the output pass evaluates per pixel before
-        // the LUT: Color::GradeShaderParameters as a 9 x 1 RGBA32F Texture2D, or an
+        // the LUT: Color::GradeShaderParameters as a TexelCount x 1 RGBA32F Texture2D, or an
         // invalid handle for none. Published like the LUT: no frame drain; the caller
         // frees the previous one through the deletion queue.
-        virtual void setOutputVolumeGrade(TextureHandle parameters) = 0;
+        // M9c C5c: `lut` is the grade's look LUT as a Color::ColorLut atlas (RGBA32F,
+        // size^2 x size: texel (r + size * b, g)), or invalid for none.
+        virtual void setOutputVolumeGrade(TextureHandle parameters, TextureHandle lut) = 0;
     };
 
 } // namespace Iridium

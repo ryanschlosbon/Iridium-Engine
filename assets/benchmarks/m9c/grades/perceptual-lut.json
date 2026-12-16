@@ -1,0 +1,24 @@
+{
+  "_comment": "M9c C5c/C5d volume-grade fixture: perceptual controls plus the teal-warm look LUT.",
+  "vibrance": 0.25,
+  "perceptual_saturation": 1.05,
+  "hue_bands": {
+    "green": {
+      "saturation": 0.8,
+      "hue_shift_degrees": 6.0
+    },
+    "blue": {
+      "exposure_stops": -0.4
+    }
+  },
+  "shadow_tint": {
+    "hue_degrees": 215.0,
+    "strength": 0.15
+  },
+  "highlight_tint": {
+    "hue_degrees": 60.0,
+    "strength": 0.12
+  },
+  "lut_file": "teal-warm-look.cube",
+  "lut_strength": 0.85
+}

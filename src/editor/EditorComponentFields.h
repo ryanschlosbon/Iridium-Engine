@@ -2,6 +2,7 @@
 
 #include "editor/EditorComponentRegistry.h"
 #include "scene/runtime/ComponentFieldTable.h"
+#include "core/types/AssetGuid.h"
 
 #include <array>
 #include <cstddef>
@@ -70,6 +71,11 @@ namespace Iridium {
                 // range still validates vectors on load and cook.
                 break;
             }
+            case ComponentFieldKind::AssetReference:   // M9c C5c
+                property.valueType = PropertyValueType::AssetReference;
+                property.valueSize = sizeof(AssetGuid);
+                property.nullable = true;   // as the runtime property (nil = none)
+                break;
             }
             const size_t offset = field.offset;
             property.getMutable = [offset](void* component) -> void* {

@@ -149,12 +149,14 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
     panels.push_back(std::move(assetBrowserPanel));
     panels.push_back(std::make_unique<ConsolePanel>(
         &uiState.showConsole, engineLog));
-    panels.push_back(std::make_unique<ProjectSettingsPanel>(
+    auto projectSettings = std::make_unique<ProjectSettingsPanel>(
         &uiState.showProjectSettings, &uiState.outputSettings,
         &uiState.shadowSettings, &uiState.shadowSettingsChanged,
         &uiState.reflectionProbeSettings,
         &uiState.reflectionProbeSettingsChanged,
-        &uiState.layeredInterfaceOverride));
+        &uiState.layeredInterfaceOverride);
+    projectSettings->assetCatalog = assetCatalog;   // M9c C5c
+    panels.push_back(std::move(projectSettings));
     panels.push_back(std::make_unique<PreferencesPanel>(
         &uiState.showPreferences, &uiState.preferences,
         &uiState.preferencesChanged));

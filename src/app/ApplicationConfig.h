@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -119,6 +121,11 @@ namespace Iridium {
         NeutralOperatorSettings neutral{};
         // M9c C5: the project's scene-referred grade (folded into the output table).
         Color::ColorGrade grade{};
+        // M9c C5c: look LUTs read straight from .cube files that grade files name
+        // ("lut_file": --grade-file, --qualification-volume-grade), keyed by a GUID
+        // derived from the file's bytes. Catalog LUTs load by GUID instead; these serve
+        // deterministic runs, which have no catalog.
+        std::map<AssetGuid, std::shared_ptr<const Color::ColorLut>> fileColorLuts;
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

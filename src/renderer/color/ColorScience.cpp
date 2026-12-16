@@ -347,6 +347,9 @@ namespace Iridium::Color {
         }
     } // namespace
 
+    Mat3 oklabXyzToLmsMatrix() noexcept { return OklabXyzToLms; }
+    Mat3 oklabLmsToLabMatrix() noexcept { return OklabLmsToLab; }
+
     Vec3 xyzD65ToOklab(const Vec3& xyz) noexcept {
         return oklabFromLms(multiply(OklabXyzToLms, xyz));
     }

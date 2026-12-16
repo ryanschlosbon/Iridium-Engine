@@ -25,8 +25,11 @@ namespace Iridium {
     // M9c C5: reads a grade from a JSON file holding the project file's "grading"
     // fields (at the root, or under "grading"). Returns false with a diagnostic when
     // the file is missing or malformed; values are sanitised.
+    // M9c C5c: "lut_file" (relative to the grade file) names a .cube look LUT; it is
+    // parsed into `lut` and grade.lut becomes a GUID derived from its bytes (null
+    // `lut`: the key is refused).
     bool loadColorGradeFile(const std::filesystem::path& path, Color::ColorGrade& grade,
-        std::string& diagnostic);
+        std::string& diagnostic, std::shared_ptr<const Color::ColorLut>* lut = nullptr);
 
     // Writes the persisted subset of `config` atomically (temporary file, then
     // rename). Returns false with a diagnostic on failure.

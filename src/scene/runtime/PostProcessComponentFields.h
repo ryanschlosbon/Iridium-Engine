@@ -1,5 +1,7 @@
 #pragma once
 
+#include "renderer/color/ColorGrade.h"
+
 #include "scene/runtime/ComponentFieldTable.h"
 
 #include <span>
@@ -24,5 +26,10 @@ namespace Iridium {
     [[nodiscard]] bool postExposureValid(const PostExposureComponent& value);
     [[nodiscard]] bool postBloomValid(const PostBloomComponent& value);
     [[nodiscard]] bool postGradingValid(const PostGradingComponent& value);
+
+    // M9c C5d: a grading component that overrides every group with `grade` (look
+    // presets, the qualification volume grade).
+    void setPostGradingFromGrade(PostGradingComponent& component,
+        const Color::ColorGrade& grade) noexcept;
 
 } // namespace Iridium

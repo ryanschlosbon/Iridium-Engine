@@ -4,6 +4,7 @@
 #include "renderer/rhi/RenderBackendConfig.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace Iridium {
@@ -74,6 +75,16 @@ namespace Iridium {
         std::array<PostOverride, 3> gradeLift{};
         std::array<PostOverride, 3> gradeGamma{};
         std::array<PostOverride, 3> gradeGain{};
+        // M9c C5d: the perceptual set. Zone tints blend as OKLab (a, b) directions
+        // (strength x cos / sin hue), so blending two hues never sweeps between them.
+        PostOverride gradePerceptualSaturation{};
+        PostOverride gradeVibrance{};
+        std::array<std::array<PostOverride, 3>, Color::HueBandCount> gradeHueBands{};
+        std::array<std::array<PostOverride, 2>, 3> gradeZoneTints{};
+        // M9c C5c: the look LUT (the last contributor that sets one wins) and its
+        // strength, blended from 0.
+        AssetGuid gradeLut{};
+        PostOverride gradeLutStrength{};
 
         // Volumes (and the camera's own effects) that contributed a nonzero weight.
         uint32_t contributors = 0;
@@ -106,6 +117,26 @@ namespace Iridium {
                 g.lift[c] = gradeLift[c].apply(identity.lift[c]);
                 g.gamma[c] = gradeGamma[c].apply(identity.gamma[c]);
                 g.gain[c] = gradeGain[c].apply(identity.gain[c]);
+            }
+            g.perceptualSaturation = gradePerceptualSaturation.apply(identity.perceptualSaturation);
+            g.vibrance = gradeVibrance.apply(identity.vibrance);
+            for (int b = 0; b < Color::HueBandCount; ++b) {
+                g.hueBands[b].hueShiftDegrees = gradeHueBands[b][0].apply(0.0f);
+                g.hueBands[b].saturation = gradeHueBands[b][1].apply(1.0f);
+                g.hueBands[b].exposureStops = gradeHueBands[b][2].apply(0.0f);
+            }
+            Color::ZoneTint* tints[3] = { &g.shadowTint, &g.midtoneTint, &g.highlightTint };
+            for (int z = 0; z < 3; ++z) {
+                const float a = gradeZoneTints[z][0].apply(0.0f);
+                const float b = gradeZoneTints[z][1].apply(0.0f);
+                const float strength = std::hypot(a, b);
+                *tints[z] = strength > 0.0f
+                    ? Color::ZoneTint{ std::atan2(b, a) * (180.0f / 3.14159265f), strength }
+                    : Color::ZoneTint{};
+            }
+            if (!gradeLut.isNil()) {
+                g.lut = gradeLut;
+                g.lutStrength = gradeLutStrength.apply(0.0f);
             }
             return Color::sanitised(g);
         }

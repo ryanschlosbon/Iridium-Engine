@@ -59,9 +59,10 @@ namespace Iridium {
         }
         // The caller has validated the LUT and drained the frames in flight.
         void setLut(TextureHandle lut, const OutputLutShape& shape);
-        // M9c C5b: the volume grade parameters (9 x 1 RGBA32F), or none. Like the
-        // LUT, each slot rebinds them when it next records.
-        void setVolumeGrade(TextureHandle parameters);
+        // M9c C5b: the volume grade parameters (TexelCount x 1 RGBA32F), or none, and
+        // (C5c) its look LUT atlas (RGBA32F size^2 x size), or none. Like the LUT, each
+        // slot rebinds them when it next records.
+        void setVolumeGrade(TextureHandle parameters, TextureHandle lut);
         // M9.5: the state buffer bound when no adapted exposure exists
         // (before rebuildDescriptors; VulkanExposureFeature owns it).
         void setExposureFallback(VkBuffer buffer) noexcept {
@@ -117,10 +118,13 @@ namespace Iridium {
         // LUT it has bound.
         OutputLutShape lutShape_{};
         std::vector<OutputLutShape> slotLutShape_;
-        // M9c C5b: binding 7. The fallback (zeros, 9 x 1) keeps the descriptor valid
+        // M9c C5b: binding 7. The fallback (zeros, TexelCount x 1) keeps the descriptor valid
         // while no volume grade is set; the shader skips the grade then.
         TextureHandle gradeFallback_{};
         TextureHandle gradeLut_{};
+        // M9c C5c: binding 8, with a 1 x 1 fallback (the shader skips a LUT of size < 2).
+        TextureHandle gradeLookFallback_{};
+        TextureHandle gradeLook_{};
         uint64_t gradeGeneration_ = 0;
         std::vector<uint64_t> slotGradeGeneration_;
         std::vector<uint8_t> slotGradeActive_;

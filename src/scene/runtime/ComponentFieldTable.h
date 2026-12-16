@@ -26,6 +26,7 @@ namespace Iridium {
         Enum,
         Float32,
         Float32x3,
+        AssetReference,   // M9c C5c: an AssetGuid (nil = none), optional
     };
 
     struct ComponentField {
@@ -88,6 +89,9 @@ namespace Iridium {
     ::Iridium::ComponentField{ property, source, label, \
         ::Iridium::ComponentFieldKind::Float32x3, offsetof(Type, member), \
         static_cast<float>(lo), static_cast<float>(hi) }
+#define IRIDIUM_FIELD_ASSET(Type, member, property, source, label) \
+    ::Iridium::ComponentField{ property, source, label, \
+        ::Iridium::ComponentFieldKind::AssetReference, offsetof(Type, member) }
 #define IRIDIUM_FIELD_ENUM(Type, member, property, source, label, labels) \
     ::Iridium::ComponentField{ property, source, label, \
         ::Iridium::ComponentFieldKind::Enum, offsetof(Type, member), 0.0f, 0.0f, \

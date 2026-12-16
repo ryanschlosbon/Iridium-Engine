@@ -129,7 +129,7 @@ namespace {
             "m5_lighting_v1.iridium.scene.json";
         const Json contract = readJson(root() / "tests" / "scene" / "fixtures" /
             "m5_lighting_v1_contract.json");
-        const Json& current = contract.at("m9c_c5bSupersession");
+        const Json& current = contract.at("m9c_c5dSupersession");
         bool contractMatches = true;
         const auto compareContract = [&contractMatches, &current](
             std::string_view field, const auto& actual) {

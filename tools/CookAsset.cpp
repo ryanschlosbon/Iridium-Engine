@@ -1,6 +1,7 @@
 #include "assets/AssetMetadata.h"
 #include "assets/cooker/AssetCooker.h"
 #include "assets/cooker/CookReceipt.h"
+#include "assets/color/CubeLutImporter.h"
 #include "assets/cooker/TextFixtureImporter.h"
 #include "assets/environment/EnvironmentImporter.h"
 #include "assets/model/GltfModelImporter.h"
@@ -223,6 +224,7 @@ int main(int argc, char** argv) {
         registry.registerImporter(std::make_shared<TextureImporter>());
         registry.registerImporter(std::make_shared<EnvironmentImporter>());
         registerGltfModelImporters(registry);
+        registry.registerImporter(std::make_shared<CubeLutImporter>());   // M9c C5c
         LocalDerivedDataCache cache(options->ddc, tasks);
         logProgress("prepare", 0, 1,
             "Resolving receipt or parsing source and dependencies");

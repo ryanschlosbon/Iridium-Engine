@@ -43,6 +43,12 @@ namespace Iridium {
 
     } // namespace
 
+    Color::ColorGrade gradeFromPostGrading(const PostGradingComponent& c) noexcept {
+        PostProcessOverrides overrides;
+        blendPostEffects(overrides, nullptr, nullptr, 1.0f, &c);
+        return overrides.volumeGrade();
+    }
+
     float postProcessVolumeWeight(const PostProcessVolumeComponent& volume,
         const glm::mat4& worldMatrix, glm::vec3 worldPosition) noexcept {
         if (!volume.enabled || !postProcessVolumeValid(volume) || !finite(worldPosition))
@@ -121,6 +127,41 @@ namespace Iridium {
                     overrides.gradeLift[c].blend(g.lift[c], weight);
                     overrides.gradeGamma[c].blend(g.gamma[c], weight);
                     overrides.gradeGain[c].blend(g.gain[c], weight);
+                }
+            }
+            // M9c C5d.
+            if (g.overridePerceptual) {
+                overrides.gradePerceptualSaturation.blend(g.perceptualSaturation, weight);
+                overrides.gradeVibrance.blend(g.vibrance, weight);
+            }
+            if (g.overrideHueBands) {
+                const float bands[Color::HueBandCount][3] = {
+                    { g.redHueShift, g.redSaturation, g.redExposure },
+                    { g.yellowHueShift, g.yellowSaturation, g.yellowExposure },
+                    { g.greenHueShift, g.greenSaturation, g.greenExposure },
+                    { g.cyanHueShift, g.cyanSaturation, g.cyanExposure },
+                    { g.blueHueShift, g.blueSaturation, g.blueExposure },
+                    { g.magentaHueShift, g.magentaSaturation, g.magentaExposure } };
+                for (int b = 0; b < Color::HueBandCount; ++b)
+                    for (int k = 0; k < 3; ++k)
+                        overrides.gradeHueBands[b][k].blend(bands[b][k], weight);
+            }
+            if (g.overrideLut && !g.lut.isNil()) {   // M9c C5c
+                if (overrides.gradeLut != g.lut) {
+                    // A different LUT replaces the earlier one (one LUT per view).
+                    overrides.gradeLut = g.lut;
+                    overrides.gradeLutStrength = {};
+                }
+                overrides.gradeLutStrength.blend(g.lutStrength, weight);
+            }
+            if (g.overrideZoneTints) {
+                const float tints[3][2] = { { g.shadowTintHue, g.shadowTintStrength },
+                    { g.midtoneTintHue, g.midtoneTintStrength },
+                    { g.highlightTintHue, g.highlightTintStrength } };
+                for (int z = 0; z < 3; ++z) {
+                    const float radians = tints[z][0] * (3.14159265f / 180.0f);
+                    overrides.gradeZoneTints[z][0].blend(tints[z][1] * std::cos(radians), weight);
+                    overrides.gradeZoneTints[z][1].blend(tints[z][1] * std::sin(radians), weight);
                 }
             }
         }

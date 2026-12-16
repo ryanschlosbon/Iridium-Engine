@@ -8,6 +8,8 @@ add_library(iridium_color STATIC
         IridiumNeutral.cpp
         CompatibilityOperators.cpp
         ColorGrade.cpp
+        ColorLooks.cpp
+        ColorLut.cpp
         ColorScience.cpp
 )
 target_link_libraries(iridium_color PUBLIC iridium_core)

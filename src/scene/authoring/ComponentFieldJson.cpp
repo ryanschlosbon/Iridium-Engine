@@ -1,5 +1,7 @@
 #include "scene/authoring/ComponentFieldJson.h"
 
+#include "core/types/AssetGuid.h"
+
 #include <array>
 #include <cstring>
 
@@ -49,6 +51,12 @@ namespace Iridium {
                 data[key] = { vector[0], vector[1], vector[2] };
                 break;
             }
+            case ComponentFieldKind::AssetReference: {   // as the hand-written adapters
+                const auto guid = load<AssetGuid>(value, field);
+                data[key] = guid.isNil() ? SourceJson(nullptr)
+                    : SourceJson{ { "assetGuid", guid.toString() } };
+                break;
+            }
             }
         }
     }
@@ -81,6 +89,19 @@ namespace Iridium {
                 const std::array<float, 3> vector{ item[0].get<float>(),
                     item[1].get<float>(), item[2].get<float>() };
                 store(value, field, vector);
+                break;
+            }
+            case ComponentFieldKind::AssetReference: {
+                AssetGuid guid{};
+                if (!item.is_null()) {
+                    const auto text = item.is_object() ? item.find("assetGuid") : item.end();
+                    if (text == item.end() || !text->is_string())
+                        return typeError(field, "null or {\"assetGuid\": \"...\"}", error);
+                    const auto parsed = AssetGuid::parse(text->get<std::string>());
+                    if (!parsed) return typeError(field, "a valid asset GUID", error);
+                    guid = *parsed;
+                }
+                store(value, field, guid);
                 break;
             }
             }

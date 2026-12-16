@@ -531,7 +531,8 @@ namespace Iridium {
         output_.setLut(lutHandle, shape);
     }
 
-    void VulkanVertexBackend::setOutputVolumeGrade(TextureHandle parameters) {
+    void VulkanVertexBackend::setOutputVolumeGrade(TextureHandle parameters,
+        TextureHandle lut) {
         if (parameters.isValid()) {
             const VulkanTexturePayload* payload = resources_.textures().get(parameters);
             if (payload == nullptr || payload->retired ||
@@ -540,10 +541,21 @@ namespace Iridium {
                 payload->width != Color::GradeShaderParameters::TexelCount ||
                 payload->height != 1) {
                 throw std::invalid_argument(
-                    "The volume grade must be a 9 x 1 RGBA32F 2D texture.");
+                    "The volume grade must be a GradeShaderParameters::TexelCount x 1 RGBA32F 2D texture.");
             }
         }
-        output_.setVolumeGrade(parameters);
+        if (lut.isValid()) {
+            const VulkanTexturePayload* payload = resources_.textures().get(lut);
+            if (payload == nullptr || payload->retired ||
+                payload->format != TextureFormat::RGBA32_SFloat ||
+                payload->image.viewType != VK_IMAGE_VIEW_TYPE_2D ||
+                payload->height < 2 || payload->height > Color::ColorLut::MaxStoredSize ||
+                payload->width != payload->height * payload->height) {
+                throw std::invalid_argument(
+                    "The volume grade LUT must be an RGBA32F size^2 x size 2D texture.");
+            }
+        }
+        output_.setVolumeGrade(parameters, lut);
     }
 
     void VulkanVertexBackend::applyOutputSettings(

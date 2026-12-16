@@ -7,6 +7,7 @@
 #include "VulkanRenderGraphExecutor.h"
 #include "VulkanResourceRegistry.h"
 #include "profiling/CpuProfiler.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/OutputOperator.h"
 
 #include <array>
@@ -17,14 +18,22 @@ namespace Iridium {
     void VulkanOutputFeature::create(const VulkanFeatureContext& context) {
         context_ = &context;
         // M9c C5b: binding 7's fallback (never read: the grade bit is off).
-        const std::array<float, 9 * 4> zeros{};
+        const std::array<float, Color::GradeShaderParameters::TexelCount * 4> zeros{};
         gradeFallback_ = context.resources.allocateTexture(TextureDesc{
-            .width = 9, .height = 1, .format = TextureFormat::RGBA32_SFloat,
+            .width = Color::GradeShaderParameters::TexelCount, .height = 1, .format = TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
             .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest,
                 .addressU = SamplerAddressMode::ClampToEdge,
                 .addressV = SamplerAddressMode::ClampToEdge } },
             std::as_bytes(std::span(zeros)));
+        const std::array<float, 4> zero{};
+        gradeLookFallback_ = context.resources.allocateTexture(TextureDesc{
+            .width = 1, .height = 1, .format = TextureFormat::RGBA32_SFloat,
+            .usageClass = TextureUsageClass::Sampled2D,
+            .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest,
+                .addressU = SamplerAddressMode::ClampToEdge,
+                .addressV = SamplerAddressMode::ClampToEdge } },
+            std::as_bytes(std::span(zero)));
     }
 
     void VulkanOutputFeature::createPipelines(VkFormat outputFormat,
@@ -92,6 +101,8 @@ namespace Iridium {
         // The resource registry destroyed the textures already (backend teardown).
         gradeFallback_ = {};
         gradeLut_ = {};
+        gradeLookFallback_ = {};
+        gradeLook_ = {};
         context_ = nullptr;
     }
 
@@ -122,12 +133,18 @@ namespace Iridium {
         if (!active) grade = context_->resources.textures().get(gradeFallback_);
         if (grade == nullptr) return;
         outputPass_.setSceneView(frameIndex, grade->image.view, grade->sampler, 7);
+        VulkanTexturePayload* look = context_->resources.textures().get(gradeLook_);
+        if (look == nullptr || look->retired)
+            look = context_->resources.textures().get(gradeLookFallback_);
+        if (look != nullptr)
+            outputPass_.setSceneView(frameIndex, look->image.view, look->sampler, 8);
         slotGradeGeneration_[frameIndex] = gradeGeneration_;
         slotGradeActive_[frameIndex] = active ? 1 : 0;
     }
 
-    void VulkanOutputFeature::setVolumeGrade(TextureHandle parameters) {
+    void VulkanOutputFeature::setVolumeGrade(TextureHandle parameters, TextureHandle lut) {
         gradeLut_ = parameters;
+        gradeLook_ = lut;
         ++gradeGeneration_;
     }
 

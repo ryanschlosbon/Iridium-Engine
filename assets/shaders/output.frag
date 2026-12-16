@@ -25,6 +25,8 @@ layout(set = 0, binding = 6) uniform sampler2D bloomChain;
 // M9c C5b: the volume / camera grade's parameters (Color::GradeShaderParameters,
 // 9 x 1 RGBA32F), read only when packedModes bit 9 is set.
 layout(set = 0, binding = 7) uniform sampler2D gradeParameters;
+// M9c C5c: the volume grade's look LUT (ColorLut atlas: texel (r + size * b, g)).
+layout(set = 0, binding = 8) uniform sampler2D gradeLook;
 layout(push_constant) uniform OutputPushConstants {
     mat4 inverseViewProjection;
     vec4 gridPlane;
@@ -66,29 +68,133 @@ vec3 decodeAcesCct(vec3 c) {
 // The volume / camera grade, exactly as Color::ColorGradeFunction::apply (and its CPU
 // twin applyGradeShaderParameters): white balance, then in ACEScct contrast about mid
 // grey, the ASC CDL with saturation, lift / gamma / gain.
+vec4 gradeTexel(int i) { return texelFetch(gradeParameters, ivec2(i, 0), 0); }
+
+vec3 gradeRows(int first, vec3 v) {
+    return vec3(dot(gradeTexel(first).xyz, v), dot(gradeTexel(first + 1).xyz, v),
+        dot(gradeTexel(first + 2).xyz, v));
+}
+
+// M9c C5d: OKLab hues of the Rec.709 primaries and secondaries (ColorGrade.cpp
+// HueBandCentres): the hue-band centres, with raised-cosine weights between them.
+const float HUE_BAND_CENTRES[6] = float[6](29.2, 109.8, 142.5, 194.8, 264.1, 328.4);
+
+// The perceptual set (ColorGrade.cpp applyPerceptual): OKLab saturation, vibrance,
+// six hue bands and shadow / midtone / highlight tints.
+vec3 applyPerceptualGrade(vec3 linearValue) {
+    vec3 lms = gradeRows(18, linearValue);
+    vec3 lab = gradeRows(24, sign(lms) * pow(abs(lms), vec3(1.0 / 3.0)));
+    float lightness = lab.x;
+    if (!(lightness > 1.0e-7)) return linearValue;
+    float chroma = length(lab.yz);
+    float hue = degrees(atan(lab.z, lab.y));
+    float relativeChroma = chroma / lightness;
+    vec4 global = gradeTexel(9);
+    chroma *= global.x;
+    chroma *= 1.0 + global.y * (1.0 - clamp(relativeChroma / 0.3, 0.0, 1.0));
+    float h = hue - 360.0 * floor(hue / 360.0);
+    if (h < HUE_BAND_CENTRES[0]) h += 360.0;
+    int i = 5;
+    for (int k = 0; k < 5; ++k)
+        if (h >= HUE_BAND_CENTRES[k] && h < HUE_BAND_CENTRES[k + 1]) { i = k; break; }
+    int j = (i + 1) % 6;
+    float next = j == 0 ? HUE_BAND_CENTRES[0] + 360.0 : HUE_BAND_CENTRES[j];
+    float wi = 0.5 * (1.0 + cos(3.14159265 * (h - HUE_BAND_CENTRES[i]) / (next - HUE_BAND_CENTRES[i])));
+    vec3 band = wi * gradeTexel(10 + i).xyz + (1.0 - wi) * gradeTexel(10 + j).xyz;
+    float fade = smoothstep(0.0, 0.05, relativeChroma);
+    hue += band.x * fade;
+    chroma *= 1.0 + (band.y - 1.0) * fade;
+    float scale = exp2(band.z * fade / 3.0);
+    lightness *= scale;
+    chroma *= scale;
+    float a = chroma * cos(radians(hue));
+    float b = chroma * sin(radians(hue));
+    float zoneStops = log2(max(dot(linearValue, vec3(0.2722287, 0.6740818, 0.0536895)), 1.0e-10) / 0.18);
+    float shadows = 1.0 - smoothstep(-3.0, -0.5, zoneStops);
+    float highlights = smoothstep(0.5, 3.0, zoneStops);
+    float midtones = max(1.0 - shadows - highlights, 0.0);
+    vec4 tints = gradeTexel(16);
+    vec4 tintHigh = gradeTexel(17);
+    vec3 weightStrength = vec3(shadows * tints.y, midtones * tints.w, highlights * tintHigh.y);
+    vec3 tintHue = radians(vec3(tints.x, tints.z, tintHigh.x));
+    a += 0.1 * lightness * dot(weightStrength, cos(tintHue));
+    b += 0.1 * lightness * dot(weightStrength, sin(tintHue));
+    vec3 root = gradeRows(27, vec3(lightness, a, b));
+    return max(gradeRows(21, root * root * root), vec3(0.0));
+}
+
+// M9c C5c: tetrahedral look-LUT lookup (ColorLut::sample), input clamped to the domain.
+vec3 lookNode(ivec3 i, int size) { return texelFetch(gradeLook, ivec2(i.x + size * i.z, i.y), 0).rgb; }
+
+vec3 sampleLook(vec3 value, vec3 domainMin, vec3 domainMax) {
+    int size = textureSize(gradeLook, 0).y;
+    vec3 p = clamp((value - domainMin) / (domainMax - domainMin), 0.0, 1.0) * float(size - 1);
+    ivec3 base = min(ivec3(p), ivec3(size - 2));
+    vec3 f = p - vec3(base);
+    vec3 c000 = lookNode(base, size);
+    vec3 c111 = lookNode(base + ivec3(1), size);
+    if (f.x >= f.y) {
+        if (f.y >= f.z) {
+            vec3 c100 = lookNode(base + ivec3(1, 0, 0), size);
+            vec3 c110 = lookNode(base + ivec3(1, 1, 0), size);
+            return c000 + f.x * (c100 - c000) + f.y * (c110 - c100) + f.z * (c111 - c110);
+        }
+        if (f.x >= f.z) {
+            vec3 c100 = lookNode(base + ivec3(1, 0, 0), size);
+            vec3 c101 = lookNode(base + ivec3(1, 0, 1), size);
+            return c000 + f.x * (c100 - c000) + f.z * (c101 - c100) + f.y * (c111 - c101);
+        }
+        vec3 c001 = lookNode(base + ivec3(0, 0, 1), size);
+        vec3 c101 = lookNode(base + ivec3(1, 0, 1), size);
+        return c000 + f.z * (c001 - c000) + f.x * (c101 - c001) + f.y * (c111 - c101);
+    }
+    if (f.z >= f.y) {
+        vec3 c001 = lookNode(base + ivec3(0, 0, 1), size);
+        vec3 c011 = lookNode(base + ivec3(0, 1, 1), size);
+        return c000 + f.z * (c001 - c000) + f.y * (c011 - c001) + f.x * (c111 - c011);
+    }
+    if (f.z >= f.x) {
+        vec3 c010 = lookNode(base + ivec3(0, 1, 0), size);
+        vec3 c011 = lookNode(base + ivec3(0, 1, 1), size);
+        return c000 + f.y * (c010 - c000) + f.z * (c011 - c010) + f.x * (c111 - c011);
+    }
+    vec3 c010 = lookNode(base + ivec3(0, 1, 0), size);
+    vec3 c110 = lookNode(base + ivec3(1, 1, 0), size);
+    return c000 + f.y * (c010 - c000) + f.x * (c110 - c010) + f.z * (c111 - c110);
+}
+
 vec3 applyVolumeGrade(vec3 sceneAcesCg) {
-    vec4 wb0 = texelFetch(gradeParameters, ivec2(0, 0), 0);
-    vec4 wb1 = texelFetch(gradeParameters, ivec2(1, 0), 0);
-    vec4 wb2 = texelFetch(gradeParameters, ivec2(2, 0), 0);
-    vec3 slope = texelFetch(gradeParameters, ivec2(3, 0), 0).xyz;
-    vec3 offset = texelFetch(gradeParameters, ivec2(4, 0), 0).xyz;
-    vec3 power = texelFetch(gradeParameters, ivec2(5, 0), 0).xyz;
-    vec3 lift = texelFetch(gradeParameters, ivec2(6, 0), 0).xyz;
-    vec3 gammaValue = texelFetch(gradeParameters, ivec2(7, 0), 0).xyz;
-    vec3 gain = texelFetch(gradeParameters, ivec2(8, 0), 0).xyz;
     vec3 linearValue = max(sceneAcesCg, vec3(0.0));
-    if (wb2.w > 0.5)
-        linearValue = max(vec3(dot(wb0.xyz, linearValue), dot(wb1.xyz, linearValue),
-            dot(wb2.xyz, linearValue)), vec3(0.0));
-    vec3 x = encodeAcesCct(linearValue);
-    const float midGrey = (log2(0.18) + 9.72) / 17.52;
-    x = (x - midGrey) * wb0.w + midGrey;
-    x = pow(max(x * slope + offset, vec3(0.0)), power);
-    float luma = dot(x, vec3(0.2126, 0.7152, 0.0722));
-    x = vec3(luma) + (x - vec3(luma)) * wb1.w;
-    x = gain * (x + lift * (vec3(1.0) - x));
-    x = pow(max(x, vec3(0.0)), vec3(1.0) / gammaValue);
-    return max(decodeAcesCct(x), vec3(0.0));
+    vec4 flags = gradeTexel(9);
+    vec4 lookMin = gradeTexel(30);
+    bool interchange = flags.w > 0.5;
+    bool look = lookMin.w > 0.5 && textureSize(gradeLook, 0).y >= 2;
+    if (interchange || look) {
+        vec4 wb0 = gradeTexel(0);
+        vec4 wb1 = gradeTexel(1);
+        vec4 wb2 = gradeTexel(2);
+        if (interchange && wb2.w > 0.5)
+            linearValue = max(vec3(dot(wb0.xyz, linearValue), dot(wb1.xyz, linearValue),
+                dot(wb2.xyz, linearValue)), vec3(0.0));
+        vec3 x = encodeAcesCct(linearValue);
+        if (interchange) {
+            const float midGrey = (log2(0.18) + 9.72) / 17.52;
+            x = (x - midGrey) * wb0.w + midGrey;
+            x = pow(max(x * gradeTexel(3).xyz + gradeTexel(4).xyz, vec3(0.0)), gradeTexel(5).xyz);
+            float luma = dot(x, vec3(0.2126, 0.7152, 0.0722));
+            x = vec3(luma) + (x - vec3(luma)) * wb1.w;
+            x = gradeTexel(8).xyz * (x + gradeTexel(6).xyz * (vec3(1.0) - x));
+            x = pow(max(x, vec3(0.0)), vec3(1.0) / gradeTexel(7).xyz);
+        }
+        if (look) {   // M9c C5c: the look LUT closes the ACEScct chain
+            vec4 lookMax = gradeTexel(31);
+            x = mix(x, sampleLook(x, lookMin.xyz, lookMax.xyz), lookMax.w);
+        }
+        linearValue = max(decodeAcesCct(x), vec3(0.0));
+    }
+    // The perceptual set last, on scene colour.
+    if (flags.z > 0.5) linearValue = applyPerceptualGrade(linearValue);
+    return linearValue;
 }
 
 // M9.4: four bilinear taps half a chain texel apart form a 3x3 tent on the

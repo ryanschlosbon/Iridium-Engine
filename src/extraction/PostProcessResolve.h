@@ -29,6 +29,11 @@ namespace Iridium {
         const PostExposureComponent* exposure, const PostBloomComponent* bloom,
         float weight, const PostGradingComponent* grading = nullptr) noexcept;
 
+    // M9c C5d: the grade a grading component's overridden groups describe (identity
+    // elsewhere). Its inverse is setPostGradingFromGrade (PostProcessComponentFields.h).
+    [[nodiscard]] Color::ColorGrade gradeFromPostGrading(
+        const PostGradingComponent& component) noexcept;
+
     // Resolves the scene's post-process volumes once per view. Volumes blend in
     // ascending priority, ties broken by ascending entity UUID (deterministic and
     // independent of ECS order); the active camera's own effect components apply last

@@ -63,8 +63,9 @@ namespace Iridium {
         try {
             // 0 scene, 1 ACES2 LUT, 2 selection mask, 3 depth, 4 velocity (M9.1),
             // 5 exposure state (M9.5, storage buffer), 6 bloom chain (M9.4),
-            // 7 volume grade table (M9c C5b, 3D; the feature binds it per slot).
-            std::array<VkDescriptorSetLayoutBinding, 8> bindings{};
+            // 7 volume grade parameters (M9c C5b; the feature binds them per slot),
+            // 8 volume grade look LUT (M9c C5c, ColorLut atlas; likewise).
+            std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
             for (uint32_t index = 0; index < bindings.size(); ++index) {
                 bindings[index].binding = index;
                 bindings[index].descriptorType = index == 5

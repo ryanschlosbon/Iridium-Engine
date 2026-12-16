@@ -1,6 +1,8 @@
 #include "scene/runtime/ComponentFieldTable.h"
 
+#include "core/types/AssetGuid.h"
 #include "scene/runtime/CookedComponentIO.h"
+#include "scene/runtime/SceneReferenceState.h"
 
 #include <array>
 #include <cmath>
@@ -61,6 +63,12 @@ namespace Iridium {
                 descriptor.valueType = PropertyValueType::Float32x3;
                 descriptor.defaultValue = load<std::array<float, 3>>(defaults, field);
                 break;
+            case ComponentFieldKind::AssetReference:
+                descriptor.valueType = PropertyValueType::AssetReference;
+                descriptor.referenceKind = PropertyReferenceKind::Asset;
+                descriptor.nullable = true;
+                descriptor.defaultValue = nullptr;
+                break;
             }
             properties.push_back(std::move(descriptor));
         }
@@ -92,6 +100,8 @@ namespace Iridium {
                 for (const float component : load<std::array<float, 3>>(value, field))
                     if (!inRange(component, field)) return false;
                 break;
+            case ComponentFieldKind::AssetReference:
+                break;   // nil or any GUID; resolution reports missing assets
             }
         }
         return true;
@@ -105,6 +115,7 @@ namespace Iridium {
             case ComponentFieldKind::Enum: return sizeof(int32_t);
             case ComponentFieldKind::Float32: return sizeof(float);
             case ComponentFieldKind::Float32x3: return 3 * sizeof(float);
+            case ComponentFieldKind::AssetReference: return sizeof(AssetGuid);
             }
             return 0;
         }
@@ -152,6 +163,9 @@ namespace Iridium {
                     writer.writeFloat32(vector[1]) && writer.writeFloat32(vector[2]);
                 break;
             }
+            case ComponentFieldKind::AssetReference:
+                written = writer.writeAssetReference(load<AssetGuid>(value, field));
+                break;
             }
             if (!written) return false;
         }
@@ -185,6 +199,13 @@ namespace Iridium {
                 std::array<float, 3> result{};
                 if (!reader.readFloat32(result[0]) || !reader.readFloat32(result[1]) ||
                     !reader.readFloat32(result[2])) return false;
+                store(value, field, result);
+                break;
+            }
+            case ComponentFieldKind::AssetReference: {
+                AssetGuid result{};
+                if (!reader.readAssetReference(field.property, false,
+                        StableReferenceKind::Asset, result)) return false;
                 store(value, field, result);
                 break;
             }

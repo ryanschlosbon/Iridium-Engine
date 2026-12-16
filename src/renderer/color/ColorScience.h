@@ -133,6 +133,9 @@ namespace Iridium::Color {
     [[nodiscard]] Vec3 xyzD65ToOklab(const Vec3& xyz) noexcept;
     [[nodiscard]] Vec3 oklabToXyzD65(const Vec3& oklab) noexcept;
     [[nodiscard]] Vec3 linearSrgbToOklab(const Vec3& linearSrgb) noexcept;
+    // OKLab's matrices (Ottosson): XYZ (D65) -> LMS, and cube-rooted LMS -> Lab.
+    [[nodiscard]] Mat3 oklabXyzToLmsMatrix() noexcept;
+    [[nodiscard]] Mat3 oklabLmsToLabMatrix() noexcept;
     [[nodiscard]] Vec3 oklabToLinearSrgb(const Vec3& oklab) noexcept;
     [[nodiscard]] inline Vec3 oklabToOklch(const Vec3& oklab) noexcept { return labToLch(oklab); }
     [[nodiscard]] inline Vec3 oklchToOklab(const Vec3& oklch) noexcept { return lchToLab(oklch); }

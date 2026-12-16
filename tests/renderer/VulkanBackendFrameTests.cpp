@@ -298,14 +298,26 @@ namespace {
                 .usageClass = TextureUsageClass::Sampled2D,
                 .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest } },
                 std::as_bytes(std::span(gradeParameters.texels)));
-            backend->setOutputVolumeGrade(grade);
+            // M9c C5c: with a 2-node look LUT atlas (4 x 2).
+            const std::array<float, 4 * 2 * 4> lutTexels{};
+            const TextureHandle look = backend->allocateTexture(TextureDesc{
+                .width = 4, .height = 2, .format = TextureFormat::RGBA32_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest } },
+                std::as_bytes(std::span(lutTexels)));
+            backend->setOutputVolumeGrade(grade, look);
             for (uint32_t frame = 0; frame < 3; ++frame)
                 (void)renderFrame(*backend, nullptr, window.get(), false, 0);
             rejected = false;
-            try { backend->setOutputVolumeGrade(volume); }
+            try { backend->setOutputVolumeGrade(volume, {}); }
             catch (const std::invalid_argument&) { rejected = true; }
             CHECK(rejected);
-            backend->setOutputVolumeGrade({});
+            rejected = false;
+            try { backend->setOutputVolumeGrade(grade, grade); }   // not size^2 x size
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            backend->setOutputVolumeGrade({}, {});
+            backend->freeTexture(look);
             backend->freeTexture(grade);
             (void)renderFrame(*backend, nullptr, window.get(), false, 0);
 

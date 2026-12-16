@@ -85,6 +85,7 @@ namespace Iridium {
 
     void FrameOrchestrator::initializeOutputTransformLut() {
         refreshDisplayCapabilities();
+        refreshColorLuts();   // M9c C5c: a grade file's LUT is in the first table
         replaceOutputTransformLut(
             renderRuntimeInfo_.effectiveOutputTransportMode);
     }
@@ -94,22 +95,70 @@ namespace Iridium {
             renderBackend->freeTexture(outputTransformLut);
             outputTransformLut = {};
         }
-        if (renderBackend && volumeGradeTexture_.isValid()) {
-            renderBackend->setOutputVolumeGrade({});
-            renderBackend->freeTexture(volumeGradeTexture_);
+        if (renderBackend && (volumeGradeTexture_.isValid() || volumeLutTexture_.isValid())) {
+            renderBackend->setOutputVolumeGrade({}, {});
+            if (volumeGradeTexture_.isValid()) renderBackend->freeTexture(volumeGradeTexture_);
+            if (volumeLutTexture_.isValid()) renderBackend->freeTexture(volumeLutTexture_);
             volumeGradeTexture_ = {};
+            volumeLutTexture_ = {};
             volumeGrade_ = {};
+            volumeGradeLut_.reset();
         }
     }
 
-    void FrameOrchestrator::updateVolumeGrade(const Color::ColorGrade& volumeGrade) {
-        // Steady frames compare and return; a change uploads 144 bytes.
-        if (!renderBackend || volumeGrade == volumeGrade_) return;
+    void FrameOrchestrator::refreshColorLuts() {
+        const bool arrived = colorLuts_.update(assets_.colorLutPreparation());
+        const bool due = lutLookupCountdown_ == 0;
+        lutLookupCountdown_ = due ? 240u : lutLookupCountdown_ - 1u;
+        const auto resolve = [&](AssetGuid guid, AssetGuid& last,
+            std::shared_ptr<const Color::ColorLut>& held) {
+            const bool missing = !guid.isNil() && !held;
+            if (guid == last && !arrived && !(due && missing)) return;
+            last = guid;
+            held = colorLuts_.find(guid, config_.fileColorLuts, assets_.catalog(),
+                assets_.colorLutPreparation());
+        };
+        resolve(config_.grade.lut, projectLutGuid_, projectLut_);
+        resolve(resolvedVolumeGrade_.lut, volumeLutGuid_, volumeLut_);
+    }
+
+    void FrameOrchestrator::updateVolumeGrade(const Color::ColorGrade& volumeGrade,
+        const std::shared_ptr<const Color::ColorLut>& lut) {
+        // Steady frames compare and return; a change uploads the parameters (512
+        // bytes), and a new look LUT its atlas (once per LUT).
+        const std::shared_ptr<const Color::ColorLut> useLut =
+            volumeGrade.lut.isNil() ? nullptr : lut;
+        if (!renderBackend || (volumeGrade == volumeGrade_ && useLut == volumeGradeLut_)) return;
         volumeGrade_ = volumeGrade;
+        TextureHandle lutReplacement = volumeLutTexture_;
+        if (useLut != volumeGradeLut_) {
+            lutReplacement = {};
+            if (useLut && useLut->valid()) {
+                // The ColorLut atlas: texel (r + size * b, g), RGBA32F.
+                const uint32_t n = useLut->size;
+                std::vector<float> texels(static_cast<size_t>(n) * n * n * 4);
+                for (uint32_t b = 0; b < n; ++b)
+                    for (uint32_t g = 0; g < n; ++g)
+                        for (uint32_t r = 0; r < n; ++r) {
+                            const glm::vec3& v = useLut->node(r, g, b);
+                            float* t = &texels[((static_cast<size_t>(g) * n * n) + r + n * b) * 4];
+                            t[0] = v.x; t[1] = v.y; t[2] = v.z; t[3] = 0.0f;
+                        }
+                lutReplacement = renderBackend->allocateTexture(TextureDesc{
+                    .width = n * n, .height = n, .format = TextureFormat::RGBA32_SFloat,
+                    .usageClass = TextureUsageClass::Sampled2D,
+                    .sampler = { .minFilter = FilterMode::Nearest,
+                        .magFilter = FilterMode::Nearest,
+                        .addressU = SamplerAddressMode::ClampToEdge,
+                        .addressV = SamplerAddressMode::ClampToEdge } },
+                    std::as_bytes(std::span(texels)));
+            }
+        }
+        volumeGradeLut_ = useLut;
         TextureHandle replacement{};
         if (!volumeGrade.isIdentity()) {
             const Color::GradeShaderParameters parameters =
-                Color::ColorGradeFunction(volumeGrade).shaderParameters();
+                Color::ColorGradeFunction(volumeGrade, useLut).shaderParameters();
             replacement = renderBackend->allocateTexture(TextureDesc{
                 .width = Color::GradeShaderParameters::TexelCount, .height = 1,
                 .format = TextureFormat::RGBA32_SFloat,
@@ -122,9 +171,12 @@ namespace Iridium {
         }
         // No drain: frames in flight keep the previous parameters until their slot
         // rebinds; the deletion queue destroys them after their last frame.
-        renderBackend->setOutputVolumeGrade(replacement);
+        renderBackend->setOutputVolumeGrade(replacement, lutReplacement);
         if (volumeGradeTexture_.isValid()) renderBackend->freeTexture(volumeGradeTexture_);
+        if (volumeLutTexture_.isValid() && volumeLutTexture_ != lutReplacement)
+            renderBackend->freeTexture(volumeLutTexture_);
         volumeGradeTexture_ = replacement;
+        volumeLutTexture_ = lutReplacement;
     }
 
 
@@ -620,9 +672,10 @@ namespace Iridium {
         // M9c C3: a changed LUT mode or peak starts a bake; a finished bake is
         // published here, between frames.
         refreshDisplayCapabilitiesIfDue();
+        refreshColorLuts();   // M9c C5c
         requestOutputLut();
         publishOutputLut();
-        updateVolumeGrade(resolvedVolumeGrade_);
+        updateVolumeGrade(resolvedVolumeGrade_, volumeLut_);
         if (pendingOutputTransport_) {
             const Color::OutputTransport requested = *pendingOutputTransport_;
             pendingOutputTransport_.reset();
@@ -909,6 +962,7 @@ namespace Iridium {
             .gamutCompressionStart = config_.neutral.gamutCompressionStart,
             .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
             .grade = config_.grade,
+            .gradeLut = config_.grade.lut == projectLutGuid_ ? projectLut_ : nullptr,
         });
     }
 
