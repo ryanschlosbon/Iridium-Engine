@@ -50,6 +50,9 @@ struct EditorOutputSettings {
     // M9c C7: the active motion blur settings, and why the last switch failed.
     Iridium::MotionBlurSettings motionBlur{};
     std::string motionBlurDiagnostic;
+    // M9c C8: the active depth-of-field settings, and why the last switch failed.
+    Iridium::DepthOfFieldSettings depthOfField{};
+    std::string depthOfFieldDiagnostic;
     std::string bloomDiagnostic;
     // M7-AF: requested and applied material texture anisotropy (1 = off),
     // and why the last switch failed or was clamped.

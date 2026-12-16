@@ -870,6 +870,44 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             if (!outputSettings->motionBlurDiagnostic.empty())
                 ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
                     outputSettings->motionBlurDiagnostic.c_str());
+
+            // M9c C8: depth of field.
+            ImGui::SeparatorText("Depth of field");
+            Iridium::DepthOfFieldSettings& dof = outputSettings->depthOfField;
+            if (ImGui::Checkbox("Depth of field", &dof.enabled)) outputSettings->changed = true;
+            tip("Blurs what is nearer or farther than the focus distance, as a real lens does. "
+                "It follows the viewing camera's true settings (aperture, focal length, focus "
+                "distance, blades), so it shows only through a camera whose true settings are "
+                "on and drive depth of field. Off by default. Turning it on or off rebuilds the "
+                "frame graph at the next frame boundary.");
+            ImGui::BeginDisabled(!dof.enabled);
+            slider("Strength##dof", dof.strength, 0.0f, 2.0f, "%.2f",
+                "Scales the blur (1 = the lens's true circle of confusion).");
+            int dofRadius = static_cast<int>(dof.maxRadiusPixels);
+            if (ImGui::SliderInt("Maximum radius (px)##dof", &dofRadius, 8, 128, "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                dof.maxRadiusPixels = static_cast<uint32_t>(dofRadius);
+                outputSettings->changed = true;
+            }
+            tip("The largest blur radius, in pixels, before clamping. Also the gather's tile "
+                "size: changing it rebuilds the frame graph.");
+            int rings = static_cast<int>(dof.rings);
+            if (ImGui::SliderInt("Rings", &rings, 2, 16, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                dof.rings = static_cast<uint32_t>(rings);
+                outputSettings->changed = true;
+            }
+            tip("Sampling rings over the blur: more is smoother and costs more (taps grow with "
+                "the square).");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset depth of field defaults")) {
+                const bool enabled = dof.enabled;
+                dof = Iridium::DepthOfFieldSettings{};
+                dof.enabled = enabled;
+                outputSettings->changed = true;
+            }
+            if (!outputSettings->depthOfFieldDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->depthOfFieldDiagnostic.c_str());
         }
         if (show(6)) {
             // M7-AF: material texture anisotropic filtering (applies live).

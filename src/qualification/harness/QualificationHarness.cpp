@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -544,13 +545,33 @@ namespace Iridium {
                 options_.validateDepthPyramidCapture && measured == 0u;
             context.requests.suppressGridOverlay =
                 benchmark_.has_value() || frame_.captureId.has_value();
-            if (options_.physicalCamera) {
+            if (options_.physicalCamera || options_.lens) {
                 CameraComponent lens{};
                 lens.physicalEnabled = true;
-                lens.apertureFNumber = (*options_.physicalCamera)[0];
-                lens.shutterSeconds = (*options_.physicalCamera)[1];
-                lens.iso = (*options_.physicalCamera)[2];
-                lens.exposureInfluence = (*options_.physicalCamera)[3];
+                if (options_.physicalCamera) {
+                    lens.apertureFNumber = (*options_.physicalCamera)[0];
+                    lens.shutterSeconds = (*options_.physicalCamera)[1];
+                    lens.iso = (*options_.physicalCamera)[2];
+                    lens.exposureInfluence = (*options_.physicalCamera)[3];
+                }
+                else {
+                    // M9c C8: a lens alone drives depth of field only.
+                    lens.driveExposure = false;
+                    lens.driveMotionBlur = false;
+                    lens.driveVignette = false;
+                }
+                if (options_.lens) {
+                    const std::array<float, 5>& v = *options_.lens;
+                    lens.apertureFNumber = v[0];
+                    lens.focusDistanceMeters = v[1];
+                    lens.apertureBlades = static_cast<int32_t>(v[2]);
+                    lens.bladeCurvature = v[3];
+                    lens.bladeRotationDegrees = v[4];
+                    lens.driveDepthOfField = true;
+                }
+                else {
+                    lens.driveDepthOfField = false;
+                }
                 context.requests.freeCameraLens = lens;
             }
             context.requests.outputScreenshot = isMeasuredFrame &&
@@ -633,6 +654,22 @@ namespace Iridium {
         // Slots drain in slot order at the final wait; write in frame order.
         std::ranges::sort(captures, {}, &FrameCapture::captureId);
         for (FrameCapture& capture : captures) {
+            // M9c C8: accumulation references sum the range and write its average once.
+            if (options_.captureAccumulate) {
+                const CaptureFrameRange& range = *options_.captureFrameRange;
+                accumulateCapture(capture);
+                if (capture.captureId != range.frame(range.count() - 1u)) continue;
+                const double scale = 1.0 / static_cast<double>(accumulatedCaptures_);
+                capture.rowPitchBytes = capture.width * 4u * static_cast<uint32_t>(sizeof(float));
+                capture.pixels.assign(static_cast<size_t>(capture.rowPitchBytes) * capture.height,
+                    std::byte{ 0 });
+                for (size_t index = 0; index < accumulatedPixels_.size(); ++index) {
+                    const float value = static_cast<float>(accumulatedPixels_[index] * scale);
+                    std::memcpy(capture.pixels.data() + index * sizeof(float), &value,
+                        sizeof(float));
+                }
+                accumulatedPixels_ = {};
+            }
             if (!streamedCaptures_.empty() &&
                 capture.captureId <= streamedCaptures_.back().captureId) {
                 throw std::runtime_error(
@@ -656,8 +693,37 @@ namespace Iridium {
         }
     }
 
+    void QualificationHarness::accumulateCapture(const FrameCapture& capture) {
+        if (capture.pixelFormat != FrameCapturePixelFormat::Rgba32Float)
+            throw std::runtime_error(
+                "--capture-accumulate requires float (scene-linear or HDR) captures.");
+        const size_t values = static_cast<size_t>(capture.width) * capture.height * 4u;
+        if (accumulatedCaptures_ == 0u) accumulatedPixels_.assign(values, 0.0);
+        else if (accumulatedPixels_.size() != values)
+            throw std::runtime_error("--capture-accumulate captures changed size.");
+        for (uint32_t y = 0; y < capture.height; ++y) {
+            const std::byte* row = capture.pixels.data() +
+                static_cast<size_t>(y) * capture.rowPitchBytes;
+            double* sum = accumulatedPixels_.data() + static_cast<size_t>(y) * capture.width * 4u;
+            for (uint32_t index = 0; index < capture.width * 4u; ++index) {
+                float value = 0.0f;
+                std::memcpy(&value, row + index * sizeof(float), sizeof(float));
+                sum[index] += value;
+            }
+        }
+        ++accumulatedCaptures_;
+    }
+
     void QualificationHarness::verifyCaptureSequence() const {
         const CaptureFrameRange& range = *options_.captureFrameRange;
+        if (options_.captureAccumulate) {   // M9c C8: one averaged image
+            if (accumulatedCaptures_ != range.count() || streamedCaptures_.size() != 1u ||
+                streamedCaptures_.front().captureId != range.frame(range.count() - 1u))
+                throw std::runtime_error("The requested measured frames did not produce "
+                    "exactly " + std::to_string(range.count()) + " accumulated captures (got " +
+                    std::to_string(accumulatedCaptures_) + ").");
+            return;
+        }
         bool exact = streamedCaptures_.size() == range.count();
         for (uint64_t index = 0; exact && index < streamedCaptures_.size(); ++index) {
             exact = streamedCaptures_[index].captureId == range.frame(index);

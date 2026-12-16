@@ -583,6 +583,28 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
         }
         ImGui::EndDisabled();
         ImGui::Text("EV100 %.2f", Iridium::PhysicalCamera::ev100(lens));
+        // M9c C8: depth of field (with Project Settings > Post "Depth of field" on).
+        ImGui::Separator();
+        ImGui::Checkbox("Drive depth of field", &lens.driveDepthOfField);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Blur from the aperture and focus distance, when depth of\n"
+                "field is on in Project Settings > Post.");
+        }
+        ImGui::BeginDisabled(!lens.driveDepthOfField);
+        ImGui::SetNextItemWidth(160);
+        ImGui::DragFloat("Focus distance (m)", &lens.focusDistanceMeters, 0.01f, 0.05f,
+            100000.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderInt("Aperture blades", &lens.apertureBlades, 0, 16,
+            lens.apertureBlades < 3 ? "Circular" : "%d");
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Blade curvature", &lens.bladeCurvature, 0.0f, 1.0f);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Blade rotation", &lens.bladeRotationDegrees, 0.0f, 360.0f,
+            "%.0f deg");
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Depth of field strength", &lens.depthOfFieldStrength, 0.0f, 2.0f);
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::EndPopup();
     }

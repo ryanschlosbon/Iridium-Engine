@@ -144,6 +144,9 @@ namespace {
             exact(c.motionBlur.maxRadiusPixels) + "/" + exact(c.motionBlur.samples) +
             (c.motionBlur.beforeTemporalAa ? "/before-taa" : "/after-taa") +
             (c.motionBlur.quality == MotionBlurQuality::Optimized ? "/optimized" : "/full"));
+        field("depthOfField", std::string(c.depthOfField.enabled ? "on/" : "off/") +   // M9c C8
+            exact(c.depthOfField.strength) + "/" + exact(c.depthOfField.maxRadiusPixels) + "/" +
+            exact(c.depthOfField.rings));
         field("bloom.settings", exact(c.bloom.intensity) + "/" + exact(c.bloom.threshold) +
             "/" + exact(c.bloom.knee) + "/" + exact(c.bloom.levels) + "/" +
             exact(static_cast<int>(c.bloom.karis)));
@@ -256,6 +259,8 @@ namespace {
             ? exact(*c.benchmarkHoldFrame) : std::string("none"));
         field("benchmarkShutter", exact(c.benchmarkShutterSamples) + "/" +   // M9c C7
             exact(c.benchmarkShutterFrames));
+        field("benchmarkAperture", exact(c.benchmarkApertureSamples));   // M9c C8
+        flag("captureAccumulate", c.captureAccumulate);
         {
             std::string artifacts;
             for (const std::filesystem::path& artifact : c.benchmarkModelArtifacts)
@@ -281,6 +286,10 @@ namespace {
         field("physicalCamera", c.physicalCamera
             ? exact((*c.physicalCamera)[0]) + "," + exact((*c.physicalCamera)[1]) + "," +
                 exact((*c.physicalCamera)[2]) + "," + exact((*c.physicalCamera)[3])
+            : std::string("none"));
+        field("lens", c.lens   // M9c C8
+            ? exact((*c.lens)[0]) + "," + exact((*c.lens)[1]) + "," + exact((*c.lens)[2]) +
+                "," + exact((*c.lens)[3]) + "," + exact((*c.lens)[4])
             : std::string("none"));
         field("outputScreenshotFrame", c.outputScreenshotFrame
             ? exact(*c.outputScreenshotFrame) : std::string("none"));
@@ -685,6 +694,18 @@ namespace {
                     c.motionBlur.beforeTemporalAa = true; },
                 "--motion-blur-order requires after-taa or before-taa",
                 { { "before", "--motion-blur-order requires after-taa or before-taa" } } },
+            // M9c C8: off by default, so the row selects on.
+            { "--depth-of-field", G, "on", {}, [](C& c) { c.depthOfField.enabled = true; },
+                "--depth-of-field requires off or on",
+                { { "yes", "--depth-of-field requires off or on" } } },
+            { "--depth-of-field-settings", G, "0.5,48,12", {}, [](C& c) {
+                c.depthOfField.strength = 0.5f;
+                c.depthOfField.maxRadiusPixels = 48u;
+                c.depthOfField.rings = 12u; },
+                "--depth-of-field-settings requires three comma-separated numbers",
+                { { "1,4,8", "--depth-of-field-settings requires three comma-separated numbers" },
+                  { "1,32,1", "--depth-of-field-settings requires three comma-separated numbers" },
+                  { "1,32", "--depth-of-field-settings requires three comma-separated numbers" } } },
             // M7-AF; 16x by default, so the row selects off.
             { "--texture-anisotropy", G, "1", {}, [](C& c) { c.textureAnisotropy = 1u; },
                 "--texture-anisotropy requires 1, 2, 4, 8 or 16",
@@ -846,6 +867,13 @@ namespace {
                 "--qualification-physical-camera requires four comma-separated numbers",
                 { { "8,0.01,100", "--qualification-physical-camera requires four comma-separated numbers" },
                   { "8,0.01,100,1,2", "--qualification-physical-camera requires four comma-separated numbers" } } },
+            // M9c C8.
+            { "--qualification-lens", Q, "2.8,3,7,0.25,10", {}, [](C& c) {
+                c.lens = std::array<float, 5>{ 2.8f, 3.0f, 7.0f, 0.25f, 10.0f }; },
+                "--qualification-lens requires five comma-separated numbers",
+                { { "2.8,3,7,0.25", "--qualification-lens requires five comma-separated numbers" },
+                  { "0.5,3,7,0,0", "--qualification-lens requires an f-number in [0.7, 64], a "
+                      "positive focus distance, 0-16 blades and curvature in [0, 1]" } } },
             // M9c C3.
             // M9c C5b.
             { "--qualification-volume-grade", Q, "grade.json", {}, [](C& c) {
@@ -937,6 +965,19 @@ namespace {
                 { { "tiff", kCaptureFormatMessage }, { "", kCaptureFormatMessage },
                   { "pfm,,jxr", kCaptureFormatMessage }, { "jxr,", kCaptureFormatMessage },
                   { "PFM", kCaptureFormatMessage } } },
+            // M9c C8.
+            { "--benchmark-aperture-samples", Q, "256",
+                { "--benchmark", "m9_tf_pan_v1", "--benchmark-hold-frame", "300",
+                  "--qualification-lens", "2.8,3,7,0,0" }, [](C& c) {
+                c.benchmarkApertureSamples = 256; c.benchmarkHoldFrame = 300;
+                c.benchmarkId = "m9_tf_pan_v1";
+                c.lens = std::array<float, 5>{ 2.8f, 3.0f, 7.0f, 0.0f, 0.0f }; },
+                "--benchmark-aperture-samples requires N in [1, 4096]",
+                { { "0", "--benchmark-aperture-samples requires N in [1, 4096]" } } },
+            { "--capture-accumulate", Q, {}, { "--capture-frames", "4:9", "--capture-directory",
+                "out/cap" }, [](C& c) {
+                c.captureFrameRange = CaptureFrameRange{ 4, 9, 1 };
+                c.captureDirectory = "out/cap"; c.captureAccumulate = true; }, {}, {} },
             { "--require-capture-signal", Q, {}, captureContext, [withCapture](C& c) {
                 withCapture(c); c.requireCaptureSignal = true; }, {}, {} },
             { "--profile-cpu-output", Q, "profiles/run.jsonl", {}, [](C& c) {
@@ -965,8 +1006,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 134);
-        CHECK(registry.options().size() == 134);
+        CHECK(table.size() == 139);
+        CHECK(registry.options().size() == 139);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1091,8 +1132,8 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 57);
-        CHECK(ownerCounts[Q] == 58);
+        CHECK(ownerCounts[G] == 59);
+        CHECK(ownerCounts[Q] == 61);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -1143,7 +1184,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 134);
+        CHECK(optionLines(usage).size() == 139);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1162,7 +1203,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 76);
+        CHECK(registry.options().size() == 78);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

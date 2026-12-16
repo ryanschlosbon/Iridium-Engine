@@ -300,7 +300,9 @@ function Get-M7RRouteArgs([string] $exe) {
             # M9c C6 (D-C6a): final-output dither off, so byte-exact fixtures stay exact.
             $(if ($usage -match '--output-dither ') { '--output-dither'; 'off' })
             # M9c C7: motion blur off (its product default; pinned against project files).
-            $(if ($usage -match '--motion-blur ') { '--motion-blur'; 'off' }))
+            $(if ($usage -match '--motion-blur ') { '--motion-blur'; 'off' })
+            # M9c C8: depth of field off (likewise).
+            $(if ($usage -match '--depth-of-field ') { '--depth-of-field'; 'off' }))
     }
     return $M7RRouteSupport[$exe]
 }

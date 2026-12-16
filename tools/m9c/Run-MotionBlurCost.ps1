@@ -1,4 +1,4 @@
-# M9c C7c motion-blur cost probe. Harness tooling only.
+# M9c C7c motion-blur cost probe (C8: also depth of field, -Ranges). Harness tooling only.
 #
 # For the optimisation ladder: the GPU cost of "post.motion-blur" on fixtures that keep moving
 # (TF-pan, MB-strafe, MB-car loop through their motion), per configuration. Each run is one
@@ -20,6 +20,8 @@ param(
     [int] $Rounds = 3,
     [int] $Warmup = 120,
     [int] $Frames = 1200,
+    # GPU ranges reported: names containing any of these (plus the frame).
+    [string] $Ranges = 'motion,taa',
     [string] $Exe = 'out/build/x64-release/bin/IridiumEngine.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -74,7 +76,8 @@ for run in runs:
     for name, value in ranges.items():
         if value and value.get('median') is not None:
             table.setdefault((run['fixture'], run['config'], name), []).append(value['median'] / 1e6)
-names = sorted({k[2] for k in table if 'motion' in k[2] or 'taa' in k[2] or k[2].endswith('frame')})
+keys = [k for k in sys.argv[3].split(',') if k]
+names = sorted({k[2] for k in table if any(key in k[2] for key in keys) or k[2].endswith('frame')})
 fixtures = sorted({k[0] for k in table}); configs = list(dict.fromkeys(r['config'] for r in runs))
 out = {}
 for fixture in fixtures:
@@ -90,7 +93,7 @@ for fixture in fixtures:
 json.dump(out, open(sys.argv[2], 'w'), indent=1)
 '@
     $script | Set-Content -Encoding ascii (Join-Path $outDir 'summarize.py')
-    python (Join-Path $outDir 'summarize.py') (Join-Path $outDir 'runs.json') (Join-Path $outDir 'summary.json') |
+    python (Join-Path $outDir 'summarize.py') (Join-Path $outDir 'runs.json') (Join-Path $outDir 'summary.json') $Ranges |
         Tee-Object -FilePath (Join-Path $outDir 'summary.txt')
 }
 finally { Pop-Location }

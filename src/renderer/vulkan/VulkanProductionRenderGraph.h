@@ -173,6 +173,12 @@ namespace Iridium {
         // resolve (TAA then integrates the blur's per-frame sampling noise). Only
         // with TAA; otherwise the blur reads the resolved colour.
         bool motionBlurBeforeTemporalAa = false;
+        // M9c C8: depth of field. Declares post.depth-of-field after exposure metering
+        // (D-C8c) and before motion blur (D-C8a: on the TAA-resolved colour), with its
+        // circle-of-confusion, half-resolution colour, tile and colour transients;
+        // motion blur (or bloom and the output transform) then reads its colour.
+        bool depthOfField = false;
+        uint32_t depthOfFieldTileSize = 32;   // pixels (the maximum blur radius)
     };
 
     [[nodiscard]] RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(

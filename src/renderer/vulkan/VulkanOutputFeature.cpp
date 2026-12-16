@@ -58,7 +58,8 @@ namespace Iridium {
         // image (TAA history or the blur's colour) is rebound per frame; without
         // either, binding 0 keeps the static lit-scene view.
         resolvedScene_ = ids.postSceneColor;
-        taaActive_ = ids.taaResolve.isValid() || ids.motionBlur.isValid();
+        taaActive_ = ids.taaResolve.isValid() || ids.motionBlur.isValid() ||
+            ids.depthOfFieldGather.isValid();   // M9c C8
         exposureState_ = ids.exposureCurrent;
         bloomChain_ = ids.bloomChain;
         hdr10EncodePass_ = ids.hdr10EncodePresent;

@@ -1,0 +1,142 @@
+#version 450
+
+// M9c C8: depth of field, the gather ("post.depth-of-field.gather"), after
+// depth_of_field_setup.comp. A scatter-as-gather of thin-lens circles of confusion with
+// separate near and far fields (Jimenez 2014, "Next Generation Post Processing in Call
+// of Duty: Advanced Warfare"; Abadie 2018; McGuire-style depth-aware weights), on the
+// TAA-resolved scene-linear colour (D-C8a, D-C8c).
+//
+// Per pixel, R = the 3 x 3 tile neighbourhood's largest radius (and its own); taps on
+// rings over a disc of radius R. Each tap asks whether ITS bokeh (the aperture shape
+// scaled by its radius; inverted for the near field, as a real lens images it) covers
+// this pixel:
+//   - near field (negative radius): coverage / area, summed into a colour and an
+//     opacity (the share of this pixel the near field's discs cover), composited over
+//     the rest, so foreground bokeh bleeds over sharp background and stays
+//     semi-transparent at its own edges;
+//   - far field and in focus: coverage / area, the radius limited to the centre's own
+//     when the tap lies behind it (blurred background never spreads over a nearer,
+//     sharper surface). Under a near-field centre the hidden background is
+//     reconstructed from the far taps around it.
+// Weights are 1 / bokeh area (a point's energy spreads over its disc), in scene-linear:
+// highlights keep their energy (no luminance weighting). The tap pattern is fixed (no
+// noise): this runs after TAA, which cannot integrate noise.
+
+#include "include/depth_of_field_common.glsl"
+
+layout(set = 0, binding = 0) uniform sampler2D sceneColor;     // bilinear, clamp
+layout(set = 0, binding = 1) uniform sampler2D cocTexture;     // point
+layout(set = 0, binding = 2) uniform sampler2D halfSampled;    // bilinear
+layout(set = 0, binding = 3) uniform sampler2D quarterSampled; // bilinear
+layout(set = 0, binding = 4) uniform sampler2D neighborMax;    // point; x near, y far
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D defocused;
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+// The aperture's radius along a direction (angle from +x, y up), at unit circumradius:
+// a regular polygon with a vertex at the top before rotation, rounded toward the circle
+// by the curvature.
+float apertureRadius(float angle) {
+    float blades = push.shape.x;
+    if (blades < 2.5) return 1.0;
+    float sector = 2.0 * Pi / blades;
+    float a = angle - push.shape.z - 0.5 * Pi;
+    float t = a - sector * floor(a / sector) - 0.5 * sector;
+    return mix(cos(0.5 * sector) / cos(t), 1.0, push.shape.y);
+}
+
+// Distance of `v` (pixels, y up) from a bokeh's centre in units of the aperture's radius
+// along it (a bokeh of radius r ends at r in every direction).
+float shapeDistance(vec2 v) {
+    float len = length(v);
+    if (len < 1.0e-6) return 0.0;
+    return len / apertureRadius(atan(v.y, v.x));
+}
+
+// How much a bokeh of radius r covers a pixel at shape distance d (anti-aliased edge).
+float coverage(float r, float d) {
+    return clamp(r - d + 0.5, 0.0, 1.0);
+}
+
+float bokehArea(float r) {
+    float rr = max(r, 0.5);
+    return push.lens.w * rr * rr;
+}
+
+// The colour a tap stands for: its share of the disc, from the level whose texels are
+// about the tap spacing (lod 0 full, 1 half, 2 quarter resolution; blended between).
+vec3 tapColor(vec2 position, float lod) {
+    vec2 uv = position * push.extent.zw;
+    vec3 full = textureLod(sceneColor, uv, 0.0).rgb;
+    if (lod <= 0.0) return full;
+    vec3 halfRes = textureLod(halfSampled, uv, 0.0).rgb;
+    if (lod <= 1.0) return mix(full, halfRes, lod);
+    vec3 quarterRes = textureLod(quarterSampled, uv, 0.0).rgb;
+    return mix(halfRes, quarterRes, min(lod - 1.0, 1.0));
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(push.extent.xy);
+    if (any(greaterThanEqual(pixel, size))) return;
+    vec4 centre = texelFetch(sceneColor, pixel, 0);
+    float cocCentre = texelFetch(cocTexture, pixel, 0).r;
+    vec2 neighborhood = texelFetch(neighborMax, pixel / int(push.control.y), 0).rg;
+    float radius = min(max(max(neighborhood.x, neighborhood.y), abs(cocCentre)), push.lens.z);
+    if (radius < 0.5) {
+        imageStore(defocused, pixel, centre);
+        return;
+    }
+
+    int rings = int(push.shape.w);
+    float spacing = radius / float(rings);
+    // Each tap stands for an equal share of the disc: the centre a disc of half a
+    // spacing, ring k an annulus of 2 pi k spacing^2 over 8k taps.
+    float tapArea = 0.25 * Pi * spacing * spacing;
+    float lod = clamp(log2(spacing), 0.0, 2.0);
+    float rCentre = abs(cocCentre);
+    float centreNear = clamp(-cocCentre - 0.5, 0.0, 1.0);
+
+    vec4 nearSum = vec4(0.0);
+    vec4 farSum = vec4(0.0);
+    float nearOpacity = 0.0;
+    vec2 origin = vec2(pixel) + 0.5;
+    for (int ring = 0; ring <= rings; ++ring) {
+        int taps = ring == 0 ? 1 : 8 * ring;
+        float r = float(ring) * spacing;
+        for (int j = 0; j < taps; ++j) {
+            float angle = (float(j) + 0.5 * float(ring & 1)) * (2.0 * Pi / float(taps));
+            vec2 offset = r * vec2(cos(angle), sin(angle));   // pixels, y down
+            vec2 position = clamp(origin + offset, vec2(0.5), push.extent.xy - 0.5);
+            float cocTap = ring == 0 ? cocCentre
+                : texelFetch(cocTexture, ivec2(position), 0).r;
+            vec3 color = ring == 0 ? centre.rgb : tapColor(position, lod);
+            float rTap = abs(cocTap);
+            // From the tap to this pixel, y up: a far-field bokeh is the aperture as
+            // seen; a near-field one is inverted.
+            vec2 toCentre = vec2(-offset.x, offset.y);
+            float nearAmount = clamp(-cocTap - 0.5, 0.0, 1.0);
+            if (nearAmount > 0.0) {
+                float w = nearAmount * coverage(rTap, shapeDistance(-toCentre)) /
+                    bokehArea(rTap);
+                nearSum += vec4(color * w, w);
+                nearOpacity += w * tapArea;
+            }
+            if (nearAmount < 1.0) {
+                // Behind a far or in-focus centre, the tap spreads no further than the
+                // centre's own blur; under a near-field centre, the far taps around
+                // reconstruct the hidden background.
+                float behind = clamp(cocTap - cocCentre, 0.0, 1.0);
+                float rFar = mix(rTap, min(rTap, rCentre), behind);
+                float rEffective = mix(rFar, max(rTap, rCentre), centreNear);
+                float w = (1.0 - nearAmount) *
+                    coverage(rEffective, shapeDistance(toCentre)) / bokehArea(rEffective);
+                farSum += vec4(color * w, w);
+            }
+        }
+    }
+    vec3 nearColor = nearSum.w > 0.0 ? nearSum.rgb / nearSum.w : centre.rgb;
+    vec3 farColor = farSum.w > 0.0 ? farSum.rgb / farSum.w : nearColor;
+    float opacity = nearSum.w > 0.0 ? clamp(nearOpacity, 0.0, 1.0) : 0.0;
+    imageStore(defocused, pixel, vec4(mix(farColor, nearColor, opacity), centre.a));
+}

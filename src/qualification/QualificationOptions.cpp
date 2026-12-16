@@ -268,6 +268,21 @@ namespace Iridium {
                 q.benchmarkShutterSamples = static_cast<uint32_t>(samples);
                 q.benchmarkShutterFrames = shutter;
             });
+        addValueOption(registry, owner, "--benchmark-aperture-samples", "N",
+            "With --benchmark-hold-frame and --qualification-lens: move the camera over N "
+            "stratified points of the lens aperture, one per frame, keeping the focus plane "
+            "fixed (depth-of-field ground truth)",
+            "--benchmark-aperture-samples requires N in [1, 4096]",
+            [&q](std::string_view value) {
+                const uint64_t samples = parseUnsigned(value, "--benchmark-aperture-samples");
+                if (samples < 1 || samples > 4096)
+                    throw std::invalid_argument(
+                        "--benchmark-aperture-samples requires N in [1, 4096]");
+                q.benchmarkApertureSamples = static_cast<uint32_t>(samples);
+            });
+        addSwitch(registry, owner, "--capture-accumulate",
+            "Average a --capture-frames range of scene-linear captures into one image (accumulation references)",
+            [&q] { q.captureAccumulate = true; });
         addValueOption(registry, owner, "--capture-directory", "PATH",
             "Write a stable .tga/.json capture pair under PATH",
             "--capture-directory requires a path",
@@ -390,6 +405,32 @@ namespace Iridium {
                     if (comma != std::string_view::npos) value.remove_prefix(comma + 1);
                 }
                 q.physicalCamera = v;
+            });
+        addValueOption(registry, owner, "--qualification-lens",
+            "FNUMBER,FOCUS_M,BLADES,CURVATURE,ROTATION_DEG",
+            "Evidence runs: the free camera uses this lens with its true settings driving depth of field (M9c)",
+            "--qualification-lens requires five comma-separated numbers",
+            [&q](std::string_view value) {
+                constexpr const char* message =
+                    "--qualification-lens requires five comma-separated numbers";
+                std::array<float, 5> v{};
+                for (size_t index = 0; index < v.size(); ++index) {
+                    const size_t comma = value.find(',');
+                    if ((comma == std::string_view::npos) != (index + 1 == v.size()))
+                        throw std::invalid_argument(message);
+                    const std::string_view part = value.substr(0, comma);
+                    const auto [end, error] = std::from_chars(part.data(),
+                        part.data() + part.size(), v[index]);
+                    if (error != std::errc{} || end != part.data() + part.size() ||
+                        !std::isfinite(v[index]))
+                        throw std::invalid_argument(message);
+                    if (comma != std::string_view::npos) value.remove_prefix(comma + 1);
+                }
+                if (v[0] < 0.7f || v[0] > 64.0f || v[1] <= 0.0f || v[2] < 0.0f ||
+                    v[2] > 16.0f || v[2] != std::floor(v[2]) || v[3] < 0.0f || v[3] > 1.0f)
+                    throw std::invalid_argument("--qualification-lens requires an f-number in "
+                        "[0.7, 64], a positive focus distance, 0-16 blades and curvature in [0, 1]");
+                q.lens = v;
             });
         addValueOption(registry, owner, "--qualification-volume-grade", "PATH",
             "A global post-process volume with this grade (the project file's \"grading\" fields; M9c)",
@@ -529,6 +570,13 @@ namespace Iridium {
             if (q.benchmarkShutterSamples != 0 && !q.benchmarkHoldFrame) {   // M9c C7
                 throw std::invalid_argument(
                     "--benchmark-shutter-samples requires --benchmark-hold-frame");
+            }
+            if (q.benchmarkApertureSamples != 0 && (!q.benchmarkHoldFrame || !q.lens)) {
+                throw std::invalid_argument("--benchmark-aperture-samples requires "
+                    "--benchmark-hold-frame and --qualification-lens");   // M9c C8
+            }
+            if (q.captureAccumulate && !q.captureFrameRange) {   // M9c C8
+                throw std::invalid_argument("--capture-accumulate requires --capture-frames");
             }
             if (!q.benchmarkModelArtifacts.empty() && q.benchmarkId.empty()) {
                 throw std::invalid_argument(

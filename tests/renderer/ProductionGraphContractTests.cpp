@@ -838,6 +838,77 @@ namespace {
         return true;
     }
 
+    // M9c C8: depth of field. Absent when off; on the resolved colour after metering
+    // (D-C8c), before motion blur; setup then gather; motion blur, bloom and the output
+    // read its colour.
+    bool testDepthOfFieldDeclaration() {
+        for (const bool taa : { false, true }) {
+            VulkanProductionGraphFeatures offFeatures{};
+            offFeatures.temporalAntiAliasing = taa;
+            offFeatures.autoExposure = true;
+            offFeatures.bloomLevels = 6;
+            const RenderGraph::CompiledGraph off = layeredGraph({}, offFeatures);
+            const GraphQuery offGraph(off);
+            IRIDIUM_CHECK(!offGraph.hasPass("post.depth-of-field.setup"));
+            IRIDIUM_CHECK(!offGraph.hasPass("post.depth-of-field.gather"));
+            IRIDIUM_CHECK(offGraph.resource("depth-of-field.color") == nullptr);
+
+            VulkanProductionGraphFeatures onFeatures = offFeatures;
+            onFeatures.depthOfField = true;
+            onFeatures.depthOfFieldTileSize = 32;
+            const RenderGraph::CompiledGraph on = layeredGraph({}, onFeatures);
+            const GraphQuery graph(on);
+            IRIDIUM_CHECK(on.topologyHash() != off.topologyHash());
+            const std::string_view resolved = taa ? "taa.history.current" : "scene.color";
+            IRIDIUM_CHECK(graph.pass("post.depth-of-field.setup")->queue ==
+                RenderGraph::QueueClass::Compute);
+            IRIDIUM_CHECK(graph.reads("post.depth-of-field.setup", resolved, Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("post.depth-of-field.setup", "depth.opaque",
+                Access::SampledRead));
+            for (const char* written : { "depth-of-field.coc", "depth-of-field.half-color",
+                    "depth-of-field.quarter-color", "depth-of-field.neighbor-max" })
+                IRIDIUM_CHECK_MSG(graph.writes("post.depth-of-field.setup", written,
+                    Access::StorageWrite), written);
+            for (const char* read : { "depth-of-field.coc", "depth-of-field.half-color",
+                    "depth-of-field.quarter-color", "depth-of-field.neighbor-max" })
+                IRIDIUM_CHECK_MSG(graph.reads("post.depth-of-field.gather", read,
+                    Access::SampledRead), read);
+            IRIDIUM_CHECK(graph.reads("post.depth-of-field.gather", resolved, Access::SampledRead));
+            IRIDIUM_CHECK(graph.writes("post.depth-of-field.gather", "depth-of-field.color",
+                Access::StorageWrite));
+            IRIDIUM_CHECK(graph.reads("post.exposure.histogram", resolved, Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("post.bloom", "depth-of-field.color", Access::SampledRead));
+            IRIDIUM_CHECK(graph.reads("output-transform", "depth-of-field.color",
+                Access::SampledRead));
+            IRIDIUM_CHECK(graph.ordered({ "post.exposure.adapt", "post.depth-of-field.setup",
+                "post.depth-of-field.gather", "post.bloom", "output-transform" }));
+            // 1920 x 1080: 32-pixel tiles 60 x 34, half 960 x 540, quarter 480 x 270.
+            const auto* tiles = graph.resource("depth-of-field.tile-max");
+            IRIDIUM_CHECK(tiles != nullptr && tiles->desc.image.extent.width == 60u &&
+                tiles->desc.image.extent.height == 34u &&
+                tiles->desc.image.format == RenderGraph::Format::Rg16Float);
+            const auto* quarter = graph.resource("depth-of-field.quarter-color");
+            IRIDIUM_CHECK(quarter != nullptr && quarter->desc.image.extent.width == 480u &&
+                quarter->desc.image.extent.height == 270u);
+            const auto* coc = graph.resource("depth-of-field.coc");
+            IRIDIUM_CHECK(coc != nullptr && coc->desc.image.format == RenderGraph::Format::R16Float &&
+                coc->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
+            IRIDIUM_CHECK(on.historyPairs().size() == off.historyPairs().size());
+
+            // With motion blur too: blur reads the defocused colour.
+            VulkanProductionGraphFeatures bothFeatures = onFeatures;
+            bothFeatures.motionBlur = true;
+            const RenderGraph::CompiledGraph both = layeredGraph({}, bothFeatures);
+            const GraphQuery chain(both);
+            IRIDIUM_CHECK(chain.reads("post.motion-blur", "depth-of-field.color",
+                Access::SampledRead));
+            IRIDIUM_CHECK(chain.reads("post.bloom", "motion-blur.color", Access::SampledRead));
+            IRIDIUM_CHECK(chain.ordered({ "post.depth-of-field.gather", "post.motion-blur",
+                "post.bloom" }));
+        }
+        return true;
+    }
+
 } // namespace
 
     // M7.11b: --opaque-path visibility. The opaque compaction feeds
@@ -896,6 +967,7 @@ int main() {
         { "auto-exposure declaration (M9.5)", testAutoExposureDeclaration },
         { "bloom declaration (M9.4)", testBloomDeclaration },
         { "motion blur declaration (M9c C7)", testMotionBlurDeclaration },
+        { "depth of field declaration (M9c C8)", testDepthOfFieldDeclaration },
         { "visibility path declaration (M7.11b)", testVisibilityDeclaration },
     };
     return Iridium::Test::runTests(tests);

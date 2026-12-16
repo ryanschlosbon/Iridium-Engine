@@ -912,6 +912,13 @@ namespace Iridium {
             glm::radians(camera.verticalFovDegrees), aspect,
             camera.nearPlane, camera.farPlane);
         projMatrix_[1][1] *= -1.0f; // Vulkan inverted Y
+        // M9c C8: a lens shift moves the image by the projection of (shift x depth), the
+        // same at every depth: NDC += P_ii x shift_i, i.e. P[2][i] = -P[i][i] x shift_i
+        // (clip w is -z). Zero shift leaves the matrix bit-identical.
+        if (camera.lensShift.x != 0.0f || camera.lensShift.y != 0.0f) {
+            projMatrix_[2][0] = -projMatrix_[0][0] * camera.lensShift.x;
+            projMatrix_[2][1] = -projMatrix_[1][1] * camera.lensShift.y;
+        }
         usePreviewCamera(preBuildView);
     }
 
@@ -998,6 +1005,8 @@ namespace Iridium {
                 : inputs.physicalExposure,
             .physicalMotionBlur = assetPreviewActive ? PhysicalMotionBlurInputs{}
                 : inputs.physicalMotionBlur,
+            .physicalDepthOfField = assetPreviewActive ? PhysicalDepthOfFieldInputs{}
+                : inputs.physicalDepthOfField,
         };
     }
 

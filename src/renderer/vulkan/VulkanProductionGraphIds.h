@@ -116,6 +116,16 @@ namespace Iridium {
         RenderGraph::GraphResourceId motionBlurColor;
         RenderGraph::GraphResourceId motionBlurPacked;   // C7c: per-pixel half-vector + distance
         RenderGraph::GraphResourceId postSceneColor;
+        // M9c C8: depth of field (reads depthOfFieldInput, the resolved colour).
+        RenderGraph::PassId depthOfFieldSetup;
+        RenderGraph::PassId depthOfFieldGather;
+        RenderGraph::GraphResourceId depthOfFieldCoc;
+        RenderGraph::GraphResourceId depthOfFieldHalfColor;
+        RenderGraph::GraphResourceId depthOfFieldQuarterColor;
+        RenderGraph::GraphResourceId depthOfFieldTileMax;
+        RenderGraph::GraphResourceId depthOfFieldNeighborMax;
+        RenderGraph::GraphResourceId depthOfFieldColor;
+        RenderGraph::GraphResourceId depthOfFieldInput;
         // M9c C7b: what the blur reads (the resolved colour, or scene.color when it
         // runs before TAA) and what the TAA resolve reads as this frame's colour
         // (scene.color, or the blurred colour when the blur runs before TAA).

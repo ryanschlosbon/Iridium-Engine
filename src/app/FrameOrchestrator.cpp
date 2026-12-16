@@ -74,6 +74,7 @@ namespace Iridium {
             config_.taaTuning.value_or(TemporalAntiAliasingTuning{}));
         editorHost_.setBloomStatus(config_.bloom, {});
         editorHost_.setMotionBlurStatus(config_.motionBlur, {});   // M9c C7
+        editorHost_.setDepthOfFieldStatus(config_.depthOfField, {});   // M9c C8
         editorHost_.setTextureAnisotropyStatus(config_.textureAnisotropy,
             renderRuntimeInfo_.textureAnisotropy, {});
         editorHost_.setExposureStatus(config_.exposureMode,
@@ -408,6 +409,8 @@ namespace Iridium {
                 pendingBloom_ = outputSettings.bloom;
             if (outputSettings.motionBlur != config_.motionBlur)   // M9c C7
                 pendingMotionBlur_ = outputSettings.motionBlur;
+            if (outputSettings.depthOfField != config_.depthOfField)   // M9c C8
+                pendingDepthOfField_ = outputSettings.depthOfField;
             if (outputSettings.textureAnisotropy != config_.textureAnisotropy)
                 pendingTextureAnisotropy_ = outputSettings.textureAnisotropy;
             if (outputSettings.exposureMode != config_.exposureMode ||
@@ -564,6 +567,7 @@ namespace Iridium {
             .verticalFovDegrees = camera_.verticalFovDegrees,
             .nearPlane = camera_.nearPlane,
             .farPlane = camera_.farPlane,
+            .lensShift = camera_.lensShift,
         };
         Entity viewCamera{};
         const Entity active = selectActiveCamera(sceneWorld_);
@@ -640,6 +644,9 @@ namespace Iridium {
             .physicalMotionBlur = physicalMotionBlurOf(viewCamera.isNull()
                 ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
                 : registry.getComponent<CameraComponent>(viewCamera)),
+            .physicalDepthOfField = physicalDepthOfFieldOf(viewCamera.isNull()
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(
@@ -713,6 +720,11 @@ namespace Iridium {
             const MotionBlurSettings requested = *pendingMotionBlur_;
             pendingMotionBlur_.reset();
             if (switchMotionBlur(requested)) return;
+        }
+        if (pendingDepthOfField_) {   // M9c C8
+            const DepthOfFieldSettings requested = *pendingDepthOfField_;
+            pendingDepthOfField_.reset();
+            if (switchDepthOfField(requested)) return;
         }
         if (pendingTextureAnisotropy_) {
             const uint32_t requested = *pendingTextureAnisotropy_;
@@ -1190,6 +1202,19 @@ namespace Iridium {
         else
             std::cerr << "Motion blur switch failed: " << diagnostic << '\n';
         editorHost_.setMotionBlurStatus(config_.motionBlur, std::move(diagnostic));
+        return topology;
+    }
+
+    bool FrameOrchestrator::switchDepthOfField(const DepthOfFieldSettings& requested) {
+        const bool topology = requested.enabled != config_.depthOfField.enabled ||
+            (requested.enabled &&
+                requested.maxRadiusPixels != config_.depthOfField.maxRadiusPixels);
+        std::string diagnostic;
+        if (renderBackend->setDepthOfField(requested, diagnostic))
+            config_.depthOfField = requested;
+        else
+            std::cerr << "Depth of field switch failed: " << diagnostic << '\n';
+        editorHost_.setDepthOfFieldStatus(config_.depthOfField, std::move(diagnostic));
         return topology;
     }
 

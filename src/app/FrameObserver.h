@@ -154,6 +154,11 @@ namespace Iridium {
         float verticalFovDegrees = 45.0f;
         float nearPlane = 0.1f;
         float farPlane = 100.0f;
+        // M9c C8: off-axis lens shift (a sheared projection): view-space offset per
+        // metre of depth, x right and y up. Zero (the default) is the plain projection.
+        // The depth-of-field ground truth moves the camera over the aperture and shifts
+        // the lens back so the focus plane stays fixed.
+        glm::vec2 lensShift{ 0.0f };
     };
 
     struct AppStartupTimings {

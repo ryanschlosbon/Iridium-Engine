@@ -161,6 +161,23 @@ namespace Iridium {
             m.samples = std::clamp(m.samples, 4u, 64u);
         }
 
+        // M9c C8.
+        Json depthOfFieldJson(const DepthOfFieldSettings& d) {
+            return { { "enabled", d.enabled }, { "strength", d.strength },
+                { "max_radius_pixels", d.maxRadiusPixels }, { "rings", d.rings } };
+        }
+
+        void readDepthOfField(const Json& j, DepthOfFieldSettings& d) {
+            read(j, "enabled", d.enabled);
+            read(j, "strength", d.strength);
+            read(j, "max_radius_pixels", d.maxRadiusPixels);
+            read(j, "rings", d.rings);
+            if (!std::isfinite(d.strength)) d.strength = 1.0f;
+            d.strength = std::clamp(d.strength, 0.0f, 2.0f);
+            d.maxRadiusPixels = std::clamp(d.maxRadiusPixels, 8u, 128u);
+            d.rings = std::clamp(d.rings, 2u, 16u);
+        }
+
         void readBloom(const Json& j, BloomSettings& b) {
             read(j, "enabled", b.enabled);
             read(j, "intensity", b.intensity);
@@ -405,6 +422,8 @@ namespace Iridium {
             readBloom(*bloom, config.bloom);
         if (const auto blur = root.find("motion_blur"); blur != root.end() && blur->is_object())
             readMotionBlur(*blur, config.motionBlur);   // M9c C7
+        if (const auto dof = root.find("depth_of_field"); dof != root.end() && dof->is_object())
+            readDepthOfField(*dof, config.depthOfField);   // M9c C8
         if (const auto textures = root.find("texture_filtering");
             textures != root.end() && textures->is_object()) {
             uint32_t anisotropy = config.textureAnisotropy;
@@ -504,6 +523,7 @@ namespace Iridium {
             }() },
             { "bloom", bloomJson(config.bloom) },
             { "motion_blur", motionBlurJson(config.motionBlur) },
+            { "depth_of_field", depthOfFieldJson(config.depthOfField) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
             { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },

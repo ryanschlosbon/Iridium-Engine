@@ -1,0 +1,105 @@
+#version 450
+
+// M9c C8: depth of field, first pass ("post.depth-of-field.setup"); the gather is
+// depth_of_field_gather.comp. Three modes, dispatched in order with barriers:
+//   0 coc + tiles: each pixel's signed circle-of-confusion radius in pixels; per K x K
+//     tile the largest near and far radius (one workgroup per tile)
+//   1 prefilter: the colour at half and quarter resolution (box averages), so a gather
+//     tap averages about its share of the disc instead of point-sampling it (a bright
+//     1-pixel highlight then spreads into a solid disc, not a dotted one)
+//   2 neighbour max: per tile, the largest radii of its 3 x 3 neighbourhood
+//
+// Thin lens (plan "Depth of field"): c(z) = scale x (1 - s / z), scale = A f / (2 (s - f))
+// x H / h with A = f / N, the focal length f from the projection and sensor height h,
+// H the render height (staged per frame on the CPU). Far (z > s) is positive, near
+// negative; clamped to the maximum radius. Depth is linearised through the unjittered
+// inverse projection (jitter does not change depth).
+
+#include "include/view_uniforms.glsl"
+#include "include/depth_of_field_common.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D sceneColor;   // bilinear, clamp
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;   // point
+layout(set = 1, binding = 2, r16f) uniform writeonly image2D cocImage;
+layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D halfColor;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D quarterColor;
+layout(set = 1, binding = 5, rg16f) uniform image2D tileMax;              // x near, y far
+layout(set = 1, binding = 6, rg16f) uniform writeonly image2D neighborMax; // x near, y far
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+// View distance (positive, metres) from the depth buffer; the sky is far.
+float viewDistance(ivec2 pixel) {
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    vec2 ndc = (vec2(pixel) + 0.5) * push.extent.zw * 2.0 - 1.0;
+    vec4 view = ubo.inverseProjection * vec4(ndc, min(depth, 0.999999), 1.0);
+    return clamp(-view.z / view.w, 1.0e-4, 60000.0);
+}
+
+float signedRadius(ivec2 pixel) {
+    float z = viewDistance(pixel);
+    return clamp(push.lens.x * (1.0 - push.lens.y / z), -push.lens.z, push.lens.z);
+}
+
+shared vec2 tileReduce[256];
+
+void cocTilePass() {
+    uint tile = push.control.y;
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * int(tile);
+    ivec2 size = ivec2(push.extent.xy);
+    vec2 largest = vec2(0.0);
+    for (uint i = gl_LocalInvocationIndex; i < tile * tile; i += 256u) {
+        ivec2 p = origin + ivec2(i % tile, i / tile);
+        if (any(greaterThanEqual(p, size))) continue;
+        float c = signedRadius(p);
+        imageStore(cocImage, p, vec4(c));
+        largest = max(largest, vec2(-c, c));
+    }
+    tileReduce[gl_LocalInvocationIndex] = largest;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (gl_LocalInvocationIndex < stride)
+            tileReduce[gl_LocalInvocationIndex] = max(tileReduce[gl_LocalInvocationIndex],
+                tileReduce[gl_LocalInvocationIndex + stride]);
+        barrier();
+    }
+    if (gl_LocalInvocationIndex == 0u)
+        imageStore(tileMax, ivec2(gl_WorkGroupID.xy), vec4(tileReduce[0], 0.0, 0.0));
+}
+
+void prefilterPass() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 halfSize = (ivec2(push.extent.xy) + 1) / 2;
+    ivec2 quarterSize = (ivec2(push.extent.xy) + 3) / 4;
+    // A bilinear tap at the shared corner of 2 x 2 pixels is their average.
+    if (all(lessThan(p, halfSize)))
+        imageStore(halfColor, p, vec4(textureLod(sceneColor,
+            (vec2(p) * 2.0 + 1.0) * push.extent.zw, 0.0).rgb, 1.0));
+    if (all(lessThan(p, quarterSize))) {
+        vec2 base = vec2(p) * 4.0;
+        vec3 sum = textureLod(sceneColor, (base + vec2(1.0, 1.0)) * push.extent.zw, 0.0).rgb +
+            textureLod(sceneColor, (base + vec2(3.0, 1.0)) * push.extent.zw, 0.0).rgb +
+            textureLod(sceneColor, (base + vec2(1.0, 3.0)) * push.extent.zw, 0.0).rgb +
+            textureLod(sceneColor, (base + vec2(3.0, 3.0)) * push.extent.zw, 0.0).rgb;
+        imageStore(quarterColor, p, vec4(0.25 * sum, 1.0));
+    }
+}
+
+void neighborMaxPass() {
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 tiles = ivec2(push.control.zw);
+    if (any(greaterThanEqual(tile, tiles))) return;
+    vec2 largest = vec2(0.0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 t = clamp(tile + ivec2(x, y), ivec2(0), tiles - 1);
+            largest = max(largest, imageLoad(tileMax, t).rg);
+        }
+    imageStore(neighborMax, tile, vec4(largest, 0.0, 0.0));
+}
+
+void main() {
+    if (push.control.x == 0u) cocTilePass();
+    else if (push.control.x == 1u) prefilterPass();
+    else neighborMaxPass();
+}

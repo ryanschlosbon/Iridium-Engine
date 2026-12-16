@@ -34,4 +34,9 @@ namespace Iridium {
     // its strength is positive.
     [[nodiscard]] PhysicalMotionBlurInputs physicalMotionBlurOf(const CameraComponent& camera);
 
+    // M9c C8: a camera's lens for depth of field: active only when the camera is
+    // enabled and valid, its true settings are on, it drives depth of field and its
+    // strength is positive (PhysicalCamera::drivesDepthOfField).
+    [[nodiscard]] PhysicalDepthOfFieldInputs physicalDepthOfFieldOf(const CameraComponent& camera);
+
 } // namespace Iridium

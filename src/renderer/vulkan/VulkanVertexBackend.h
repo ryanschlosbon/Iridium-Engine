@@ -38,6 +38,7 @@
 #include "VulkanExposureFeature.h"
 #include "VulkanBloomFeature.h"
 #include "VulkanMotionBlurFeature.h"
+#include "VulkanDepthOfFieldFeature.h"
 #include "VulkanTemporalAntiAliasingFeature.h"
 #include "VulkanWeightedOitFeature.h"
 #include "VulkanHookPasses.h"
@@ -150,6 +151,7 @@ namespace Iridium {
         VulkanExposureFeature exposure_;   // M9.5
         VulkanBloomFeature bloom_;   // M9.4
         VulkanMotionBlurFeature motionBlur_;   // M9c C7
+        VulkanDepthOfFieldFeature depthOfField_;   // M9c C8
 
         // R3c.10: the UI pass (clear, the editor bridge's contribution,
         // present). The editor bridge (renderer/vulkan_imgui) is an attached
@@ -255,10 +257,10 @@ namespace Iridium {
         void collectIndirectViewValidations(uint32_t frameIndex);
 
         // Feature owners in registration (and graph) order.
-        [[nodiscard]] std::array<IVulkanFeature*, 17> features() noexcept {
+        [[nodiscard]] std::array<IVulkanFeature*, 18> features() noexcept {
             return { &shadows_, &localShadows_, &probes_, &opaque_,
                 &clusterLighting_, &lighting_, &forward_, &layered_, &taa_, &exposure_,
-                &motionBlur_, &bloom_, &output_, &oit_, &hooks_, &ui_, &screenshot_ };
+                &depthOfField_, &motionBlur_, &bloom_, &output_, &oit_, &hooks_, &ui_, &screenshot_ };
         }
         // Between frames, after every slot retired (resize, transport and
         // topology changes): release and recreate the graph, the frame
@@ -387,6 +389,8 @@ namespace Iridium {
             const BloomSettings& settings, std::string& diagnostic) override;
         [[nodiscard]] bool setMotionBlur(
             const MotionBlurSettings& settings, std::string& diagnostic) override;
+        [[nodiscard]] bool setDepthOfField(
+            const DepthOfFieldSettings& settings, std::string& diagnostic) override;
         [[nodiscard]] RenderBackendCapabilities getCapabilities() const override;
         [[nodiscard]] RenderBackendRuntimeInfo getRuntimeInfo() const override;
         [[nodiscard]] FrameTopologyPreparation prepareFrameTopology(

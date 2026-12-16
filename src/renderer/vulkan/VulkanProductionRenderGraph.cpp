@@ -1054,7 +1054,55 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // inside, as bloom's levels); every texel of the three transients is written
     // before it is read. Bloom and the output read `post`.
     RenderGraph::ResourceHandle post = resolved;
-    if (features.motionBlur && !blurBeforeTaa) post = declareMotionBlur(resolved, "motion-blur.color");
+    // M9c C8: depth of field on the resolved colour, after metering (D-C8c) and before
+    // motion blur (a defocused surface's motion blurs its defocused image). Setup
+    // (circle of confusion and tiles -> half / quarter-resolution colour -> neighbour
+    // max, barriers inside) then the gather, which samples the setup's images. Every
+    // texel of each transient is written before it is read.
+    if (features.depthOfField) {
+        const uint32_t tile = (std::max)(features.depthOfFieldTileSize, 1u);
+        const VkExtent2D tiles{ (sceneExtent.width + tile - 1u) / tile,
+            (sceneExtent.height + tile - 1u) / tile };
+        const VkExtent2D half{ (sceneExtent.width + 1u) / 2u, (sceneExtent.height + 1u) / 2u };
+        const VkExtent2D quarter{ (sceneExtent.width + 3u) / 4u,
+            (sceneExtent.height + 3u) / 4u };
+        RenderGraph::ResourceHandle coc = graph.createResource("depth-of-field.coc",
+            imageDesc(RenderGraph::Format::R16Float, sceneExtent));
+        RenderGraph::ResourceHandle halfColor = graph.createResource(
+            "depth-of-field.half-color", imageDesc(RenderGraph::Format::Rgba16Float, half));
+        RenderGraph::ResourceHandle quarterColor = graph.createResource(
+            "depth-of-field.quarter-color",
+            imageDesc(RenderGraph::Format::Rgba16Float, quarter));
+        RenderGraph::ResourceHandle tileMax = graph.createResource("depth-of-field.tile-max",
+            imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle neighborMax = graph.createResource(
+            "depth-of-field.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle defocused = graph.createResource("depth-of-field.color",
+            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
+        const RenderGraph::PassHandle setup = graph.addPass(
+            "post.depth-of-field.setup", RenderGraph::QueueClass::Compute);
+        graph.read(setup, post, Access::SampledRead);
+        graph.read(setup, depth, Access::SampledRead);
+        coc = graph.write(setup, coc, Access::StorageWrite);
+        halfColor = graph.write(setup, halfColor, Access::StorageWrite);
+        quarterColor = graph.write(setup, quarterColor, Access::StorageWrite);
+        tileMax = graph.write(setup, tileMax, Access::StorageReadWrite);
+        neighborMax = graph.write(setup, neighborMax, Access::StorageWrite);
+        for (const RenderGraph::ResourceHandle written :
+                { coc, halfColor, quarterColor, tileMax, neighborMax })
+            graph.declareWholeResourceWrite(written);
+        const RenderGraph::PassHandle gather = graph.addPass(
+            "post.depth-of-field.gather", RenderGraph::QueueClass::Compute);
+        graph.read(gather, post, Access::SampledRead);
+        graph.read(gather, coc, Access::SampledRead);
+        graph.read(gather, halfColor, Access::SampledRead);
+        graph.read(gather, quarterColor, Access::SampledRead);
+        graph.read(gather, neighborMax, Access::SampledRead);
+        defocused = graph.write(gather, defocused, Access::StorageWrite);
+        graph.declareWholeResourceWrite(defocused);
+        post = defocused;
+    }
+    if (features.motionBlur && !blurBeforeTaa) post = declareMotionBlur(post, "motion-blur.color");
 
     // M9.4: the bloom chain from the resolved colour. Off, the inactive hook
     // keeps the M7R topology. On, every texel of every level is written
@@ -1102,8 +1150,8 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // M9.2: the resolved scene colour (scene-resolved captures).
     if (features.temporalAntiAliasing)
         graph.read(finalCaptureHook, resolved, Access::TransferSource);
-    // M9c C7: the blurred colour (scene-resolved captures with motion blur).
-    if (features.motionBlur && !blurBeforeTaa)
+    // M9c C7/C8: the blurred or defocused colour (scene-resolved captures).
+    if ((features.motionBlur && !blurBeforeTaa) || features.depthOfField)
         graph.read(finalCaptureHook, post, Access::TransferSource);
     // M9.5: the exposure state and metering (qualification readback).
     if (features.autoExposure) {
@@ -1258,10 +1306,22 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.motionBlurNeighborMax = resource("motion-blur.neighbor-max");
     ids.motionBlurColor = resource("motion-blur.color");
     ids.motionBlurPacked = resource("motion-blur.packed");
-    ids.motionBlurInput = ids.resolvedSceneColor;
+    // M9c C8: depth of field reads the resolved colour; motion blur (after TAA) reads
+    // its output.
+    ids.depthOfFieldSetup = pass("post.depth-of-field.setup");
+    ids.depthOfFieldGather = pass("post.depth-of-field.gather");
+    ids.depthOfFieldCoc = resource("depth-of-field.coc");
+    ids.depthOfFieldHalfColor = resource("depth-of-field.half-color");
+    ids.depthOfFieldQuarterColor = resource("depth-of-field.quarter-color");
+    ids.depthOfFieldTileMax = resource("depth-of-field.tile-max");
+    ids.depthOfFieldNeighborMax = resource("depth-of-field.neighbor-max");
+    ids.depthOfFieldColor = resource("depth-of-field.color");
+    ids.depthOfFieldInput = ids.resolvedSceneColor;
+    const RenderGraph::GraphResourceId resolvedPost = ids.depthOfFieldColor.isValid()
+        ? ids.depthOfFieldColor : ids.resolvedSceneColor;
+    ids.motionBlurInput = resolvedPost;
     ids.temporalInput = resource("scene.color");
-    ids.postSceneColor = ids.motionBlurColor.isValid() ? ids.motionBlurColor
-        : ids.resolvedSceneColor;
+    ids.postSceneColor = ids.motionBlurColor.isValid() ? ids.motionBlurColor : resolvedPost;
     // M9c C7b: before TAA, the blur reads scene.color and TAA reads its output.
     if (const RenderGraph::GraphResourceId preTaa = resource("motion-blur.pre-taa-color");
         preTaa.isValid()) {

@@ -67,6 +67,7 @@ namespace Iridium {
         exposure_.configure(config.exposureMode, config.autoExposure);   // M9.5
         bloom_.configure(config.bloom);   // M9.4
         motionBlur_.configure(config.motionBlur);   // M9c C7
+        depthOfField_.configure(config.depthOfField);   // M9c C8
         uploadQueueMode_ = config.uploadQueue;
         experimentalShadowLodErrorTexels_ =
             config.experimentalShadowLodErrorTexels;
@@ -296,6 +297,7 @@ namespace Iridium {
         taa_.create(*featureContext_);   // M9.2
         bloom_.create(*featureContext_);   // M9.4
         motionBlur_.create(*featureContext_);   // M9c C7
+        depthOfField_.create(*featureContext_);   // M9c C8
         bloom_.setExposureSource(&exposure_);   // exposed-unit threshold
         output_.create(*featureContext_);
         output_.setExposureFallback(exposure_.fallbackState());
@@ -646,6 +648,7 @@ namespace Iridium {
         taa_.destroy();
         bloom_.destroy();
         motionBlur_.destroy();
+        depthOfField_.destroy();
         exposure_.destroy();
 
         forward_.destroy();
@@ -716,6 +719,8 @@ namespace Iridium {
             .motionBlur = motionBlur_.graphEnabled(),
             .motionBlurTileSize = motionBlur_.tileSize(),
             .motionBlurBeforeTemporalAa = motionBlur_.settings().beforeTemporalAa,
+            .depthOfField = depthOfField_.graphEnabled(),
+            .depthOfFieldTileSize = depthOfField_.tileSize(),
         };
     }
 
@@ -1207,6 +1212,25 @@ namespace Iridium {
             "Motion blur");
     }
 
+    bool VulkanVertexBackend::setDepthOfField(const DepthOfFieldSettings& settings,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Depth of field can only change between frames of an initialized backend";
+            return false;
+        }
+        // Strength and rings apply from the next frame; turning it on or off or a new
+        // maximum radius (the tile size) changes the graph.
+        const DepthOfFieldSettings previous = depthOfField_.settings();
+        const bool previousEnabled = depthOfField_.graphEnabled();
+        const uint32_t previousTile = depthOfField_.tileSize();
+        depthOfField_.configure(settings);
+        if (depthOfField_.graphEnabled() == previousEnabled &&
+            (!previousEnabled || depthOfField_.tileSize() == previousTile)) return true;
+        return rebuildFrameTargets([&] { depthOfField_.configure(previous); }, diagnostic,
+            "Depth of field");
+    }
+
     bool VulkanVertexBackend::setBloom(const BloomSettings& settings,
         std::string& diagnostic) {
         diagnostic.clear();
@@ -1630,6 +1654,8 @@ namespace Iridium {
             view_.globalSet(scheduler.currentFrameIndex()), exposure_);
         motionBlur_.stageFrame(frame.physicalMotionBlur, frame.viewDeltaSeconds,   // M9c C7
             view_.globalSet(scheduler.currentFrameIndex()));
+        depthOfField_.stageFrame(frame.physicalDepthOfField, frame.view.projection,   // M9c C8
+            view_.globalSet(scheduler.currentFrameIndex()));
         submitForwardQueues(frame.forwardOpaqueQueue,
             frame.forwardOpaquePreviousTransforms, frame.sortedSurfaceQueue,
             frame.compatibilityTransparentQueue, frame.instanceTransforms, frame);
@@ -2048,7 +2074,7 @@ namespace Iridium {
             captureSource(outputTransport_ == Color::OutputTransport::SdrSrgb
                 ? FrameCapturePoint::FinalSdr : FrameCapturePoint::FinalOutput);
         // M9.2: the post chain's scene colour (TAA history slot or scene.color;
-        // M9c C7: the motion-blurred colour when motion blur is on).
+        // M9c C7/C8: the motion-blurred or defocused colour when those are on).
         finalSource.sceneResolved = &renderGraph_.image(scheduler.currentFrameIndex(),
             graphIds_.postSceneColor);
         finalSource.sceneResolvedFormat = frameTargets.format();

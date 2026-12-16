@@ -175,6 +175,36 @@ namespace Iridium {
         float strength = 1.0f;   // the camera's motion-blur strength
     };
 
+    // M9c C8: depth of field (off by default, M9c goal 6). The circle of confusion comes
+    // from the view camera's true settings (thin lens: aperture, focal length from the
+    // projection, focus distance) when they drive depth of field; without them there is
+    // no blur. The project strength scales it on top of the camera's.
+    struct DepthOfFieldSettings {
+        bool enabled = false;
+        float strength = 1.0f;              // 0..2, scales the circle of confusion
+        // The largest blur radius in pixels at the render extent (clamp); also the tile
+        // size of the gather (graph-shaping). 8..128.
+        uint32_t maxRadiusPixels = 32u;
+        // Gather rings: 1 + 4 R (R + 1) taps over the neighbourhood's largest circle of
+        // confusion. 2..16.
+        uint32_t rings = 8u;
+
+        friend bool operator==(const DepthOfFieldSettings&, const DepthOfFieldSettings&) = default;
+    };
+
+    // M9c C8: this frame's lens, when the active camera's true settings drive depth of
+    // field (inactive: no depth of field).
+    struct PhysicalDepthOfFieldInputs {
+        bool active = false;
+        float fNumber = 2.8f;
+        float focusDistanceMeters = 10.0f;
+        float sensorHeightMm = 24.0f;
+        int32_t apertureBlades = 7;        // fewer than 3: a circular aperture
+        float bladeCurvature = 0.0f;       // 0 straight blades, 1 circular
+        float bladeRotationDegrees = 0.0f;
+        float strength = 1.0f;             // the camera's depth-of-field strength
+    };
+
     struct RenderBackendConfig {
         bool enableValidation = false;
         // Adds Khronos synchronization validation when enableValidation is set.
@@ -211,6 +241,8 @@ namespace Iridium {
         BloomSettings bloom{};
         // M9c C7: off by default; enabled adds post.motion-blur.
         MotionBlurSettings motionBlur{};
+        // M9c C8: off by default; enabled adds post.depth-of-field.
+        DepthOfFieldSettings depthOfField{};
         // M7-AF: anisotropic filtering level of material textures (1 = off,
         // the M7R route; powers of two up to 16, clamped to the device).
         uint32_t textureAnisotropy = 1;

@@ -257,6 +257,12 @@ void EditorSystem::setMotionBlurStatus(const Iridium::MotionBlurSettings& active
     uiState.outputSettings.motionBlurDiagnostic = std::move(diagnostic);
 }
 
+void EditorSystem::setDepthOfFieldStatus(const Iridium::DepthOfFieldSettings& active,
+    std::string diagnostic) {
+    uiState.outputSettings.depthOfField = active;
+    uiState.outputSettings.depthOfFieldDiagnostic = std::move(diagnostic);
+}
+
 void EditorSystem::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
     std::string diagnostic) {
     uiState.outputSettings.textureAnisotropy = requested;

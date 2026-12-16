@@ -43,6 +43,9 @@ param(
     [int] $HoldFrame = -1,
     [int] $Samples = 64,
     [int] $Settle = 0,
+    # Reference mode (M9c C8): the engine averages the frames itself (--capture-accumulate) and
+    # writes one image, so no per-frame PFMs reach the disk (large sample counts at 4K).
+    [switch] $Accumulate,
     [string] $MetricsExe = 'out/build/x64-release/bin/IridiumTemporalMetrics.exe',
     # Where the frozen-set manifests and cooked artifacts (out/m7r/ddc) come from. Default: the main
     # checkout (parent of the git common directory), so a worktree uses the main checkout's data
@@ -210,6 +213,7 @@ try {
             $fixtureRange = ConvertTo-FrameRange "$($firstMeasured):$($firstMeasured + $Samples - 1)"
             $engineExtra = @('--benchmark-hold-frame', "$HoldFrame", '--temporal-jitter', 'on',
                 '--temporal-jitter-sequence', "$Samples")
+            if ($Accumulate) { $engineExtra += '--capture-accumulate' }
         } else {
             $fixtureRange = $range
             $engineExtra = @()
@@ -232,6 +236,7 @@ try {
             $validationLines = @(Select-String -Path $log -Pattern '^\[Validation\]:' -ErrorAction SilentlyContinue).Count
             $records = @(Get-CaptureRecords $captureDir)
             $expected = @($fixtureRange.frames)
+            if ($Reference -and $Accumulate) { $expected = @($fixtureRange.last) }
             $complete = $result.exit -eq 0 -and $records.Count -eq $expected.Count -and
                 -not (Compare-Object @($records | ForEach-Object { $_.measuredFrame }) $expected -SyncWindow 0)
             $run = [ordered]@{
@@ -240,7 +245,17 @@ try {
                 peakWorkingSetBytes = $result.peakWorkingSetBytes; peakPrivateBytes = $result.peakPrivateBytes
                 validationMessages = $validationLines; complete = $complete; captures = $records
             }
-            if ($Reference -and $complete) {
+            if ($Reference -and $Accumulate -and $complete) {
+                # One averaged image, named for the range's last frame: it is the reference.
+                $image = $records[0].image
+                $stem = [IO.Path]::GetFileNameWithoutExtension($image) -replace '__mf\d+$', ''
+                $referencePath = Join-Path $fixtureDir "$($stem)__hold$($HoldFrame)__ref$($Samples).pfm"
+                Move-Item -LiteralPath (Join-Path $captureDir $image) -Destination $referencePath
+                $run.reference = [ordered]@{ path = $referencePath
+                    sha256 = (Get-FileHash $referencePath -Algorithm SHA256).Hash.ToLowerInvariant()
+                    samples = $Samples; accumulated = 'engine' }
+            }
+            elseif ($Reference -and $complete) {
                 $images = @($records | ForEach-Object { $_.image })
                 $stem = [IO.Path]::GetFileNameWithoutExtension($images[0]) -replace '__mf\d+$', ''
                 $referencePath = Join-Path $fixtureDir "$($stem)__hold$($HoldFrame)__ref$($Samples).pfm"

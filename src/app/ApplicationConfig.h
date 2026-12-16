@@ -90,6 +90,10 @@ namespace Iridium {
         // M9c C7: motion blur (--motion-blur off|on and its settings; project
         // setting motion_blur). Off by default (M9c goal 6).
         MotionBlurSettings motionBlur{};
+        // M9c C8: depth of field (--depth-of-field off|on and its settings; project
+        // setting depth_of_field). Off by default (M9c goal 6); it blurs only through
+        // a camera whose true settings drive depth of field.
+        DepthOfFieldSettings depthOfField{};
         // M7-AF: material texture anisotropic filtering (--texture-anisotropy
         // 1|2|4|8|16; project setting texture_filtering.anisotropy). 16x is
         // the product default; measurement tools pin 1 (the M7R route).

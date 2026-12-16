@@ -113,6 +113,11 @@ namespace Iridium {
         editor_->setMotionBlurStatus(active, std::move(diagnostic));
     }
 
+    void EditorHost::setDepthOfFieldStatus(const DepthOfFieldSettings& active,
+        std::string diagnostic) {
+        editor_->setDepthOfFieldStatus(active, std::move(diagnostic));
+    }
+
     void EditorHost::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
         std::string diagnostic) {
         editor_->setTextureAnisotropyStatus(requested, effective, std::move(diagnostic));

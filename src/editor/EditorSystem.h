@@ -127,6 +127,7 @@ public:
     void setTemporalAntiAliasingTuning(const Iridium::TemporalAntiAliasingTuning& tuning);
     void setBloomStatus(const Iridium::BloomSettings& active, std::string diagnostic);
     void setMotionBlurStatus(const Iridium::MotionBlurSettings& active, std::string diagnostic);
+    void setDepthOfFieldStatus(const Iridium::DepthOfFieldSettings& active, std::string diagnostic);
     void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective, std::string diagnostic);
     void setExposureStatus(Iridium::ExposureMode mode,
         const Iridium::AutoExposureSettings& settings, std::string diagnostic);

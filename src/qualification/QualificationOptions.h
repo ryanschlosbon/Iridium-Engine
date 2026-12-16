@@ -79,6 +79,13 @@ namespace Iridium {
         // truth.
         uint32_t benchmarkShutterSamples = 0;
         double benchmarkShutterFrames = 0.0;
+        // M9c C8 --benchmark-aperture-samples N (with a hold frame and a lens): the
+        // aperture-accumulation reference. Each frame after the hold moves the camera
+        // to one of N stratified points of the lens's aperture (the --qualification-lens
+        // shape, its size matching the thin-lens circle of confusion) and shears the
+        // projection so the focus plane stays fixed (the strata permuted as the shutter
+        // samples); averaging N captured frames gives the depth-of-field ground truth.
+        uint32_t benchmarkApertureSamples = 0;
 
         // Reference routes.
         bool forceDirectGBufferReference = false;
@@ -170,6 +177,15 @@ namespace Iridium {
         // M9c C1d: give the free camera these true camera settings (f-number,
         // shutter seconds, ISO, exposure influence) with physical exposure on.
         std::optional<std::array<float, 4>> physicalCamera;
+        // M9c C8: give the free camera this lens (f-number, focus distance in metres,
+        // aperture blades, blade curvature, blade rotation in degrees) with its true
+        // settings driving depth of field (and nothing else, unless
+        // --qualification-physical-camera is also given; the lens's f-number wins).
+        std::optional<std::array<float, 5>> lens;
+        // M9c C8 --capture-accumulate: a --capture-frames range is averaged (scene-linear
+        // float captures) into one image, written for the range's last frame, instead of
+        // one image per frame (accumulation references without per-frame files).
+        bool captureAccumulate = false;
         // M9c C5b: a global post-process volume carrying this grade (JSON with the
         // project file's "grading" fields), so a benchmark exercises the per-pixel
         // volume grade.

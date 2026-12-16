@@ -203,6 +203,8 @@ namespace Iridium {
         void streamCompletedCaptures(const ApplicationConfig& config,
             const IRenderBackend& backend, bool waitForPending);
         void verifyCaptureSequence() const;
+        // M9c C8: adds a capture to the --capture-accumulate sum.
+        void accumulateCapture(const FrameCapture& capture);
         void discardStreamedCaptures() noexcept;
 
         const QualificationOptions options_;
@@ -265,6 +267,10 @@ namespace Iridium {
         std::vector<CaptureFrameRecord> captureFrames_;
         // --capture-frames: images written, sidecars pending, capture order.
         std::vector<PendingCaptureImage> streamedCaptures_;
+        // M9c C8 --capture-accumulate: the running sum of the range's captures (RGBA),
+        // written as one averaged image at the range's last frame.
+        std::vector<double> accumulatedPixels_;
+        uint64_t accumulatedCaptures_ = 0;
     };
 
 } // namespace Iridium

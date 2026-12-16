@@ -118,6 +118,11 @@ namespace Iridium {
         // the graph topology. On failure the previous settings remain active.
         [[nodiscard]] virtual bool setMotionBlur(
             const MotionBlurSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M9c C8): depth of field. Strength and rings take effect next
+        // frame; enabling, disabling or a new maximum radius changes the graph
+        // topology. On failure the previous settings remain active.
+        [[nodiscard]] virtual bool setDepthOfField(
+            const DepthOfFieldSettings& settings, std::string& diagnostic) = 0;
         // Between frames (M7-AF): the anisotropic filtering level of material
         // textures (1, 2, 4, 8 or 16; clamped to the device limit, see
         // RenderBackendRuntimeInfo::textureAnisotropy). Applies from the next

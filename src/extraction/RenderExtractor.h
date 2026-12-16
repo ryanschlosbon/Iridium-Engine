@@ -80,6 +80,9 @@ namespace Iridium {
         float verticalFovDegrees = 45.0f;
         float nearPlane = 0.1f;
         float farPlane = 100.0f;
+        // M9c C8: off-axis lens shift, view-space offset per metre of depth (x right,
+        // y up); zero leaves the projection untouched.
+        glm::vec2 lensShift{ 0.0f };
     };
 
     // What the view record and the frame's view fields read besides the
@@ -108,6 +111,7 @@ namespace Iridium {
         // asset preview).
         PhysicalExposureInputs physicalExposure{};
         PhysicalMotionBlurInputs physicalMotionBlur{};   // M9c C7
+        PhysicalDepthOfFieldInputs physicalDepthOfField{};   // M9c C8
     };
 
     struct RenderExtractionInputs {

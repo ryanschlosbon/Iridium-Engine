@@ -25,7 +25,9 @@
 #include "assets/cooker/CookTypes.h"
 #include "assets/cooker/CookedArtifact.h"
 #include "assets/environment/EnvironmentConvolution.h"
+#include "qualification/harness/ApertureSampling.h"
 #include "qualification/harness/BenchmarkModelMatching.h"
+#include "scene/components/CameraComponent.h"
 #include "renderer/rhi/Mesh.h"
 #include "scene/SceneWorld.h"
 #include "app/ProjectSettingsFile.h"
@@ -919,6 +921,33 @@ namespace Iridium {
             *benchmark_, frameIndex, timeOffset);
         context.camera.position = camera.position;
         context.camera.front = glm::normalize(camera.target - camera.position);
+        context.camera.lensShift = glm::vec2(0.0f);
+        // M9c C8: the aperture reference moves the held camera to stratum (k x P) mod N
+        // of N aperture points (P coprime to N, as the shutter strata) and shifts the
+        // lens back by offset / focus, so the focus plane projects where it did. The
+        // aperture radius is A s / (2 (s - f)), A = f / N: a point at depth z then sweeps
+        // A f |z - s| / (z (s - f)) on the sensor, the gather's thin-lens circle of
+        // confusion (the focal length from the field of view on the default sensor).
+        if (held && options_.benchmarkApertureSamples != 0u && options_.lens) {
+            const uint64_t samples = options_.benchmarkApertureSamples;
+            const uint64_t k = context.applicationFrameIndex - frameIndex;
+            uint64_t step = 37u;
+            while (std::gcd(step, samples) != 1u) step += 2u;
+            const std::array<float, 5>& lens = *options_.lens;
+            const glm::vec2 unit = ApertureSampling::point(
+                static_cast<uint32_t>((k * step) % samples), static_cast<uint32_t>(samples),
+                static_cast<int32_t>(lens[2]), lens[3], glm::radians(lens[4]));
+            const float sensor = CameraComponent{}.sensorHeightMm * 1.0e-3f;
+            const float focal = 0.5f * sensor /
+                std::tan(0.5f * glm::radians(context.camera.verticalFovDegrees));
+            const float focus = (std::max)(lens[1], focal * 1.001f + 1.0e-4f);
+            const glm::vec2 offset = unit * (0.5f * (focal / lens[0]) * focus / (focus - focal));
+            const glm::vec3 front = glm::normalize(context.camera.front);
+            const glm::vec3 right = glm::normalize(glm::cross(front, context.camera.up));
+            const glm::vec3 up = glm::cross(right, front);
+            context.camera.position += right * offset.x + up * offset.y;
+            context.camera.lensShift = offset / focus;
+        }
         context.requests.viewHistoryResetRevision =
             evaluateBenchmarkViewHistoryResetRevision(*benchmark_, frameIndex);
     }

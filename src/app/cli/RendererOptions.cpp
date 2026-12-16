@@ -570,6 +570,31 @@ namespace Iridium::AppCli {
                     "--motion-blur-order requires after-taa or before-taa");
             });
 
+        // M9c C8.
+        addValueOption(registry, owner, "--depth-of-field", "off|on",
+            "Depth of field through a camera whose true settings drive it (default off)",
+            "--depth-of-field requires off or on",
+            [&c](std::string_view value) {
+                if (value == "on") c.depthOfField.enabled = true;
+                else if (value == "off") c.depthOfField.enabled = false;
+                else throw std::invalid_argument("--depth-of-field requires off or on");
+            });
+        addValueOption(registry, owner, "--depth-of-field-settings", "STRENGTH,MAX_RADIUS,RINGS",
+            "Depth of field tuning: strength 0-2 (scales the circle of confusion), maximum blur radius 8-128 px, 2-16 gather rings",
+            "--depth-of-field-settings requires three comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--depth-of-field-settings requires three comma-separated numbers";
+                const std::array<float, 3> v = parseNumberList<3>(value, message);
+                if (v[0] < 0.0f || v[0] > 2.0f ||
+                    v[1] < 8.0f || v[1] > 128.0f || v[1] != std::floor(v[1]) ||
+                    v[2] < 2.0f || v[2] > 16.0f || v[2] != std::floor(v[2]))
+                    throw std::invalid_argument(message);
+                c.depthOfField.strength = v[0];
+                c.depthOfField.maxRadiusPixels = static_cast<uint32_t>(v[1]);
+                c.depthOfField.rings = static_cast<uint32_t>(v[2]);
+            });
+
         addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
             "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
             "--texture-anisotropy requires 1, 2, 4, 8 or 16",

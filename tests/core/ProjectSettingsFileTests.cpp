@@ -56,6 +56,10 @@ namespace {
         authored.motionBlur.maxRadiusPixels = 48u;
         authored.motionBlur.samples = 24u;
         authored.motionBlur.quality = MotionBlurQuality::Optimized;
+        authored.depthOfField.enabled = true;            // M9c C8
+        authored.depthOfField.strength = 1.5f;
+        authored.depthOfField.maxRadiusPixels = 64u;
+        authored.depthOfField.rings = 12u;
         authored.textureAnisotropy = 4;
         authored.manualExposureEv = 1.25;
         authored.paperWhiteNits = 240.0;
@@ -87,6 +91,7 @@ namespace {
         CHECK(loaded.autoExposureSettings == authored.autoExposureSettings);
         CHECK(loaded.bloom == authored.bloom);
         CHECK(loaded.motionBlur == authored.motionBlur);
+        CHECK(loaded.depthOfField == authored.depthOfField);
         CHECK(loaded.textureAnisotropy == 4u);
         CHECK(loaded.manualExposureEv == authored.manualExposureEv);
         CHECK(loaded.paperWhiteNits == authored.paperWhiteNits);
