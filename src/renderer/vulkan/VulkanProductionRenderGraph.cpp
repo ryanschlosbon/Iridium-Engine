@@ -1047,9 +1047,26 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         for (const RenderGraph::ResourceHandle written :
                 { coc, halfColor, quarterColor, tileMax, neighborMax })
             graph.declareWholeResourceWrite(written);
+        // M9c C8c (Optimized): strongly defocused pixels are gathered at half resolution
+        // first; the full-resolution gather upsamples them.
+        RenderGraph::ResourceHandle halfDefocused{};
+        if (features.depthOfFieldHalfResolution) {
+            halfDefocused = graph.createResource("depth-of-field.half-defocused",
+                imageDesc(RenderGraph::Format::Rgba16Float, half));
+            const RenderGraph::PassHandle gatherHalf = graph.addPass(
+                "post.depth-of-field.gather-half", RenderGraph::QueueClass::Compute);
+            graph.read(gatherHalf, coc, Access::SampledRead);
+            graph.read(gatherHalf, halfColor, Access::SampledRead);
+            graph.read(gatherHalf, quarterColor, Access::SampledRead);
+            graph.read(gatherHalf, neighborMax, Access::SampledRead);
+            halfDefocused = graph.write(gatherHalf, halfDefocused, Access::StorageWrite);
+            graph.declareWholeResourceWrite(halfDefocused);
+        }
         const RenderGraph::PassHandle gather = graph.addPass(
             "post.depth-of-field.gather", RenderGraph::QueueClass::Compute);
         graph.read(gather, input, Access::SampledRead);
+        if (features.depthOfFieldHalfResolution)
+            graph.read(gather, halfDefocused, Access::SampledRead);
         graph.read(gather, coc, Access::SampledRead);
         graph.read(gather, halfColor, Access::SampledRead);
         graph.read(gather, quarterColor, Access::SampledRead);
@@ -1352,6 +1369,8 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     // its output.
     ids.depthOfFieldSetup = pass("post.depth-of-field.setup");
     ids.depthOfFieldGather = pass("post.depth-of-field.gather");
+    ids.depthOfFieldGatherHalf = pass("post.depth-of-field.gather-half");
+    ids.depthOfFieldHalfDefocused = resource("depth-of-field.half-defocused");
     ids.depthOfFieldCoc = resource("depth-of-field.coc");
     ids.depthOfFieldHalfColor = resource("depth-of-field.half-color");
     ids.depthOfFieldQuarterColor = resource("depth-of-field.quarter-color");

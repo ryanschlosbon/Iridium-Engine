@@ -32,6 +32,14 @@ layout(set = 0, binding = 2) uniform sampler2D halfSampled;    // bilinear
 layout(set = 0, binding = 3) uniform sampler2D quarterSampled; // bilinear
 layout(set = 0, binding = 4) uniform sampler2D neighborMax;    // point; x near, y far
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D defocused;
+#ifdef IRIDIUM_DOF_COMPOSITE
+// C8c (Optimized): the half-resolution gather (colour, the block's circle of confusion).
+layout(set = 0, binding = 6) uniform sampler2D halfDefocused;  // point
+#endif
+
+// C8c (Optimized): pixels at least this defocused (radius in pixels) take the
+// half-resolution gather; below it the blur is narrow enough that half resolution shows.
+const float HalfResolutionRadius = 6.0;
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
@@ -47,12 +55,18 @@ float apertureRadius(float angle) {
     return mix(cos(0.5 * sector) / cos(t), 1.0, push.shape.y);
 }
 
-// Distance of `v` (pixels, y up) from a bokeh's centre in units of the aperture's radius
-// along it (a bokeh of radius r ends at r in every direction).
-float shapeDistance(vec2 v) {
-    float len = length(v);
-    if (len < 1.0e-6) return 0.0;
-    return len / apertureRadius(atan(v.y, v.x));
+// C8c: the aperture radius tabulated per workgroup over 256 directions (one entry per
+// invocation), read at a tap's known direction with linear interpolation: no per-tap
+// atan or cos. A tap's shape distance (its distance in units of the aperture's radius
+// along it; a bokeh of radius r ends at r in every direction) is r / apertureAt(angle).
+const int ApertureTableSize = 256;
+shared float apertureTable[ApertureTableSize + 1];
+
+float apertureAt(float angle) {
+    float x = angle * (float(ApertureTableSize) / (2.0 * Pi));
+    x -= float(ApertureTableSize) * floor(x / float(ApertureTableSize));
+    int i = min(int(x), ApertureTableSize - 1);
+    return mix(apertureTable[i], apertureTable[i + 1], x - float(i));
 }
 
 // How much a bokeh of radius r covers a pixel at shape distance d (anti-aliased edge).
@@ -67,12 +81,17 @@ float bokehArea(float r) {
 
 // The colour a tap stands for: its share of the disc, from the level whose texels are
 // about the tap spacing (lod 0 full, 1 half, 2 quarter resolution; blended between).
+// C8c: only the levels a tap blends are read (the lod is the same for all of a pixel's
+// taps, so the branches are coherent).
 vec3 tapColor(vec2 position, float lod) {
     vec2 uv = position * push.extent.zw;
-    vec3 full = textureLod(sceneColor, uv, 0.0).rgb;
-    if (lod <= 0.0) return full;
+    if (lod < 1.0) {
+        vec3 full = textureLod(sceneColor, uv, 0.0).rgb;
+        if (lod <= 0.0) return full;
+        return mix(full, textureLod(halfSampled, uv, 0.0).rgb, lod);
+    }
     vec3 halfRes = textureLod(halfSampled, uv, 0.0).rgb;
-    if (lod <= 1.0) return mix(full, halfRes, lod);
+    if (lod <= 1.0) return halfRes;
     vec3 quarterRes = textureLod(quarterSampled, uv, 0.0).rgb;
     return mix(halfRes, quarterRes, min(lod - 1.0, 1.0));
 }
@@ -83,30 +102,103 @@ float gradientNoise(vec2 p) {
 }
 
 void main() {
+    uint local = gl_LocalInvocationIndex;
+    if (local < uint(ApertureTableSize))
+        apertureTable[local] = apertureRadius(float(local) * (2.0 * Pi / float(ApertureTableSize)));
+    if (local == 0u) apertureTable[ApertureTableSize] = apertureRadius(0.0);
+    barrier();
+
+#ifdef IRIDIUM_DOF_HALF
+    // C8c (Optimized): one invocation per half-resolution texel, standing for its 2 x 2
+    // block (the half level's colour and mean circle of confusion); radii, offsets and
+    // coverage stay in full-resolution pixels.
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = (ivec2(push.extent.xy) + 1) / 2;
+    if (any(greaterThanEqual(pixel, size))) return;
+    vec4 block = texelFetch(halfSampled, pixel, 0);
+    vec4 centre = vec4(block.rgb, 1.0);
+    float cocCentre = block.a;
+    vec2 origin = vec2(pixel) * 2.0 + 1.0;
+    vec2 neighborhood = texelFetch(neighborMax, (pixel * 2) / int(push.control.y), 0).rg;
+#else
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = ivec2(push.extent.xy);
     if (any(greaterThanEqual(pixel, size))) return;
     vec4 centre = texelFetch(sceneColor, pixel, 0);
     float cocCentre = texelFetch(cocTexture, pixel, 0).r;
+    vec2 origin = vec2(pixel) + 0.5;
     vec2 neighborhood = texelFetch(neighborMax, pixel / int(push.control.y), 0).rg;
-    float radius = min(max(max(neighborhood.x, neighborhood.y), abs(cocCentre)), push.lens.z);
+#endif
+    float rCentre = abs(cocCentre);
+    float centreNear = clamp(-cocCentre - 0.5, 0.0, 1.0);
+#ifdef IRIDIUM_DOF_COMPOSITE
+    // C8c (Optimized): a strongly defocused pixel, or one under wide near-field bokeh
+    // (foreground bleed), takes the half-resolution gather, upsampled bilinearly with
+    // weights by circle of confusion (blocks across a depth edge, whose radius differs,
+    // barely count). A sharp surface under the bleed then shows through it at half
+    // resolution: measured +3.5% error on DOF-lab's pole over the car, not visible.
+    if (max(rCentre, neighborhood.x) >= HalfResolutionRadius) {
+        ivec2 halfSize = (size + 1) / 2;
+        vec2 h = (vec2(pixel) + 0.5) * 0.5 - 0.5;
+        ivec2 base = ivec2(floor(h));
+        vec2 f = h - vec2(base);
+        float tolerance = 0.5 + 0.125 * rCentre;
+        vec4 sum = vec4(0.0);
+        for (int i = 0; i < 4; ++i) {
+            ivec2 o = ivec2(i & 1, i >> 1);
+            vec4 texel = texelFetch(halfDefocused, clamp(base + o, ivec2(0), halfSize - 1), 0);
+            float bilinear = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+            float similar = clamp(1.0 - abs(texel.a - cocCentre) / tolerance, 0.0, 1.0);
+            float w = bilinear * (similar + 1.0e-3);
+            sum += vec4(texel.rgb * w, w);
+        }
+        // The defocus mark (C8b) from the pixel's own blur only: the near field's opacity
+        // is not known here, and an unmarked pixel merely keeps TAA's normal clip.
+        float alpha = centre.a;
+        float defocusAmount = clamp((rCentre - 0.5) * 0.5, 0.0, 1.0);
+        if ((push.control.x & 1u) != 0u && centre.a >= 0.999 && defocusAmount > 0.0)
+            alpha = 2.0 + defocusAmount;
+        imageStore(defocused, pixel, vec4(sum.rgb / sum.w, alpha));
+        return;
+    }
+#endif
+    // C8c: the reach this pixel needs. Near-field bokeh reach it from up to the
+    // neighbourhood's largest near radius. Behind a far or in-focus centre a tap spreads
+    // no further than the centre's own radius (+1 px for the partial "behind" ramp and the
+    // anti-aliased edge), and a far-field tap in front of it is nearer the focus, so its
+    // radius is smaller: only a near-field centre (whose far taps reconstruct the
+    // background hidden under it) needs the neighbourhood's largest far radius.
+    float farReach = centreNear > 0.0 ? neighborhood.y : min(neighborhood.y, rCentre + 1.0);
+    float radius = min(max(max(neighborhood.x, farReach), rCentre), push.lens.z);
     if (radius < 0.5) {
+#ifdef IRIDIUM_DOF_HALF
+        imageStore(defocused, pixel, vec4(centre.rgb, cocCentre));
+#else
         imageStore(defocused, pixel, centre);
+#endif
         return;
     }
 
-    int rings = int(push.shape.w);
+#ifdef IRIDIUM_DOF_HALF
+    // Taps at least a half-resolution texel (two pixels) apart, three quarters of the
+    // rings (measured: 8 -> 6 rings costs 40% less, discs look the same); colour from the
+    // half and quarter levels.
+    int rings = clamp(int(ceil(0.5 * radius)), 1, (int(push.shape.w) * 3 + 3) / 4);
     float spacing = radius / float(rings);
+    float lod = clamp(log2(spacing), 1.0, 2.0);
+#else
+    // C8c: rings by radius, taps at least a pixel apart (up to the setting's rings).
+    int rings = clamp(int(ceil(radius)), 1, int(push.shape.w));
+    float spacing = radius / float(rings);
+    float lod = clamp(log2(spacing), 0.0, 2.0);
+#endif
     // Each tap stands for an equal share of the disc: the centre a disc of half a
     // spacing, ring k an annulus of 2 pi k spacing^2 over 8k taps.
     float tapArea = 0.25 * Pi * spacing * spacing;
-    float lod = clamp(log2(spacing), 0.0, 2.0);
-    float rCentre = abs(cocCentre);
-    float centreNear = clamp(-cocCentre - 0.5, 0.0, 1.0);
     // C8b: a blurred centre stands for its share of the disc like every other tap (its
     // full-resolution colour made a bright dot in each highlight's bokeh); an in-focus
     // centre keeps its own colour.
-    vec3 centreColor = mix(centre.rgb, tapColor(vec2(pixel) + 0.5, lod),
+    vec3 centreColor = mix(centre.rgb, tapColor(origin, lod),
         clamp(rCentre - 0.5, 0.0, 1.0));
     float rotation = 0.0;
     float radialOffset = 0.0;
@@ -119,25 +211,31 @@ void main() {
     vec4 nearSum = vec4(0.0);
     vec4 farSum = vec4(0.0);
     float nearOpacity = 0.0;
-    vec2 origin = vec2(pixel) + 0.5;
     for (int ring = 0; ring <= rings; ++ring) {
         int taps = ring == 0 ? 1 : 8 * ring;
         float r = ring == 0 ? 0.0 : (float(ring) + radialOffset) * spacing;
+        float step = 2.0 * Pi / float(taps);
+        float angle = 0.5 * float(ring & 1) * step + rotation;
+        // C8c: the ring's directions by a fixed rotation per tap (no per-tap cos / sin).
+        vec2 direction = vec2(cos(angle), sin(angle));
+        vec2 turn = vec2(cos(step), sin(step));
         for (int j = 0; j < taps; ++j) {
-            float angle = (float(j) + 0.5 * float(ring & 1)) * (2.0 * Pi / float(taps)) +
-                rotation;
-            vec2 offset = r * vec2(cos(angle), sin(angle));   // pixels, y down
+            vec2 offset = r * direction;   // pixels, y down
             vec2 position = clamp(origin + offset, vec2(0.5), push.extent.xy - 0.5);
+            // C8c: taps a level apart or more take the half level's block radius (its
+            // alpha) from the texture they read colour from, not the full-resolution
+            // circle of confusion (scattered reads that thrash the cache at 4K).
             float cocTap = ring == 0 ? cocCentre
-                : texelFetch(cocTexture, ivec2(position), 0).r;
+                : (lod >= 1.0 ? texelFetch(halfSampled, ivec2(position * 0.5), 0).a
+                              : texelFetch(cocTexture, ivec2(position), 0).r);
             vec3 color = ring == 0 ? centreColor : tapColor(position, lod);
             float rTap = abs(cocTap);
-            // From the tap to this pixel, y up: a far-field bokeh is the aperture as
-            // seen; a near-field one is inverted.
-            vec2 toCentre = vec2(-offset.x, offset.y);
+            // From the tap to this pixel (y up) the direction is pi - angle: a far-field
+            // bokeh is the aperture as seen; a near-field one is inverted (direction
+            // -angle).
             float nearAmount = clamp(-cocTap - 0.5, 0.0, 1.0);
             if (nearAmount > 0.0) {
-                float w = nearAmount * coverage(rTap, shapeDistance(-toCentre)) /
+                float w = nearAmount * coverage(rTap, r / apertureAt(-angle)) /
                     bokehArea(rTap);
                 nearSum += vec4(color * w, w);
                 nearOpacity += w * tapArea;
@@ -150,9 +248,12 @@ void main() {
                 float rFar = mix(rTap, min(rTap, rCentre), behind);
                 float rEffective = mix(rFar, max(rTap, rCentre), centreNear);
                 float w = (1.0 - nearAmount) *
-                    coverage(rEffective, shapeDistance(toCentre)) / bokehArea(rEffective);
+                    coverage(rEffective, r / apertureAt(Pi - angle)) / bokehArea(rEffective);
                 farSum += vec4(color * w, w);
             }
+            direction = vec2(direction.x * turn.x - direction.y * turn.y,
+                             direction.x * turn.y + direction.y * turn.x);
+            angle += step;
         }
     }
     vec3 nearColor = nearSum.w > 0.0 ? nearSum.rgb / nearSum.w : centre.rgb;
@@ -163,9 +264,13 @@ void main() {
     // half-float blending; transparency keeps it). The TAA resolve then trusts still
     // history there: a sub-pixel highlight the raster misses in some jitter phases
     // keeps its disc instead of flickering.
+#ifdef IRIDIUM_DOF_HALF
+    imageStore(defocused, pixel, vec4(mix(farColor, nearColor, opacity), cocCentre));
+#else
     float alpha = centre.a;
     float defocusAmount = max(clamp((rCentre - 0.5) * 0.5, 0.0, 1.0), opacity);
     if ((push.control.x & 1u) != 0u && centre.a >= 0.999 && defocusAmount > 0.0)
         alpha = 2.0 + defocusAmount;
     imageStore(defocused, pixel, vec4(mix(farColor, nearColor, opacity), alpha));
+#endif
 }

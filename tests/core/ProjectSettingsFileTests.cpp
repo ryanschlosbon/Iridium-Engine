@@ -60,6 +60,7 @@ namespace {
         authored.depthOfField.strength = 1.5f;
         authored.depthOfField.maxRadiusPixels = 64u;
         authored.depthOfField.rings = 12u;
+        authored.depthOfField.quality = DepthOfFieldQuality::Optimized;   // C8c
         authored.lensEffects.vignette = true;            // M9c C9
         authored.lensEffects.vignetteIntensity = 1.5f;
         authored.lensEffects.chromaticAberration = true;

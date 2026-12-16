@@ -11,6 +11,12 @@
 // metering, D-C8a / D-C8c) and depth; motion blur (or bloom and the output) reads its
 // colour.
 //
+// C8c (Optimized quality): "post.depth-of-field.gather-half" first gathers strongly
+// defocused pixels at half resolution into ".half-defocused" (RGBA16F: colour, the block's
+// circle of confusion) with the gather shader's half variant; the gather then runs its
+// composite variant, which upsamples that result by circle of confusion where a pixel is
+// strongly defocused and gathers the rest at full resolution.
+//
 // The lens is staged per frame from the view camera's true settings (thin lens: f-number,
 // focus distance, sensor height, aperture blades) and the projection (the focal length
 // that gives its field of view on that sensor). Without them the radius is zero and the
@@ -61,6 +67,8 @@ namespace Iridium {
     private:
         static void executeSetup(void* owner, VulkanPassContext& context);
         static void executeGather(void* owner, VulkanPassContext& context);
+        static void executeGatherHalf(void* owner, VulkanPassContext& context);
+        void recordGather(VulkanPassContext& context, bool half);
         void createPipelines();
         void destroyPipelines() noexcept;
 
@@ -80,12 +88,16 @@ namespace Iridium {
         VkPipelineLayout gatherPipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline setupPipeline_ = VK_NULL_HANDLE;
         VkPipeline gatherPipeline_ = VK_NULL_HANDLE;
+        VkPipeline gatherHalfPipeline_ = VK_NULL_HANDLE;       // C8c: Optimized
+        VkPipeline gatherCompositePipeline_ = VK_NULL_HANDLE;  // C8c: Optimized
         VkSampler pointSampler_ = VK_NULL_HANDLE;
         VkSampler linearSampler_ = VK_NULL_HANDLE;
         std::array<VkDescriptorSet, VulkanFrameScheduler::FramesInFlight> setupSets_{};
         std::array<VkDescriptorSet, VulkanFrameScheduler::FramesInFlight> gatherSets_{};
+        std::array<VkDescriptorSet, VulkanFrameScheduler::FramesInFlight> gatherHalfSets_{};
         RenderGraph::PassId setupPass_{};
         RenderGraph::PassId gatherPass_{};
+        RenderGraph::PassId gatherHalfPass_{};
         RenderGraph::GraphResourceId sceneColor_{};
         RenderGraph::GraphResourceId depth_{};
         RenderGraph::GraphResourceId coc_{};
@@ -94,6 +106,7 @@ namespace Iridium {
         RenderGraph::GraphResourceId tileMax_{};
         RenderGraph::GraphResourceId neighborMax_{};
         RenderGraph::GraphResourceId defocused_{};
+        RenderGraph::GraphResourceId halfDefocused_{};
     };
 
 } // namespace Iridium

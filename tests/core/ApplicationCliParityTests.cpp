@@ -147,7 +147,8 @@ namespace {
         field("depthOfField", std::string(c.depthOfField.enabled ? "on/" : "off/") +   // M9c C8
             exact(c.depthOfField.strength) + "/" + exact(c.depthOfField.maxRadiusPixels) + "/" +
             exact(c.depthOfField.rings) +
-            (c.depthOfField.beforeTemporalAa ? "/before-taa" : "/after-taa"));
+            (c.depthOfField.beforeTemporalAa ? "/before-taa" : "/after-taa") +
+            (c.depthOfField.quality == DepthOfFieldQuality::Optimized ? "/optimized" : "/full"));
         field("lensEffects", std::string(c.lensEffects.vignette ? "v:" : "-:") +   // M9c C9
             exact(c.lensEffects.vignetteIntensity) + "/" + exact(c.lensEffects.vignetteFalloff) +
             "/" + exact(c.lensEffects.vignetteRoundness) +
@@ -727,6 +728,10 @@ namespace {
                     c.depthOfField.beforeTemporalAa = false; },
                 "--depth-of-field-order requires after-taa or before-taa",
                 { { "before", "--depth-of-field-order requires after-taa or before-taa" } } },
+            { "--depth-of-field-quality", G, "optimized", {}, [](C& c) {
+                    c.depthOfField.quality = DepthOfFieldQuality::Optimized; },
+                "--depth-of-field-quality requires full or optimized",
+                { { "fast", "--depth-of-field-quality requires full or optimized" } } },
             // M9c C9: off by default, so the rows select on.
             { "--lens-vignette", G, "1.5,3,0.5", {}, [](C& c) {
                 c.lensEffects.vignette = true;
@@ -1069,8 +1074,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 145);
-        CHECK(registry.options().size() == 145);
+        CHECK(table.size() == 146);
+        CHECK(registry.options().size() == 146);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1195,7 +1200,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 64);
+        CHECK(ownerCounts[G] == 65);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1247,7 +1252,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 145);
+        CHECK(optionLines(usage).size() == 146);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1266,7 +1271,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 83);
+        CHECK(registry.options().size() == 84);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

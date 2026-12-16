@@ -727,6 +727,8 @@ namespace Iridium {
             .depthOfField = depthOfField_.graphEnabled(),
             .depthOfFieldTileSize = depthOfField_.tileSize(),
             .depthOfFieldBeforeTemporalAa = depthOfField_.settings().beforeTemporalAa,
+            .depthOfFieldHalfResolution =
+                depthOfField_.settings().quality == DepthOfFieldQuality::Optimized,
             .lensFlare = lensFlare_.graphEnabled(),   // M9c C9b
         };
     }
@@ -1226,15 +1228,16 @@ namespace Iridium {
             diagnostic = "Depth of field can only change between frames of an initialized backend";
             return false;
         }
-        // Strength and rings apply from the next frame; turning it on or off or a new
-        // maximum radius (the tile size) changes the graph.
+        // Strength and rings apply from the next frame; turning it on or off, a new
+        // maximum radius (the tile size), the order or the quality changes the graph.
         const DepthOfFieldSettings previous = depthOfField_.settings();
         const bool previousEnabled = depthOfField_.graphEnabled();
         const uint32_t previousTile = depthOfField_.tileSize();
         depthOfField_.configure(settings);
         if (depthOfField_.graphEnabled() == previousEnabled &&
             (!previousEnabled || (depthOfField_.tileSize() == previousTile &&
-                settings.beforeTemporalAa == previous.beforeTemporalAa))) return true;
+                settings.beforeTemporalAa == previous.beforeTemporalAa &&
+                settings.quality == previous.quality))) return true;
         return rebuildFrameTargets([&] { depthOfField_.configure(previous); }, diagnostic,
             "Depth of field");
     }

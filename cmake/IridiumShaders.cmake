@@ -105,6 +105,15 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve.comp"
         "${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve_defocus_comp.spv"
         -DIRIDIUM_TAA_DEFOCUS=1)
 
+# M9c C8c: depth of field's Optimized quality: the half-resolution gather and the
+# full-resolution gather that composites it; the Full gather is the default build.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/depth_of_field_gather.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/depth_of_field_gather_half_comp.spv"
+        -DIRIDIUM_DOF_HALF=1)
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/depth_of_field_gather.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/depth_of_field_gather_composite_comp.spv"
+        -DIRIDIUM_DOF_COMPOSITE=1)
+
 # M9c C9: the output transform with lens effects (vignette, chromatic aberration,
 # grain), used only while one is active; the default output shader is unchanged.
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/output.frag"

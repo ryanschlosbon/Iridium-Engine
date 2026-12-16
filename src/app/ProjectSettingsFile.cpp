@@ -161,10 +161,14 @@ namespace Iridium {
             m.samples = std::clamp(m.samples, 4u, 64u);
         }
 
-        // M9c C8.
+        // M9c C8 (C8c: quality).
+        constexpr std::pair<DepthOfFieldQuality, const char*> DepthOfFieldQualityNames[]{
+            { DepthOfFieldQuality::Full, "full" }, { DepthOfFieldQuality::Optimized, "optimized" } };
+
         Json depthOfFieldJson(const DepthOfFieldSettings& d) {
             return { { "enabled", d.enabled }, { "strength", d.strength },
-                { "max_radius_pixels", d.maxRadiusPixels }, { "rings", d.rings } };
+                { "max_radius_pixels", d.maxRadiusPixels }, { "rings", d.rings },
+                { "quality", enumName(d.quality, DepthOfFieldQualityNames) } };
         }
 
         void readDepthOfField(const Json& j, DepthOfFieldSettings& d) {
@@ -172,6 +176,7 @@ namespace Iridium {
             read(j, "strength", d.strength);
             read(j, "max_radius_pixels", d.maxRadiusPixels);
             read(j, "rings", d.rings);
+            readEnum(j, "quality", d.quality, DepthOfFieldQualityNames);
             if (!std::isfinite(d.strength)) d.strength = 1.0f;
             d.strength = std::clamp(d.strength, 0.0f, 2.0f);
             d.maxRadiusPixels = std::clamp(d.maxRadiusPixels, 8u, 128u);

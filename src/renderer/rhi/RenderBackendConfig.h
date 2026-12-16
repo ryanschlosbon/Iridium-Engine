@@ -179,6 +179,12 @@ namespace Iridium {
     // from the view camera's true settings (thin lens: aperture, focal length from the
     // projection, focus distance) when they drive depth of field; without them there is
     // no blur. The project strength scales it on top of the camera's.
+    // M9c C8c: Full gathers every pixel at full resolution; Optimized gathers strongly
+    // defocused pixels (radius at least DepthOfFieldHalfResolutionRadius) at half
+    // resolution and upsamples them by circle of confusion, keeping sharp and lightly
+    // blurred pixels (and sharp surfaces under foreground bleed) at full resolution.
+    enum class DepthOfFieldQuality : uint8_t { Full, Optimized };
+
     struct DepthOfFieldSettings {
         bool enabled = false;
         float strength = 1.0f;              // 0..2, scales the circle of confusion
@@ -194,6 +200,8 @@ namespace Iridium {
         // their energy, and the resolve keeps still defocused history (taa_resolve
         // defocus variant). After TAA remains an option.
         bool beforeTemporalAa = true;
+        // M9c C8c (graph-shaping: Optimized adds the half-resolution gather).
+        DepthOfFieldQuality quality = DepthOfFieldQuality::Full;
 
         friend bool operator==(const DepthOfFieldSettings&, const DepthOfFieldSettings&) = default;
     };

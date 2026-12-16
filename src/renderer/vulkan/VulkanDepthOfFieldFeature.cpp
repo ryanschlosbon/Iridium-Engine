@@ -31,7 +31,10 @@ namespace {
     constexpr uint32_t ModeNeighborMax = 2;
     constexpr uint32_t GroupSize = 16;
     constexpr uint32_t SetupBindings = 7;    // 2 sampled, 5 storage
-    constexpr uint32_t GatherBindings = 6;   // 5 sampled, 1 storage
+    // 0-4 sampled inputs, 5 the storage output, 6 sampled: the half-resolution result
+    // (C8c composite; a sampled input stands in for the other variants).
+    constexpr uint32_t GatherBindings = 7;
+    constexpr uint32_t GatherStorageBinding = 5;
     constexpr float Pi = 3.14159265358979f;
 
     void requireSuccess(VkResult result, const char* operation) {
@@ -40,13 +43,22 @@ namespace {
                 " failed with VkResult " + std::to_string(static_cast<int>(result)));
     }
 
+    VkDescriptorType setupType(uint32_t binding) {
+        return binding < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                           : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    }
+
+    VkDescriptorType gatherType(uint32_t binding) {
+        return binding == GatherStorageBinding ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                               : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    }
+
     VkDescriptorSetLayout createSetLayout(VkDevice device, uint32_t count,
-        uint32_t sampledCount, const char* name) {
+        VkDescriptorType (*type)(uint32_t), const char* name) {
         std::vector<VkDescriptorSetLayoutBinding> bindings(count);
         for (uint32_t binding = 0; binding < count; ++binding)
-            bindings[binding] = { binding, binding < sampledCount
-                ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+            bindings[binding] = { binding, type(binding), 1, VK_SHADER_STAGE_COMPUTE_BIT,
+                nullptr };
         VkDescriptorSetLayoutCreateInfo info{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
         info.bindingCount = count;
         info.pBindings = bindings.data();
@@ -122,9 +134,9 @@ void VulkanDepthOfFieldFeature::create(const VulkanFeatureContext& context) {
 void VulkanDepthOfFieldFeature::createPipelines() {
     const VkDevice device = context_->device;
     try {
-        setupLayout_ = createSetLayout(device, SetupBindings, 2,
+        setupLayout_ = createSetLayout(device, SetupBindings, &setupType,
             "vkCreateDescriptorSetLayout(depth of field setup)");
-        gatherLayout_ = createSetLayout(device, GatherBindings, 5,
+        gatherLayout_ = createSetLayout(device, GatherBindings, &gatherType,
             "vkCreateDescriptorSetLayout(depth of field gather)");
         const VkPushConstantRange push{ VK_SHADER_STAGE_COMPUTE_BIT, 0,
             sizeof(DepthOfFieldPushConstants) };
@@ -146,6 +158,12 @@ void VulkanDepthOfFieldFeature::createPipelines() {
         gatherPipeline_ = createComputePipeline(*context_, gatherPipelineLayout_,
             "assets/shaders/depth_of_field_gather_comp.spv",
             "vkCreateComputePipelines(depth of field gather)");
+        gatherHalfPipeline_ = createComputePipeline(*context_, gatherPipelineLayout_,
+            "assets/shaders/depth_of_field_gather_half_comp.spv",
+            "vkCreateComputePipelines(depth of field gather, half resolution)");
+        gatherCompositePipeline_ = createComputePipeline(*context_, gatherPipelineLayout_,
+            "assets/shaders/depth_of_field_gather_composite_comp.spv",
+            "vkCreateComputePipelines(depth of field gather, composite)");
 
         VkSamplerCreateInfo sampler{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
         sampler.magFilter = sampler.minFilter = VK_FILTER_NEAREST;
@@ -159,6 +177,8 @@ void VulkanDepthOfFieldFeature::createPipelines() {
             "vkCreateSampler(depth of field, linear)");
         for (VkDescriptorSet& set : setupSets_) set = context_->descriptors.allocate(setupLayout_);
         for (VkDescriptorSet& set : gatherSets_) set = context_->descriptors.allocate(gatherLayout_);
+        for (VkDescriptorSet& set : gatherHalfSets_)
+            set = context_->descriptors.allocate(gatherLayout_);
     }
     catch (...) {
         destroyPipelines();
@@ -169,6 +189,8 @@ void VulkanDepthOfFieldFeature::createPipelines() {
 void VulkanDepthOfFieldFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
     setupPass_ = ids.depthOfFieldSetup;
     gatherPass_ = ids.depthOfFieldGather;
+    gatherHalfPass_ = ids.depthOfFieldGatherHalf;
+    halfDefocused_ = ids.depthOfFieldHalfDefocused;
     sceneColor_ = ids.depthOfFieldInput;
     depth_ = ids.depth;
     coc_ = ids.depthOfFieldCoc;
@@ -187,6 +209,9 @@ void VulkanDepthOfFieldFeature::registerPasses(VulkanRenderGraphExecutor& graph)
     if (!gatherPass_.isValid()) return;
     graph.registerPass(setupPass_, { this, nullptr, &executeSetup,
         "gpu.post.depth_of_field_setup", GpuRangePlacement::AfterBarriers, false });
+    if (gatherHalfPass_.isValid())
+        graph.registerPass(gatherHalfPass_, { this, nullptr, &executeGatherHalf,
+            "gpu.post.depth_of_field_gather_half", GpuRangePlacement::AfterBarriers, false });
     graph.registerPass(gatherPass_, { this, nullptr, &executeGather,
         "gpu.post.depth_of_field_gather", GpuRangePlacement::AfterBarriers, false });
 }
@@ -194,6 +219,7 @@ void VulkanDepthOfFieldFeature::registerPasses(VulkanRenderGraphExecutor& graph)
 void VulkanDepthOfFieldFeature::onGraphReleased() {
     setupPass_ = {};
     gatherPass_ = {};
+    gatherHalfPass_ = {};
 }
 
 namespace {
@@ -249,8 +275,7 @@ void VulkanDepthOfFieldFeature::executeSetup(void* owner, VulkanPassContext& con
     std::array<VkWriteDescriptorSet, SetupBindings> writes{};
     for (uint32_t binding = 0; binding < SetupBindings; ++binding)
         writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
-            self.setupSets_[frame], binding, 0, 1, binding < 2
-                ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            self.setupSets_[frame], binding, 0, 1, setupType(binding),
             &images[binding], nullptr, nullptr };
     vkUpdateDescriptorSets(self.context_->device, static_cast<uint32_t>(writes.size()),
         writes.data(), 0, nullptr);
@@ -290,58 +315,74 @@ void VulkanDepthOfFieldFeature::executeSetup(void* owner, VulkanPassContext& con
 }
 
 void VulkanDepthOfFieldFeature::executeGather(void* owner, VulkanPassContext& context) {
-    auto& self = *static_cast<VulkanDepthOfFieldFeature*>(owner);
+    static_cast<VulkanDepthOfFieldFeature*>(owner)->recordGather(context, false);
+}
+
+void VulkanDepthOfFieldFeature::executeGatherHalf(void* owner, VulkanPassContext& context) {
+    static_cast<VulkanDepthOfFieldFeature*>(owner)->recordGather(context, true);
+}
+
+void VulkanDepthOfFieldFeature::recordGather(VulkanPassContext& context, bool half) {
     const uint32_t frame = context.frame.frameIndex;
     VulkanRenderGraphExecutor& graph = context.graph;
+    const bool optimized = gatherHalfPass_.isValid();
+    // The half pass reads no full-resolution colour and writes the half result; the
+    // composite gather samples it. Unused bindings take an image the pass already reads.
+    const VkImageView halfColor = graph.image(frame, halfColor_).view;
+    const VkImageView input = half ? halfColor : graph.image(frame, sceneColor_).view;
+    const VkImageView output = graph.image(frame, half ? halfDefocused_ : defocused_).view;
+    const VkImageView halfResult = optimized && !half
+        ? graph.image(frame, halfDefocused_).view : halfColor;
     const VkDescriptorImageInfo images[GatherBindings]{
-        { self.linearSampler_, graph.image(frame, self.sceneColor_).view,
+        { linearSampler_, input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { pointSampler_, graph.image(frame, coc_).view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { linearSampler_, halfColor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { linearSampler_, graph.image(frame, quarterColor_).view,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { self.pointSampler_, graph.image(frame, self.coc_).view,
+        { pointSampler_, graph.image(frame, neighborMax_).view,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { self.linearSampler_, graph.image(frame, self.halfColor_).view,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { self.linearSampler_, graph.image(frame, self.quarterColor_).view,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { self.pointSampler_, graph.image(frame, self.neighborMax_).view,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { VK_NULL_HANDLE, graph.image(frame, self.defocused_).view, VK_IMAGE_LAYOUT_GENERAL },
+        { VK_NULL_HANDLE, output, VK_IMAGE_LAYOUT_GENERAL },
+        { pointSampler_, halfResult, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
     };
+    const VkDescriptorSet set = half ? gatherHalfSets_[frame] : gatherSets_[frame];
     std::array<VkWriteDescriptorSet, GatherBindings> writes{};
     for (uint32_t binding = 0; binding < GatherBindings; ++binding)
-        writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr,
-            self.gatherSets_[frame], binding, 0, 1, binding < 5
-                ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-            &images[binding], nullptr, nullptr };
-    vkUpdateDescriptorSets(self.context_->device, static_cast<uint32_t>(writes.size()),
+        writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1,
+            gatherType(binding), &images[binding], nullptr, nullptr };
+    vkUpdateDescriptorSets(context_->device, static_cast<uint32_t>(writes.size()),
         writes.data(), 0, nullptr);
 
-    const VkExtent2D extent = self.context_->frameTargets.extent();
-    const uint32_t tile = self.tileSize();
-    const VkExtent2D tiles = graph.image(frame, self.neighborMax_).extent;
-    DepthOfFieldPushConstants push = lensConstants(self.settings_, self.lens_,
-        self.projectionScale_, self.apertureArea_, extent, tile, tiles);
-    if (self.temporalNoise_) push.control.x = 1u | (self.temporalIndex_ << 1u);
+    const VkExtent2D extent = context_->frameTargets.extent();
+    const uint32_t tile = tileSize();
+    const VkExtent2D tiles = graph.image(frame, neighborMax_).extent;
+    DepthOfFieldPushConstants push = lensConstants(settings_, lens_, projectionScale_,
+        apertureArea_, extent, tile, tiles);
+    if (temporalNoise_) push.control.x = 1u | (temporalIndex_ << 1u);
     const VkCommandBuffer cmd = context.commandBuffer;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.gatherPipeline_);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.gatherPipelineLayout_, 0,
-        1, &self.gatherSets_[frame], 0, nullptr);
-    vkCmdPushConstants(cmd, self.gatherPipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+        half ? gatherHalfPipeline_ : optimized ? gatherCompositePipeline_ : gatherPipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, gatherPipelineLayout_, 0, 1,
+        &set, 0, nullptr);
+    vkCmdPushConstants(cmd, gatherPipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
         sizeof(push), &push);
-    vkCmdDispatch(cmd, (extent.width + GroupSize - 1) / GroupSize,
-        (extent.height + GroupSize - 1) / GroupSize, 1);
-    VulkanFrameTelemetry& telemetry = self.context_->telemetry;
+    const VkExtent2D grid = half
+        ? VkExtent2D{ (extent.width + 1u) / 2u, (extent.height + 1u) / 2u } : extent;
+    vkCmdDispatch(cmd, (grid.width + GroupSize - 1) / GroupSize,
+        (grid.height + GroupSize - 1) / GroupSize, 1);
+    VulkanFrameTelemetry& telemetry = context_->telemetry;
     if (telemetry.collecting()) telemetry.counters().dispatchRecorded += 1;
 }
 
 void VulkanDepthOfFieldFeature::destroyPipelines() noexcept {
     if (context_ == nullptr) return;
     const VkDevice device = context_->device;
-    for (auto* sets : { &setupSets_, &gatherSets_ })
+    for (auto* sets : { &setupSets_, &gatherSets_, &gatherHalfSets_ })
         for (VkDescriptorSet& set : *sets) {
             if (set != VK_NULL_HANDLE) context_->descriptors.free(std::span(&set, 1));
             set = VK_NULL_HANDLE;
         }
-    for (VkPipeline* pipeline : { &setupPipeline_, &gatherPipeline_ }) {
+    for (VkPipeline* pipeline : { &setupPipeline_, &gatherPipeline_, &gatherHalfPipeline_,
+             &gatherCompositePipeline_ }) {
         if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
         *pipeline = VK_NULL_HANDLE;
     }
@@ -363,6 +404,7 @@ void VulkanDepthOfFieldFeature::destroy() noexcept {
     destroyPipelines();
     setupPass_ = {};
     gatherPass_ = {};
+    gatherHalfPass_ = {};
     context_ = nullptr;
 }
 

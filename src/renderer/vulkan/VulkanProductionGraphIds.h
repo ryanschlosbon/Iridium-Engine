@@ -119,6 +119,8 @@ namespace Iridium {
         // M9c C8: depth of field (reads depthOfFieldInput, the resolved colour).
         RenderGraph::PassId depthOfFieldSetup;
         RenderGraph::PassId depthOfFieldGather;
+        RenderGraph::PassId depthOfFieldGatherHalf;              // C8c: Optimized only
+        RenderGraph::GraphResourceId depthOfFieldHalfDefocused;  // C8c: Optimized only
         RenderGraph::GraphResourceId depthOfFieldCoc;
         RenderGraph::GraphResourceId depthOfFieldHalfColor;
         RenderGraph::GraphResourceId depthOfFieldQuarterColor;

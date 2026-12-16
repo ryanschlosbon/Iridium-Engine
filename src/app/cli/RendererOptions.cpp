@@ -606,6 +606,17 @@ namespace Iridium::AppCli {
                     "--depth-of-field-order requires after-taa or before-taa");
             });
 
+        // M9c C8c.
+        addValueOption(registry, owner, "--depth-of-field-quality", "full|optimized",
+            "Depth of field gather: full resolution everywhere, or optimized (strongly defocused pixels gathered at half resolution and upsampled by circle of confusion)",
+            "--depth-of-field-quality requires full or optimized",
+            [&c](std::string_view value) {
+                if (value == "full") c.depthOfField.quality = DepthOfFieldQuality::Full;
+                else if (value == "optimized") c.depthOfField.quality = DepthOfFieldQuality::Optimized;
+                else throw std::invalid_argument(
+                    "--depth-of-field-quality requires full or optimized");
+            });
+
         // M9c C9: lens effects (each off by default).
         addValueOption(registry, owner, "--lens-vignette", "off|INTENSITY,FALLOFF,ROUNDNESS",
             "Stylistic vignette: stops of darkening at the corner 0-4, radial falloff 0.5-8, roundness 0-1 (0 follows the frame's aspect); default off",

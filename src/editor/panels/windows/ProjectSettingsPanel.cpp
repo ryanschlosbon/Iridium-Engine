@@ -898,6 +898,15 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             }
             tip("Sampling rings over the blur: more is smoother and costs more (taps grow with "
                 "the square).");
+            bool dofOptimized = dof.quality == Iridium::DepthOfFieldQuality::Optimized;
+            if (ImGui::Checkbox("Optimized gather##dof", &dofOptimized)) {
+                dof.quality = dofOptimized ? Iridium::DepthOfFieldQuality::Optimized
+                    : Iridium::DepthOfFieldQuality::Full;
+                outputSettings->changed = true;
+            }
+            tip("Strongly blurred areas are gathered at half resolution and upsampled; sharp and "
+                "lightly blurred areas stay at full resolution. Much cheaper for wide apertures. "
+                "Changing it rebuilds the frame graph.");
             ImGui::EndDisabled();
             if (ImGui::Button("Reset depth of field defaults")) {
                 const bool enabled = dof.enabled;

@@ -946,6 +946,35 @@ namespace {
             IRIDIUM_CHECK(coc != nullptr && coc->desc.image.format == RenderGraph::Format::R16Float &&
                 coc->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
             IRIDIUM_CHECK(on.historyPairs().size() == off.historyPairs().size());
+            IRIDIUM_CHECK(!graph.hasPass("post.depth-of-field.gather-half"));
+            IRIDIUM_CHECK(graph.resource("depth-of-field.half-defocused") == nullptr);
+
+            // C8c (Optimized): the half-resolution gather runs between the setup and the
+            // gather, reads the setup's images (not the full-resolution colour) and writes
+            // a half-extent result that the gather samples.
+            VulkanProductionGraphFeatures optimizedFeatures = onFeatures;
+            optimizedFeatures.depthOfFieldHalfResolution = true;
+            const RenderGraph::CompiledGraph optimizedGraph = layeredGraph({}, optimizedFeatures);
+            const GraphQuery optimized(optimizedGraph);
+            IRIDIUM_CHECK(optimizedGraph.topologyHash() != on.topologyHash());
+            for (const char* read : { "depth-of-field.coc", "depth-of-field.half-color",
+                    "depth-of-field.quarter-color", "depth-of-field.neighbor-max" })
+                IRIDIUM_CHECK_MSG(optimized.reads("post.depth-of-field.gather-half", read,
+                    Access::SampledRead), read);
+            IRIDIUM_CHECK(!optimized.reads("post.depth-of-field.gather-half", resolved,
+                Access::SampledRead));
+            IRIDIUM_CHECK(optimized.writes("post.depth-of-field.gather-half",
+                "depth-of-field.half-defocused", Access::StorageWrite));
+            IRIDIUM_CHECK(optimized.reads("post.depth-of-field.gather",
+                "depth-of-field.half-defocused", Access::SampledRead));
+            IRIDIUM_CHECK(optimized.ordered({ "post.depth-of-field.setup",
+                "post.depth-of-field.gather-half", "post.depth-of-field.gather" }));
+            const auto* halfDefocused = optimized.resource("depth-of-field.half-defocused");
+            IRIDIUM_CHECK(halfDefocused != nullptr &&
+                halfDefocused->desc.image.extent.width == 960u &&
+                halfDefocused->desc.image.extent.height == 540u &&
+                halfDefocused->desc.image.format == RenderGraph::Format::Rgba16Float &&
+                halfDefocused->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
 
             // With motion blur too: blur reads the defocused colour.
             VulkanProductionGraphFeatures bothFeatures = onFeatures;
