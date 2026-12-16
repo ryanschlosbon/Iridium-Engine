@@ -101,8 +101,9 @@ float VulkanDepthOfFieldFeature::apertureArea(int32_t blades, float curvature) n
 }
 
 void VulkanDepthOfFieldFeature::stageFrame(const PhysicalDepthOfFieldInputs& physical,
-    const glm::mat4& projection, VkDescriptorSet globalSet) noexcept {
+    const glm::mat4& projection, uint32_t temporalIndex, VkDescriptorSet globalSet) noexcept {
     globalSet_ = globalSet;
+    temporalIndex_ = temporalIndex;
     lens_ = physical;
     projectionScale_ = std::abs(projection[1][1]);
     const int32_t blades = physical.apertureBlades < 3 ? 0 : physical.apertureBlades;
@@ -176,6 +177,9 @@ void VulkanDepthOfFieldFeature::onGraphRebuilt(const VulkanProductionGraphIds& i
     tileMax_ = ids.depthOfFieldTileMax;
     neighborMax_ = ids.depthOfFieldNeighborMax;
     defocused_ = ids.depthOfFieldColor;
+    // C8b: before TAA (the input is scene.color, not the resolve) the pattern varies.
+    temporalNoise_ = ids.taaResolve.isValid() && ids.depthOfFieldInput.isValid() &&
+        ids.depthOfFieldInput != ids.resolvedSceneColor;
     if (gatherPass_.isValid() && setupPipeline_ == VK_NULL_HANDLE) createPipelines();
 }
 
@@ -314,8 +318,9 @@ void VulkanDepthOfFieldFeature::executeGather(void* owner, VulkanPassContext& co
     const VkExtent2D extent = self.context_->frameTargets.extent();
     const uint32_t tile = self.tileSize();
     const VkExtent2D tiles = graph.image(frame, self.neighborMax_).extent;
-    const DepthOfFieldPushConstants push = lensConstants(self.settings_, self.lens_,
+    DepthOfFieldPushConstants push = lensConstants(self.settings_, self.lens_,
         self.projectionScale_, self.apertureArea_, extent, tile, tiles);
+    if (self.temporalNoise_) push.control.x = 1u | (self.temporalIndex_ << 1u);
     const VkCommandBuffer cmd = context.commandBuffer;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.gatherPipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.gatherPipelineLayout_, 0,

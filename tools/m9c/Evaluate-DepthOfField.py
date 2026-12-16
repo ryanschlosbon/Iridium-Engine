@@ -10,12 +10,14 @@ each fixture against the fixture's aperture-accumulation reference:
     part (tap patterns, dotted bokeh, edge steps);
   - energy@dof: mean candidate luminance over the reference's, over the same pixels (1 = the
     defocus moved light without gaining or losing it).
+  - with --region X,Y,W,H (e.g. DOF-lab's highlight grid): energy@region (total luminance over
+    the reference's) and tmRMSE@region.
 Lower is better except energy (1 is best). Standard library plus numpy.
 
 usage:
   python tools/m9c/Evaluate-DepthOfField.py --reference REF --baseline BASE --candidates A,B,...
       [--fixtures MB-strafe,...] [--root out/m9/captures] [--out FILE.json]
-      [--png DIR [--crop X,Y,W,H]]
+      [--region X,Y,W,H] [--png DIR [--crop X,Y,W,H]]
 """
 import argparse
 import glob
@@ -72,12 +74,18 @@ def smooth(image, radius):   # three box passes, about Gaussian
     return image
 
 
-def score(candidate, reference, mask):
+def score(candidate, reference, mask, region=None):
     lc, lr = candidate @ LUMA, reference @ LUMA
     relative = np.abs(lc - lr) / (lr + 0.01)
     error = (tone(candidate) - tone(reference)).mean(axis=2)
     fine = error - smooth(error, 3)
-    return {
+    extra = {}
+    if region:
+        x, y, w, h = region
+        extra = {'energyRegion': float(lc[y:y + h, x:x + w].sum() /
+                                       max(lr[y:y + h, x:x + w].sum(), 1e-9)),
+                 'tmRMSEregion': float(np.sqrt((error[y:y + h, x:x + w] ** 2).mean()))}
+    return extra | {
         'meanRel': float(relative.mean()),
         'p99': float(np.percentile(relative, 99)),
         'tmRMSE': float(np.sqrt((error ** 2).mean())),
@@ -109,10 +117,12 @@ def main():
     parser.add_argument('--fixtures', default='MB-strafe')
     parser.add_argument('--root', default=os.path.join(ROOT, 'out', 'm9', 'captures'))
     parser.add_argument('--out')
+    parser.add_argument('--region', help='X,Y,W,H scored for energy and error on its own')
     parser.add_argument('--png', help='write tone-mapped PNGs (reference, baseline, candidates) here')
     parser.add_argument('--crop', help='X,Y,W,H of the PNGs (default: the whole frame)')
     args = parser.parse_args()
     candidates = [c for c in args.candidates.split(',') if c]
+    region = tuple(map(int, args.region.split(','))) if args.region else None
     results = {}
     for fixture in [f for f in args.fixtures.split(',') if f]:
         reference = find(args.root, args.reference, fixture, reference=True)
@@ -132,10 +142,12 @@ def main():
                 print(f'  {label:24} missing')
                 continue
             images[label] = image
-            s = score(image, reference, mask)
+            s = score(image, reference, mask, region)
             results.setdefault(fixture, {})[label] = s
+            tail = (f'  region: energy {s["energyRegion"]:.4f} tmRMSE {s["tmRMSEregion"]:.4f}'
+                    if region else '')
             print(f'  {label:24} {s["meanRel"]:8.4f} {s["p99"]:6.3f} {s["tmRMSE"]:7.4f} '
-                  f'{s["tmRMSEdof"]:10.4f} {s["fineDof"]:8.4f} {s["energyDof"]:10.4f}')
+                  f'{s["tmRMSEdof"]:10.4f} {s["fineDof"]:8.4f} {s["energyDof"]:10.4f}{tail}')
         if args.png:
             os.makedirs(args.png, exist_ok=True)
             for label, image in images.items():

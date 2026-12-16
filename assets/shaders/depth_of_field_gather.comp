@@ -19,8 +19,10 @@
 //     sharper surface). Under a near-field centre the hidden background is
 //     reconstructed from the far taps around it.
 // Weights are 1 / bokeh area (a point's energy spreads over its disc), in scene-linear:
-// highlights keep their energy (no luminance weighting). The tap pattern is fixed (no
-// noise): this runs after TAA, which cannot integrate noise.
+// highlights keep their energy (no luminance weighting). After TAA the tap pattern is
+// fixed (TAA cannot integrate noise); before TAA (C8b) each pixel's rings are rotated and
+// offset radially by interleaved gradient noise that moves every frame, which TAA averages
+// into a continuous disc.
 
 #include "include/depth_of_field_common.glsl"
 
@@ -75,6 +77,11 @@ vec3 tapColor(vec2 position, float lod) {
     return mix(halfRes, quarterRes, min(lod - 1.0, 1.0));
 }
 
+// Interleaved gradient noise, offset per frame (Jimenez 2014's 5.588238-pixel step).
+float gradientNoise(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     ivec2 size = ivec2(push.extent.xy);
@@ -96,6 +103,18 @@ void main() {
     float lod = clamp(log2(spacing), 0.0, 2.0);
     float rCentre = abs(cocCentre);
     float centreNear = clamp(-cocCentre - 0.5, 0.0, 1.0);
+    // C8b: a blurred centre stands for its share of the disc like every other tap (its
+    // full-resolution colour made a bright dot in each highlight's bokeh); an in-focus
+    // centre keeps its own colour.
+    vec3 centreColor = mix(centre.rgb, tapColor(vec2(pixel) + 0.5, lod),
+        clamp(rCentre - 0.5, 0.0, 1.0));
+    float rotation = 0.0;
+    float radialOffset = 0.0;
+    if ((push.control.x & 1u) != 0u) {
+        vec2 p = vec2(pixel) + 5.588238 * float((push.control.x >> 1u) & 63u);
+        rotation = 2.0 * Pi * gradientNoise(p);
+        radialOffset = gradientNoise(p.yx + vec2(17.0, 43.0)) - 0.5;
+    }
 
     vec4 nearSum = vec4(0.0);
     vec4 farSum = vec4(0.0);
@@ -103,14 +122,15 @@ void main() {
     vec2 origin = vec2(pixel) + 0.5;
     for (int ring = 0; ring <= rings; ++ring) {
         int taps = ring == 0 ? 1 : 8 * ring;
-        float r = float(ring) * spacing;
+        float r = ring == 0 ? 0.0 : (float(ring) + radialOffset) * spacing;
         for (int j = 0; j < taps; ++j) {
-            float angle = (float(j) + 0.5 * float(ring & 1)) * (2.0 * Pi / float(taps));
+            float angle = (float(j) + 0.5 * float(ring & 1)) * (2.0 * Pi / float(taps)) +
+                rotation;
             vec2 offset = r * vec2(cos(angle), sin(angle));   // pixels, y down
             vec2 position = clamp(origin + offset, vec2(0.5), push.extent.xy - 0.5);
             float cocTap = ring == 0 ? cocCentre
                 : texelFetch(cocTexture, ivec2(position), 0).r;
-            vec3 color = ring == 0 ? centre.rgb : tapColor(position, lod);
+            vec3 color = ring == 0 ? centreColor : tapColor(position, lod);
             float rTap = abs(cocTap);
             // From the tap to this pixel, y up: a far-field bokeh is the aperture as
             // seen; a near-field one is inverted.
@@ -138,5 +158,14 @@ void main() {
     vec3 nearColor = nearSum.w > 0.0 ? nearSum.rgb / nearSum.w : centre.rgb;
     vec3 farColor = farSum.w > 0.0 ? farSum.rgb / farSum.w : nearColor;
     float opacity = nearSum.w > 0.0 ? clamp(nearOpacity, 0.0, 1.0) : 0.0;
-    imageStore(defocused, pixel, vec4(mix(farColor, nearColor, opacity), centre.a));
+    // C8b: before TAA, opaque defocused pixels carry alpha 2 + how defocused they are
+    // (the scene colour's alpha is a revealage in [0, 1], a hair above 1 at most after
+    // half-float blending; transparency keeps it). The TAA resolve then trusts still
+    // history there: a sub-pixel highlight the raster misses in some jitter phases
+    // keeps its disc instead of flickering.
+    float alpha = centre.a;
+    float defocusAmount = max(clamp((rCentre - 0.5) * 0.5, 0.0, 1.0), opacity);
+    if ((push.control.x & 1u) != 0u && centre.a >= 0.999 && defocusAmount > 0.0)
+        alpha = 2.0 + defocusAmount;
+    imageStore(defocused, pixel, vec4(mix(farColor, nearColor, opacity), alpha));
 }

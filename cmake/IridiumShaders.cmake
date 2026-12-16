@@ -99,6 +99,12 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_compact.c
         "${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_occlusion_compact_comp.spv"
         -DIRIDIUM_GPU_SCENE_OCCLUSION=1)
 
+# M9c C8b: the TAA resolve that honours depth of field's defocus mark (alpha 2 +
+# amount), used only when depth of field runs before TAA; the default is unchanged.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve_defocus_comp.spv"
+        -DIRIDIUM_TAA_DEFOCUS=1)
+
 # M9.1: direct G-buffer and forward-opaque draws emit motion (previous
 # transform in the push block); forward-opaque writes velocity.
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material.vert"

@@ -721,6 +721,7 @@ namespace Iridium {
             .motionBlurBeforeTemporalAa = motionBlur_.settings().beforeTemporalAa,
             .depthOfField = depthOfField_.graphEnabled(),
             .depthOfFieldTileSize = depthOfField_.tileSize(),
+            .depthOfFieldBeforeTemporalAa = depthOfField_.settings().beforeTemporalAa,
         };
     }
 
@@ -1226,7 +1227,8 @@ namespace Iridium {
         const uint32_t previousTile = depthOfField_.tileSize();
         depthOfField_.configure(settings);
         if (depthOfField_.graphEnabled() == previousEnabled &&
-            (!previousEnabled || depthOfField_.tileSize() == previousTile)) return true;
+            (!previousEnabled || (depthOfField_.tileSize() == previousTile &&
+                settings.beforeTemporalAa == previous.beforeTemporalAa))) return true;
         return rebuildFrameTargets([&] { depthOfField_.configure(previous); }, diagnostic,
             "Depth of field");
     }
@@ -1655,6 +1657,7 @@ namespace Iridium {
         motionBlur_.stageFrame(frame.physicalMotionBlur, frame.viewDeltaSeconds,   // M9c C7
             view_.globalSet(scheduler.currentFrameIndex()));
         depthOfField_.stageFrame(frame.physicalDepthOfField, frame.view.projection,   // M9c C8
+            frame.view.temporalInfo.x,
             view_.globalSet(scheduler.currentFrameIndex()));
         submitForwardQueues(frame.forwardOpaqueQueue,
             frame.forwardOpaquePreviousTransforms, frame.sortedSurfaceQueue,

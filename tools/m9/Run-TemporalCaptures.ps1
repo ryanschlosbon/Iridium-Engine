@@ -121,6 +121,10 @@ function Get-Fixtures {
     if ($Only.Count -gt 0) {
         # M9c C7b: the motion-blur fixtures are selectable by name only.
         $all += @($M9cMotionSet | ForEach-Object { $_ + @{ Set = 'm9' } })
+        # M9c C8b: the M7C owner cases (the gate scene) too, by name.
+        $known = @($all | ForEach-Object { $_.Key })
+        $all += @($M7COwnerCases | Where-Object { $known -notcontains $_.Key } |
+            ForEach-Object { $_ + @{ Set = 'm7r' } })
         foreach ($key in $Only) { if (-not ($all | Where-Object { $_.Key -eq $key })) { throw "Unknown fixture key: $key" } }
         $all = @($all | Where-Object { $Only -contains $_.Key })
     }
@@ -143,12 +147,13 @@ function Get-FixtureWarmup($fixture) {
 function Get-FixtureArguments($fixture) {
     $data = Get-FixtureDataRoot $fixture
     if ($fixture.Set -eq 'm9') {
-        $artifact = Join-Path $data (Get-M9ModelArtifact $data $fixture.Model)
+        $models = @('--cooked-model-artifact', (Join-Path $data (Get-M9ModelArtifact $data $fixture.Model)))
     } else {
-        $artifact = Join-Path $data (Get-M7RModelArtifact $data $fixture.Model)
+        # One model or several (Models: the gate's cars), matched by asset identity.
+        $models = @(Get-M7RModelArtifactArgs $data $fixture)
     }
-    $arguments = @('--benchmark', $fixture.Id, '--benchmark-manifest', (Join-Path $data $fixture.Manifest),
-        '--cooked-model-artifact', $artifact)
+    $arguments = @('--benchmark', $fixture.Id, '--benchmark-manifest', (Join-Path $data $fixture.Manifest)) +
+        $models
     if ($fixture.Environment) {
         $arguments += @('--cooked-environment-artifact', (Join-Path $RepoDataRoot (Get-M7RModelArtifact $RepoDataRoot $fixture.Environment)))
     }

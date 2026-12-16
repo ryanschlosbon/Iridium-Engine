@@ -2326,6 +2326,19 @@ namespace {
         // Rolling without slip: v / r radians per frame, clockwise about +z for +x travel.
         CHECK(std::abs(wheel.motion.rotationDegreesPerFrame +
             glm::degrees(0.2f / 0.34f)) < 1.0e-3f);
+
+        // M9c C8b: the depth-of-field fixture (tools/m9c/Generate-DepthOfFieldAssets.py),
+        // a still view, hash-pinned.
+        const BenchmarkManifest dof = loadBenchmarkManifest(
+            std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "benchmarks" / "m9c" /
+            "dof-manifest.v1.json");
+        CHECK(dof.fixtures.size() == 1);
+        const BenchmarkFixture& lab = findBenchmarkFixture(dof, "m9c_dof_lab_v1");
+        CHECK(lab.contentFiles.size() == 2);
+        for (const BenchmarkContentFile& content : lab.contentFiles)
+            CHECK(sha256File(content.path) == content.sha256);
+        CHECK(!lab.sceneFactory.cameraPathEnabled);
+        CHECK(lab.sceneFactory.compositionEntities.size() == 7);
         return true;
     }
 
@@ -2333,7 +2346,7 @@ int main() {
     struct TestCase { const char* name; bool (*run)(); };
     constexpr TestCase tests[] = {
         { "SHA-256 known vector", testSha256KnownVector },
-        { "fractional benchmark time and the motion-blur fixtures (M9c C7)", testFractionalBenchmarkTime },
+        { "fractional benchmark time, the motion-blur and depth-of-field fixtures (M9c C7, C8b)", testFractionalBenchmarkTime },
         { "manifest and content verification", testManifestAndContentVerification },
         { "content resolution through the local asset root", testContentResolutionThroughLocalRoot },
         { "nested transparency fixture contract", testNestedTransparencyFixtureContract },

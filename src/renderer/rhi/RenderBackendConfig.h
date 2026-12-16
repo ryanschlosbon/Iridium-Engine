@@ -188,6 +188,12 @@ namespace Iridium {
         // Gather rings: 1 + 4 R (R + 1) taps over the neighbourhood's largest circle of
         // confusion. 2..16.
         uint32_t rings = 8u;
+        // M9c C8b (D-C8a, measured): run on the scene colour before the TAA resolve
+        // (graph-shaping; only with TAA). The tap pattern then varies per pixel and frame
+        // for TAA to integrate, sub-pixel highlights reach the gather before TAA can lose
+        // their energy, and the resolve keeps still defocused history (taa_resolve
+        // defocus variant). After TAA remains an option.
+        bool beforeTemporalAa = true;
 
         friend bool operator==(const DepthOfFieldSettings&, const DepthOfFieldSettings&) = default;
     };

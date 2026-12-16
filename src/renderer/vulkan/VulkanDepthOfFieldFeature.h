@@ -45,7 +45,7 @@ namespace Iridium {
         // Per frame: the view camera's lens, the view's unjittered projection (its
         // field of view) and the view's global set.
         void stageFrame(const PhysicalDepthOfFieldInputs& physical, const glm::mat4& projection,
-            VkDescriptorSet globalSet) noexcept;
+            uint32_t temporalIndex, VkDescriptorSet globalSet) noexcept;
 
         // The aperture shape's area at unit circumradius (pi for a circle).
         [[nodiscard]] static float apertureArea(int32_t blades, float curvature) noexcept;
@@ -68,6 +68,8 @@ namespace Iridium {
         DepthOfFieldSettings settings_{};
         PhysicalDepthOfFieldInputs lens_{};
         float projectionScale_ = 1.0f;   // |projection[1][1]| = cot(vertical FOV / 2)
+        uint32_t temporalIndex_ = 0;     // the jitter sequence index (noise before TAA)
+        bool temporalNoise_ = false;     // C8b: runs before TAA
         float apertureArea_ = 3.14159265f;
         int32_t areaBlades_ = 0;
         float areaCurvature_ = 0.0f;

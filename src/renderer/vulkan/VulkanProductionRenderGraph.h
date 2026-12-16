@@ -179,6 +179,9 @@ namespace Iridium {
         // motion blur (or bloom and the output transform) then reads its colour.
         bool depthOfField = false;
         uint32_t depthOfFieldTileSize = 32;   // pixels (the maximum blur radius)
+        // M9c C8b (D-C8a): defocus the single-frame scene colour before the TAA resolve
+        // (before motion blur when that is also before TAA). Only with TAA.
+        bool depthOfFieldBeforeTemporalAa = false;
     };
 
     [[nodiscard]] RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(

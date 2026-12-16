@@ -1005,8 +1005,63 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         graph.declareWholeResourceWrite(blurred);
         return blurred;
     };
+    // M9c C8: depth of field. Setup (circle of confusion and tiles -> half / quarter-
+    // resolution colour -> neighbour max, barriers inside) then the gather, which samples
+    // the setup's images. Every texel of each transient is written before it is read.
+    // After TAA (default, D-C8a) it reads the resolved colour after metering (D-C8c) and
+    // runs before motion blur (a defocused surface's motion blurs its defocused image);
+    // before TAA (C8b) it reads scene.color into "depth-of-field.pre-taa-color", ahead of
+    // a pre-TAA motion blur, and the TAA resolve reads the result.
+    const bool defocusBeforeTaa = features.depthOfField &&
+        features.depthOfFieldBeforeTemporalAa && features.temporalAntiAliasing;
+    const auto declareDepthOfField = [&](RenderGraph::ResourceHandle input, const char* output) {
+        const uint32_t tile = (std::max)(features.depthOfFieldTileSize, 1u);
+        const VkExtent2D tiles{ (sceneExtent.width + tile - 1u) / tile,
+            (sceneExtent.height + tile - 1u) / tile };
+        const VkExtent2D half{ (sceneExtent.width + 1u) / 2u, (sceneExtent.height + 1u) / 2u };
+        const VkExtent2D quarter{ (sceneExtent.width + 3u) / 4u,
+            (sceneExtent.height + 3u) / 4u };
+        RenderGraph::ResourceHandle coc = graph.createResource("depth-of-field.coc",
+            imageDesc(RenderGraph::Format::R16Float, sceneExtent));
+        RenderGraph::ResourceHandle halfColor = graph.createResource(
+            "depth-of-field.half-color", imageDesc(RenderGraph::Format::Rgba16Float, half));
+        RenderGraph::ResourceHandle quarterColor = graph.createResource(
+            "depth-of-field.quarter-color",
+            imageDesc(RenderGraph::Format::Rgba16Float, quarter));
+        RenderGraph::ResourceHandle tileMax = graph.createResource("depth-of-field.tile-max",
+            imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle neighborMax = graph.createResource(
+            "depth-of-field.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle defocused = graph.createResource(output,
+            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
+        const RenderGraph::PassHandle setup = graph.addPass(
+            "post.depth-of-field.setup", RenderGraph::QueueClass::Compute);
+        graph.read(setup, input, Access::SampledRead);
+        graph.read(setup, depth, Access::SampledRead);
+        coc = graph.write(setup, coc, Access::StorageWrite);
+        halfColor = graph.write(setup, halfColor, Access::StorageWrite);
+        quarterColor = graph.write(setup, quarterColor, Access::StorageWrite);
+        tileMax = graph.write(setup, tileMax, Access::StorageReadWrite);
+        neighborMax = graph.write(setup, neighborMax, Access::StorageWrite);
+        for (const RenderGraph::ResourceHandle written :
+                { coc, halfColor, quarterColor, tileMax, neighborMax })
+            graph.declareWholeResourceWrite(written);
+        const RenderGraph::PassHandle gather = graph.addPass(
+            "post.depth-of-field.gather", RenderGraph::QueueClass::Compute);
+        graph.read(gather, input, Access::SampledRead);
+        graph.read(gather, coc, Access::SampledRead);
+        graph.read(gather, halfColor, Access::SampledRead);
+        graph.read(gather, quarterColor, Access::SampledRead);
+        graph.read(gather, neighborMax, Access::SampledRead);
+        defocused = graph.write(gather, defocused, Access::StorageWrite);
+        graph.declareWholeResourceWrite(defocused);
+        return defocused;
+    };
     RenderGraph::ResourceHandle temporalInput = litScene;
-    if (blurBeforeTaa) temporalInput = declareMotionBlur(litScene, "motion-blur.pre-taa-color");
+    if (defocusBeforeTaa)
+        temporalInput = declareDepthOfField(temporalInput, "depth-of-field.pre-taa-color");
+    if (blurBeforeTaa)
+        temporalInput = declareMotionBlur(temporalInput, "motion-blur.pre-taa-color");
     // M9.5: the adapted exposure state, a History buffer pair that survives
     // view cuts. TAA pre-exposes with its previous half.
     RenderGraph::RenderGraphBuilder::HistoryHandles exposure{};
@@ -1054,54 +1109,9 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // inside, as bloom's levels); every texel of the three transients is written
     // before it is read. Bloom and the output read `post`.
     RenderGraph::ResourceHandle post = resolved;
-    // M9c C8: depth of field on the resolved colour, after metering (D-C8c) and before
-    // motion blur (a defocused surface's motion blurs its defocused image). Setup
-    // (circle of confusion and tiles -> half / quarter-resolution colour -> neighbour
-    // max, barriers inside) then the gather, which samples the setup's images. Every
-    // texel of each transient is written before it is read.
-    if (features.depthOfField) {
-        const uint32_t tile = (std::max)(features.depthOfFieldTileSize, 1u);
-        const VkExtent2D tiles{ (sceneExtent.width + tile - 1u) / tile,
-            (sceneExtent.height + tile - 1u) / tile };
-        const VkExtent2D half{ (sceneExtent.width + 1u) / 2u, (sceneExtent.height + 1u) / 2u };
-        const VkExtent2D quarter{ (sceneExtent.width + 3u) / 4u,
-            (sceneExtent.height + 3u) / 4u };
-        RenderGraph::ResourceHandle coc = graph.createResource("depth-of-field.coc",
-            imageDesc(RenderGraph::Format::R16Float, sceneExtent));
-        RenderGraph::ResourceHandle halfColor = graph.createResource(
-            "depth-of-field.half-color", imageDesc(RenderGraph::Format::Rgba16Float, half));
-        RenderGraph::ResourceHandle quarterColor = graph.createResource(
-            "depth-of-field.quarter-color",
-            imageDesc(RenderGraph::Format::Rgba16Float, quarter));
-        RenderGraph::ResourceHandle tileMax = graph.createResource("depth-of-field.tile-max",
-            imageDesc(RenderGraph::Format::Rg16Float, tiles));
-        RenderGraph::ResourceHandle neighborMax = graph.createResource(
-            "depth-of-field.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
-        RenderGraph::ResourceHandle defocused = graph.createResource("depth-of-field.color",
-            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
-        const RenderGraph::PassHandle setup = graph.addPass(
-            "post.depth-of-field.setup", RenderGraph::QueueClass::Compute);
-        graph.read(setup, post, Access::SampledRead);
-        graph.read(setup, depth, Access::SampledRead);
-        coc = graph.write(setup, coc, Access::StorageWrite);
-        halfColor = graph.write(setup, halfColor, Access::StorageWrite);
-        quarterColor = graph.write(setup, quarterColor, Access::StorageWrite);
-        tileMax = graph.write(setup, tileMax, Access::StorageReadWrite);
-        neighborMax = graph.write(setup, neighborMax, Access::StorageWrite);
-        for (const RenderGraph::ResourceHandle written :
-                { coc, halfColor, quarterColor, tileMax, neighborMax })
-            graph.declareWholeResourceWrite(written);
-        const RenderGraph::PassHandle gather = graph.addPass(
-            "post.depth-of-field.gather", RenderGraph::QueueClass::Compute);
-        graph.read(gather, post, Access::SampledRead);
-        graph.read(gather, coc, Access::SampledRead);
-        graph.read(gather, halfColor, Access::SampledRead);
-        graph.read(gather, quarterColor, Access::SampledRead);
-        graph.read(gather, neighborMax, Access::SampledRead);
-        defocused = graph.write(gather, defocused, Access::StorageWrite);
-        graph.declareWholeResourceWrite(defocused);
-        post = defocused;
-    }
+    // M9c C8: depth of field after TAA (the default order, D-C8a).
+    if (features.depthOfField && !defocusBeforeTaa)
+        post = declareDepthOfField(post, "depth-of-field.color");
     if (features.motionBlur && !blurBeforeTaa) post = declareMotionBlur(post, "motion-blur.color");
 
     // M9.4: the bloom chain from the resolved colour. Off, the inactive hook
@@ -1151,7 +1161,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     if (features.temporalAntiAliasing)
         graph.read(finalCaptureHook, resolved, Access::TransferSource);
     // M9c C7/C8: the blurred or defocused colour (scene-resolved captures).
-    if ((features.motionBlur && !blurBeforeTaa) || features.depthOfField)
+    if ((features.motionBlur && !blurBeforeTaa) || (features.depthOfField && !defocusBeforeTaa))
         graph.read(finalCaptureHook, post, Access::TransferSource);
     // M9.5: the exposure state and metering (qualification readback).
     if (features.autoExposure) {
@@ -1322,11 +1332,19 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.motionBlurInput = resolvedPost;
     ids.temporalInput = resource("scene.color");
     ids.postSceneColor = ids.motionBlurColor.isValid() ? ids.motionBlurColor : resolvedPost;
+    // M9c C8b: before TAA, depth of field reads scene.color and feeds the TAA resolve (or
+    // a pre-TAA motion blur).
+    const RenderGraph::GraphResourceId preTaaDefocus = resource("depth-of-field.pre-taa-color");
+    if (preTaaDefocus.isValid()) {
+        ids.depthOfFieldColor = preTaaDefocus;
+        ids.depthOfFieldInput = resource("scene.color");
+        ids.temporalInput = preTaaDefocus;
+    }
     // M9c C7b: before TAA, the blur reads scene.color and TAA reads its output.
     if (const RenderGraph::GraphResourceId preTaa = resource("motion-blur.pre-taa-color");
         preTaa.isValid()) {
         ids.motionBlurColor = preTaa;
-        ids.motionBlurInput = resource("scene.color");
+        ids.motionBlurInput = preTaaDefocus.isValid() ? preTaaDefocus : resource("scene.color");
         ids.temporalInput = preTaa;
     }
     ids.bloom = pass("post.bloom");

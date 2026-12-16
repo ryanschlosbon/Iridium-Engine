@@ -28,13 +28,16 @@ param(
     [int] $HoldFrame = 300,
     [int] $Samples = 256,
     [int] $Settle = 48,
+    # The fixtures' warmup (benchmark frames before measured frame 0): 120 for the M9 / M9c
+    # fixtures; the gate scene needs 500 (pass -Warmup 500 -HoldFrame 600).
+    [int] $Warmup = 120,
     [switch] $Validation
 )
 $ErrorActionPreference = 'Stop'
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $capture = Join-Path $PSScriptRoot '..\m9\Run-TemporalCaptures.ps1'
 $lensArgs = "--qualification-lens $Lens"
-$arguments = @{ Label = $Label; Only = ($Only -join ',') }
+$arguments = @{ Label = $Label; Only = ($Only -join ','); Warmup = $Warmup }
 if ($Validation) { $arguments.Validation = $true }
 if ($Reference) {
     $aperture = "--benchmark-aperture-samples $Samples"
@@ -42,7 +45,7 @@ if ($Reference) {
         ExtraArgs = (@($aperture, $lensArgs, $ExtraArgs) | Where-Object { $_ }) -join ' ' }
 }
 else {
-    $measured = $HoldFrame - 120 + $Settle   # every evaluated fixture's manifest warmup is 120
+    $measured = $HoldFrame - $Warmup + $Settle
     $arguments += @{ Frames = "$($measured):$measured"; Points = $Point
         ExtraArgs = (@("--benchmark-hold-frame $HoldFrame", $lensArgs, $ExtraArgs) |
             Where-Object { $_ }) -join ' ' }

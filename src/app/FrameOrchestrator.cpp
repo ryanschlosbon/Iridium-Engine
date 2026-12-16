@@ -1208,7 +1208,8 @@ namespace Iridium {
     bool FrameOrchestrator::switchDepthOfField(const DepthOfFieldSettings& requested) {
         const bool topology = requested.enabled != config_.depthOfField.enabled ||
             (requested.enabled &&
-                requested.maxRadiusPixels != config_.depthOfField.maxRadiusPixels);
+                (requested.maxRadiusPixels != config_.depthOfField.maxRadiusPixels ||
+                    requested.beforeTemporalAa != config_.depthOfField.beforeTemporalAa));
         std::string diagnostic;
         if (renderBackend->setDepthOfField(requested, diagnostic))
             config_.depthOfField = requested;

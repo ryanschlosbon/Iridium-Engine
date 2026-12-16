@@ -88,24 +88,29 @@ void VulkanTemporalAntiAliasingFeature::create(const VulkanFeatureContext& conte
         requireSuccess(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &pipelineLayout_),
             "vkCreatePipelineLayout(temporal AA)");
 
-        const std::vector<char> code = readFile(std::string(PROJECT_ROOT_DIR) +
-            "assets/shaders/taa_resolve_comp.spv");
-        VkShaderModuleCreateInfo shaderInfo{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-        shaderInfo.codeSize = code.size();
-        shaderInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
-        VkShaderModule shader = VK_NULL_HANDLE;
-        requireSuccess(vkCreateShaderModule(device, &shaderInfo, nullptr, &shader),
-            "vkCreateShaderModule(temporal AA)");
-        const VkPipelineShaderStageCreateInfo stage{
-            VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-            VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", nullptr };
-        const VkComputePipelineCreateInfo pipelineInfo{
-            VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, nullptr, 0,
-            stage, pipelineLayout_, VK_NULL_HANDLE, -1 };
-        const VkResult result = vkCreateComputePipelines(device, context.pipelineCache,
-            1, &pipelineInfo, nullptr, &pipeline_);
-        vkDestroyShaderModule(device, shader, nullptr);
-        requireSuccess(result, "vkCreateComputePipelines(temporal AA)");
+        // M9c C8b: the default resolve, and the variant that honours depth of
+        // field's defocus mark (used only when depth of field runs before TAA).
+        const auto createResolvePipeline = [&](const char* spirv, VkPipeline& pipeline) {
+            const std::vector<char> code = readFile(std::string(PROJECT_ROOT_DIR) + spirv);
+            VkShaderModuleCreateInfo shaderInfo{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+            shaderInfo.codeSize = code.size();
+            shaderInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+            VkShaderModule shader = VK_NULL_HANDLE;
+            requireSuccess(vkCreateShaderModule(device, &shaderInfo, nullptr, &shader),
+                "vkCreateShaderModule(temporal AA)");
+            const VkPipelineShaderStageCreateInfo stage{
+                VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", nullptr };
+            const VkComputePipelineCreateInfo pipelineInfo{
+                VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, nullptr, 0,
+                stage, pipelineLayout_, VK_NULL_HANDLE, -1 };
+            const VkResult result = vkCreateComputePipelines(device, context.pipelineCache,
+                1, &pipelineInfo, nullptr, &pipeline);
+            vkDestroyShaderModule(device, shader, nullptr);
+            requireSuccess(result, "vkCreateComputePipelines(temporal AA)");
+        };
+        createResolvePipeline("assets/shaders/taa_resolve_comp.spv", pipeline_);
+        createResolvePipeline("assets/shaders/taa_resolve_defocus_comp.spv", defocusPipeline_);
 
         linearSampler_ = createSampler(device, VK_FILTER_LINEAR);
         pointSampler_ = createSampler(device, VK_FILTER_NEAREST);
@@ -122,6 +127,9 @@ void VulkanTemporalAntiAliasingFeature::onGraphRebuilt(const VulkanProductionGra
     historyPrevious_ = ids.taaHistoryPrevious;
     historyCurrent_ = ids.taaHistoryCurrent;
     sceneColor_ = ids.temporalInput;   // M9c C7b: the blurred colour when the blur runs first
+    // M9c C8b: depth of field before TAA marks defocused pixels for the resolve.
+    honourDefocus_ = ids.depthOfFieldGather.isValid() && ids.depthOfFieldInput.isValid() &&
+        ids.depthOfFieldInput != ids.resolvedSceneColor;
     depth_ = ids.depth;
     velocity_ = ids.gbufferVelocity;
     lastHistoryValid_ = false;
@@ -231,7 +239,8 @@ void VulkanTemporalAntiAliasingFeature::executeResolve(void* owner, VulkanPassCo
         settings.stillHistoryWeight, settings.reactiveHistoryWeight };
 
     const VkCommandBuffer cmd = context.commandBuffer;
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipeline_);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+        self.honourDefocus_ ? self.defocusPipeline_ : self.pipeline_);
     const std::array sets{ self.staged_.globalSet, self.sets_[frame] };
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipelineLayout_,
         0, static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
@@ -251,6 +260,8 @@ void VulkanTemporalAntiAliasingFeature::destroy() noexcept {
             set = VK_NULL_HANDLE;
         }
         if (pipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline_, nullptr);
+        if (defocusPipeline_ != VK_NULL_HANDLE)
+            vkDestroyPipeline(device, defocusPipeline_, nullptr);
         if (pipelineLayout_ != VK_NULL_HANDLE)
             vkDestroyPipelineLayout(device, pipelineLayout_, nullptr);
         if (descriptorLayout_ != VK_NULL_HANDLE)
@@ -259,6 +270,7 @@ void VulkanTemporalAntiAliasingFeature::destroy() noexcept {
         if (pointSampler_ != VK_NULL_HANDLE) vkDestroySampler(device, pointSampler_, nullptr);
     }
     pipeline_ = VK_NULL_HANDLE;
+    defocusPipeline_ = VK_NULL_HANDLE;
     pipelineLayout_ = VK_NULL_HANDLE;
     descriptorLayout_ = VK_NULL_HANDLE;
     linearSampler_ = pointSampler_ = VK_NULL_HANDLE;

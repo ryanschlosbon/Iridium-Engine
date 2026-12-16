@@ -79,6 +79,8 @@ namespace Iridium {
         VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
         VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline pipeline_ = VK_NULL_HANDLE;
+        VkPipeline defocusPipeline_ = VK_NULL_HANDLE;   // M9c C8b
+        bool honourDefocus_ = false;                    // depth of field runs before TAA
         VkSampler linearSampler_ = VK_NULL_HANDLE;
         VkSampler pointSampler_ = VK_NULL_HANDLE;
         std::array<VkDescriptorSet, VulkanFrameScheduler::FramesInFlight> sets_{};

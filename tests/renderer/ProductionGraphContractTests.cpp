@@ -905,6 +905,32 @@ namespace {
             IRIDIUM_CHECK(chain.reads("post.bloom", "motion-blur.color", Access::SampledRead));
             IRIDIUM_CHECK(chain.ordered({ "post.depth-of-field.gather", "post.motion-blur",
                 "post.bloom" }));
+
+            // C8b (D-C8a): before TAA it reads scene.color and the resolve reads its
+            // colour (ahead of a pre-TAA motion blur); without TAA the order has no effect.
+            VulkanProductionGraphFeatures beforeFeatures = onFeatures;
+            beforeFeatures.depthOfFieldBeforeTemporalAa = true;
+            const RenderGraph::CompiledGraph before = layeredGraph({}, beforeFeatures);
+            const GraphQuery early(before);
+            if (!taa) {
+                IRIDIUM_CHECK(before.topologyHash() == on.topologyHash());
+                continue;
+            }
+            IRIDIUM_CHECK(early.resource("depth-of-field.color") == nullptr);
+            IRIDIUM_CHECK(early.reads("post.depth-of-field.setup", "scene.color", Access::SampledRead));
+            IRIDIUM_CHECK(early.reads("temporal.taa.resolve", "depth-of-field.pre-taa-color",
+                Access::SampledRead));
+            IRIDIUM_CHECK(early.reads("output-transform", "taa.history.current", Access::SampledRead));
+            IRIDIUM_CHECK(early.ordered({ "post.depth-of-field.gather", "temporal.taa.resolve",
+                "post.exposure.adapt", "post.bloom" }));
+            beforeFeatures.motionBlur = true;
+            beforeFeatures.motionBlurBeforeTemporalAa = true;
+            const RenderGraph::CompiledGraph bothEarly = layeredGraph({}, beforeFeatures);
+            const GraphQuery early2(bothEarly);
+            IRIDIUM_CHECK(early2.reads("post.motion-blur", "depth-of-field.pre-taa-color",
+                Access::SampledRead));
+            IRIDIUM_CHECK(early2.reads("temporal.taa.resolve", "motion-blur.pre-taa-color",
+                Access::SampledRead));
         }
         return true;
     }

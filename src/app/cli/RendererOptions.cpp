@@ -595,6 +595,17 @@ namespace Iridium::AppCli {
                 c.depthOfField.rings = static_cast<uint32_t>(v[2]);
             });
 
+        // M9c C8b (D-C8a).
+        addValueOption(registry, owner, "--depth-of-field-order", "after-taa|before-taa",
+            "Where depth of field runs: on the scene colour before the TAA resolve (default; TAA integrates its noise and keeps highlight energy) or on the TAA-resolved colour (no effect without TAA)",
+            "--depth-of-field-order requires after-taa or before-taa",
+            [&c](std::string_view value) {
+                if (value == "after-taa") c.depthOfField.beforeTemporalAa = false;
+                else if (value == "before-taa") c.depthOfField.beforeTemporalAa = true;
+                else throw std::invalid_argument(
+                    "--depth-of-field-order requires after-taa or before-taa");
+            });
+
         addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
             "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
             "--texture-anisotropy requires 1, 2, 4, 8 or 16",

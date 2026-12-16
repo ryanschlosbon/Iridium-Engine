@@ -8,7 +8,8 @@ layout(push_constant) uniform DepthOfFieldPushConstants {
     vec4 lens;     // x radius scale (px), y focus distance (m), z max radius K (px),
                    // w the aperture shape's area at unit circumradius
     vec4 shape;    // x blades (< 3: circle), y curvature, z rotation (rad), w rings
-    uvec4 control; // x mode, y tile size K, z tiles x, w tiles y
+    uvec4 control; // x setup: mode; gather: bit 0 temporal noise (before TAA, C8b),
+                   // bits 1-31 the jitter sequence index; y tile size K, zw tiles
 } push;
 
 const float Pi = 3.14159265358979;
