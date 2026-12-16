@@ -129,6 +129,9 @@ namespace Iridium {
         // M9c C5e: fold a settled volume / camera grade into the output table (no
         // per-pixel cost once settled); off keeps per-pixel evaluation throughout.
         bool volumeGradeFold = true;
+        // M9c C6: final-output dither (on by default; the measurement routes pin it
+        // off so byte-exact fixtures stay exact).
+        OutputDitherSettings outputDither{};
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

@@ -229,6 +229,21 @@ namespace Iridium::AppCli {
                 else if (value == "generated") c.outputLutMode = OutputLutMode::Generated;
                 else throw std::invalid_argument("--output-lut requires pinned or generated");
             });
+        addValueOption(registry, owner, "--output-dither", "MODE",
+            "on (default: triangular dither at the final 8-bit SDR / 10-bit PQ write) or off",
+            "--output-dither requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.outputDither.enabled = true;
+                else if (value == "off") c.outputDither.enabled = false;
+                else throw std::invalid_argument("--output-dither requires on or off");
+            });
+        addValueOption(registry, owner, "--output-dither-strength", "STEPS",
+            "dither amplitude in code steps (default 1, 0 to 2)",
+            "--output-dither-strength requires a value",
+            [&c](std::string_view value) {
+                c.outputDither.strength = static_cast<float>(
+                    parseFiniteRange(value, "--output-dither-strength", 0.0, 2.0));
+            });
         addValueOption(registry, owner, "--volume-grade-fold", "MODE",
             "on (default: a settled volume / camera grade is baked into the output table) or off (always per pixel)",
             "--volume-grade-fold requires on or off",

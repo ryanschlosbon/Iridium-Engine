@@ -43,7 +43,8 @@ namespace Iridium {
             float peakNits, bool selectionActive,
             const ViewportGridOverlay& gridOverlay, bool motionVectorView = false,
             bool autoExposure = false, const OutputBloom& bloom = {},
-            const OutputLutShape& lut = {}, bool gradeLut = false) const;
+            const OutputLutShape& lut = {}, bool gradeLut = false,
+            float ditherStrength = 0.0f, uint32_t ditherFrame = 0) const;
         // M9.5: binding 5, the exposure state the shader reads in auto mode.
         // The fallback is bound by rebuildDescriptors (set it before); a
         // frame with an adapted state rebinds its slot's set (not in flight).

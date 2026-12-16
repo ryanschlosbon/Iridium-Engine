@@ -1559,6 +1559,8 @@ namespace Iridium {
             output.manualExposureEv = VulkanExposureFeature::blendManualExposure(
                 output.manualExposureEv, frame.physicalExposure);
         applyOutputSettings(output);
+        ditherStrength_ = output.ditherStrength;   // M9c C6 (per frame)
+        ditherFrame_ = output.ditherFrame;
         debugView_ = frame.debugView;
         // M9 G1: History is keyed by this frame's view before any pass runs.
         renderGraph_.beginViewExecution(frame.history);
@@ -2008,6 +2010,8 @@ namespace Iridium {
             .motionVectorView = debugView_ == RenderDebugView::MotionVectors,
             .bloomIntensity = bloom_.composite().intensity,
             .bloomAdditive = bloom_.composite().additive,
+            .ditherStrength = ditherStrength_,
+            .ditherFrame = ditherFrame_,
         });
         // R3c.4 drain point: final-output captures and the retained views.
         const IVulkanEditorUi* editor = editorUi();

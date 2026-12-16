@@ -36,6 +36,9 @@ namespace Iridium {
             // M9.4 (read only when the graph declares bloom).
             float bloomIntensity = 0.0f;
             bool bloomAdditive = false;
+            // M9c C6: final-output dither (0: off) and its pattern's frame.
+            float ditherStrength = 0.0f;
+            uint32_t ditherFrame = 0;
         };
 
         VulkanOutputFeature() = default;

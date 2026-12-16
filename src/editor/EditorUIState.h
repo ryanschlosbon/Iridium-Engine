@@ -36,6 +36,8 @@ struct EditorOutputSettings {
     Iridium::NeutralOperatorSettings neutral{};
     // M9c C5: the project grade.
     Iridium::Color::ColorGrade grade{};
+    // M9c C6: final-output dither.
+    Iridium::OutputDitherSettings dither{};
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

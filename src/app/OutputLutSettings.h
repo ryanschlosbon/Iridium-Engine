@@ -45,4 +45,18 @@ namespace Iridium {
             const NeutralOperatorSettings&) = default;
     };
 
+    // M9c C6: triangular-PDF dither at the last integer write (8-bit SDR codes,
+    // 10-bit PQ codes; scRGB FP16 gets none). Strength 1 = +/-1 code step, the
+    // amplitude that removes banding without bias. Exact black and white stay exact.
+    struct OutputDitherSettings {
+        bool enabled = true;
+        float strength = 1.0f;   // 0..2
+
+        [[nodiscard]] float effectiveStrength() const noexcept {
+            return enabled ? strength : 0.0f;
+        }
+        friend bool operator==(const OutputDitherSettings&,
+            const OutputDitherSettings&) = default;
+    };
+
 } // namespace Iridium

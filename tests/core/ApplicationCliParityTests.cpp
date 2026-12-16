@@ -204,6 +204,8 @@ namespace {
         field("peakSource", exact(enumValue(c.peakSource)));
         flag("aces2AcademyExactGamutEdge", c.aces2AcademyExactGamutEdge);
         flag("volumeGradeFold", c.volumeGradeFold);   // M9c C5e
+        flag("outputDither.enabled", c.outputDither.enabled);   // M9c C6
+        field("outputDither.strength", exact(c.outputDither.strength));
         field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
         field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
@@ -529,6 +531,15 @@ namespace {
                 c.outputLutMode = OutputLutMode::Pinned; },
                 "--output-lut requires pinned or generated",
                 { { "academy", "--output-lut requires pinned or generated" } } },
+            { "--output-dither", G, "off", {}, [](C& c) {   // M9c C6
+                c.outputDither.enabled = false; },
+                "--output-dither requires on or off",
+                { { "maybe", "--output-dither requires on or off" } } },
+            { "--output-dither-strength", G, "0.5", {}, [](C& c) {
+                c.outputDither.strength = 0.5f; },
+                "--output-dither-strength requires a value",
+                { { "3", "--output-dither-strength requires a finite value in "
+                          "[0.000000, 2.000000]" } } },
             { "--volume-grade-fold", G, "off", {}, [](C& c) {   // M9c C5e
                 c.volumeGradeFold = false; },
                 "--volume-grade-fold requires on or off",
@@ -919,8 +930,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 127);
-        CHECK(registry.options().size() == 127);
+        CHECK(table.size() == 129);
+        CHECK(registry.options().size() == 129);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1045,7 +1056,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 51);
+        CHECK(ownerCounts[G] == 53);
         CHECK(ownerCounts[Q] == 57);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1097,7 +1108,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 127);
+        CHECK(optionLines(usage).size() == 129);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1116,7 +1127,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 70);
+        CHECK(registry.options().size() == 72);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

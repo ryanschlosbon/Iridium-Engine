@@ -233,6 +233,8 @@ namespace Iridium {
 			Color::OutputTransport::SdrSrgb;
 		VkFormat outputTargetFormat_ = VulkanSdrOutputFormat;
         float paperWhiteNits_ = 203.0f;
+        float ditherStrength_ = 0.0f;   // M9c C6
+        uint32_t ditherFrame_ = 0;
         float peakNits_ = 1000.0f;
         float blackNits_ = 0.0f;   // M9c C4: HDR10 mastering minimum
         bool selectionOutlineActive_ = false;

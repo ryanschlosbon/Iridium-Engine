@@ -382,6 +382,18 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             }
             ImGui::TreePop();
         }
+        // M9c C6: final-output dither.
+        {
+            Iridium::OutputDitherSettings& dither = outputSettings->dither;
+            changed |= ImGui::Checkbox("Dither final output", &dither.enabled);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Adds sub-code-step noise at the last 8-bit (SDR) or 10-bit\n"
+                    "(HDR10) write so smooth gradients do not band. scRGB needs none.\n"
+                    "True black and white are never dithered.");
+            ImGui::BeginDisabled(!dither.enabled);
+            changed |= Reflection::DrawField("Dither strength (code steps)", dither.strength, 0.0f, 2.0f);
+            ImGui::EndDisabled();
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;

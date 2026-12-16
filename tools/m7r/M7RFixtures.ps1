@@ -296,7 +296,9 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match 'neutral \(Iridium Neutral') { '--output-operator'; 'aces2' })
             # ...and a peak independent of the attached monitor (owner gate 1 made
             # the display's report the product default).
-            $(if ($usage -match '--display-peak-source') { '--display-peak-source'; 'setting' }))
+            $(if ($usage -match '--display-peak-source') { '--display-peak-source'; 'setting' })
+            # M9c C6 (D-C6a): final-output dither off, so byte-exact fixtures stay exact.
+            $(if ($usage -match '--output-dither ') { '--output-dither'; 'off' }))
     }
     return $M7RRouteSupport[$exe]
 }

@@ -83,7 +83,8 @@ namespace {
         Iridium::Color::ColorGrade volumeGrade{};   // M9c C5b (--volume-grade-file)
         std::shared_ptr<const Iridium::Color::ColorLut> gradeLut;    // M9c C5c ("lut_file")
         std::shared_ptr<const Iridium::Color::ColorLut> volumeLut;
-        bool foldVolumeGrade = false;   // M9c C5e: the volume grade baked into the table
+        bool foldVolumeGrade = false;
+        bool dithered = false;   // M9c C6: the SDR capture carries final-output dither   // M9c C5e: the volume grade baked into the table
     };
 
     Options parse(int argc, char** argv) {
@@ -118,6 +119,12 @@ namespace {
             else if (option == "--reference-white") options.referenceWhite = std::stof(value());
             else if (option == "--neutral-gamut-start") options.neutralGamutStart = std::stof(value());
             else if (option == "--neutral-gamut-focus") options.neutralGamutFocus = std::stof(value());
+            else if (option == "--dithered") {
+                // Dither moves a code by up to one step: the SDR threshold becomes
+                // 1.6 codes, and the signed means (bias; away from black and white,
+                // where the clamp skews it) are reported.
+                options.dithered = true;
+            }
             else if (option == "--fold-volume-grade") {
                 // The engine's settled-grade fold: the volume grade is in the table.
                 options.foldVolumeGrade = true;
@@ -203,6 +210,9 @@ int main(int argc, char** argv) {
         size_t pixels = static_cast<size_t>(scene.width) * scene.height;
         errors.reserve(pixels * 3);
         size_t overOne = 0;
+        double signedSum = 0.0;   // M9c C6: actual - expected (SDR)
+        double interiorSignedSum = 0.0;   // ...away from black and white (no clamp)
+        size_t interiorCount = 0;
         if (sdr) {
             const Iridium::TgaImage final = Iridium::readTga(options.final);
             if (final.width != scene.width || final.height != scene.height)
@@ -219,8 +229,14 @@ int main(int argc, char** argv) {
                     const double actual = static_cast<double>(std::to_integer<uint8_t>(
                         final.bgra8[pixel * 4 + static_cast<size_t>(bgra)]));
                     const double error = std::abs(actual - expected);
+                    signedSum += actual - expected;
+                    if (expected >= 2.0 && expected <= 253.0) {
+                        interiorSignedSum += actual - expected;
+                        ++interiorCount;
+                    }
                     errors.push_back(error);
-                    if (error > 1.0) ++overOne;
+                    // Dithered: one dither step on top of the undithered tolerance.
+                    if (error > (options.dithered ? 1.6 : 1.0)) ++overOne;
                     if (error > maximum) { maximum = error; worstPixel = pixel; }
                 }
             }
@@ -265,6 +281,10 @@ int main(int argc, char** argv) {
             { "unit", sdr ? "8-bit code" : "relative (floor 1/1024 of paper white)" },
             { "pixels", pixels },
             { "mean", errors.empty() ? 0.0 : sum / static_cast<double>(errors.size()) },
+            { "mean_signed", errors.empty() ? 0.0 : signedSum / static_cast<double>(errors.size()) },
+            { "mean_signed_interior", interiorCount == 0 ? 0.0
+                : interiorSignedSum / static_cast<double>(interiorCount) },
+            { "dithered", options.dithered },
             { "p99", percentile(errors, 0.99) },
             { "p9999", percentile(errors, 0.9999) },
             { "max", maximum },

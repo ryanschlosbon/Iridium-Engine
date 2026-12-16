@@ -171,6 +171,10 @@ namespace Iridium {
         float peakNits = 1000.0f;
         // M9c C4: the display's black level (HDR10 mastering minimum; 0 unknown).
         float blackNits = 0.0f;
+        // M9c C6: final-output dither amplitude in code steps (0: off) and the frame
+        // its pattern is keyed by.
+        float ditherStrength = 0.0f;
+        uint32_t ditherFrame = 0;
     };
 
     // Stage boundaries reported during submitFrame, in this order.

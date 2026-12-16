@@ -231,7 +231,11 @@ namespace Iridium {
             { bloom, self.staged_.bloomIntensity, self.staged_.bloomAdditive },
             frameIndex < self.slotLutShape_.size() ? self.slotLutShape_[frameIndex]
                 : self.lutShape_,
-            frameIndex < self.slotGradeActive_.size() && self.slotGradeActive_[frameIndex] != 0);
+            frameIndex < self.slotGradeActive_.size() && self.slotGradeActive_[frameIndex] != 0,
+            // M9c C6: SDR codes are dithered here; HDR10 in its encode pass.
+            self.staged_.transport == Color::OutputTransport::SdrSrgb
+                ? self.staged_.ditherStrength : 0.0f,
+            self.staged_.ditherFrame);
         context.endRendering();
         if (shared.telemetry.collecting()) {
             shared.telemetry.recordPipelineBind(pipelineIdentity(
@@ -249,7 +253,7 @@ namespace Iridium {
         context.beginRendering(rendering);
         self.hdrEncodePass_.record(context.commandBuffer, context.frame.frameIndex,
             self.stagedSwapchainExtent_, self.staged_.paperWhiteNits,
-            self.staged_.peakNits);
+            self.staged_.peakNits, self.staged_.ditherStrength, self.staged_.ditherFrame);
         context.endRendering();
         if (shared.telemetry.collecting()) {
             shared.telemetry.recordPipelineBind(pipelineIdentity(

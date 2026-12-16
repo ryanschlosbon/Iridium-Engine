@@ -115,6 +115,9 @@ public:
         float windowsPeakNits, float edidPeakNits);
     void setOutputOperatorSettings(Iridium::Color::OutputOperator outputOperator,
         const Iridium::NeutralOperatorSettings& neutral, const Iridium::Color::ColorGrade& grade);
+    void setOutputDitherSettings(const Iridium::OutputDitherSettings& dither) {   // M9c C6
+        uiState.outputSettings.dither = dither;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,

@@ -6,7 +6,36 @@ layout(set = 0, binding = 0) uniform sampler2D displayLinear;
 layout(push_constant) uniform HdrEncodePushConstants {
     float paperWhiteNits;
     float peakNits;
+    float ditherStrength;   // M9c C6: 10-bit PQ code steps (0: off)
+    uint ditherFrame;
 } push;
+
+// M9c C6 (renderer/color/OutputDither.h twin): triangular-PDF dither noise in (-1, 1)
+// per channel, keyed by pixel and frame (mod 64); exact 0 and 1 stay exact.
+float ditherIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+uint ditherHash(uvec3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v.x ^ v.y ^ v.z;
+}
+vec3 ditherTpdf(uvec2 pixel, uint frame) {
+    frame &= 0x3Fu;
+    vec2 p = vec2(pixel) + float(frame) * 5.588238;
+    vec3 u1 = vec3(ditherIgn(p), ditherIgn(p + vec2(17.0, 59.0)), ditherIgn(p + vec2(83.0, 31.0)));
+    uvec3 h = uvec3(ditherHash(uvec3(pixel, frame)), ditherHash(uvec3(pixel, frame + 64u)),
+        ditherHash(uvec3(pixel, frame + 128u)));
+    vec3 u2 = vec3(h >> 8u) * (1.0 / 16777216.0);
+    return u1 + u2 - 1.0;
+}
+vec3 ditherCodes(vec3 code, float steps, float strength, uvec2 pixel, uint frame) {
+    vec3 d = clamp(code + ditherTpdf(pixel, frame) * (strength / steps), 0.0, 1.0);
+    bvec3 keep = bvec3(code.x <= 0.0 || code.x >= 1.0, code.y <= 0.0 || code.y >= 1.0,
+        code.z <= 0.0 || code.z >= 1.0);
+    return mix(d, code, keep);
+}
+
 
 vec3 encodeSt2084FromNits(vec3 nits) {
     const float m1 = 2610.0 / 16384.0;
@@ -21,5 +50,8 @@ vec3 encodeSt2084FromNits(vec3 nits) {
 void main() {
     vec3 rec2020Nits = min(max(texture(displayLinear, fragTexCoord).rgb, 0.0) *
         push.paperWhiteNits, vec3(push.peakNits));
-    outColor = vec4(encodeSt2084FromNits(rec2020Nits), 1.0);
+    vec3 pq = encodeSt2084FromNits(rec2020Nits);
+    if (push.ditherStrength > 0.0)
+        pq = ditherCodes(pq, 1023.0, push.ditherStrength, uvec2(gl_FragCoord.xy), push.ditherFrame);
+    outColor = vec4(pq, 1.0);
 }

@@ -288,6 +288,11 @@ iridium_add_test(ColorGradeTests
         SOURCES renderer/ColorGradeTests.cpp
         LIBS iridium_color)
 
+# M9c C6: final-output dither noise (the shaders' CPU twin).
+iridium_add_test(OutputDitherTests
+        SOURCES renderer/OutputDitherTests.cpp
+        LIBS iridium_color)
+
 # M9c C4: AgX and Khronos PBR Neutral (compatibility operators).
 iridium_add_test(CompatibilityOperatorTests
         SOURCES renderer/CompatibilityOperatorTests.cpp

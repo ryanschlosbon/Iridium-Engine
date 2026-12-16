@@ -82,6 +82,7 @@ namespace Iridium {
             config_.aces2AcademyExactGamutEdge);   // M9c C3
         editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral,
             config_.grade);   // C4, C5
+        editorHost_.setOutputDitherSettings(config_.outputDither);   // C6
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -424,6 +425,7 @@ namespace Iridium {
                 config_.outputOperator = outputSettings.outputOperator;
             config_.neutral = outputSettings.neutral;
             config_.grade = Color::sanitised(outputSettings.grade);   // M9c C5
+            config_.outputDither = outputSettings.dither;   // M9c C6
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -613,6 +615,9 @@ namespace Iridium {
             .paperWhiteNits = config_.paperWhiteNits,
             .peakNits = effectivePeakNits(),
             .blackNits = displayCapabilities_ ? displayCapabilities_->minLuminanceNits : 0.0f,
+            // M9c C6: keyed by the application frame (deterministic, never wall time).
+            .ditherStrength = config_.outputDither.effectiveStrength(),
+            .ditherFrame = static_cast<uint32_t>(applicationFrameIndex),
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
                 assets_.sceneOpenRevision() + viewSourceRevision_,

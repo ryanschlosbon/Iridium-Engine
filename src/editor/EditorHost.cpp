@@ -76,6 +76,10 @@ namespace Iridium {
         editor_->setOutputOperatorSettings(outputOperator, neutral, grade);
     }
 
+    void EditorHost::setOutputDitherSettings(const OutputDitherSettings& dither) {
+        editor_->setOutputDitherSettings(dither);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),

@@ -49,6 +49,34 @@ bool motionVectorView() { return (push.packedModes & (1u << 6u)) != 0u; }
 bool autoExposure() { return (push.packedModes & (1u << 7u)) != 0u; }
 bool bloomActive() { return (push.packedModes & (1u << 8u)) != 0u; }
 bool gradeLutActive() { return (push.packedModes & (1u << 9u)) != 0u; }
+uint ditherFrame() { return (push.packedModes >> 10u) & 0x3Fu; }   // M9c C6
+float ditherStrength() { return push.gridAxisU.w; }               // 0: off
+// M9c C6 (renderer/color/OutputDither.h twin): triangular-PDF dither noise in (-1, 1)
+// per channel, keyed by pixel and frame (mod 64); exact 0 and 1 stay exact.
+float ditherIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+uint ditherHash(uvec3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v.x ^ v.y ^ v.z;
+}
+vec3 ditherTpdf(uvec2 pixel, uint frame) {
+    frame &= 0x3Fu;
+    vec2 p = vec2(pixel) + float(frame) * 5.588238;
+    vec3 u1 = vec3(ditherIgn(p), ditherIgn(p + vec2(17.0, 59.0)), ditherIgn(p + vec2(83.0, 31.0)));
+    uvec3 h = uvec3(ditherHash(uvec3(pixel, frame)), ditherHash(uvec3(pixel, frame + 64u)),
+        ditherHash(uvec3(pixel, frame + 128u)));
+    vec3 u2 = vec3(h >> 8u) * (1.0 / 16777216.0);
+    return u1 + u2 - 1.0;
+}
+vec3 ditherCodes(vec3 code, float steps, float strength, uvec2 pixel, uint frame) {
+    vec3 d = clamp(code + ditherTpdf(pixel, frame) * (strength / steps), 0.0, 1.0);
+    bvec3 keep = bvec3(code.x <= 0.0 || code.x >= 1.0, code.y <= 0.0 || code.y >= 1.0,
+        code.z <= 0.0 || code.z >= 1.0);
+    return mix(d, code, keep);
+}
+
 
 // ACEScct (S-2016-001), as ColorScience encodeAcesCct / decodeAcesCct.
 const float ACESCCT_A = 10.5402377416545;
@@ -541,6 +569,10 @@ void main() {
     if (outputOperator() == 0u) {
         vec3 encoded = sampleAces2Encoded(sceneAcesCg);
         if (outputTransport() == 0u) {
+            // M9c C6: dither the 8-bit sRGB code the attachment will store.
+            if (ditherStrength() > 0.0)
+                encoded = ditherCodes(clamp(encoded, 0.0, 1.0), 255.0, ditherStrength(),
+                    uvec2(gl_FragCoord.xy), ditherFrame());
             outColor = vec4(applyEditorOverlays(decodeSrgb(encoded)), 1.0);
             return;
         }

@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -333,6 +334,10 @@ namespace Iridium {
             if (const auto edge = display->find("aces2_gamut_edge");
                 edge != display->end() && edge->is_string())
                 config.aces2AcademyExactGamutEdge = edge->get<std::string>() == "academy";
+            read(*display, "dither", config.outputDither.enabled);   // M9c C6
+            read(*display, "dither_strength", config.outputDither.strength);
+            if (!std::isfinite(config.outputDither.strength)) config.outputDither.strength = 1.0f;
+            config.outputDither.strength = std::clamp(config.outputDither.strength, 0.0f, 2.0f);
         }
         // A schema 1 file predates operators: it keeps ACES 2, the look it was made
         // with (the engine default became Iridium Neutral at owner gate 2).
@@ -454,7 +459,9 @@ namespace Iridium {
                 { "peak_nits", config.peakNits },
                 { "output_lut", enumName(config.outputLutMode, OutputLutNames) },
                 { "peak_source", enumName(config.peakSource, PeakSourceNames) },
-                { "aces2_gamut_edge", config.aces2AcademyExactGamutEdge ? "academy" : "smooth" } } },
+                { "aces2_gamut_edge", config.aces2AcademyExactGamutEdge ? "academy" : "smooth" },
+                { "dither", config.outputDither.enabled },
+                { "dither_strength", config.outputDither.strength } } },
             { "output", { { "operator", Color::bakesToOutputLut(config.outputOperator)
                     ? enumName(config.outputOperator, OperatorNames) : "aces2" },
                 { "reference_white_nits", config.neutral.referenceWhiteNits },

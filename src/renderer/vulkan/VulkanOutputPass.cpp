@@ -311,7 +311,7 @@ namespace Iridium {
         float peakNits, bool selectionActive,
         const ViewportGridOverlay& gridOverlay, bool motionVectorView,
         bool autoExposure, const OutputBloom& bloom, const OutputLutShape& lut,
-        bool gradeLut) const {
+        bool gradeLut, float ditherStrength, uint32_t ditherFrame) const {
         if (frameIndex >= descriptorSets_.size()) {
             throw std::out_of_range("Output descriptor frame index is out of range.");
         }
@@ -336,7 +336,8 @@ namespace Iridium {
         const glm::vec3 normal = glm::normalize(glm::cross(axisU, axisV));
         push.gridPlane = glm::vec4(normal,
             -glm::dot(normal, gridOverlay.origin));
-        push.gridAxisU = glm::vec4(axisU, 0.0f);
+        // M9c C6: w = the dither amplitude in 8-bit code steps (0: off).
+        push.gridAxisU = glm::vec4(axisU, std::clamp(ditherStrength, 0.0f, 2.0f));
         push.gridSettings = glm::vec4(
             glm::dot(gridOverlay.origin, axisU),
             glm::dot(gridOverlay.origin, axisV),
@@ -353,6 +354,7 @@ namespace Iridium {
             (autoExposure ? 1u << 7u : 0u) |
             (bloom.active ? 1u << 8u : 0u) |
             (gradeLut ? 1u << 9u : 0u) |   // M9c C5b
+            ((ditherFrame & 0x3Fu) << 10u) |   // M9c C6: the dither pattern's frame
             // M9c C3: the LUT atlas's tiles per row (output.frag lutTileColumns).
             (Color::AcesOutputLut::atlasColumns(lut.size) << 16u);
         push.bloomLut = { bloom.intensity, bloom.additive ? 1.0f : 0.0f, 1.0f / lut.logRange,
