@@ -55,5 +55,13 @@
     "cookKey": "82e90ac2f2e6a594c07a8870d815876e62ffaf21ff7468fa139081fe91b98070",
     "artifactSha256": "6e5075351c4771e2af987746821349edb0876a41b69aaf045e775227af7535d5",
     "artifactBytes": 2716
+  },
+  "m9c_c5bSupersession": {
+    "contract": "M9c-C5b-post-grading-component",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "2ff3ee5676d9c32731713b91db188c45afc76fd6cd76a738652819851be1124d",
+    "cookKey": "944efe722569a313a2cd90cc62dd7d7973becb5ba91e26e881e197e9a171adfb",
+    "artifactSha256": "13742208bb32bb525850870d5b4b03478e269b102b9361bd87e48d96110ec3e1",
+    "artifactBytes": 2844
   }
 }

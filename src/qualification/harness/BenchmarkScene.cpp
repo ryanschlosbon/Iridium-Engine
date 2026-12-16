@@ -26,7 +26,9 @@
 #include "qualification/harness/BenchmarkModelMatching.h"
 #include "renderer/rhi/Mesh.h"
 #include "scene/SceneWorld.h"
+#include "app/ProjectSettingsFile.h"
 #include "scene/components/LightComponent.h"
+#include "scene/components/PostProcessComponents.h"
 #include "scene/components/MeshComponent.h"
 #include "scene/components/NameComponent.h"
 #include "scene/components/ReflectionProbeComponent.h"
@@ -728,6 +730,37 @@ namespace Iridium {
                     generatedLightCount - index);
             }
         }
+    }
+
+    void QualificationHarness::constructVolumeGradeEntity(AppStartupContext& context) {
+        if (!options_.volumeGradeFile) return;
+        Color::ColorGrade grade{};
+        std::string diagnostic;
+        if (!loadColorGradeFile(*options_.volumeGradeFile, grade, diagnostic))
+            throw std::invalid_argument("--qualification-volume-grade: " + diagnostic);
+        SceneWorld& sceneWorld = context.scene;
+        Registry& registry = sceneWorld.registry();
+        const Entity entity = sceneWorld.createEntity(
+            SceneEntityUuid::fromUuidV7Fields(1'775'000'420'000ull,
+                std::array<uint8_t, 10>{ 0x49, 0x52, 0x49, 0x44, 0x49,
+                    0x55, 0x4d, 0x47, 0x52, 0x44 }));
+        registry.addComponent<NameComponent>(entity, "Volume Grade Validation");
+        registry.addComponent<TransformComponent>(entity);
+        registry.addComponent<RelationshipComponent>(entity);
+        registry.addComponent<PostProcessVolumeComponent>(entity);   // Global, weight 1
+        PostGradingComponent& g = registry.addComponent<PostGradingComponent>(entity);
+        g.overrideWhiteBalance = g.overrideContrast = g.overrideSaturation = true;
+        g.overrideCdl = g.overrideLiftGammaGain = true;
+        g.temperatureKelvin = grade.temperatureKelvin;
+        g.tint = grade.tint;
+        g.contrast = grade.contrast;
+        g.saturation = grade.saturation;
+        g.slope = grade.slope;
+        g.offset = grade.offset;
+        g.power = grade.power;
+        g.lift = grade.lift;
+        g.gamma = grade.gamma;
+        g.gain = grade.gain;
     }
 
     void QualificationHarness::constructProbeValidationEntities(

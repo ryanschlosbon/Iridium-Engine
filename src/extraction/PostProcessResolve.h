@@ -14,6 +14,7 @@ namespace Iridium {
     struct PostProcessVolumeComponent;
     struct PostExposureComponent;
     struct PostBloomComponent;
+    struct PostGradingComponent;
 
     // M9c C1c: weight of a volume at a world position (the volume's rigid world
     // frame: transform scale is ignored; the shape fields size it). 1 inside the
@@ -26,7 +27,7 @@ namespace Iridium {
     // Blends one contributor's overridden fields into `overrides` at `weight`.
     void blendPostEffects(PostProcessOverrides& overrides,
         const PostExposureComponent* exposure, const PostBloomComponent* bloom,
-        float weight) noexcept;
+        float weight, const PostGradingComponent* grading = nullptr) noexcept;
 
     // Resolves the scene's post-process volumes once per view. Volumes blend in
     // ascending priority, ties broken by ascending entity UUID (deterministic and

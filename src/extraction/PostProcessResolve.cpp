@@ -69,7 +69,7 @@ namespace Iridium {
 
     void blendPostEffects(PostProcessOverrides& overrides,
         const PostExposureComponent* exposure, const PostBloomComponent* bloom,
-        float weight) noexcept {
+        float weight, const PostGradingComponent* grading) noexcept {
         if (!(weight > 0.0f)) return;
         weight = (std::min)(weight, 1.0f);
         if (exposure && postExposureValid(*exposure)) {
@@ -102,6 +102,27 @@ namespace Iridium {
             if (bloom->overrideTint)
                 for (int channel = 0; channel < 3; ++channel)
                     overrides.bloomTint[channel].blend(bloom->tint[channel], weight);
+        }
+        if (grading && postGradingValid(*grading)) {   // M9c C5b
+            const PostGradingComponent& g = *grading;
+            if (g.overrideWhiteBalance) {
+                overrides.gradeMired.blend(1.0e6f / g.temperatureKelvin, weight);
+                overrides.gradeTint.blend(g.tint, weight);
+            }
+            if (g.overrideContrast) overrides.gradeContrast.blend(g.contrast, weight);
+            if (g.overrideSaturation) overrides.gradeSaturation.blend(g.saturation, weight);
+            for (int c = 0; c < 3; ++c) {
+                if (g.overrideCdl) {
+                    overrides.gradeSlope[c].blend(g.slope[c], weight);
+                    overrides.gradeOffset[c].blend(g.offset[c], weight);
+                    overrides.gradePower[c].blend(g.power[c], weight);
+                }
+                if (g.overrideLiftGammaGain) {
+                    overrides.gradeLift[c].blend(g.lift[c], weight);
+                    overrides.gradeGamma[c].blend(g.gamma[c], weight);
+                    overrides.gradeGain[c].blend(g.gain[c], weight);
+                }
+            }
         }
     }
 
@@ -142,14 +163,15 @@ namespace Iridium {
             blendPostEffects(result_,
                 find<PostExposureComponent>(registry, candidate.entity),
                 find<PostBloomComponent>(registry, candidate.entity),
-                candidate.weight);
+                candidate.weight, find<PostGradingComponent>(registry, candidate.entity));
             ++result_.contributors;
         }
         if (!activeCamera.isNull()) {
             const auto* exposure = find<PostExposureComponent>(registry, activeCamera);
             const auto* bloom = find<PostBloomComponent>(registry, activeCamera);
-            if (exposure || bloom) {
-                blendPostEffects(result_, exposure, bloom, 1.0f);
+            const auto* grading = find<PostGradingComponent>(registry, activeCamera);
+            if (exposure || bloom || grading) {
+                blendPostEffects(result_, exposure, bloom, 1.0f, grading);
                 ++result_.contributors;
             }
         }

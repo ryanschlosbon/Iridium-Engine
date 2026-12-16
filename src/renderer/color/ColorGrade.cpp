@@ -119,6 +119,48 @@ namespace Iridium::Color {
         return glm::max(out, glm::vec3(0.0f));
     }
 
+    GradeShaderParameters ColorGradeFunction::shaderParameters() const noexcept {
+        const State& s = *m_state;
+        const ColorGrade& g = s.grade;
+        GradeShaderParameters p;
+        const glm::mat3& m = s.whiteBalanceMatrix;
+        for (int r = 0; r < 3; ++r) p.texels[r] = glm::vec4(m[0][r], m[1][r], m[2][r], 0.0f);
+        p.texels[0].w = g.contrast;
+        p.texels[1].w = g.saturation;
+        p.texels[2].w = s.whiteBalance ? 1.0f : 0.0f;
+        p.texels[3] = glm::vec4(g.slope, 0.0f);
+        p.texels[4] = glm::vec4(g.offset, 0.0f);
+        p.texels[5] = glm::vec4(g.power, 0.0f);
+        p.texels[6] = glm::vec4(g.lift, 0.0f);
+        p.texels[7] = glm::vec4(g.gamma, 0.0f);
+        p.texels[8] = glm::vec4(g.gain, 0.0f);
+        return p;
+    }
+
+    glm::vec3 applyGradeShaderParameters(const GradeShaderParameters& p,
+        glm::vec3 acesCg) noexcept {
+        glm::vec3 linear = glm::max(acesCg, glm::vec3(0.0f));
+        if (p.texels[2].w > 0.5f) {
+            linear = glm::max(glm::vec3(glm::dot(glm::vec3(p.texels[0]), linear),
+                glm::dot(glm::vec3(p.texels[1]), linear),
+                glm::dot(glm::vec3(p.texels[2]), linear)), glm::vec3(0.0f));
+        }
+        glm::vec3 x;
+        for (int i = 0; i < 3; ++i) x[i] = static_cast<float>(encodeAcesCct(linear[i]));
+        static const float midGrey = static_cast<float>(encodeAcesCct(0.18));
+        x = (x - midGrey) * p.texels[0].w + midGrey;
+        x = x * glm::vec3(p.texels[3]) + glm::vec3(p.texels[4]);
+        for (int i = 0; i < 3; ++i) x[i] = std::pow(std::max(x[i], 0.0f), p.texels[5][i]);
+        const float luma = glm::dot(x, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        x = glm::vec3(luma) + (x - glm::vec3(luma)) * p.texels[1].w;
+        x = glm::vec3(p.texels[8]) * (x + glm::vec3(p.texels[6]) * (glm::vec3(1.0f) - x));
+        for (int i = 0; i < 3; ++i)
+            x[i] = std::pow(std::max(x[i], 0.0f), 1.0f / p.texels[7][i]);
+        glm::vec3 out;
+        for (int i = 0; i < 3; ++i) out[i] = static_cast<float>(decodeAcesCct(x[i]));
+        return glm::max(out, glm::vec3(0.0f));
+    }
+
     const ColorGrade& ColorGradeFunction::grade() const noexcept {
         return m_state->grade;
     }

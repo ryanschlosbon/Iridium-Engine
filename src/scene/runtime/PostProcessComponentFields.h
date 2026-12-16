@@ -9,6 +9,7 @@ namespace Iridium {
     struct PostProcessVolumeComponent;
     struct PostExposureComponent;
     struct PostBloomComponent;
+    struct PostGradingComponent;
 
     // Field tables (schema v1, M9c C1c) of the post-process volume and the effect
     // components; registry, source codec, cooked encoding and editor descriptors all
@@ -16,10 +17,12 @@ namespace Iridium {
     [[nodiscard]] std::span<const ComponentField> postProcessVolumeFields();
     [[nodiscard]] std::span<const ComponentField> postExposureFields();
     [[nodiscard]] std::span<const ComponentField> postBloomFields();
+    [[nodiscard]] std::span<const ComponentField> postGradingFields();   // M9c C5b
 
     [[nodiscard]] bool postProcessVolumeValid(const PostProcessVolumeComponent& value);
     // Field ranges plus minimum <= maximum EV100 and low < high percentile.
     [[nodiscard]] bool postExposureValid(const PostExposureComponent& value);
     [[nodiscard]] bool postBloomValid(const PostBloomComponent& value);
+    [[nodiscard]] bool postGradingValid(const PostGradingComponent& value);
 
 } // namespace Iridium

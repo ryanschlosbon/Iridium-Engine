@@ -227,6 +227,10 @@ namespace Iridium {
             CorePostBloomComponentId, "Post: Bloom", 11, 320.0f,
             true, false, true), PostBloomComponent{}, postBloomFields());
         if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostGradingComponent>(
+            CorePostGradingComponentId, "Post: Grading", 12, 380.0f,
+            true, false, true), PostGradingComponent{}, postGradingFields());
+        if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();
         return { std::move(registry), std::move(status) };

@@ -117,6 +117,7 @@ namespace Iridium {
             return;
         case StartupPhase::SceneComplete:
             constructProbeValidationEntities(context);
+            constructVolumeGradeEntity(context);
             return;
         case StartupPhase::Ready:
             allocateResidencyChurnProbe(context);

@@ -9,10 +9,22 @@
 #include "profiling/CpuProfiler.h"
 #include "renderer/color/OutputOperator.h"
 
+#include <array>
+#include <span>
+
 namespace Iridium {
 
     void VulkanOutputFeature::create(const VulkanFeatureContext& context) {
         context_ = &context;
+        // M9c C5b: binding 7's fallback (never read: the grade bit is off).
+        const std::array<float, 9 * 4> zeros{};
+        gradeFallback_ = context.resources.allocateTexture(TextureDesc{
+            .width = 9, .height = 1, .format = TextureFormat::RGBA32_SFloat,
+            .usageClass = TextureUsageClass::Sampled2D,
+            .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest,
+                .addressU = SamplerAddressMode::ClampToEdge,
+                .addressV = SamplerAddressMode::ClampToEdge } },
+            std::as_bytes(std::span(zeros)));
     }
 
     void VulkanOutputFeature::createPipelines(VkFormat outputFormat,
@@ -77,6 +89,9 @@ namespace Iridium {
         outputOperator_ = OutputTransformOperator::Aces2;
         lut_ = {};
         lutShape_ = {};
+        // The resource registry destroyed the textures already (backend teardown).
+        gradeFallback_ = {};
+        gradeLut_ = {};
         context_ = nullptr;
     }
 
@@ -96,6 +111,24 @@ namespace Iridium {
         // Every slot now holds the current LUT.
         slotLutGeneration_.assign(context_->frameTargets.size(), lutGeneration_);
         slotLutShape_.assign(context_->frameTargets.size(), lutShape_);
+        slotGradeGeneration_.assign(context_->frameTargets.size(), 0);
+        slotGradeActive_.assign(context_->frameTargets.size(), 0);
+        for (uint32_t slot = 0; slot < context_->frameTargets.size(); ++slot) bindGrade(slot);
+    }
+
+    void VulkanOutputFeature::bindGrade(uint32_t frameIndex) {
+        VulkanTexturePayload* grade = context_->resources.textures().get(gradeLut_);
+        const bool active = grade != nullptr && !grade->retired;
+        if (!active) grade = context_->resources.textures().get(gradeFallback_);
+        if (grade == nullptr) return;
+        outputPass_.setSceneView(frameIndex, grade->image.view, grade->sampler, 7);
+        slotGradeGeneration_[frameIndex] = gradeGeneration_;
+        slotGradeActive_[frameIndex] = active ? 1 : 0;
+    }
+
+    void VulkanOutputFeature::setVolumeGrade(TextureHandle parameters) {
+        gradeLut_ = parameters;
+        ++gradeGeneration_;
     }
 
     void VulkanOutputFeature::setLut(TextureHandle lut, const OutputLutShape& shape) {
@@ -144,6 +177,10 @@ namespace Iridium {
                 self.slotLutShape_[frameIndex] = self.lutShape_;
             }
         }
+        // M9c C5b: this slot's volume grade, when a newer one was published.
+        if (frameIndex < self.slotGradeGeneration_.size() &&
+            self.slotGradeGeneration_[frameIndex] != self.gradeGeneration_)
+            self.bindGrade(frameIndex);
         const VkExtent2D extent = shared.frameTargets.extent();
         // M9.2: this frame's resolved scene colour (TAA history parity/view set).
         if (self.taaActive_)
@@ -176,7 +213,8 @@ namespace Iridium {
             self.staged_.motionVectorView, autoExposure,
             { bloom, self.staged_.bloomIntensity, self.staged_.bloomAdditive },
             frameIndex < self.slotLutShape_.size() ? self.slotLutShape_[frameIndex]
-                : self.lutShape_);
+                : self.lutShape_,
+            frameIndex < self.slotGradeActive_.size() && self.slotGradeActive_[frameIndex] != 0);
         context.endRendering();
         if (shared.telemetry.collecting()) {
             shared.telemetry.recordPipelineBind(pipelineIdentity(

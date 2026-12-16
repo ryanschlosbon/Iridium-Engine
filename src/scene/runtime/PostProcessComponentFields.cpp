@@ -14,6 +14,7 @@ namespace Iridium {
         using V = PostProcessVolumeComponent;
         using E = PostExposureComponent;
         using B = PostBloomComponent;
+        using G = PostGradingComponent;
 
         // Orders are the serialization and cooked orders (v1); append only.
         const std::array<ComponentField, 7> kVolumeFields{ {
@@ -80,11 +81,37 @@ namespace Iridium {
                 64.0f),
         } };
 
+        // M9c C5b (v1). Ranges as Color::sanitised.
+        const std::array<ComponentField, 15> kGradingFields{ {
+            IRIDIUM_FIELD_BOOL(G, overrideWhiteBalance, "override_white_balance",
+                "overrideWhiteBalance", "Override white balance"),
+            IRIDIUM_FIELD_FLOAT(G, temperatureKelvin, "temperature_k", "temperatureKelvin",
+                "Temperature (K)", 1500.0f, 20000.0f),
+            IRIDIUM_FIELD_FLOAT(G, tint, "tint", "tint", "Tint", -1.0f, 1.0f),
+            IRIDIUM_FIELD_BOOL(G, overrideContrast, "override_contrast", "overrideContrast",
+                "Override contrast"),
+            IRIDIUM_FIELD_FLOAT(G, contrast, "contrast", "contrast", "Contrast", 0.0f, 4.0f),
+            IRIDIUM_FIELD_BOOL(G, overrideSaturation, "override_saturation",
+                "overrideSaturation", "Override saturation"),
+            IRIDIUM_FIELD_FLOAT(G, saturation, "saturation", "saturation", "Saturation",
+                0.0f, 4.0f),
+            IRIDIUM_FIELD_BOOL(G, overrideCdl, "override_cdl", "overrideCdl", "Override CDL"),
+            IRIDIUM_FIELD_VEC3(G, slope, "slope", "slope", "CDL slope", 0.0f, 8.0f),
+            IRIDIUM_FIELD_VEC3(G, offset, "offset", "offset", "CDL offset", -1.0f, 1.0f),
+            IRIDIUM_FIELD_VEC3(G, power, "power", "power", "CDL power", 0.1f, 8.0f),
+            IRIDIUM_FIELD_BOOL(G, overrideLiftGammaGain, "override_lift_gamma_gain",
+                "overrideLiftGammaGain", "Override lift / gamma / gain"),
+            IRIDIUM_FIELD_VEC3(G, lift, "lift", "lift", "Lift", -1.0f, 1.0f),
+            IRIDIUM_FIELD_VEC3(G, gamma, "gamma", "gamma", "Gamma", 0.1f, 8.0f),
+            IRIDIUM_FIELD_VEC3(G, gain, "gain", "gain", "Gain", 0.0f, 8.0f),
+        } };
+
     } // namespace
 
     std::span<const ComponentField> postProcessVolumeFields() { return kVolumeFields; }
     std::span<const ComponentField> postExposureFields() { return kExposureFields; }
     std::span<const ComponentField> postBloomFields() { return kBloomFields; }
+    std::span<const ComponentField> postGradingFields() { return kGradingFields; }
 
     bool postProcessVolumeValid(const PostProcessVolumeComponent& value) {
         return componentFieldsValid(kVolumeFields, &value);
@@ -98,6 +125,10 @@ namespace Iridium {
 
     bool postBloomValid(const PostBloomComponent& value) {
         return componentFieldsValid(kBloomFields, &value);
+    }
+
+    bool postGradingValid(const PostGradingComponent& value) {
+        return componentFieldsValid(kGradingFields, &value);
     }
 
 } // namespace Iridium

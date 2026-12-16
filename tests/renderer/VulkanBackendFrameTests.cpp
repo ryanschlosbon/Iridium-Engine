@@ -16,6 +16,7 @@
 #include "app/OutputScreenshots.h"
 #include "capture/HdrImageWriters.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/rhi/EditorRenderBridge.h"
 #include "renderer/rhi/GeometryArena.h"
 #include "renderer/rhi/Mesh.h"
@@ -286,6 +287,28 @@ namespace {
             const TextureHandle volume = backend->allocateTexture(volumeDesc, volumeBytes);
             CHECK(volume.isValid());
             (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+
+            // M9c C5b: volume grade parameters bind, render and unbind; a texture of the
+            // wrong shape is refused.
+            const Color::GradeShaderParameters gradeParameters =
+                Color::ColorGradeFunction(Color::ColorGrade{ .contrast = 1.2f }).shaderParameters();
+            const TextureHandle grade = backend->allocateTexture(TextureDesc{
+                .width = Color::GradeShaderParameters::TexelCount, .height = 1,
+                .format = TextureFormat::RGBA32_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest } },
+                std::as_bytes(std::span(gradeParameters.texels)));
+            backend->setOutputVolumeGrade(grade);
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            rejected = false;
+            try { backend->setOutputVolumeGrade(volume); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            backend->setOutputVolumeGrade({});
+            backend->freeTexture(grade);
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+
             backend->freeTexture(volume);
             (void)renderFrame(*backend, nullptr, window.get(), false, 0);
             backend->freeTexture(atlas);

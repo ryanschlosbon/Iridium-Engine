@@ -235,6 +235,11 @@ namespace Iridium {
             componentFieldProperties(postBloomFields(), &bloomDefaults),
             callbacks.postBloom));
         if (!status) return { std::move(registry), std::move(status) };
+        const PostGradingComponent gradingDefaults{};
+        status = add(descriptor(CorePostGradingComponentId, "PGR1",
+            componentFieldProperties(postGradingFields(), &gradingDefaults),
+            callbacks.postGrading));
+        if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();
         return { std::move(registry), std::move(status) };

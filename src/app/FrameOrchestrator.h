@@ -129,6 +129,8 @@ namespace Iridium {
         // M9c C3: the output LUT service (pinned or generated for the display).
         void requestOutputLut();
         void publishOutputLut();
+        // M9c C5b: the volume / camera grade parameters for this frame's resolved grade.
+        void updateVolumeGrade(const Color::ColorGrade& volumeGrade);
         void refreshDisplayCapabilities();
         void refreshDisplayCapabilitiesIfDue();
         [[nodiscard]] float effectivePeakNits() const;
@@ -181,6 +183,9 @@ namespace Iridium {
         // --- OUTPUT ---
         TextureHandle outputTransformLut; // The application-owned output LUT.
         std::unique_ptr<OutputLutService> outputLuts_;
+        TextureHandle volumeGradeTexture_;   // M9c C5b (none: no volume grade)
+        Color::ColorGrade volumeGrade_{};    // the grade it holds
+        Color::ColorGrade resolvedVolumeGrade_{};   // the last frame's resolve
         std::optional<Platform::DisplayCapabilities> displayCapabilities_;
         std::chrono::steady_clock::time_point lastDisplayQuery_{};
         std::string displayStatus_;

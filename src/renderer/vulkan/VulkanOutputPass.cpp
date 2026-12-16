@@ -62,8 +62,9 @@ namespace Iridium {
 
         try {
             // 0 scene, 1 ACES2 LUT, 2 selection mask, 3 depth, 4 velocity (M9.1),
-            // 5 exposure state (M9.5, storage buffer), 6 bloom chain (M9.4).
-            std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
+            // 5 exposure state (M9.5, storage buffer), 6 bloom chain (M9.4),
+            // 7 volume grade table (M9c C5b, 3D; the feature binds it per slot).
+            std::array<VkDescriptorSetLayoutBinding, 8> bindings{};
             for (uint32_t index = 0; index < bindings.size(); ++index) {
                 bindings[index].binding = index;
                 bindings[index].descriptorType = index == 5
@@ -308,7 +309,8 @@ namespace Iridium {
         uint32_t outputTransport, float paperWhiteNits,
         float peakNits, bool selectionActive,
         const ViewportGridOverlay& gridOverlay, bool motionVectorView,
-        bool autoExposure, const OutputBloom& bloom, const OutputLutShape& lut) const {
+        bool autoExposure, const OutputBloom& bloom, const OutputLutShape& lut,
+        bool gradeLut) const {
         if (frameIndex >= descriptorSets_.size()) {
             throw std::out_of_range("Output descriptor frame index is out of range.");
         }
@@ -349,6 +351,7 @@ namespace Iridium {
             (motionVectorView ? 1u << 6u : 0u) |
             (autoExposure ? 1u << 7u : 0u) |
             (bloom.active ? 1u << 8u : 0u) |
+            (gradeLut ? 1u << 9u : 0u) |   // M9c C5b
             // M9c C3: the LUT atlas's tiles per row (output.frag lutTileColumns).
             (Color::AcesOutputLut::atlasColumns(lut.size) << 16u);
         push.bloomLut = { bloom.intensity, bloom.additive ? 1.0f : 0.0f, 1.0f / lut.logRange,

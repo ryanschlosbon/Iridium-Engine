@@ -24,6 +24,7 @@ namespace Iridium {
         RuntimeComponentCallbacks postProcessVolume;
         RuntimeComponentCallbacks postExposure;
         RuntimeComponentCallbacks postBloom;
+        RuntimeComponentCallbacks postGrading;   // M9c C5b
     };
 
     struct CoreRuntimeRegistryResult {

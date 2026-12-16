@@ -1112,6 +1112,8 @@ namespace Iridium {
             PostExposureComponent, postExposureFields, postExposureValid>;
         using PostBloomAdapter = FieldTableComponentAdapter<
             PostBloomComponent, postBloomFields, postBloomValid>;
+        using PostGradingAdapter = FieldTableComponentAdapter<
+            PostGradingComponent, postGradingFields, postGradingValid>;
 
     } // namespace
 
@@ -1140,6 +1142,7 @@ namespace Iridium {
             .postProcessVolume = PostProcessVolumeAdapter::runtimeCallbacks(),
             .postExposure = PostExposureAdapter::runtimeCallbacks(),
             .postBloom = PostBloomAdapter::runtimeCallbacks(),
+            .postGrading = PostGradingAdapter::runtimeCallbacks(),
         };
         CoreRuntimeRegistryResult runtime =
             createRuntimeSceneComponentRegistry(runtimeCallbacksValue);
@@ -1162,6 +1165,7 @@ namespace Iridium {
             .postProcessVolume = PostProcessVolumeAdapter::sourceCallbacks(),
             .postExposure = PostExposureAdapter::sourceCallbacks(),
             .postBloom = PostBloomAdapter::sourceCallbacks(),
+            .postGrading = PostGradingAdapter::sourceCallbacks(),
         };
         sourceCallbacks.mesh.currentSourceVersion = 2;
         sourceCallbacks.mesh.migrations = { { 1, 2, migrateMeshV1 } };

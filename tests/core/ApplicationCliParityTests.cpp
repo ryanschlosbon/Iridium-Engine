@@ -274,6 +274,8 @@ namespace {
             : std::string("none"));
         field("outputScreenshotFrame", c.outputScreenshotFrame
             ? exact(*c.outputScreenshotFrame) : std::string("none"));
+        field("volumeGradeFile", c.volumeGradeFile
+            ? c.volumeGradeFile->generic_string() : std::string("none"));
         field("simulateDeviceLostReportFrame", c.simulateDeviceLostReportFrame
             ? exact(*c.simulateDeviceLostReportFrame) : std::string("none"));
         return s.str();
@@ -802,6 +804,10 @@ namespace {
                 { { "8,0.01,100", "--qualification-physical-camera requires four comma-separated numbers" },
                   { "8,0.01,100,1,2", "--qualification-physical-camera requires four comma-separated numbers" } } },
             // M9c C3.
+            // M9c C5b.
+            { "--qualification-volume-grade", Q, "grade.json", {}, [](C& c) {
+                c.volumeGradeFile = std::filesystem::path("grade.json"); },
+                "--qualification-volume-grade requires a path", {} },
             { "--qualification-output-screenshot", Q, "12", {}, [](C& c) {
                 c.outputScreenshotFrame = 12; },
                 "--qualification-output-screenshot requires a frame index",
@@ -908,8 +914,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 125);
-        CHECK(registry.options().size() == 125);
+        CHECK(table.size() == 126);
+        CHECK(registry.options().size() == 126);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1035,7 +1041,7 @@ namespace {
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
         CHECK(ownerCounts[G] == 50);
-        CHECK(ownerCounts[Q] == 56);
+        CHECK(ownerCounts[Q] == 57);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -1086,7 +1092,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 125);
+        CHECK(optionLines(usage).size() == 126);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");

@@ -69,4 +69,27 @@ namespace Iridium {
         glm::vec3 tint{ 1.0f };
     };
 
+    // M9c C5b: a scene-referred grade on a volume (or the camera's own). Volume and
+    // camera grades apply to the scene before the project grade, which stays the
+    // final look; their blended result is the identity grade where no volume reaches.
+    // Values as Color::ColorGrade (white balance, then ACEScct contrast, saturation,
+    // ASC CDL and lift / gamma / gain); each group has its own override switch.
+    struct PostGradingComponent {
+        bool overrideWhiteBalance = false;
+        float temperatureKelvin = 6504.0f;
+        float tint = 0.0f;
+        bool overrideContrast = false;
+        float contrast = 1.0f;
+        bool overrideSaturation = false;
+        float saturation = 1.0f;
+        bool overrideCdl = false;
+        glm::vec3 slope{ 1.0f };
+        glm::vec3 offset{ 0.0f };
+        glm::vec3 power{ 1.0f };
+        bool overrideLiftGammaGain = false;
+        glm::vec3 lift{ 0.0f };
+        glm::vec3 gamma{ 1.0f };
+        glm::vec3 gain{ 1.0f };
+    };
+
 } // namespace Iridium

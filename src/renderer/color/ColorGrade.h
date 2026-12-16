@@ -18,6 +18,8 @@
 // The default grade is the identity; the bake skips an identity grade entirely, so an
 // ungraded table is bit-identical to one made before grading existed.
 
+#include <array>
+#include <cstdint>
 #include <memory>
 
 #include <glm/glm.hpp>
@@ -58,6 +60,18 @@ namespace Iridium::Color {
     // Krystek 1985 in CIE 1960 uv; Duv is perpendicular to the locus, positive above it).
     [[nodiscard]] glm::dvec2 planckianXy(double kelvin, double duv) noexcept;
 
+    // M9c C5b: a grade as the output pass evaluates it per pixel (volume and camera
+    // grades: they change every frame while the camera crosses a blend, so they are
+    // evaluated exactly in the shader instead of baked). Nine RGBA32F texels, a 9 x 1
+    // texture read with texelFetch:
+    //   0-2: white-balance matrix rows (ACEScg -> ACEScg) in xyz; w = contrast,
+    //        saturation, white balance active (1 / 0)
+    //   3-8: slope, offset, power, lift, gamma, gain in xyz
+    struct GradeShaderParameters {
+        static constexpr uint32_t TexelCount = 9;
+        std::array<glm::vec4, TexelCount> texels{};
+    };
+
     // A prepared grade (white-balance matrix built once). Immutable and thread-safe;
     // apply() is const and allocation-free (bakes call it from many workers).
     class ColorGradeFunction {
@@ -68,11 +82,18 @@ namespace Iridium::Color {
         [[nodiscard]] glm::vec3 apply(glm::vec3 acesCg) const noexcept;
         [[nodiscard]] const ColorGrade& grade() const noexcept;
         [[nodiscard]] bool isIdentity() const noexcept;
+        // The output pass's parameters for this grade.
+        [[nodiscard]] GradeShaderParameters shaderParameters() const noexcept;
 
         struct State;
 
     private:
         std::shared_ptr<const State> m_state;
     };
+
+    // The output pass's per-pixel grade (output.frag applyVolumeGrade), on the CPU: the
+    // same steps as ColorGradeFunction::apply, from the packed parameters.
+    [[nodiscard]] glm::vec3 applyGradeShaderParameters(const GradeShaderParameters& p,
+        glm::vec3 acesCg) noexcept;
 
 } // namespace Iridium::Color

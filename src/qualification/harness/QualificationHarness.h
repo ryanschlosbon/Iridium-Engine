@@ -140,6 +140,7 @@ namespace Iridium {
         void constructBenchmarkComposition(AppStartupContext& context);
         void constructGeneratedLights(AppStartupContext& context);
         void constructProbeValidationEntities(AppStartupContext& context);
+        void constructVolumeGradeEntity(AppStartupContext& context);   // M9c C5b
         void allocateResidencyChurnProbe(AppStartupContext& context);
 
         // Frames (FrameValidators.cpp, BenchmarkScene.cpp).

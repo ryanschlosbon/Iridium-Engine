@@ -1,5 +1,6 @@
 #pragma once
 
+#include "renderer/color/ColorGrade.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 
 #include <array>
@@ -61,6 +62,19 @@ namespace Iridium {
         PostOverride bloomKnee{};
         std::array<PostOverride, 3> bloomTint{};
 
+        // M9c C5b: the volume and camera grade, resolved from the identity grade
+        // (it applies before the project grade). White balance blends in mireds.
+        PostOverride gradeMired{};
+        PostOverride gradeTint{};
+        PostOverride gradeContrast{};
+        PostOverride gradeSaturation{};
+        std::array<PostOverride, 3> gradeSlope{};
+        std::array<PostOverride, 3> gradeOffset{};
+        std::array<PostOverride, 3> gradePower{};
+        std::array<PostOverride, 3> gradeLift{};
+        std::array<PostOverride, 3> gradeGamma{};
+        std::array<PostOverride, 3> gradeGain{};
+
         // Volumes (and the camera's own effects) that contributed a nonzero weight.
         uint32_t contributors = 0;
 
@@ -74,6 +88,26 @@ namespace Iridium {
             base.highPercentile = highPercentile.apply(base.highPercentile);
             base.centreWeight = centreWeight.apply(base.centreWeight);
             return base;
+        }
+
+        // The blended volume/camera grade (the identity grade with no grading volume).
+        [[nodiscard]] Color::ColorGrade volumeGrade() const noexcept {
+            const Color::ColorGrade identity{};
+            Color::ColorGrade g = identity;
+            if (!gradeMired.identity())
+                g.temperatureKelvin = 1.0e6f / gradeMired.apply(1.0e6f / identity.temperatureKelvin);
+            g.tint = gradeTint.apply(identity.tint);
+            g.contrast = gradeContrast.apply(identity.contrast);
+            g.saturation = gradeSaturation.apply(identity.saturation);
+            for (int c = 0; c < 3; ++c) {
+                g.slope[c] = gradeSlope[c].apply(identity.slope[c]);
+                g.offset[c] = gradeOffset[c].apply(identity.offset[c]);
+                g.power[c] = gradePower[c].apply(identity.power[c]);
+                g.lift[c] = gradeLift[c].apply(identity.lift[c]);
+                g.gamma[c] = gradeGamma[c].apply(identity.gamma[c]);
+                g.gain[c] = gradeGain[c].apply(identity.gain[c]);
+            }
+            return Color::sanitised(g);
         }
 
         [[nodiscard]] BloomSettings apply(BloomSettings base) const noexcept {

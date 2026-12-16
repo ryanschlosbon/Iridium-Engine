@@ -25,6 +25,7 @@ namespace Iridium {
         SourceComponentCallbacks postProcessVolume;
         SourceComponentCallbacks postExposure;
         SourceComponentCallbacks postBloom;
+        SourceComponentCallbacks postGrading;   // M9c C5b
     };
 
     struct CoreSourceRegistryResult {

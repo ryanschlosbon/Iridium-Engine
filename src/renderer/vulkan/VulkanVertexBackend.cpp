@@ -2,6 +2,7 @@
 #include "VulkanProductionRenderGraph.h"
 #include "VulkanGBufferLayout.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/rhi/MaterialTableCapacity.h"
 #include "renderer/rhi/TextureFilteringSettings.h"
@@ -528,6 +529,21 @@ namespace Iridium {
         // LUT binding as that slot next records; the caller frees the previous
         // LUT through the deletion queue (destroyed after its last frame).
         output_.setLut(lutHandle, shape);
+    }
+
+    void VulkanVertexBackend::setOutputVolumeGrade(TextureHandle parameters) {
+        if (parameters.isValid()) {
+            const VulkanTexturePayload* payload = resources_.textures().get(parameters);
+            if (payload == nullptr || payload->retired ||
+                payload->format != TextureFormat::RGBA32_SFloat ||
+                payload->image.viewType != VK_IMAGE_VIEW_TYPE_2D ||
+                payload->width != Color::GradeShaderParameters::TexelCount ||
+                payload->height != 1) {
+                throw std::invalid_argument(
+                    "The volume grade must be a 9 x 1 RGBA32F 2D texture.");
+            }
+        }
+        output_.setVolumeGrade(parameters);
     }
 
     void VulkanVertexBackend::applyOutputSettings(

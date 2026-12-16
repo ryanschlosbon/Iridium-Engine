@@ -311,6 +311,11 @@ namespace Iridium {
         // node), over the log2 shaper [2^-10, 2^-10 + 2^max] whose span `shape` carries.
         virtual void setOutputTransformLut(TextureHandle lutHandle,
             const OutputLutShape& shape) = 0;
+        // M9c C5b: the volume / camera grade the output pass evaluates per pixel before
+        // the LUT: Color::GradeShaderParameters as a 9 x 1 RGBA32F Texture2D, or an
+        // invalid handle for none. Published like the LUT: no frame drain; the caller
+        // frees the previous one through the deletion queue.
+        virtual void setOutputVolumeGrade(TextureHandle parameters) = 0;
     };
 
 } // namespace Iridium

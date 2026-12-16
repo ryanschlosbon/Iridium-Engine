@@ -185,6 +185,41 @@ namespace {
         return true;
     }
 
+    // M9c C5b: grading blends per group from the identity grade; white balance in
+    // mireds; the camera's grade applies last; no grading volume = the identity.
+    bool gradingBlends() {
+        Iridium::SceneWorld world;
+        Iridium::PostProcessVolumeComponent volume{};
+        volume.blendWeight = 0.5f;
+        const Entity entity = addVolume(world, 1, volume);
+        Iridium::PostGradingComponent grading{};
+        grading.overrideContrast = true;
+        grading.contrast = 2.0f;
+        grading.overrideWhiteBalance = true;
+        grading.temperatureKelvin = 3200.0f;
+        grading.saturation = 3.0f;   // not overridden: ignored
+        world.registry().addComponent<Iridium::PostGradingComponent>(entity, grading);
+        Iridium::PostProcessResolver resolver;
+        Iridium::PostProcessOverrides overrides = resolver.resolve(world, {});
+        Iridium::Color::ColorGrade g = overrides.volumeGrade();
+        CHECK(near(g.contrast, 1.5f, 1e-5f));
+        CHECK(g.saturation == 1.0f && g.slope == glm::vec3(1.0f));
+        const float mired = 0.5f * (1.0e6f / 6504.0f) + 0.5f * (1.0e6f / 3200.0f);
+        CHECK(near(g.temperatureKelvin, 1.0e6f / mired, 0.5f));
+        // The camera's own grade overrides at full weight.
+        const Entity camera = world.createEntity(uuid(9));
+        Iridium::PostGradingComponent cameraGrade{};
+        cameraGrade.overrideContrast = true;
+        cameraGrade.contrast = 0.8f;
+        world.registry().addComponent<Iridium::PostGradingComponent>(camera, cameraGrade);
+        overrides = resolver.resolve(world, {}, camera);
+        CHECK(near(overrides.volumeGrade().contrast, 0.8f, 1e-6f));
+        // No volume: exactly the identity (the table stays off).
+        Iridium::SceneWorld empty;
+        CHECK(resolver.resolve(empty, {}).volumeGrade().isIdentity());
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -194,6 +229,7 @@ int main() {
         std::pair{ "priority order and partial overrides", priorityOrderAndPartialOverrides },
         std::pair{ "deterministic across creation order", deterministicAcrossCreationOrder },
         std::pair{ "camera effects apply last", cameraEffectsApplyLast },
+        std::pair{ "grading blends", gradingBlends },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

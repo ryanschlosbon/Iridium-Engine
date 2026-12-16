@@ -94,6 +94,37 @@ namespace Iridium {
             renderBackend->freeTexture(outputTransformLut);
             outputTransformLut = {};
         }
+        if (renderBackend && volumeGradeTexture_.isValid()) {
+            renderBackend->setOutputVolumeGrade({});
+            renderBackend->freeTexture(volumeGradeTexture_);
+            volumeGradeTexture_ = {};
+            volumeGrade_ = {};
+        }
+    }
+
+    void FrameOrchestrator::updateVolumeGrade(const Color::ColorGrade& volumeGrade) {
+        // Steady frames compare and return; a change uploads 144 bytes.
+        if (!renderBackend || volumeGrade == volumeGrade_) return;
+        volumeGrade_ = volumeGrade;
+        TextureHandle replacement{};
+        if (!volumeGrade.isIdentity()) {
+            const Color::GradeShaderParameters parameters =
+                Color::ColorGradeFunction(volumeGrade).shaderParameters();
+            replacement = renderBackend->allocateTexture(TextureDesc{
+                .width = Color::GradeShaderParameters::TexelCount, .height = 1,
+                .format = TextureFormat::RGBA32_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest,
+                    .magFilter = FilterMode::Nearest,
+                    .addressU = SamplerAddressMode::ClampToEdge,
+                    .addressV = SamplerAddressMode::ClampToEdge } },
+                std::as_bytes(std::span(parameters.texels)));
+        }
+        // No drain: frames in flight keep the previous parameters until their slot
+        // rebinds; the deletion queue destroys them after their last frame.
+        renderBackend->setOutputVolumeGrade(replacement);
+        if (volumeGradeTexture_.isValid()) renderBackend->freeTexture(volumeGradeTexture_);
+        volumeGradeTexture_ = replacement;
     }
 
 
@@ -558,6 +589,10 @@ namespace Iridium {
         frame.renderFrame = &renderFrame;
 
 
+        // M9c C5b: this frame's resolved volume / camera grade, published at the frame
+        // boundary (with the LUT) so its upload completes before a frame reads it.
+        resolvedVolumeGrade_ = renderFrame.post.volumeGrade();
+
         // Shadows, probe captures, G-buffer, lighting, forward and
         // transparency, output and UI. The observer's scene-linear and
         // output submit points are reported from the stage boundaries.
@@ -587,6 +622,7 @@ namespace Iridium {
         refreshDisplayCapabilitiesIfDue();
         requestOutputLut();
         publishOutputLut();
+        updateVolumeGrade(resolvedVolumeGrade_);
         if (pendingOutputTransport_) {
             const Color::OutputTransport requested = *pendingOutputTransport_;
             pendingOutputTransport_.reset();

@@ -62,6 +62,7 @@ namespace {
         float neutralGamutStart = 0.8f;
         float neutralGamutFocus = 1.0f;   // the engine default (owner gate 2)
         Iridium::Color::ColorGrade grade{};   // M9c C5 (--grade-file)
+        Iridium::Color::ColorGrade volumeGrade{};   // M9c C5b (--volume-grade-file)
     };
 
     Options parse(int argc, char** argv) {
@@ -96,6 +97,30 @@ namespace {
             else if (option == "--reference-white") options.referenceWhite = std::stof(value());
             else if (option == "--neutral-gamut-start") options.neutralGamutStart = std::stof(value());
             else if (option == "--neutral-gamut-focus") options.neutralGamutFocus = std::stof(value());
+            else if (option == "--volume-grade-file") {
+                // The volume grade the output pass evaluates per pixel before the LUT.
+                std::ifstream stream(value(), std::ios::binary);
+                const nlohmann::json root = nlohmann::json::parse(stream);
+                const auto& j = root.contains("grading") ? root.at("grading") : root;
+                Iridium::Color::ColorGrade& g = options.volumeGrade;
+                const auto vec = [&j](const char* key, glm::vec3& v) {
+                    if (j.contains(key)) {
+                        const auto a = j.at(key).get<std::array<float, 3>>();
+                        v = { a[0], a[1], a[2] };
+                    }
+                };
+                g.temperatureKelvin = j.value("temperature_k", g.temperatureKelvin);
+                g.tint = j.value("tint", g.tint);
+                g.contrast = j.value("contrast", g.contrast);
+                vec("slope", g.slope);
+                vec("offset", g.offset);
+                vec("power", g.power);
+                g.saturation = j.value("saturation", g.saturation);
+                vec("lift", g.lift);
+                vec("gamma", g.gamma);
+                vec("gain", g.gain);
+                g = Iridium::Color::sanitised(g);
+            }
             else if (option == "--grade-file") {
                 // The engine's --grade-file fields (ProjectSettingsFile readGrade).
                 std::ifstream stream(value(), std::ios::binary);
@@ -171,6 +196,16 @@ int main(int argc, char** argv) {
         }
         const Iridium::PfmImage scene = Iridium::readPfm(options.scene);
         const float exposure = std::exp2(static_cast<float>(options.exposureEv));
+        // M9c C5b: the per-pixel volume grade, as the output pass applies it.
+        const Iridium::Color::GradeShaderParameters volumeGrade =
+            Iridium::Color::ColorGradeFunction(options.volumeGrade).shaderParameters();
+        const bool volumeGraded = !options.volumeGrade.isIdentity();
+        const auto expose = [&](size_t pixel) {
+            glm::vec3 v(scene.rgb32f[pixel * 3] * exposure, scene.rgb32f[pixel * 3 + 1] * exposure,
+                scene.rgb32f[pixel * 3 + 2] * exposure);
+            if (volumeGraded) v = Iridium::Color::applyGradeShaderParameters(volumeGrade, v);
+            return std::array<float, 3>{ v.x, v.y, v.z };
+        };
 
         std::vector<double> errors;   // per channel: 8-bit codes (SDR) or relative (HDR)
         double maximum = 0.0;
@@ -183,8 +218,7 @@ int main(int argc, char** argv) {
             if (final.width != scene.width || final.height != scene.height)
                 throw std::runtime_error("scene and final sizes differ");
             for (size_t pixel = 0; pixel < pixels; ++pixel) {
-                const std::array<float, 3> exposed{ scene.rgb32f[pixel * 3] * exposure,
-                    scene.rgb32f[pixel * 3 + 1] * exposure, scene.rgb32f[pixel * 3 + 2] * exposure };
+                const std::array<float, 3> exposed = expose(pixel);
                 const auto encoded = Iridium::Color::sampleAcesOutputLutEncoded(lut, exposed);
                 for (int channel = 0; channel < 3; ++channel) {
                     // output.frag writes decodeSrgb(encoded) to an sRGB attachment,
@@ -206,8 +240,7 @@ int main(int argc, char** argv) {
             if (final.width != scene.width || final.height != scene.height)
                 throw std::runtime_error("scene and final sizes differ");
             for (size_t pixel = 0; pixel < pixels; ++pixel) {
-                const std::array<float, 3> exposed{ scene.rgb32f[pixel * 3] * exposure,
-                    scene.rgb32f[pixel * 3 + 1] * exposure, scene.rgb32f[pixel * 3 + 2] * exposure };
+                const std::array<float, 3> exposed = expose(pixel);
                 const auto encoded = Iridium::Color::sampleAcesOutputLutEncoded(lut, exposed);
                 Iridium::Color::Rgb nits{ Iridium::Color::decodeSt2084ToNits(encoded[0]),
                     Iridium::Color::decodeSt2084ToNits(encoded[1]),

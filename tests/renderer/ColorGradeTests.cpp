@@ -3,7 +3,9 @@
 
 #include "renderer/color/ColorGrade.h"
 #include "renderer/color/ColorScience.h"
+#include "renderer/color/SceneColor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -104,6 +106,41 @@ namespace {
         check(std::isfinite(out.x) && out.x >= 0.0f, "a hostile grade stays finite");
     }
 
+    // M9c C5b: volume grades are evaluated per pixel from packed parameters. The
+    // shader's CPU twin, fed the packed parameters, equals the grade function.
+    void shaderParameters() {
+        ColorGrade warm;
+        warm.temperatureKelvin = 5200.0f;
+        warm.tint = 0.1f;
+        warm.contrast = 1.2f;
+        warm.slope = { 1.05f, 1.0f, 0.95f };
+        warm.offset = { 0.0f, 0.0f, 0.01f };
+        warm.power = { 1.0f, 1.0f, 1.1f };
+        warm.saturation = 1.15f;
+        warm.lift = { 0.01f, 0.0f, -0.01f };
+        warm.gamma = { 1.0f, 1.05f, 1.0f };
+        warm.gain = { 1.0f, 1.0f, 0.98f };
+        for (const ColorGrade& grade : { warm, ColorGrade{ .contrast = 0.7f } }) {
+            const ColorGradeFunction f(grade);
+            const GradeShaderParameters p = f.shaderParameters();
+            float worst = 0.0f;
+            for (float r = 0.001f; r < 500.0f; r *= 1.9f)
+                for (float g = 0.001f; g < 500.0f; g *= 2.3f)
+                    for (float b = 0.001f; b < 500.0f; b *= 2.9f) {
+                        const glm::vec3 c(r, g, b);
+                        const glm::vec3 want = f.apply(c);
+                        const glm::vec3 got = applyGradeShaderParameters(p, c);
+                        for (int i = 0; i < 3; ++i)
+                            worst = std::max(worst,
+                                std::fabs(got[i] - want[i]) / std::max(want[i], 1e-6f));
+                    }
+            check(worst < 1e-5f, "packed shader parameters reproduce the grade");
+        }
+        const GradeShaderParameters none = ColorGradeFunction(ColorGrade{}).shaderParameters();
+        check(none.texels[2].w == 0.0f && none.texels[0].w == 1.0f,
+            "identity: no white balance, unit contrast");
+    }
+
 } // namespace
 
 int main() {
@@ -112,6 +149,7 @@ int main() {
     whiteBalance();
     contrastAndCdl();
     sanitising();
+    shaderParameters();
     std::cout << (g_failures == 0 ? "[PASS]" : "[FAIL]") << " colour grading ("
         << g_failures << " failures)\n";
     return g_failures == 0 ? 0 : 1;

@@ -140,6 +140,9 @@ namespace Iridium {
         status = add(codec(CorePostBloomComponentId, 11,
             componentFieldBindings(postBloomFields()), callbacks.postBloom));
         if (!status) return { std::move(registry), std::move(status) };
+        status = add(codec(CorePostGradingComponentId, 12,
+            componentFieldBindings(postGradingFields()), callbacks.postGrading));
+        if (!status) return { std::move(registry), std::move(status) };
         status = registry.freezeAndValidate(runtimeRegistry);
         return { std::move(registry), std::move(status) };
     }

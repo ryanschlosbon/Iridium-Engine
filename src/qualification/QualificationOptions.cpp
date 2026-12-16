@@ -368,6 +368,10 @@ namespace Iridium {
                 }
                 q.physicalCamera = v;
             });
+        addValueOption(registry, owner, "--qualification-volume-grade", "PATH",
+            "A global post-process volume with this grade (the project file's \"grading\" fields; M9c)",
+            "--qualification-volume-grade requires a path",
+            [&q](std::string_view value) { q.volumeGradeFile = std::filesystem::path(value); });
         addValueOption(registry, owner, "--qualification-output-screenshot", "FRAME",
             "Evidence runs: the editor's Save Screenshot command at measured frame FRAME (files in out/screenshots/; M9c)",
             "--qualification-output-screenshot requires a frame index",

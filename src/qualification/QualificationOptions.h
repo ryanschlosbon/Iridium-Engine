@@ -162,6 +162,10 @@ namespace Iridium {
         // M9c C1d: give the free camera these true camera settings (f-number,
         // shutter seconds, ISO, exposure influence) with physical exposure on.
         std::optional<std::array<float, 4>> physicalCamera;
+        // M9c C5b: a global post-process volume carrying this grade (JSON with the
+        // project file's "grading" fields), so a benchmark exercises the per-pixel
+        // volume grade.
+        std::optional<std::filesystem::path> volumeGradeFile;
         // M9c C3: the editor's File > Save Screenshot at this measured frame
         // (the product path; files in out/screenshots/).
         std::optional<uint64_t> outputScreenshotFrame;
