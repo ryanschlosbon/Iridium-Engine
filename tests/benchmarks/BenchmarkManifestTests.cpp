@@ -2257,10 +2257,43 @@ namespace {
 
 } // namespace
 
+    // M9c C7: fractional benchmark time (the shutter-accumulation reference). Offset
+    // 0 is the integer path; half a frame is the midpoint of a linear segment; a cut
+    // still separates the segments around it.
+    bool testFractionalBenchmarkTime() {
+        const BenchmarkManifest manifest = loadBenchmarkManifest(m9TemporalManifestPath());
+        const BenchmarkFixture& pan = findBenchmarkFixture(manifest, "m9_tf_pan_v1");
+        for (const uint64_t frame : { 40u, 301u, 520u }) {
+            const BenchmarkCameraPose integer = evaluateBenchmarkCamera(pan, frame);
+            CHECK(evaluateBenchmarkCamera(pan, frame, 0.0).target == integer.target);
+            const BenchmarkCameraPose next = evaluateBenchmarkCamera(pan, frame + 1);
+            const BenchmarkCameraPose half = evaluateBenchmarkCamera(pan, frame, 0.5);
+            CHECK(glm::length(half.target - 0.5f * (integer.target + next.target)) < 1.0e-4f);
+            const BenchmarkCameraPose before = evaluateBenchmarkCamera(pan, frame, -0.25);
+            const BenchmarkCameraPose previous = evaluateBenchmarkCamera(pan, frame - 1);
+            CHECK(glm::length(before.target -
+                (0.75f * integer.target + 0.25f * previous.target)) < 1.0e-4f);
+        }
+        // Frame 90 is a cut: just before it the pose is the segment ending at 89.
+        const BenchmarkCameraPose late = evaluateBenchmarkCamera(pan, 89, 0.4);
+        CHECK(glm::length(late.target - evaluateBenchmarkCamera(pan, 89).target) < 1.0e-4f);
+        const BenchmarkFixture& disocclude = findBenchmarkFixture(manifest, "m9_tf_disocclude_v1");
+        for (const BenchmarkCompositionEntity& entity : disocclude.sceneFactory.compositionEntities) {
+            if (entity.motion.kind == BenchmarkEntityMotionKind::None) continue;
+            const glm::vec3 a = evaluateBenchmarkCompositionEntity(entity, 150).translation;
+            const glm::vec3 b = evaluateBenchmarkCompositionEntity(entity, 151).translation;
+            const glm::vec3 m = evaluateBenchmarkCompositionEntity(entity, 150, 0.5).translation;
+            CHECK(evaluateBenchmarkCompositionEntity(entity, 150, 0.0).translation == a);
+            CHECK(glm::length(m - 0.5f * (a + b)) < 1.0e-4f);
+        }
+        return true;
+    }
+
 int main() {
     struct TestCase { const char* name; bool (*run)(); };
     constexpr TestCase tests[] = {
         { "SHA-256 known vector", testSha256KnownVector },
+        { "fractional benchmark time (M9c C7)", testFractionalBenchmarkTime },
         { "manifest and content verification", testManifestAndContentVerification },
         { "content resolution through the local asset root", testContentResolutionThroughLocalRoot },
         { "nested transparency fixture contract", testNestedTransparencyFixtureContract },

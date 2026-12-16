@@ -10,6 +10,7 @@
 
 #include <array>
 #include <bit>
+#include <numeric>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -845,6 +846,19 @@ namespace Iridium {
         const uint64_t frameIndex = benchmarkStateFrameIndex(options_,
             context.applicationFrameIndex);
         const bool held = frameIndex != context.applicationFrameIndex;
+        // M9c C7: the shutter reference poses a held frame at sub-frame instants:
+        // frame k after the hold takes stratum (k x P) mod N of N, P coprime to N, so
+        // any N consecutive frames cover every stratum once.
+        double timeOffset = 0.0;
+        if (held && options_.benchmarkShutterSamples != 0u) {
+            const uint64_t samples = options_.benchmarkShutterSamples;
+            const uint64_t k = context.applicationFrameIndex - frameIndex;
+            uint64_t step = 37u;
+            while (std::gcd(step, samples) != 1u) step += 2u;
+            const uint64_t stratum = (k * step) % samples;
+            timeOffset = ((static_cast<double>(stratum) + 0.5) /
+                static_cast<double>(samples) - 0.5) * options_.benchmarkShutterFrames;
+        }
         Registry& registry = context.scene.registry();
         const BenchmarkSceneFactory& factory = benchmark_->sceneFactory;
         if (factory.kind == BenchmarkSceneFactoryKind::Composition) {
@@ -860,7 +874,7 @@ namespace Iridium {
                     !transforms->has(instance.entity)) continue;
                 const BenchmarkEntityPose pose =
                     evaluateBenchmarkCompositionEntity(entities[index],
-                        frameIndex);
+                        frameIndex, timeOffset);
                 // A held pose does not move, so it is never a teleport again.
                 instance.teleportedThisFrame = pose.teleported && !held;
                 applyCompositionPose(transforms->get(instance.entity), pose);
@@ -875,7 +889,7 @@ namespace Iridium {
                     TransformComponent& transform = transforms->get(instance.entity);
                     const glm::vec3 position = instance.basePosition +
                         evaluateBenchmarkInstanceOffset(factory, frameIndex,
-                            index);
+                            index, timeOffset);
                     if (transform.position.x != position.x ||
                         transform.position.y != position.y ||
                         transform.position.z != position.z) {
@@ -902,7 +916,7 @@ namespace Iridium {
         }
 
         const BenchmarkCameraPose camera = evaluateBenchmarkCamera(
-            *benchmark_, frameIndex);
+            *benchmark_, frameIndex, timeOffset);
         context.camera.position = camera.position;
         context.camera.front = glm::normalize(camera.target - camera.position);
         context.requests.viewHistoryResetRevision =

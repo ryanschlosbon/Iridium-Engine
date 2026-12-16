@@ -252,6 +252,8 @@ namespace {
             : std::string("none"));
         field("benchmarkHoldFrame", c.benchmarkHoldFrame
             ? exact(*c.benchmarkHoldFrame) : std::string("none"));
+        field("benchmarkShutter", exact(c.benchmarkShutterSamples) + "/" +   // M9c C7
+            exact(c.benchmarkShutterFrames));
         {
             std::string artifacts;
             for (const std::filesystem::path& artifact : c.benchmarkModelArtifacts)
@@ -888,6 +890,14 @@ namespace {
                 c.benchmarkHoldFrame = 130; c.benchmarkId = "m9_tf_pan_v1"; },
                 "--benchmark-hold-frame requires a benchmark frame index",
                 { { "x", "--benchmark-hold-frame requires an unsigned integer" } } },
+            // M9c C7: the shutter-accumulation reference.
+            { "--benchmark-shutter-samples", Q, "64,0.5",
+                { "--benchmark", "m9_tf_pan_v1", "--benchmark-hold-frame", "300" }, [](C& c) {
+                c.benchmarkShutterSamples = 64; c.benchmarkShutterFrames = 0.5;
+                c.benchmarkHoldFrame = 300; c.benchmarkId = "m9_tf_pan_v1"; },
+                "--benchmark-shutter-samples requires N,SHUTTER",
+                { { "64", "--benchmark-shutter-samples requires N,SHUTTER" },
+                  { "0,0.5", "--benchmark-shutter-samples requires N in [1, 4096] and SHUTTER in [0, 4] frames" } } },
             // M7C P1; repeatable (see the accumulation check below).
             { "--benchmark-model-artifact", Q, "out/b.irartifact", { "--benchmark", "m7c_pc3" },
                 [](C& c) {
@@ -945,8 +955,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 131);
-        CHECK(registry.options().size() == 131);
+        CHECK(table.size() == 132);
+        CHECK(registry.options().size() == 132);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1072,7 +1082,7 @@ namespace {
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
         CHECK(ownerCounts[G] == 55);
-        CHECK(ownerCounts[Q] == 57);
+        CHECK(ownerCounts[Q] == 58);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -1123,7 +1133,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 131);
+        CHECK(optionLines(usage).size() == 132);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");

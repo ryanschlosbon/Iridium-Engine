@@ -71,6 +71,14 @@ namespace Iridium {
         // are benchmark frames, which are application frames: warmup frames
         // count, so measured frame m is benchmark frame warmup + m.
         std::optional<uint64_t> benchmarkHoldFrame;
+        // M9c C7 --benchmark-shutter-samples N,SHUTTER (with a hold frame): the
+        // shutter-accumulation reference. Each frame after the hold poses the held
+        // frame at one of N stratified instants across a shutter of SHUTTER frames
+        // centred on it (the strata permuted so any N consecutive frames cover all
+        // of them once); averaging N captured frames gives the motion-blur ground
+        // truth.
+        uint32_t benchmarkShutterSamples = 0;
+        double benchmarkShutterFrames = 0.0;
 
         // Reference routes.
         bool forceDirectGBufferReference = false;

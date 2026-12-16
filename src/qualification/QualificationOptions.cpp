@@ -245,6 +245,29 @@ namespace Iridium {
             [&q](std::string_view value) {
                 q.benchmarkHoldFrame = parseUnsigned(value, "--benchmark-hold-frame");
             });
+        addValueOption(registry, owner, "--benchmark-shutter-samples", "N,SHUTTER",
+            "With --benchmark-hold-frame: pose the held frame at N stratified sub-frame "
+            "instants across a SHUTTER-frame shutter centred on it, one per frame "
+            "(motion-blur ground truth)",
+            "--benchmark-shutter-samples requires N,SHUTTER",
+            [&q](std::string_view value) {
+                const size_t comma = value.find(',');
+                if (comma == std::string_view::npos)
+                    throw std::invalid_argument("--benchmark-shutter-samples requires N,SHUTTER");
+                const uint64_t samples = parseUnsigned(value.substr(0, comma),
+                    "--benchmark-shutter-samples");
+                double shutter = 0.0;
+                const std::string_view text = value.substr(comma + 1);
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(),
+                    shutter);
+                if (samples < 1 || samples > 4096 || error != std::errc{} ||
+                    end != text.data() + text.size() || !std::isfinite(shutter) ||
+                    shutter < 0.0 || shutter > 4.0)
+                    throw std::invalid_argument("--benchmark-shutter-samples requires N in "
+                        "[1, 4096] and SHUTTER in [0, 4] frames");
+                q.benchmarkShutterSamples = static_cast<uint32_t>(samples);
+                q.benchmarkShutterFrames = shutter;
+            });
         addValueOption(registry, owner, "--capture-directory", "PATH",
             "Write a stable .tga/.json capture pair under PATH",
             "--capture-directory requires a path",
@@ -502,6 +525,10 @@ namespace Iridium {
             if (q.benchmarkHoldFrame && q.benchmarkId.empty()) {
                 throw std::invalid_argument(
                     "--benchmark-hold-frame requires --benchmark");
+            }
+            if (q.benchmarkShutterSamples != 0 && !q.benchmarkHoldFrame) {   // M9c C7
+                throw std::invalid_argument(
+                    "--benchmark-shutter-samples requires --benchmark-hold-frame");
             }
             if (!q.benchmarkModelArtifacts.empty() && q.benchmarkId.empty()) {
                 throw std::invalid_argument(

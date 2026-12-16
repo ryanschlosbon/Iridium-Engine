@@ -439,6 +439,31 @@ namespace Iridium {
             return { lower, static_cast<float>(offset / span) };
         }
 
+        // M9c C7: keyframeSegment at a fractional time (the shutter reference).
+        template <typename Keyframe, typename IsStep>
+        std::pair<size_t, float> keyframeSegmentAt(
+            const std::vector<Keyframe>& keyframes, double time,
+            IsStep isStep) noexcept {
+            if (time >= static_cast<double>(keyframes.back().frame))
+                return { keyframes.size() - 1u, 0.0f };
+            size_t upper = 1;
+            while (upper < keyframes.size() &&
+                static_cast<double>(keyframes[upper].frame) <= time) ++upper;
+            const size_t lower = upper - 1u;
+            if (isStep(keyframes[upper])) return { lower, 0.0f };
+            const double span = static_cast<double>(
+                keyframes[upper].frame - keyframes[lower].frame);
+            return { lower, static_cast<float>(
+                (time - static_cast<double>(keyframes[lower].frame)) / span) };
+        }
+
+        // frameIndex + offset within a period (0: no period), never negative.
+        [[nodiscard]] double localTime(uint64_t frameIndex, double offset,
+            uint64_t period) noexcept {
+            const double time = (std::max)(static_cast<double>(frameIndex) + offset, 0.0);
+            return period != 0u ? std::fmod(time, static_cast<double>(period)) : time;
+        }
+
         // Euler degrees with R = Rz(z) * Ry(y) * Rx(x), TransformComponent's
         // convention; double precision so the result is stable per frame.
         using Matrix3d = std::array<std::array<double, 3>, 3>;
@@ -963,18 +988,21 @@ namespace Iridium {
     }
 
     BenchmarkCameraPose evaluateBenchmarkCamera(const BenchmarkFixture& fixture,
-        uint64_t frameIndex) noexcept {
+        uint64_t frameIndex, double timeOffset) noexcept {
         const BenchmarkSceneFactory& factory = fixture.sceneFactory;
         if (factory.cameraPathEnabled) {
             const std::vector<BenchmarkCameraKeyframe>& keyframes =
                 factory.cameraPathKeyframes;
             const uint64_t localFrame = factory.cameraPathPeriodFrames != 0u
                 ? frameIndex % factory.cameraPathPeriodFrames : frameIndex;
-            const auto [index, weight] = keyframeSegment(keyframes, localFrame,
-                [&factory](const BenchmarkCameraKeyframe& keyframe) {
-                    return std::ranges::find(factory.cameraPathCuts,
-                        keyframe.frame) != factory.cameraPathCuts.end();
-                });
+            const auto isCut = [&factory](const BenchmarkCameraKeyframe& keyframe) {
+                return std::ranges::find(factory.cameraPathCuts,
+                    keyframe.frame) != factory.cameraPathCuts.end();
+            };
+            const auto [index, weight] = timeOffset == 0.0
+                ? keyframeSegment(keyframes, localFrame, isCut)
+                : keyframeSegmentAt(keyframes,
+                    localTime(frameIndex, timeOffset, factory.cameraPathPeriodFrames), isCut);
             const BenchmarkCameraKeyframe& from = keyframes[index];
             if (weight == 0.0f) return { from.position, from.target };
             const BenchmarkCameraKeyframe& to = keyframes[index + 1u];
@@ -982,6 +1010,28 @@ namespace Iridium {
                 glm::mix(from.target, to.target, weight) };
         }
         BenchmarkCameraPose pose{ fixture.camera.position, fixture.camera.target };
+        if (timeOffset != 0.0) {   // M9c C7: the same motion at a fractional time
+            double segment = (std::max)(static_cast<double>(frameIndex) + timeOffset, 0.0);
+            if (fixture.sceneFactory.cameraCutEnabled &&
+                frameIndex >= fixture.sceneFactory.cameraCutFrame) {
+                pose.position = fixture.sceneFactory.cameraCutPosition;
+                pose.target = fixture.sceneFactory.cameraCutTarget;
+                segment = (std::max)(segment -
+                    static_cast<double>(fixture.sceneFactory.cameraCutFrame), 0.0);
+            }
+            glm::vec3 offset = fixture.sceneFactory.cameraVelocityPerFrame *
+                static_cast<float>(segment);
+            if (fixture.sceneFactory.cameraOscillationPeriodFrames != 0) {
+                const double period = static_cast<double>(
+                    fixture.sceneFactory.cameraOscillationPeriodFrames);
+                const double phase = 2.0 * std::numbers::pi * std::fmod(segment, period) / period;
+                offset += fixture.sceneFactory.cameraOscillationAmplitude *
+                    static_cast<float>(std::sin(phase));
+            }
+            pose.position += offset;
+            pose.target += offset;
+            return pose;
+        }
         uint64_t segmentFrame = frameIndex;
         if (fixture.sceneFactory.cameraCutEnabled &&
             frameIndex >= fixture.sceneFactory.cameraCutFrame) {
@@ -1023,10 +1073,45 @@ namespace Iridium {
     }
 
     BenchmarkEntityPose evaluateBenchmarkCompositionEntity(
-        const BenchmarkCompositionEntity& entity, uint64_t frameIndex) noexcept {
+        const BenchmarkCompositionEntity& entity, uint64_t frameIndex,
+        double timeOffset) noexcept {
         BenchmarkEntityPose pose{ entity.translation, entity.rotationDegrees,
             entity.scale, false };
         const BenchmarkEntityMotion& motion = entity.motion;
+        if (timeOffset != 0.0) {   // M9c C7: the same motion at a fractional time
+            const double local = localTime(frameIndex, timeOffset, motion.periodFrames);
+            switch (motion.kind) {
+            case BenchmarkEntityMotionKind::None:
+                break;
+            case BenchmarkEntityMotionKind::Linear:
+                pose.translation += motion.velocityPerFrame * static_cast<float>(local);
+                break;
+            case BenchmarkEntityMotionKind::Rotation: {
+                const double degrees = std::fmod(
+                    static_cast<double>(motion.rotationDegreesPerFrame) *
+                        (std::max)(static_cast<double>(frameIndex) + timeOffset, 0.0), 360.0);
+                if (degrees != 0.0) {
+                    const Matrix3d spin = axisAngle(glm::dvec3(motion.rotationAxis),
+                        degrees * std::numbers::pi / 180.0);
+                    pose.rotationDegrees = toEulerZyx(multiply(spin,
+                        eulerZyx(entity.rotationDegrees)));
+                }
+                break;
+            }
+            case BenchmarkEntityMotionKind::Keyframes: {
+                const auto [index, weight] = keyframeSegmentAt(motion.keyframes, local,
+                    [](const BenchmarkTranslationKeyframe& keyframe) {
+                        return keyframe.teleport;
+                    });
+                const BenchmarkTranslationKeyframe& from = motion.keyframes[index];
+                pose.translation = weight == 0.0f ? from.translation
+                    : glm::mix(from.translation, motion.keyframes[index + 1u].translation,
+                        weight);
+                break;
+            }
+            }
+            return pose;
+        }
         const uint64_t localFrame = motion.periodFrames != 0u
             ? frameIndex % motion.periodFrames : frameIndex;
         const bool wrapped = motion.periodFrames != 0u && localFrame == 0u &&
@@ -1071,21 +1156,21 @@ namespace Iridium {
     }
 
     float evaluateBenchmarkInstanceYOffset(const BenchmarkSceneFactory& factory,
-        uint64_t frameIndex, size_t instanceIndex) noexcept {
+        uint64_t frameIndex, size_t instanceIndex, double timeOffset) noexcept {
         if (!factory.animateInstances || factory.motionPeriodFrames == 0) return 0.0f;
         const double turnsPerFrame = 2.0 * std::numbers::pi /
             static_cast<double>(factory.motionPeriodFrames);
-        const double phase = static_cast<double>(frameIndex) +
+        const double phase = static_cast<double>(frameIndex) + timeOffset +
             static_cast<double>(instanceIndex % 17) * 3.0;
         return factory.motionAmplitude *
             static_cast<float>(std::sin(phase * turnsPerFrame));
     }
 
     glm::vec3 evaluateBenchmarkInstanceOffset(const BenchmarkSceneFactory& factory,
-        uint64_t frameIndex, size_t instanceIndex) noexcept {
+        uint64_t frameIndex, size_t instanceIndex, double timeOffset) noexcept {
         glm::vec3 offset(0.0f);
         offset.y = evaluateBenchmarkInstanceYOffset(factory, frameIndex,
-            instanceIndex);
+            instanceIndex, timeOffset);
         if (factory.objectStepEnabled &&
             instanceIndex == factory.objectStepInstanceIndex &&
             frameIndex >= factory.objectStepFrame) {
