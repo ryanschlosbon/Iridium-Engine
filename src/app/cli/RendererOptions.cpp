@@ -229,6 +229,14 @@ namespace Iridium::AppCli {
                 else if (value == "generated") c.outputLutMode = OutputLutMode::Generated;
                 else throw std::invalid_argument("--output-lut requires pinned or generated");
             });
+        addValueOption(registry, owner, "--volume-grade-fold", "MODE",
+            "on (default: a settled volume / camera grade is baked into the output table) or off (always per pixel)",
+            "--volume-grade-fold requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.volumeGradeFold = true;
+                else if (value == "off") c.volumeGradeFold = false;
+                else throw std::invalid_argument("--volume-grade-fold requires on or off");
+            });
         addValueOption(registry, owner, "--display-peak-source", "SOURCE",
             "windows (default: Windows' value, the display's colour profile or EDID), edid (the monitor's EDID), or setting (--peak-nits / project)",
             "--display-peak-source requires setting, windows, or edid",

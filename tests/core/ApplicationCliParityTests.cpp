@@ -203,6 +203,7 @@ namespace {
         field("outputLutMode", exact(enumValue(c.outputLutMode)));
         field("peakSource", exact(enumValue(c.peakSource)));
         flag("aces2AcademyExactGamutEdge", c.aces2AcademyExactGamutEdge);
+        flag("volumeGradeFold", c.volumeGradeFold);   // M9c C5e
         field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
         field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
@@ -528,6 +529,10 @@ namespace {
                 c.outputLutMode = OutputLutMode::Pinned; },
                 "--output-lut requires pinned or generated",
                 { { "academy", "--output-lut requires pinned or generated" } } },
+            { "--volume-grade-fold", G, "off", {}, [](C& c) {   // M9c C5e
+                c.volumeGradeFold = false; },
+                "--volume-grade-fold requires on or off",
+                { { "maybe", "--volume-grade-fold requires on or off" } } },
             { "--display-peak-source", G, "edid", {}, [](C& c) {
                 c.peakSource = DisplayPeakSource::MonitorEdid; },
                 "--display-peak-source requires setting, windows, or edid",
@@ -914,8 +919,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 126);
-        CHECK(registry.options().size() == 126);
+        CHECK(table.size() == 127);
+        CHECK(registry.options().size() == 127);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1040,7 +1045,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 50);
+        CHECK(ownerCounts[G] == 51);
         CHECK(ownerCounts[Q] == 57);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1092,7 +1097,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 126);
+        CHECK(optionLines(usage).size() == 127);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1111,7 +1116,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 69);
+        CHECK(registry.options().size() == 70);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

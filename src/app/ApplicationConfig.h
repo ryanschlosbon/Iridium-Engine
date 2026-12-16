@@ -126,6 +126,9 @@ namespace Iridium {
         // derived from the file's bytes. Catalog LUTs load by GUID instead; these serve
         // deterministic runs, which have no catalog.
         std::map<AssetGuid, std::shared_ptr<const Color::ColorLut>> fileColorLuts;
+        // M9c C5e: fold a settled volume / camera grade into the output table (no
+        // per-pixel cost once settled); off keeps per-pixel evaluation throughout.
+        bool volumeGradeFold = true;
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

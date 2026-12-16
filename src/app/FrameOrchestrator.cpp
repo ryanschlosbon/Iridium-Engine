@@ -48,6 +48,7 @@ namespace Iridium {
           assets_(context.assets),
           editorHost_(context.editor),
           outputLuts_(std::make_unique<OutputLutService>(context.tasks)),
+          foldedLuts_(std::make_unique<OutputLutService>(context.tasks)),
           screenshots_(context.tasks,
               ProjectAssetRoots::current().projectRoot() / "out" / "screenshots") {}
 
@@ -91,6 +92,11 @@ namespace Iridium {
     }
 
     void FrameOrchestrator::releaseOutputTransformLut() {
+        if (renderBackend && foldedTable_.isValid()) {
+            renderBackend->freeTexture(foldedTable_);
+            foldedTable_ = {};
+        }
+        volumeGradeFolded_ = false;
         if (renderBackend && outputTransformLut.isValid()) {
             renderBackend->freeTexture(outputTransformLut);
             outputTransformLut = {};
@@ -675,7 +681,7 @@ namespace Iridium {
         refreshColorLuts();   // M9c C5c
         requestOutputLut();
         publishOutputLut();
-        updateVolumeGrade(resolvedVolumeGrade_, volumeLut_);
+        updateVolumeGradeFolding();   // M9c C5e (and the per-pixel grade)
         if (pendingOutputTransport_) {
             const Color::OutputTransport requested = *pendingOutputTransport_;
             pendingOutputTransport_.reset();
@@ -946,11 +952,15 @@ namespace Iridium {
     }
 
     void FrameOrchestrator::requestOutputLut() {
+        outputLuts_->request(baseOutputLutRequest());
+    }
+
+    OutputLutRequest FrameOrchestrator::baseOutputLutRequest() const {
         // scRGB and HDR10 share one PQ Rec.2100 LUT; only their post-LUT
         // encoding/composition differs.
         // M9c C4: ACES 2 and Iridium Neutral bake the table; the shader-only
         // operators (legacy fitted, identity) keep an ACES 2 table bound, unused.
-        outputLuts_->request({
+        return OutputLutRequest{
             .mode = config_.outputLutMode,
             .hdr = outputTransformLutTransport_ != Color::OutputTransport::SdrSrgb,
             .peakNits = effectivePeakNits(),
@@ -963,7 +973,77 @@ namespace Iridium {
             .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
             .grade = config_.grade,
             .gradeLut = config_.grade.lut == projectLutGuid_ ? projectLut_ : nullptr,
-        });
+        };
+    }
+
+    void FrameOrchestrator::unfoldVolumeGrade(bool rebindBase) {
+        if (!volumeGradeFolded_) return;
+        volumeGradeFolded_ = false;
+        if (rebindBase && outputTransformLut.isValid())
+            renderBackend->setOutputTransformLut(outputTransformLut, baseLutShape_);
+        // No drain: frames in flight keep the folded table until the deletion queue.
+        if (foldedTable_.isValid()) renderBackend->freeTexture(foldedTable_);
+        foldedTable_ = {};
+        foldedLut_.reset();
+        // The per-pixel grade resumes at this same boundary.
+        updateVolumeGrade(resolvedVolumeGrade_, volumeLut_);
+    }
+
+    void FrameOrchestrator::updateVolumeGradeFolding() {
+        if (!renderBackend) return;
+        const Color::ColorGrade& grade = resolvedVolumeGrade_;
+        const std::shared_ptr<const Color::ColorLut> lut = grade.lut.isNil() ? nullptr : volumeLut_;
+        if (grade == settleGrade_ && lut == settleLut_) {
+            if (settledFrames_ < VolumeGradeSettleFrames) ++settledFrames_;
+        }
+        else {
+            settleGrade_ = grade;
+            settleLut_ = lut;
+            settledFrames_ = 0;
+        }
+        if (volumeGradeFolded_ && !(grade == foldedGrade_ && lut == foldedLut_))
+            unfoldVolumeGrade(true);
+        // Foldable: a grade whose LUT (if any) has loaded, over a published table.
+        const bool foldable = config_.volumeGradeFold && !grade.isIdentity() &&
+            (grade.lut.isNil() || lut) && outputTransformLut.isValid();
+        if (!volumeGradeFolded_ && foldable && settledFrames_ >= VolumeGradeSettleFrames) {
+            OutputLutRequest folded = baseOutputLutRequest();
+            folded.volumeGrade = grade;
+            folded.volumeGradeLut = lut;
+            foldedLuts_->request(folded);   // an equal pending request does nothing
+        }
+        if (std::optional<Color::AcesOutputLut> table = foldedLuts_->takeReady()) {
+            const auto& baked = foldedLuts_->published();
+            OutputLutRequest base = baked ? *baked : OutputLutRequest{};
+            base.volumeGrade = {};
+            base.volumeGradeLut.reset();
+            // Fold only a table of this grade over the current base (else: stale).
+            if (!volumeGradeFolded_ && foldable && baked && baked->volumeGrade == grade &&
+                baked->volumeGradeLut == lut && base == baseOutputLutRequest()) {
+                const TextureHandle replacement = renderBackend->allocateTexture(TextureDesc{
+                    .width = table->width(), .height = table->height(),
+                    .format = table->halfPrecision() ? TextureFormat::RGBA16_SFloat
+                        : TextureFormat::RGBA32_SFloat,
+                    .usageClass = TextureUsageClass::Sampled2D,
+                    .sampler = { .minFilter = FilterMode::Nearest,
+                        .magFilter = FilterMode::Nearest,
+                        .addressU = SamplerAddressMode::ClampToEdge,
+                        .addressV = SamplerAddressMode::ClampToEdge } },
+                    table->halfPrecision() ? std::as_bytes(std::span(table->rgba16f))
+                        : std::as_bytes(std::span(table->rgba32f)));
+                renderBackend->setOutputTransformLut(replacement,
+                    { .size = table->size, .logRange = table->logRange() });
+                foldedTable_ = replacement;
+                volumeGradeFolded_ = true;
+                foldedGrade_ = grade;
+                foldedLut_ = lut;
+                // The table now holds the grade: the per-pixel grade turns off.
+                updateVolumeGrade(Color::ColorGrade{}, nullptr);
+                std::printf("Volume grade folded into the output table (baked in %.1f ms)\n",
+                    foldedLuts_->lastBakeMilliseconds());
+            }
+        }
+        if (!volumeGradeFolded_) updateVolumeGrade(grade, lut);
     }
 
     void FrameOrchestrator::publishOutputLut() {
@@ -990,8 +1070,11 @@ namespace Iridium {
                 : std::as_bytes(std::span(outputLut->rgba32f)));
         // No frame drain (M9c C3): frames in flight keep the old LUT, which the
         // deletion queue destroys after its last frame.
-        renderBackend->setOutputTransformLut(replacement,
-            { .size = outputLut->size, .logRange = outputLut->logRange() });
+        // M9c C5e: a new base table makes a folded table stale: unfold (the per-pixel
+        // grade resumes now) and fold again once the new base's folded bake is ready.
+        unfoldVolumeGrade(false);
+        baseLutShape_ = { .size = outputLut->size, .logRange = outputLut->logRange() };
+        renderBackend->setOutputTransformLut(replacement, baseLutShape_);
         if (outputTransformLut.isValid()) renderBackend->freeTexture(outputTransformLut);
         outputTransformLut = replacement;
         if (const auto& published = outputLuts_->published()) {

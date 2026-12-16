@@ -130,12 +130,20 @@ namespace Iridium {
         // M9c C3: the output LUT service (pinned or generated for the display).
         void requestOutputLut();
         void publishOutputLut();
+        [[nodiscard]] OutputLutRequest baseOutputLutRequest() const;
         // M9c C5b: the volume / camera grade parameters for this frame's resolved grade
         // (C5c: and its look LUT atlas).
         void updateVolumeGrade(const Color::ColorGrade& volumeGrade,
             const std::shared_ptr<const Color::ColorLut>& lut);
         // M9c C5c: the project and volume grades' look LUTs (loads, arrivals).
         void refreshColorLuts();
+        // M9c C5e: settled-grade folding. A volume / camera grade unchanged for
+        // VolumeGradeSettleFrames frames is baked into a second output table
+        // (op(G_project(G_volume(x)))); once ready, that table is bound and the
+        // per-pixel grade turns off at the same frame boundary. The base table stays
+        // resident, so a changing grade unfolds at once (rebind, per-pixel back on).
+        void updateVolumeGradeFolding();
+        void unfoldVolumeGrade(bool rebindBase);
         void refreshDisplayCapabilities();
         void refreshDisplayCapabilitiesIfDue();
         [[nodiscard]] float effectivePeakNits() const;
@@ -201,6 +209,17 @@ namespace Iridium {
         std::shared_ptr<const Color::ColorLut> volumeGradeLut_;   // the uploaded one
         TextureHandle volumeLutTexture_{};
         uint32_t lutLookupCountdown_ = 0;
+        // M9c C5e: settled-grade folding (state above updateVolumeGradeFolding).
+        static constexpr uint32_t VolumeGradeSettleFrames = 30;
+        std::unique_ptr<OutputLutService> foldedLuts_;
+        TextureHandle foldedTable_{};             // bound while folded
+        bool volumeGradeFolded_ = false;
+        Color::ColorGrade foldedGrade_{};
+        std::shared_ptr<const Color::ColorLut> foldedLut_;
+        Color::ColorGrade settleGrade_{};
+        std::shared_ptr<const Color::ColorLut> settleLut_;
+        uint32_t settledFrames_ = 0;
+        OutputLutShape baseLutShape_{};           // the base table's shape (rebind)
         std::optional<Platform::DisplayCapabilities> displayCapabilities_;
         std::chrono::steady_clock::time_point lastDisplayQuery_{};
         std::string displayStatus_;

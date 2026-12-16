@@ -39,6 +39,10 @@ namespace Iridium {
         // M9c C5c: the data of grade.lut once loaded (null: the bake applies no LUT
         // step). Compared by identity: a newly loaded LUT rebakes.
         std::shared_ptr<const Color::ColorLut> gradeLut;
+        // M9c C5e: a settled volume / camera grade folded into the table (applied
+        // before the project grade), with its LUT; identity for the base table.
+        Color::ColorGrade volumeGrade{};
+        std::shared_ptr<const Color::ColorLut> volumeGradeLut;
         // Generated table shape (owner gate 1: 192^3 RGBA16F, shaper top at the
         // transform's input clamp). 128 / unfitted / float reproduces the pinned
         // Academy tables' shape (oracle comparisons).
@@ -49,7 +53,8 @@ namespace Iridium {
         // Pinned tables exist for ACES 2 only; every other operator generates.
         [[nodiscard]] bool generates() const noexcept {
             return mode == OutputLutMode::Generated ||
-                outputOperator != Color::OutputOperator::Aces2 || !grade.isIdentity();
+                outputOperator != Color::OutputOperator::Aces2 || !grade.isIdentity() ||
+                !volumeGrade.isIdentity();
         }
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;

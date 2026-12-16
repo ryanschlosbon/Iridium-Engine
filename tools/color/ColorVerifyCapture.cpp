@@ -83,6 +83,7 @@ namespace {
         Iridium::Color::ColorGrade volumeGrade{};   // M9c C5b (--volume-grade-file)
         std::shared_ptr<const Iridium::Color::ColorLut> gradeLut;    // M9c C5c ("lut_file")
         std::shared_ptr<const Iridium::Color::ColorLut> volumeLut;
+        bool foldVolumeGrade = false;   // M9c C5e: the volume grade baked into the table
     };
 
     Options parse(int argc, char** argv) {
@@ -117,6 +118,11 @@ namespace {
             else if (option == "--reference-white") options.referenceWhite = std::stof(value());
             else if (option == "--neutral-gamut-start") options.neutralGamutStart = std::stof(value());
             else if (option == "--neutral-gamut-focus") options.neutralGamutFocus = std::stof(value());
+            else if (option == "--fold-volume-grade") {
+                // The engine's settled-grade fold: the volume grade is in the table.
+                options.foldVolumeGrade = true;
+                options.generated = true;
+            }
             else if (option == "--volume-grade-file") {
                 // The volume grade the output pass evaluates per pixel before the LUT
                 // (the engine's grade-file reader; C5c: with its "lut_file").
@@ -165,7 +171,9 @@ int main(int argc, char** argv) {
                 .referenceWhiteNits = options.referenceWhite,
                 .gamutCompressionStart = options.neutralGamutStart,
                 .gamutCompressionFocus = options.neutralGamutFocus,
-                .grade = options.grade, .gradeLut = options.gradeLut }, &tasks);
+                .grade = options.grade, .gradeLut = options.gradeLut,
+                .volumeGrade = options.foldVolumeGrade ? options.volumeGrade : Iridium::Color::ColorGrade{},
+                .volumeGradeLut = options.foldVolumeGrade ? options.volumeLut : nullptr }, &tasks);
             std::cout << "generated LUT " << lut.size << "^3 " << (lut.halfPrecision() ? "RGBA16F" : "RGBA32F")
                 << ", shaper top 2^" << lut.maximumLog2 << '\n';
 #else
@@ -180,7 +188,7 @@ int main(int argc, char** argv) {
         // M9c C5b: the per-pixel volume grade, as the output pass applies it.
         const Iridium::Color::GradeShaderParameters volumeGrade =
             Iridium::Color::ColorGradeFunction(options.volumeGrade, options.volumeLut).shaderParameters();
-        const bool volumeGraded = !options.volumeGrade.isIdentity();
+        const bool volumeGraded = !options.volumeGrade.isIdentity() && !options.foldVolumeGrade;
         const auto expose = [&](size_t pixel) {
             glm::vec3 v(scene.rgb32f[pixel * 3] * exposure, scene.rgb32f[pixel * 3 + 1] * exposure,
                 scene.rgb32f[pixel * 3 + 2] * exposure);

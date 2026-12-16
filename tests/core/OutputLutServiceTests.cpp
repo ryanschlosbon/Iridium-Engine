@@ -191,6 +191,52 @@ namespace {
         return true;
     }
 
+    // M9c C5e: a folded table bakes op(G_project(G_volume(x))); the volume grade joins
+    // request equality and forces generation.
+    bool foldedBake() {
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4 });
+        Color::ColorGrade project;
+        project.contrast = 1.2f;
+        Color::ColorGrade volume;
+        volume.vibrance = 0.4f;
+        volume.temperatureKelvin = 7000.0f;
+        OutputLutRequest base{ .mode = OutputLutMode::Pinned, .hdr = false,
+            .outputOperator = Color::OutputOperator::Aces2 };
+        CHECK(!base.generates());
+        OutputLutRequest folded = base;
+        folded.grade = project;
+        folded.volumeGrade = volume;
+        CHECK(folded.generates());
+        OutputLutRequest projectOnly = folded;
+        projectOnly.volumeGrade = {};
+        CHECK(!(projectOnly == folded));
+        const Color::AcesOutputLut lut = OutputLutService::bakeNow(folded, &tasks);
+        Color::OutputOperatorParameters parameters{};
+        parameters.peakNits = 100.0f;
+        parameters.limitingPrimaries = Color::Aces2Gamut::Rec709;
+        parameters.encodingPrimaries = Color::Aces2Gamut::Rec709;
+        const auto op = Color::makeOutputOperator(Color::OutputOperator::Aces2, parameters);
+        const Color::ColorGradeFunction fp(project), fv(volume);
+        const auto axis = [&lut](uint32_t i) {
+            const double l = lut.minimumLog2 + (static_cast<double>(i) / (lut.size - 1)) *
+                (static_cast<double>(lut.maximumLog2) - lut.minimumLog2);
+            return static_cast<float>(std::exp2(l) - std::exp2(-10.0));
+        };
+        for (const uint32_t x : { 10u, 100u, 180u })
+            for (const uint32_t y : { 50u, 150u })
+                for (const uint32_t z : { 20u, 120u }) {
+                    const glm::vec3 e = Color::encodeAces2Display(
+                        op->evaluate(fp.apply(fv.apply({ axis(x), axis(y), axis(z) }))),
+                        Color::Aces2Encoding::SrgbPiecewise);
+                    const size_t texel = Color::AcesOutputLut::texelIndex(
+                        lut.size, lut.tileColumns(), x, y, z) * 4;
+                    CHECK(lut.rgba16f[texel] == glm::packHalf1x16(e.x) &&
+                        lut.rgba16f[texel + 1] == glm::packHalf1x16(e.y) &&
+                        lut.rgba16f[texel + 2] == glm::packHalf1x16(e.z));
+                }
+        return true;
+    }
+
     bool requestsSupersedeCorrectly() {
         Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 2 });
         OutputLutService service(tasks);
@@ -243,6 +289,7 @@ int main() {
         std::pair{ "production shape (192^3 RGBA16F, fitted shaper)", productionShape },
         std::pair{ "Iridium Neutral bake", neutralBake },
         std::pair{ "graded bake", gradedBake },
+        std::pair{ "folded bake", foldedBake },
         std::pair{ "requests supersede correctly", requestsSupersedeCorrectly },
     };
     for (const auto& [name, run] : tests) {
