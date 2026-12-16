@@ -22,6 +22,9 @@ layout(set = 0, binding = 5, std430) readonly buffer ExposureState {
 // M9.4: the bloom chain's level 0 (half resolution, scene-linear, already
 // normalised to the scene's energy). Read only when bloom is active.
 layout(set = 0, binding = 6) uniform sampler2D bloomChain;
+// M9c C5b: the volume / camera grade's parameters (Color::GradeShaderParameters,
+// 9 x 1 RGBA32F), read only when packedModes bit 9 is set.
+layout(set = 0, binding = 7) uniform sampler2D gradeParameters;
 layout(push_constant) uniform OutputPushConstants {
     mat4 inverseViewProjection;
     vec4 gridPlane;
@@ -43,6 +46,50 @@ bool gridActive() { return (push.packedModes & (1u << 5u)) != 0u; }
 bool motionVectorView() { return (push.packedModes & (1u << 6u)) != 0u; }
 bool autoExposure() { return (push.packedModes & (1u << 7u)) != 0u; }
 bool bloomActive() { return (push.packedModes & (1u << 8u)) != 0u; }
+bool gradeLutActive() { return (push.packedModes & (1u << 9u)) != 0u; }
+
+// ACEScct (S-2016-001), as ColorScience encodeAcesCct / decodeAcesCct.
+const float ACESCCT_A = 10.5402377416545;
+const float ACESCCT_B = 0.0729055341958355;
+const float ACESCCT_X_BREAK = 0.0078125;
+const float ACESCCT_Y_BREAK = 0.155251141552511;
+vec3 encodeAcesCct(vec3 v) {
+    v = max(v, vec3(0.0));
+    return mix((log2(max(v, vec3(1e-30))) + 9.72) / 17.52, ACESCCT_A * v + ACESCCT_B,
+        lessThanEqual(v, vec3(ACESCCT_X_BREAK)));
+}
+vec3 decodeAcesCct(vec3 c) {
+    return mix(min(exp2(c * 17.52 - 9.72), vec3(65504.0)), (c - ACESCCT_B) / ACESCCT_A,
+        lessThanEqual(c, vec3(ACESCCT_Y_BREAK)));
+}
+
+// The volume / camera grade, exactly as Color::ColorGradeFunction::apply (and its CPU
+// twin applyGradeShaderParameters): white balance, then in ACEScct contrast about mid
+// grey, the ASC CDL with saturation, lift / gamma / gain.
+vec3 applyVolumeGrade(vec3 sceneAcesCg) {
+    vec4 wb0 = texelFetch(gradeParameters, ivec2(0, 0), 0);
+    vec4 wb1 = texelFetch(gradeParameters, ivec2(1, 0), 0);
+    vec4 wb2 = texelFetch(gradeParameters, ivec2(2, 0), 0);
+    vec3 slope = texelFetch(gradeParameters, ivec2(3, 0), 0).xyz;
+    vec3 offset = texelFetch(gradeParameters, ivec2(4, 0), 0).xyz;
+    vec3 power = texelFetch(gradeParameters, ivec2(5, 0), 0).xyz;
+    vec3 lift = texelFetch(gradeParameters, ivec2(6, 0), 0).xyz;
+    vec3 gammaValue = texelFetch(gradeParameters, ivec2(7, 0), 0).xyz;
+    vec3 gain = texelFetch(gradeParameters, ivec2(8, 0), 0).xyz;
+    vec3 linearValue = max(sceneAcesCg, vec3(0.0));
+    if (wb2.w > 0.5)
+        linearValue = max(vec3(dot(wb0.xyz, linearValue), dot(wb1.xyz, linearValue),
+            dot(wb2.xyz, linearValue)), vec3(0.0));
+    vec3 x = encodeAcesCct(linearValue);
+    const float midGrey = (log2(0.18) + 9.72) / 17.52;
+    x = (x - midGrey) * wb0.w + midGrey;
+    x = pow(max(x * slope + offset, vec3(0.0)), power);
+    float luma = dot(x, vec3(0.2126, 0.7152, 0.0722));
+    x = vec3(luma) + (x - vec3(luma)) * wb1.w;
+    x = gain * (x + lift * (vec3(1.0) - x));
+    x = pow(max(x, vec3(0.0)), vec3(1.0) / gammaValue);
+    return max(decodeAcesCct(x), vec3(0.0));
+}
 
 // M9.4: four bilinear taps half a chain texel apart form a 3x3 tent on the
 // half-resolution level 0. Without a threshold the composite is the
@@ -382,6 +429,9 @@ void main() {
     if (bloomActive()) sceneLinear = compositeBloom(sceneLinear);
     vec3 sceneAcesCg = sceneLinear *
         (autoExposure() ? exposureState.y : exp2(push.manualExposureEv));
+    // M9c C5b: volume / camera grade before the table (which folds the project grade
+    // and the operator).
+    if (gradeLutActive()) sceneAcesCg = applyVolumeGrade(sceneAcesCg);
     if (outputOperator() == 0u) {
         vec3 encoded = sampleAces2Encoded(sceneAcesCg);
         if (outputTransport() == 0u) {
