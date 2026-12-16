@@ -851,6 +851,15 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                 outputSettings->changed = true;
             }
             tip("Taps per pixel along the motion: more is smoother and costs more.");
+            bool optimized = blur.quality == Iridium::MotionBlurQuality::Optimized;
+            if (ImGui::Checkbox("Optimized reconstruction", &optimized)) {
+                blur.quality = optimized ? Iridium::MotionBlurQuality::Optimized
+                    : Iridium::MotionBlurQuality::Full;
+                outputSettings->changed = true;
+            }
+            tip("Where everything nearby moves together (a camera pan), a cheaper exact average; "
+                "fewer taps for short blurs. Measured at about 2-6% more error than the full "
+                "reconstruction for 35-60% less cost.");
             ImGui::EndDisabled();
             if (ImGui::Button("Reset motion blur defaults")) {
                 const bool enabled = blur.enabled;

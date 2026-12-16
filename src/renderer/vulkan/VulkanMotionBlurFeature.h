@@ -67,7 +67,8 @@ namespace Iridium {
         VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline pipeline_ = VK_NULL_HANDLE;
         VkSampler pointSampler_ = VK_NULL_HANDLE;
-        VkSampler linearSampler_ = VK_NULL_HANDLE;   // the colour taps
+        VkSampler linearSampler_ = VK_NULL_HANDLE;      // the colour taps (Full)
+        VkSampler optimizedSampler_ = VK_NULL_HANDLE;   // the colour taps (Optimized)
         std::array<VkDescriptorSet, VulkanFrameScheduler::FramesInFlight> sets_{};
         RenderGraph::PassId pass_{};
         RenderGraph::GraphResourceId sceneColor_{};
@@ -76,6 +77,7 @@ namespace Iridium {
         RenderGraph::GraphResourceId tileMax_{};
         RenderGraph::GraphResourceId neighborMax_{};
         RenderGraph::GraphResourceId blurred_{};
+        RenderGraph::GraphResourceId packed_{};
         bool temporalNoise_ = false;
     };
 

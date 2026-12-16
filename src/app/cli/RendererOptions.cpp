@@ -549,6 +549,16 @@ namespace Iridium::AppCli {
                 c.motionBlur.samples = static_cast<uint32_t>(v[3]);
             });
 
+        // M9c C7c.
+        addValueOption(registry, owner, "--motion-blur-quality", "full|optimized",
+            "Motion blur reconstruction: full everywhere, or optimized (a plain average where the neighbourhood moves as one; taps by blur length)",
+            "--motion-blur-quality requires full or optimized",
+            [&c](std::string_view value) {
+                if (value == "full") c.motionBlur.quality = MotionBlurQuality::Full;
+                else if (value == "optimized") c.motionBlur.quality = MotionBlurQuality::Optimized;
+                else throw std::invalid_argument(
+                    "--motion-blur-quality requires full or optimized");
+            });
         // M9c C7b (D-C7a).
         addValueOption(registry, owner, "--motion-blur-order", "after-taa|before-taa",
             "Where motion blur runs: on the TAA-resolved colour (default) or on the scene colour before the TAA resolve (TAA integrates its noise; no effect without TAA)",

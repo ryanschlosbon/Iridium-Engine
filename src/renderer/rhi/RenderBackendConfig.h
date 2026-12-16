@@ -147,6 +147,10 @@ namespace Iridium {
     // the shutter is the physical camera's (shutter time / frame time, when its true
     // settings drive motion blur) or shutterAngleDegrees / 360 otherwise (a
     // frame-rate-independent look), times strength.
+    // M9c C7c: Full is the C7b reconstruction everywhere; Optimized takes a fast path
+    // where the neighbourhood moves as one and sets the tap count by blur length.
+    enum class MotionBlurQuality : uint8_t { Full, Optimized };
+
     struct MotionBlurSettings {
         bool enabled = false;
         float strength = 1.0f;               // 0..2
@@ -158,6 +162,7 @@ namespace Iridium {
         // M9c C7b (D-C7a): run before the TAA resolve (graph-shaping; only with TAA).
         // TAA then integrates the blur's sampling noise, which varies per frame there.
         bool beforeTemporalAa = false;
+        MotionBlurQuality quality = MotionBlurQuality::Full;
 
         friend bool operator==(const MotionBlurSettings&, const MotionBlurSettings&) = default;
     };

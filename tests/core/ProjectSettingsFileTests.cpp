@@ -50,6 +50,12 @@ namespace {
         authored.bloom.threshold = 1.5f;
         authored.bloom.tint = { 1.0f, 0.8f, 0.6f };
         authored.bloom.karis = BloomKarisMode::On;
+        authored.motionBlur.enabled = true;              // M9c C7 / C7c
+        authored.motionBlur.strength = 0.75f;
+        authored.motionBlur.shutterAngleDegrees = 270.0f;
+        authored.motionBlur.maxRadiusPixels = 48u;
+        authored.motionBlur.samples = 24u;
+        authored.motionBlur.quality = MotionBlurQuality::Optimized;
         authored.textureAnisotropy = 4;
         authored.manualExposureEv = 1.25;
         authored.paperWhiteNits = 240.0;
@@ -80,6 +86,7 @@ namespace {
         CHECK(loaded.exposureMode == ExposureMode::Manual);
         CHECK(loaded.autoExposureSettings == authored.autoExposureSettings);
         CHECK(loaded.bloom == authored.bloom);
+        CHECK(loaded.motionBlur == authored.motionBlur);
         CHECK(loaded.textureAnisotropy == 4u);
         CHECK(loaded.manualExposureEv == authored.manualExposureEv);
         CHECK(loaded.paperWhiteNits == authored.paperWhiteNits);

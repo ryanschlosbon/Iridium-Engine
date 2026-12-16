@@ -136,10 +136,14 @@ namespace Iridium {
                 { "anti_firefly", enumName(b.karis, KarisNames) } };
         }
         // M9c C7.
+        constexpr std::pair<MotionBlurQuality, const char*> MotionBlurQualityNames[]{
+            { MotionBlurQuality::Full, "full" }, { MotionBlurQuality::Optimized, "optimized" } };
+
         Json motionBlurJson(const MotionBlurSettings& m) {
             return { { "enabled", m.enabled }, { "strength", m.strength },
                 { "shutter_angle_degrees", m.shutterAngleDegrees },
-                { "max_radius_pixels", m.maxRadiusPixels }, { "samples", m.samples } };
+                { "max_radius_pixels", m.maxRadiusPixels }, { "samples", m.samples },
+                { "quality", enumName(m.quality, MotionBlurQualityNames) } };
         }
 
         void readMotionBlur(const Json& j, MotionBlurSettings& m) {
@@ -148,6 +152,7 @@ namespace Iridium {
             read(j, "shutter_angle_degrees", m.shutterAngleDegrees);
             read(j, "max_radius_pixels", m.maxRadiusPixels);
             read(j, "samples", m.samples);
+            readEnum(j, "quality", m.quality, MotionBlurQualityNames);
             if (!std::isfinite(m.strength)) m.strength = 1.0f;
             if (!std::isfinite(m.shutterAngleDegrees)) m.shutterAngleDegrees = 180.0f;
             m.strength = std::clamp(m.strength, 0.0f, 2.0f);

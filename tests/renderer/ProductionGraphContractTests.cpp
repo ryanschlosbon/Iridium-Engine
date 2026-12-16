@@ -800,7 +800,14 @@ namespace {
             const auto* tiles = graph.resource("motion-blur.tile-max");
             IRIDIUM_CHECK(tiles != nullptr && tiles->desc.image.extent.width == 60u &&
                 tiles->desc.image.extent.height == 34u &&
-                tiles->desc.image.format == RenderGraph::Format::Rg16Float);
+                tiles->desc.image.format == RenderGraph::Format::Rgba16Float);
+            // C7c: each pixel's packed half-vector and distance, written by the pass.
+            const auto* packed = graph.resource("motion-blur.packed");
+            IRIDIUM_CHECK(packed != nullptr && packed->desc.image.extent.width == 1920u &&
+                packed->desc.image.format == RenderGraph::Format::Rgba16Float &&
+                packed->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
+            IRIDIUM_CHECK(graph.writes("post.motion-blur", "motion-blur.packed",
+                Access::StorageReadWrite));
             const auto* color = graph.resource("motion-blur.color");
             IRIDIUM_CHECK(color != nullptr && color->desc.image.extent.width == 1920u &&
                 color->desc.lifetime == RenderGraph::ResourceLifetime::Transient);

@@ -980,10 +980,14 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     const auto declareMotionBlur = [&](RenderGraph::ResourceHandle input, const char* output) {
         const VkExtent2D tiles{ (sceneExtent.width + motionBlurTile - 1u) / motionBlurTile,
             (sceneExtent.height + motionBlurTile - 1u) / motionBlurTile };
+        // Tiles: the longest half-vector and the spread of the tile's vectors around it
+        // (C7c); packed: each pixel's half-vector and view distance.
         RenderGraph::ResourceHandle tileMax = graph.createResource("motion-blur.tile-max",
-            imageDesc(RenderGraph::Format::Rg16Float, tiles));
+            imageDesc(RenderGraph::Format::Rgba16Float, tiles));
         RenderGraph::ResourceHandle neighborMax = graph.createResource(
-            "motion-blur.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
+            "motion-blur.neighbor-max", imageDesc(RenderGraph::Format::Rgba16Float, tiles));
+        RenderGraph::ResourceHandle packed = graph.createResource("motion-blur.packed",
+            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
         RenderGraph::ResourceHandle blurred = graph.createResource(output,
             imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
         const RenderGraph::PassHandle blur = graph.addPass(
@@ -993,7 +997,9 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         graph.read(blur, velocity, Access::SampledRead);
         tileMax = graph.write(blur, tileMax, Access::StorageReadWrite);
         neighborMax = graph.write(blur, neighborMax, Access::StorageReadWrite);
+        packed = graph.write(blur, packed, Access::StorageReadWrite);
         blurred = graph.write(blur, blurred, Access::StorageWrite);
+        graph.declareWholeResourceWrite(packed);
         graph.declareWholeResourceWrite(tileMax);
         graph.declareWholeResourceWrite(neighborMax);
         graph.declareWholeResourceWrite(blurred);
@@ -1251,6 +1257,7 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.motionBlurTileMax = resource("motion-blur.tile-max");
     ids.motionBlurNeighborMax = resource("motion-blur.neighbor-max");
     ids.motionBlurColor = resource("motion-blur.color");
+    ids.motionBlurPacked = resource("motion-blur.packed");
     ids.motionBlurInput = ids.resolvedSceneColor;
     ids.temporalInput = resource("scene.color");
     ids.postSceneColor = ids.motionBlurColor.isValid() ? ids.motionBlurColor

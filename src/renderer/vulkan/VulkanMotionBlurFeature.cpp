@@ -23,8 +23,9 @@ namespace {
         glm::vec4 extent{ 0.0f };    // xy size, zw 1 / size
         glm::vec4 blur{ 0.0f };      // x shutter x strength / 2, y max radius, z samples
         glm::uvec4 control{ 0u };    // x mode, y tile size, zw tiles
+        glm::uvec4 options{ 0u };    // x: bit 0 uniform fast path, bit 1 taps by blur length
     };
-    static_assert(sizeof(MotionBlurPushConstants) == 48);
+    static_assert(sizeof(MotionBlurPushConstants) == 64);
 
     constexpr uint32_t ModeTileMax = 0;
     constexpr uint32_t ModeNeighborMax = 1;
@@ -62,7 +63,7 @@ void VulkanMotionBlurFeature::create(const VulkanFeatureContext& context) {
 void VulkanMotionBlurFeature::createPipeline() {
     const VkDevice device = context_->device;
     try {
-        std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding)
             bindings[binding] = { binding, binding < 3
                 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
@@ -111,13 +112,19 @@ void VulkanMotionBlurFeature::createPipeline() {
             "vkCreateSampler(motion blur)");
         // C7b: the colour taps average their stretch of the motion line through the
         // anisotropic footprint (one pixel wide, a tap spacing long; the scene colour
-        // has one level, so this is a line of bilinear probes on it).
+        // has one level, so this is a line of bilinear probes on it). C7c: the
+        // footprint is capped at 4 probes (Full: the same scores as 16 at about 20%
+        // less cost) or 2 (Optimized).
+        const float deviceLimit =
+            context_->vk.getPhysicalDeviceProperties().limits.maxSamplerAnisotropy;
         sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
         sampler.anisotropyEnable = VK_TRUE;
-        sampler.maxAnisotropy = (std::min)(16.0f,
-            context_->vk.getPhysicalDeviceProperties().limits.maxSamplerAnisotropy);
+        sampler.maxAnisotropy = (std::min)(4.0f, deviceLimit);
         requireSuccess(vkCreateSampler(device, &sampler, nullptr, &linearSampler_),
             "vkCreateSampler(motion blur, linear)");
+        sampler.maxAnisotropy = (std::min)(2.0f, deviceLimit);
+        requireSuccess(vkCreateSampler(device, &sampler, nullptr, &optimizedSampler_),
+            "vkCreateSampler(motion blur, optimized)");
         for (VkDescriptorSet& set : sets_) set = context_->descriptors.allocate(descriptorLayout_);
     }
     catch (...) {
@@ -135,6 +142,7 @@ void VulkanMotionBlurFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids
     velocity_ = ids.gbufferVelocity;
     tileMax_ = ids.motionBlurTileMax;
     neighborMax_ = ids.motionBlurNeighborMax;
+    packed_ = ids.motionBlurPacked;
     blurred_ = ids.motionBlurColor;
     if (pass_.isValid() && pipeline_ == VK_NULL_HANDLE) createPipeline();
 }
@@ -155,8 +163,9 @@ void VulkanMotionBlurFeature::execute(void* owner, VulkanPassContext& context) {
     VulkanRenderGraphExecutor& graph = context.graph;
     // The resolved colour may be a TAA history slot (parity, view set): this slot's
     // set is rewritten each frame (not in flight).
-    const VkDescriptorImageInfo images[6]{
-        { self.linearSampler_, graph.image(frame, self.sceneColor_).view,
+    const VkDescriptorImageInfo images[7]{
+        { self.settings_.quality == MotionBlurQuality::Optimized ? self.optimizedSampler_
+            : self.linearSampler_, graph.image(frame, self.sceneColor_).view,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { self.pointSampler_, graph.image(frame, self.depth_).view,
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
@@ -165,9 +174,10 @@ void VulkanMotionBlurFeature::execute(void* owner, VulkanPassContext& context) {
         { VK_NULL_HANDLE, graph.image(frame, self.tileMax_).view, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, graph.image(frame, self.neighborMax_).view, VK_IMAGE_LAYOUT_GENERAL },
         { VK_NULL_HANDLE, graph.image(frame, self.blurred_).view, VK_IMAGE_LAYOUT_GENERAL },
+        { VK_NULL_HANDLE, graph.image(frame, self.packed_).view, VK_IMAGE_LAYOUT_GENERAL },
     };
-    std::array<VkWriteDescriptorSet, 6> writes{};
-    for (uint32_t binding = 0; binding < 6; ++binding)
+    std::array<VkWriteDescriptorSet, 7> writes{};
+    for (uint32_t binding = 0; binding < 7; ++binding)
         writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, self.sets_[frame],
             binding, 0, 1, binding < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                 : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &images[binding], nullptr, nullptr };
@@ -184,6 +194,9 @@ void VulkanMotionBlurFeature::execute(void* owner, VulkanPassContext& context) {
         static_cast<float>(std::clamp(self.settings_.samples, 4u, 64u)),
         self.temporalNoise_ ? 1.0f : 0.0f };
     push.control = { ModeTileMax, tile, tiles.width, tiles.height };
+    // C7c: the optimised quality takes the uniform-neighbourhood fast path and sets the
+    // tap count by blur length.
+    if (self.settings_.quality == MotionBlurQuality::Optimized) push.options.x = 3u;
 
     const VkCommandBuffer cmd = context.commandBuffer;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipeline_);
@@ -225,7 +238,9 @@ void VulkanMotionBlurFeature::destroyPipeline() noexcept {
         vkDestroyDescriptorSetLayout(device, descriptorLayout_, nullptr);
     if (pointSampler_ != VK_NULL_HANDLE) vkDestroySampler(device, pointSampler_, nullptr);
     if (linearSampler_ != VK_NULL_HANDLE) vkDestroySampler(device, linearSampler_, nullptr);
+    if (optimizedSampler_ != VK_NULL_HANDLE) vkDestroySampler(device, optimizedSampler_, nullptr);
     linearSampler_ = VK_NULL_HANDLE;
+    optimizedSampler_ = VK_NULL_HANDLE;
     pipeline_ = VK_NULL_HANDLE;
     pipelineLayout_ = VK_NULL_HANDLE;
     descriptorLayout_ = VK_NULL_HANDLE;

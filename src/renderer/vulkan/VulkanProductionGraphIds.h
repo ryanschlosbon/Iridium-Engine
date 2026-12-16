@@ -114,6 +114,7 @@ namespace Iridium {
         RenderGraph::GraphResourceId motionBlurTileMax;
         RenderGraph::GraphResourceId motionBlurNeighborMax;
         RenderGraph::GraphResourceId motionBlurColor;
+        RenderGraph::GraphResourceId motionBlurPacked;   // C7c: per-pixel half-vector + distance
         RenderGraph::GraphResourceId postSceneColor;
         // M9c C7b: what the blur reads (the resolved colour, or scene.color when it
         // runs before TAA) and what the TAA resolve reads as this frame's colour
