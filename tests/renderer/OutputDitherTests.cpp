@@ -39,6 +39,18 @@ namespace {
             std::to_string(variance) + ")");
         check(std::fabs(outer / n - 0.25) < 0.01, "triangular tails P(|x| > 0.5) = 1/4 (" +
             std::to_string(outer / n) + ")");
+        // The three channels come from one PCG3D call: they must stay uncorrelated.
+        double rg = 0.0, gb = 0.0, rb = 0.0;
+        size_t m = 0;
+        for (uint32_t y = 0; y < 256; ++y)
+            for (uint32_t x = 0; x < 256; ++x) {
+                const glm::vec3 d = ditherTpdf({ x, y }, 23);
+                rg += d.x * d.y; gb += d.y * d.z; rb += d.x * d.z; ++m;
+            }
+        const double scale = 1.0 / (m / 6.0);   // correlation = E[xy] / variance
+        check(std::fabs(rg * scale) < 0.02 && std::fabs(gb * scale) < 0.02 &&
+            std::fabs(rb * scale) < 0.02, "channels uncorrelated (" + std::to_string(rg * scale) +
+            ", " + std::to_string(gb * scale) + ", " + std::to_string(rb * scale) + ")");
     }
 
     void deterministic() {

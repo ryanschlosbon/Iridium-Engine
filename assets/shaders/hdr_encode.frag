@@ -13,20 +13,21 @@ layout(push_constant) uniform HdrEncodePushConstants {
 // M9c C6 (renderer/color/OutputDither.h twin): triangular-PDF dither noise in (-1, 1)
 // per channel, keyed by pixel and frame (mod 64); exact 0 and 1 stay exact.
 float ditherIgn(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-uint ditherHash(uvec3 v) {
+// PCG3D: three independent outputs per call, one per channel.
+uvec3 ditherHash(uvec3 v) {
     v = v * 1664525u + 1013904223u;
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
     v ^= v >> 16u;
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-    return v.x ^ v.y ^ v.z;
+    return v;
 }
 vec3 ditherTpdf(uvec2 pixel, uint frame) {
     frame &= 0x3Fu;
     vec2 p = vec2(pixel) + float(frame) * 5.588238;
-    vec3 u1 = vec3(ditherIgn(p), ditherIgn(p + vec2(17.0, 59.0)), ditherIgn(p + vec2(83.0, 31.0)));
-    uvec3 h = uvec3(ditherHash(uvec3(pixel, frame)), ditherHash(uvec3(pixel, frame + 64u)),
-        ditherHash(uvec3(pixel, frame + 128u)));
-    vec3 u2 = vec3(h >> 8u) * (1.0 / 16777216.0);
+    // Per channel along different axes: an offset alone would correlate channels.
+    vec3 u1 = vec3(ditherIgn(p), ditherIgn(vec2(p.y + 17.0, p.x + 59.0)),
+        ditherIgn(vec2(p.x + 83.0, -(p.y + 31.0))));
+    vec3 u2 = vec3(ditherHash(uvec3(pixel, frame)) >> 8u) * (1.0 / 16777216.0);
     return u1 + u2 - 1.0;
 }
 vec3 ditherCodes(vec3 code, float steps, float strength, uvec2 pixel, uint frame) {
