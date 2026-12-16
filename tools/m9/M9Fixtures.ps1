@@ -21,6 +21,9 @@ $M9Models = [ordered]@{
     'tf-hdr'        = @{ Source = 'benchmarks/m9/temporal_hdr.gltf' }
     'tf-teleport'   = @{ Source = 'benchmarks/m9/temporal_teleport.gltf' }
     'tf-reactive'   = @{ Source = 'benchmarks/m9/temporal_reactive.gltf' }
+    # M9c C7b motion-blur fixtures (tools/m9c/Generate-MotionAssets.py).
+    'mb-car'        = @{ Source = 'benchmarks/m9c/motion_car.gltf' }
+    'mb-strafe'     = @{ Source = 'benchmarks/m9c/motion_strafe.gltf' }
 }
 $m9Temporal = 'assets/benchmarks/m9/temporal-manifest.v1.json'
 
@@ -36,6 +39,14 @@ $M9TemporalSet = @(
     @{ Key = 'TF-hdr';        Id = 'm9_tf_hdr_v1';        Manifest = $m9Temporal; Model = 'tf-hdr';        Args = @() }
     @{ Key = 'TF-teleport';   Id = 'm9_tf_teleport_v1';   Manifest = $m9Temporal; Model = 'tf-teleport';   Args = @() }
     @{ Key = 'TF-reactive';   Id = 'm9_tf_reactive_v1';   Manifest = $m9Temporal; Model = 'tf-reactive';   Args = @() }
+)
+
+# M9c C7b: motion-blur fixtures. Not part of the default temporal set; capture scripts
+# include them when named (-Only MB-car).
+$m9cMotion = 'assets/benchmarks/m9c/motion-manifest.v1.json'
+$M9cMotionSet = @(
+    @{ Key = 'MB-car';    Id = 'm9c_mb_car_v1';    Manifest = $m9cMotion; Model = 'mb-car';    Args = @() }
+    @{ Key = 'MB-strafe'; Id = 'm9c_mb_strafe_v1'; Manifest = $m9cMotion; Model = 'mb-strafe'; Args = @() }
 )
 
 function Get-M9RepoRoot { (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }

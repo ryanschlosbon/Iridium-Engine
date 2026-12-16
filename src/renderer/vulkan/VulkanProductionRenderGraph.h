@@ -169,6 +169,10 @@ namespace Iridium {
         // colour.
         bool motionBlur = false;
         uint32_t motionBlurTileSize = 32;   // pixels (the maximum blur radius)
+        // M9c C7b (D-C7a): blur the single-frame scene colour before the TAA
+        // resolve (TAA then integrates the blur's per-frame sampling noise). Only
+        // with TAA; otherwise the blur reads the resolved colour.
+        bool motionBlurBeforeTemporalAa = false;
     };
 
     [[nodiscard]] RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(

@@ -2286,6 +2286,46 @@ namespace {
             CHECK(evaluateBenchmarkCompositionEntity(entity, 150, 0.0).translation == a);
             CHECK(glm::length(m - 0.5f * (a + b)) < 1.0e-4f);
         }
+
+        // M9c C7b: a rolling wheel (rotation with travel) of the motion-blur car
+        // fixture translates with the car and spins about its hub; the travel wraps
+        // with the car (a teleport), the spin never does.
+        const BenchmarkManifest motion = loadBenchmarkManifest(
+            std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "benchmarks" / "m9c" /
+            "motion-manifest.v1.json");
+        CHECK(motion.fixtures.size() == 2);
+        for (const BenchmarkFixture& fixture : motion.fixtures) {
+            // Engine-authored (tools/m9c/Generate-MotionAssets.py), hash-pinned.
+            CHECK(fixture.contentFiles.size() == 2);
+            for (const BenchmarkContentFile& content : fixture.contentFiles)
+                CHECK(sha256File(content.path) == content.sha256);
+            CHECK(fixture.sceneFactory.cameraPathEnabled);
+        }
+        const BenchmarkFixture& car = findBenchmarkFixture(motion, "m9c_mb_car_v1");
+        const auto entityNamed = [&](std::string_view id) -> const BenchmarkCompositionEntity& {
+            for (const BenchmarkCompositionEntity& entity : car.sceneFactory.compositionEntities)
+                if (entity.id == id) return entity;
+            throw std::runtime_error("missing entity");
+        };
+        const BenchmarkCompositionEntity& body = entityNamed("car");
+        const BenchmarkCompositionEntity& wheel = entityNamed("wheel_front_near");
+        CHECK(wheel.motion.kind == BenchmarkEntityMotionKind::Rotation);
+        CHECK(wheel.motion.periodFrames == 120u);
+        for (const uint64_t frame : { 0u, 61u, 119u, 300u }) {
+            const glm::vec3 bodyTravel = evaluateBenchmarkCompositionEntity(body, frame).translation -
+                body.translation;
+            const BenchmarkEntityPose pose = evaluateBenchmarkCompositionEntity(wheel, frame);
+            CHECK(glm::length((pose.translation - wheel.translation) - bodyTravel) < 1.0e-4f);
+            const glm::vec3 half = evaluateBenchmarkCompositionEntity(wheel, frame, 0.5).translation;
+            const glm::vec3 next = evaluateBenchmarkCompositionEntity(wheel, frame + 1).translation;
+            if (frame % 120u != 119u)
+                CHECK(glm::length(half - 0.5f * (pose.translation + next)) < 1.0e-4f);
+            CHECK(pose.teleported == (frame != 0u && frame % 120u == 0u));
+        }
+        CHECK(evaluateBenchmarkCompositionEntity(wheel, 240).teleported);
+        // Rolling without slip: v / r radians per frame, clockwise about +z for +x travel.
+        CHECK(std::abs(wheel.motion.rotationDegreesPerFrame +
+            glm::degrees(0.2f / 0.34f)) < 1.0e-3f);
         return true;
     }
 
@@ -2293,7 +2333,7 @@ int main() {
     struct TestCase { const char* name; bool (*run)(); };
     constexpr TestCase tests[] = {
         { "SHA-256 known vector", testSha256KnownVector },
-        { "fractional benchmark time (M9c C7)", testFractionalBenchmarkTime },
+        { "fractional benchmark time and the motion-blur fixtures (M9c C7)", testFractionalBenchmarkTime },
         { "manifest and content verification", testManifestAndContentVerification },
         { "content resolution through the local asset root", testContentResolutionThroughLocalRoot },
         { "nested transparency fixture contract", testNestedTransparencyFixtureContract },

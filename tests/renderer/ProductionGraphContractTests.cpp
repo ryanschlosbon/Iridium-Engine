@@ -805,6 +805,28 @@ namespace {
             IRIDIUM_CHECK(color != nullptr && color->desc.image.extent.width == 1920u &&
                 color->desc.lifetime == RenderGraph::ResourceLifetime::Transient);
             IRIDIUM_CHECK(on.historyPairs().size() == off.historyPairs().size());
+
+            // M9c C7b (D-C7a): before TAA, the blur reads scene.color and the TAA
+            // resolve reads its output; bloom and the output read the resolved colour.
+            // Without TAA the order has no effect.
+            VulkanProductionGraphFeatures beforeFeatures = onFeatures;
+            beforeFeatures.motionBlurBeforeTemporalAa = true;
+            const RenderGraph::CompiledGraph before = layeredGraph({}, beforeFeatures);
+            const GraphQuery early(before);
+            if (!taa) {
+                IRIDIUM_CHECK(before.topologyHash() == on.topologyHash());
+                continue;
+            }
+            IRIDIUM_CHECK(early.resource("motion-blur.color") == nullptr);
+            IRIDIUM_CHECK(early.reads("post.motion-blur", "scene.color", Access::SampledRead));
+            IRIDIUM_CHECK(early.reads("temporal.taa.resolve", "motion-blur.pre-taa-color",
+                Access::SampledRead));
+            IRIDIUM_CHECK(!early.reads("temporal.taa.resolve", "scene.color", Access::SampledRead));
+            IRIDIUM_CHECK(early.reads("post.bloom", "taa.history.current", Access::SampledRead));
+            IRIDIUM_CHECK(early.reads("output-transform", "taa.history.current",
+                Access::SampledRead));
+            IRIDIUM_CHECK(early.ordered({ "post.motion-blur", "temporal.taa.resolve",
+                "post.exposure.adapt", "post.bloom", "output-transform" }));
         }
         return true;
     }

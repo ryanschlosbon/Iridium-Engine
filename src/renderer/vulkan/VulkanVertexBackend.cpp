@@ -715,6 +715,7 @@ namespace Iridium {
             .bloomLevels = bloom_.graphLevels(),
             .motionBlur = motionBlur_.graphEnabled(),
             .motionBlurTileSize = motionBlur_.tileSize(),
+            .motionBlurBeforeTemporalAa = motionBlur_.settings().beforeTemporalAa,
         };
     }
 
@@ -1193,13 +1194,15 @@ namespace Iridium {
             return false;
         }
         // Strength, shutter angle and samples apply from the next frame; turning it
-        // on or off, or a new maximum radius (the tile size), changes the graph.
+        // on or off, a new maximum radius (the tile size) or a new order around TAA
+        // changes the graph.
         const MotionBlurSettings previous = motionBlur_.settings();
         const bool previousEnabled = motionBlur_.graphEnabled();
         const uint32_t previousTile = motionBlur_.tileSize();
         motionBlur_.configure(settings);
         if (motionBlur_.graphEnabled() == previousEnabled &&
-            (!previousEnabled || motionBlur_.tileSize() == previousTile)) return true;
+            (!previousEnabled || (motionBlur_.tileSize() == previousTile &&
+                settings.beforeTemporalAa == previous.beforeTemporalAa))) return true;
         return rebuildFrameTargets([&] { motionBlur_.configure(previous); }, diagnostic,
             "Motion blur");
     }

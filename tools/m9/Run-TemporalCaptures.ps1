@@ -116,6 +116,8 @@ function Get-Fixtures {
     $all = @($M9TemporalSet | ForEach-Object { $_ + @{ Set = 'm9' } })
     if ($IncludeFrozen) { $all += @($M7RFrozenSet | ForEach-Object { $_ + @{ Set = 'm7r' } }) }
     if ($Only.Count -gt 0) {
+        # M9c C7b: the motion-blur fixtures are selectable by name only.
+        $all += @($M9cMotionSet | ForEach-Object { $_ + @{ Set = 'm9' } })
         foreach ($key in $Only) { if (-not ($all | Where-Object { $_.Key -eq $key })) { throw "Unknown fixture key: $key" } }
         $all = @($all | Where-Object { $Only -contains $_.Key })
     }

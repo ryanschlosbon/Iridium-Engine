@@ -115,6 +115,11 @@ namespace Iridium {
         RenderGraph::GraphResourceId motionBlurNeighborMax;
         RenderGraph::GraphResourceId motionBlurColor;
         RenderGraph::GraphResourceId postSceneColor;
+        // M9c C7b: what the blur reads (the resolved colour, or scene.color when it
+        // runs before TAA) and what the TAA resolve reads as this frame's colour
+        // (scene.color, or the blurred colour when the blur runs before TAA).
+        RenderGraph::GraphResourceId motionBlurInput;
+        RenderGraph::GraphResourceId temporalInput;
         RenderGraph::PassId bloom;
         RenderGraph::GraphResourceId bloomChain;
         RenderGraph::PassId outputTransform;

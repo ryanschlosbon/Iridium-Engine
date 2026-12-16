@@ -972,6 +972,35 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // current slot with TAA, otherwise scene.color (the M7R topology). The
     // scene-linear capture above stays the single-frame (pre-TAA) domain.
     RenderGraph::ResourceHandle resolved = litScene;
+    // M9c C7b (D-C7a): with motion blur before TAA, the blur reads scene.color and
+    // writes "motion-blur.pre-taa-color", which the TAA resolve reads instead.
+    const bool blurBeforeTaa = features.motionBlur && features.motionBlurBeforeTemporalAa &&
+        features.temporalAntiAliasing;
+    const uint32_t motionBlurTile = (std::max)(features.motionBlurTileSize, 1u);
+    const auto declareMotionBlur = [&](RenderGraph::ResourceHandle input, const char* output) {
+        const VkExtent2D tiles{ (sceneExtent.width + motionBlurTile - 1u) / motionBlurTile,
+            (sceneExtent.height + motionBlurTile - 1u) / motionBlurTile };
+        RenderGraph::ResourceHandle tileMax = graph.createResource("motion-blur.tile-max",
+            imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle neighborMax = graph.createResource(
+            "motion-blur.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
+        RenderGraph::ResourceHandle blurred = graph.createResource(output,
+            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
+        const RenderGraph::PassHandle blur = graph.addPass(
+            "post.motion-blur", RenderGraph::QueueClass::Compute);
+        graph.read(blur, input, Access::SampledRead);
+        graph.read(blur, depth, Access::SampledRead);
+        graph.read(blur, velocity, Access::SampledRead);
+        tileMax = graph.write(blur, tileMax, Access::StorageReadWrite);
+        neighborMax = graph.write(blur, neighborMax, Access::StorageReadWrite);
+        blurred = graph.write(blur, blurred, Access::StorageWrite);
+        graph.declareWholeResourceWrite(tileMax);
+        graph.declareWholeResourceWrite(neighborMax);
+        graph.declareWholeResourceWrite(blurred);
+        return blurred;
+    };
+    RenderGraph::ResourceHandle temporalInput = litScene;
+    if (blurBeforeTaa) temporalInput = declareMotionBlur(litScene, "motion-blur.pre-taa-color");
     // M9.5: the adapted exposure state, a History buffer pair that survives
     // view cuts. TAA pre-exposes with its previous half.
     RenderGraph::RenderGraphBuilder::HistoryHandles exposure{};
@@ -983,7 +1012,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
             imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
         const RenderGraph::PassHandle taa = graph.addPass(
             "temporal.taa.resolve", RenderGraph::QueueClass::Compute);
-        graph.read(taa, litScene, Access::SampledRead);
+        graph.read(taa, temporalInput, Access::SampledRead);
         graph.read(taa, depth, Access::SampledRead);
         graph.read(taa, velocity, Access::SampledRead);
         graph.read(taa, taaHistory.previous, Access::SampledRead);
@@ -1019,28 +1048,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // inside, as bloom's levels); every texel of the three transients is written
     // before it is read. Bloom and the output read `post`.
     RenderGraph::ResourceHandle post = resolved;
-    if (features.motionBlur) {
-        const uint32_t tile = (std::max)(features.motionBlurTileSize, 1u);
-        const VkExtent2D tiles{ (sceneExtent.width + tile - 1u) / tile,
-            (sceneExtent.height + tile - 1u) / tile };
-        RenderGraph::ResourceHandle tileMax = graph.createResource("motion-blur.tile-max",
-            imageDesc(RenderGraph::Format::Rg16Float, tiles));
-        RenderGraph::ResourceHandle neighborMax = graph.createResource(
-            "motion-blur.neighbor-max", imageDesc(RenderGraph::Format::Rg16Float, tiles));
-        RenderGraph::ResourceHandle blurred = graph.createResource("motion-blur.color",
-            imageDesc(RenderGraph::Format::Rgba16Float, sceneExtent));
-        const RenderGraph::PassHandle blur = graph.addPass(
-            "post.motion-blur", RenderGraph::QueueClass::Compute);
-        graph.read(blur, resolved, Access::SampledRead);
-        graph.read(blur, depth, Access::SampledRead);
-        graph.read(blur, velocity, Access::SampledRead);
-        tileMax = graph.write(blur, tileMax, Access::StorageReadWrite);
-        neighborMax = graph.write(blur, neighborMax, Access::StorageReadWrite);
-        post = graph.write(blur, blurred, Access::StorageWrite);
-        graph.declareWholeResourceWrite(tileMax);
-        graph.declareWholeResourceWrite(neighborMax);
-        graph.declareWholeResourceWrite(post);
-    }
+    if (features.motionBlur && !blurBeforeTaa) post = declareMotionBlur(resolved, "motion-blur.color");
 
     // M9.4: the bloom chain from the resolved colour. Off, the inactive hook
     // keeps the M7R topology. On, every texel of every level is written
@@ -1089,7 +1097,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     if (features.temporalAntiAliasing)
         graph.read(finalCaptureHook, resolved, Access::TransferSource);
     // M9c C7: the blurred colour (scene-resolved captures with motion blur).
-    if (features.motionBlur)
+    if (features.motionBlur && !blurBeforeTaa)
         graph.read(finalCaptureHook, post, Access::TransferSource);
     // M9.5: the exposure state and metering (qualification readback).
     if (features.autoExposure) {
@@ -1243,8 +1251,17 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.motionBlurTileMax = resource("motion-blur.tile-max");
     ids.motionBlurNeighborMax = resource("motion-blur.neighbor-max");
     ids.motionBlurColor = resource("motion-blur.color");
+    ids.motionBlurInput = ids.resolvedSceneColor;
+    ids.temporalInput = resource("scene.color");
     ids.postSceneColor = ids.motionBlurColor.isValid() ? ids.motionBlurColor
         : ids.resolvedSceneColor;
+    // M9c C7b: before TAA, the blur reads scene.color and TAA reads its output.
+    if (const RenderGraph::GraphResourceId preTaa = resource("motion-blur.pre-taa-color");
+        preTaa.isValid()) {
+        ids.motionBlurColor = preTaa;
+        ids.motionBlurInput = resource("scene.color");
+        ids.temporalInput = preTaa;
+    }
     ids.bloom = pass("post.bloom");
     ids.bloomChain = resource("bloom.chain");
     ids.outputTransform = pass("output-transform");

@@ -6,7 +6,9 @@
 // three dispatches of motion_blur.comp with barriers between them: tile max ->
 // neighbour max -> gather (McGuire 2012 reconstruction; see the shader). It reads the
 // resolved colour (after TAA and exposure metering, D-C7a / D-C8c), depth and the M9
-// velocity; bloom and the output transform read its colour.
+// velocity; bloom and the output transform read its colour. With
+// MotionBlurSettings::beforeTemporalAa (and TAA) it reads scene.color instead and the
+// TAA resolve reads its colour (C7b); its sampling noise then varies per frame.
 //
 // The shutter is staged per frame: the physical camera's (shutter time / frame time
 // x its strength, when its true settings drive motion blur) or the project's shutter
@@ -74,6 +76,7 @@ namespace Iridium {
         RenderGraph::GraphResourceId tileMax_{};
         RenderGraph::GraphResourceId neighborMax_{};
         RenderGraph::GraphResourceId blurred_{};
+        bool temporalNoise_ = false;
     };
 
 } // namespace Iridium

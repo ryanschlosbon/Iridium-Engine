@@ -181,16 +181,30 @@ namespace Iridium {
                 return motion;
             }
             if (kind == "rotation") {
+                // M9c C7b: an optional travel (velocity_per_frame, with an
+                // optional period) rolls the entity: it spins about its own
+                // pivot while it translates, like a wheel on a moving car.
                 requireKnownKeys(source,
-                    { "kind", "axis", "degrees_per_frame" }, context,
+                    { "kind", "axis", "degrees_per_frame",
+                      "velocity_per_frame", "period_frames" }, context,
                     fixtureId);
                 motion.kind = BenchmarkEntityMotionKind::Rotation;
                 const glm::vec3 axis = readVec3(source.at("axis"),
                     "motion.axis");
                 motion.rotationDegreesPerFrame =
                     source.at("degrees_per_frame").get<float>();
+                if (source.contains("velocity_per_frame")) {
+                    motion.velocityPerFrame = readVec3(
+                        source.at("velocity_per_frame"),
+                        "motion.velocity_per_frame");
+                }
+                motion.periodFrames = source.value("period_frames",
+                    uint64_t{ 0 });
                 if (!finiteVec3(axis) || glm::length(axis) <= 1.0e-6f ||
-                    !std::isfinite(motion.rotationDegreesPerFrame)) {
+                    !std::isfinite(motion.rotationDegreesPerFrame) ||
+                    !finiteVec3(motion.velocityPerFrame) ||
+                    (source.contains("period_frames") &&
+                        motion.periodFrames == 0u)) {
                     throw std::runtime_error("Invalid rotation " + context +
                         ": " + fixtureId);
                 }
@@ -1087,6 +1101,7 @@ namespace Iridium {
                 pose.translation += motion.velocityPerFrame * static_cast<float>(local);
                 break;
             case BenchmarkEntityMotionKind::Rotation: {
+                pose.translation += motion.velocityPerFrame * static_cast<float>(local);
                 const double degrees = std::fmod(
                     static_cast<double>(motion.rotationDegreesPerFrame) *
                         (std::max)(static_cast<double>(frameIndex) + timeOffset, 0.0), 360.0);
@@ -1126,6 +1141,10 @@ namespace Iridium {
                 motion.velocityPerFrame != glm::vec3(0.0f);
             break;
         case BenchmarkEntityMotionKind::Rotation: {
+            pose.translation += motion.velocityPerFrame *
+                static_cast<float>(localFrame);
+            pose.teleported = wrapped &&
+                motion.velocityPerFrame != glm::vec3(0.0f);
             const double degrees = std::fmod(
                 static_cast<double>(motion.rotationDegreesPerFrame) *
                     static_cast<double>(frameIndex), 360.0);

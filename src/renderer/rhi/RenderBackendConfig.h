@@ -155,6 +155,9 @@ namespace Iridium {
         // size of the reconstruction (graph-shaping). 8..128.
         uint32_t maxRadiusPixels = 32u;
         uint32_t samples = 16u;              // gather taps per pixel, 4..64
+        // M9c C7b (D-C7a): run before the TAA resolve (graph-shaping; only with TAA).
+        // TAA then integrates the blur's sampling noise, which varies per frame there.
+        bool beforeTemporalAa = false;
 
         friend bool operator==(const MotionBlurSettings&, const MotionBlurSettings&) = default;
     };

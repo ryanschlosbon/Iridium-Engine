@@ -109,7 +109,13 @@ void VulkanMotionBlurFeature::createPipeline() {
             VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         requireSuccess(vkCreateSampler(device, &sampler, nullptr, &pointSampler_),
             "vkCreateSampler(motion blur)");
+        // C7b: the colour taps average their stretch of the motion line through the
+        // anisotropic footprint (one pixel wide, a tap spacing long; the scene colour
+        // has one level, so this is a line of bilinear probes on it).
         sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
+        sampler.anisotropyEnable = VK_TRUE;
+        sampler.maxAnisotropy = (std::min)(16.0f,
+            context_->vk.getPhysicalDeviceProperties().limits.maxSamplerAnisotropy);
         requireSuccess(vkCreateSampler(device, &sampler, nullptr, &linearSampler_),
             "vkCreateSampler(motion blur, linear)");
         for (VkDescriptorSet& set : sets_) set = context_->descriptors.allocate(descriptorLayout_);
@@ -122,7 +128,9 @@ void VulkanMotionBlurFeature::createPipeline() {
 
 void VulkanMotionBlurFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
     pass_ = ids.motionBlur;
-    sceneColor_ = ids.resolvedSceneColor;
+    sceneColor_ = ids.motionBlurInput;
+    // Before TAA (D-C7a) the sampling noise varies per frame, for TAA to integrate.
+    temporalNoise_ = ids.motionBlurColor.isValid() && ids.temporalInput == ids.motionBlurColor;
     depth_ = ids.depth;
     velocity_ = ids.gbufferVelocity;
     tileMax_ = ids.motionBlurTileMax;
@@ -173,7 +181,8 @@ void VulkanMotionBlurFeature::execute(void* owner, VulkanPassContext& context) {
     push.extent = { static_cast<float>(extent.width), static_cast<float>(extent.height),
         1.0f / static_cast<float>(extent.width), 1.0f / static_cast<float>(extent.height) };
     push.blur = { 0.5f * self.shutter_, static_cast<float>(tile),
-        static_cast<float>(std::clamp(self.settings_.samples, 4u, 64u)), 0.0f };
+        static_cast<float>(std::clamp(self.settings_.samples, 4u, 64u)),
+        self.temporalNoise_ ? 1.0f : 0.0f };
     push.control = { ModeTileMax, tile, tiles.width, tiles.height };
 
     const VkCommandBuffer cmd = context.commandBuffer;

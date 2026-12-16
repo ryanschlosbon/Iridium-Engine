@@ -115,8 +115,9 @@ namespace Iridium {
         glm::vec3 rotationAxis{ 0.0f, 1.0f, 0.0f };
         float rotationDegreesPerFrame = 0.0f;
         std::vector<BenchmarkTranslationKeyframe> keyframes;
-        // Zero: not periodic. Otherwise the motion is evaluated at
-        // frame % periodFrames (Linear and Keyframes only).
+        // Zero: not periodic. Otherwise the translation is evaluated at
+        // frame % periodFrames (Linear, Keyframes, and a rolling Rotation's
+        // travel; the spin itself is never periodic).
         uint64_t periodFrames = 0;
     };
 

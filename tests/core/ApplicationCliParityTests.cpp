@@ -141,7 +141,8 @@ namespace {
         flag("bloom.enabled", c.bloom.enabled);
         field("motionBlur", std::string(c.motionBlur.enabled ? "on/" : "off/") +   // M9c C7
             exact(c.motionBlur.strength) + "/" + exact(c.motionBlur.shutterAngleDegrees) + "/" +
-            exact(c.motionBlur.maxRadiusPixels) + "/" + exact(c.motionBlur.samples));
+            exact(c.motionBlur.maxRadiusPixels) + "/" + exact(c.motionBlur.samples) +
+            (c.motionBlur.beforeTemporalAa ? "/before-taa" : "/after-taa"));
         field("bloom.settings", exact(c.bloom.intensity) + "/" + exact(c.bloom.threshold) +
             "/" + exact(c.bloom.knee) + "/" + exact(c.bloom.levels) + "/" +
             exact(static_cast<int>(c.bloom.karis)));
@@ -675,6 +676,10 @@ namespace {
                 "--motion-blur-settings requires four comma-separated numbers",
                 { { "1,180,4,16", "--motion-blur-settings requires four comma-separated numbers" },
                   { "1,180,32", "--motion-blur-settings requires four comma-separated numbers" } } },
+            { "--motion-blur-order", G, "before-taa", {}, [](C& c) {
+                    c.motionBlur.beforeTemporalAa = true; },
+                "--motion-blur-order requires after-taa or before-taa",
+                { { "before", "--motion-blur-order requires after-taa or before-taa" } } },
             // M7-AF; 16x by default, so the row selects off.
             { "--texture-anisotropy", G, "1", {}, [](C& c) { c.textureAnisotropy = 1u; },
                 "--texture-anisotropy requires 1, 2, 4, 8 or 16",
@@ -955,8 +960,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 132);
-        CHECK(registry.options().size() == 132);
+        CHECK(table.size() == 133);
+        CHECK(registry.options().size() == 133);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1081,7 +1086,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 55);
+        CHECK(ownerCounts[G] == 56);
         CHECK(ownerCounts[Q] == 58);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1133,7 +1138,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 132);
+        CHECK(optionLines(usage).size() == 133);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1152,7 +1157,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 74);
+        CHECK(registry.options().size() == 75);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

@@ -549,6 +549,17 @@ namespace Iridium::AppCli {
                 c.motionBlur.samples = static_cast<uint32_t>(v[3]);
             });
 
+        // M9c C7b (D-C7a).
+        addValueOption(registry, owner, "--motion-blur-order", "after-taa|before-taa",
+            "Where motion blur runs: on the TAA-resolved colour (default) or on the scene colour before the TAA resolve (TAA integrates its noise; no effect without TAA)",
+            "--motion-blur-order requires after-taa or before-taa",
+            [&c](std::string_view value) {
+                if (value == "after-taa") c.motionBlur.beforeTemporalAa = false;
+                else if (value == "before-taa") c.motionBlur.beforeTemporalAa = true;
+                else throw std::invalid_argument(
+                    "--motion-blur-order requires after-taa or before-taa");
+            });
+
         addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
             "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
             "--texture-anisotropy requires 1, 2, 4, 8 or 16",

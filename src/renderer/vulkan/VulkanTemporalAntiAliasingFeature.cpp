@@ -121,7 +121,7 @@ void VulkanTemporalAntiAliasingFeature::onGraphRebuilt(const VulkanProductionGra
     resolvePass_ = ids.taaResolve;
     historyPrevious_ = ids.taaHistoryPrevious;
     historyCurrent_ = ids.taaHistoryCurrent;
-    sceneColor_ = ids.sceneColor;
+    sceneColor_ = ids.temporalInput;   // M9c C7b: the blurred colour when the blur runs first
     depth_ = ids.depth;
     velocity_ = ids.gbufferVelocity;
     lastHistoryValid_ = false;
