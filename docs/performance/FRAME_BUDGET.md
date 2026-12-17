@@ -211,6 +211,13 @@ over a third of the frame budget again on depth of field; that is the owner's
 accepted price of the effect, not headroom for other work. Evidence:
 `out/m9/timing/m9c-c7d-mb-opt`, `m9c-c8d-dof-*`, `m9c-c9-lens-*`.
 
+The measured column is the visibility (default) opaque path. M9c C10 repeated the
+Optimized admissions on the `gbuffer` fallback (`--opaque-path gbuffer`, 2026-12-17,
+same protocol): motion blur +0.48 ms (MB-car), depth of field +0.72 (f/4) and +2.59
+(f/1.4), lens output +0.15, flare +0.61; every pass within 0.01–0.03 ms of the
+visibility path, 0 allocations, 0 drains, committed memory unchanged
+(`out/m9/timing/m9c-c10-gb-*`).
+
 CPU work must not limit the 144 FPS target. Provisional targets on the reference
 CPU: no more than 3.0 ms of serial main-thread simulation plus render preparation
 and submission per frame, with additional work parallelized across worker threads;

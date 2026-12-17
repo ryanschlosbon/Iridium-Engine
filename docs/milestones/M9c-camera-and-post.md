@@ -5,7 +5,7 @@
 - **Milestone:** M9c — Camera and post-process stack, including the core colour work of
   ADR-0018
 - **Status:** **Approved by the owner 2026-12-14** (with the user-control rule in
-  "Owner decisions"). C0–C4 accepted; C5a, C5b done and timed; C5c, C5d done and timed; C5e (settled-grade fold) and C6 (dither) done and timed; C7a (motion blur reconstruction and its shutter ground truth) C7b (evaluation, four reconstruction fixes, D-C7a: after TAA) and C7c (optimisation ladder: Full / Optimized qualities) done; C8a (depth of field reference and its aperture ground truth) and C8b (evaluation; D-C8a: depth of field before TAA) done; C9a (vignette, chromatic aberration, grain, the lens volume component) and C9b (lens flare) done. Owner, 2026-12-16: the timing and optimisation pass is done: C8c (depth-of-field optimisation ladder), C7d, C8d and C9's admissions (trimmed protocol). Gate 3 approved 2026-12-16 (Optimized default for motion blur and depth of field; budget lines). Gate 4 (eye check on the reference display) passed 2026-12-17. Next C10.
+  "Owner decisions"). C0–C4 accepted; C5a, C5b done and timed; C5c, C5d done and timed; C5e (settled-grade fold) and C6 (dither) done and timed; C7a (motion blur reconstruction and its shutter ground truth) C7b (evaluation, four reconstruction fixes, D-C7a: after TAA) and C7c (optimisation ladder: Full / Optimized qualities) done; C8a (depth of field reference and its aperture ground truth) and C8b (evaluation; D-C8a: depth of field before TAA) done; C9a (vignette, chromatic aberration, grain, the lens volume component) and C9b (lens flare) done. Owner, 2026-12-16: the timing and optimisation pass is done: C8c (depth-of-field optimisation ladder), C7d, C8d and C9's admissions (trimmed protocol). Gate 3 approved 2026-12-16 (Optimized default for motion blur and depth of field; budget lines). Gate 4 (eye check on the reference display) passed 2026-12-17. C10 (qualification and hand-off) done 2026-12-17. **M9c accepted 2026-12-17** (completion report below; hand-off `docs/milestones/M9c-to-M9d-handoff.md`).
 - **Lead:** one Claude Code lead session (`docs/milestones/M9c-task-lead-prompt.md`)
 - **Branch / PR:** `m9c-camera-post` from `main` (`45992de`, PR #13 merged); one PR into
   `main`
@@ -960,7 +960,118 @@ Same shape as C7:
 | 2026-12-16 | **C8d and C9 admissions, trimmed protocol.** Owner, 2026-12-16: do the minimum that stays accurate in timing runs (the five-process, 500 + 10,000-frame protocol took about an hour for these effects). `Run-FeatureAdmission.ps1` now defaults to 3 processes per side (A,B,B,A,A,B, `-ProcessesPerSide`), 300 warm-up + 2,000 frames, one route per effect; checked on the C7d data first (3 vs 5 per side within 0.01 ms of GPU-frame B − A on all 10 routes; a 512-frame sample within ~0.03 ms of 10,000 frames); `FRAME_BUDGET.md`'s evidence tier updated. All six admissions took 8.2 minutes. Visible 4K window on the AW3225QF, `-RequireQuiet`; A = TAA, B adds the effect; run-median spread under 0.03 ms on every side; 0 allocations and 0 drains in every run; B slower in 3/3 pairs everywhere. Pass ms / GPU frame delta ms:<ul><li>**Depth of field, T-DOF-lab** (setup 0.07 ms in all): f/1.4 focused at 1.2 m (whole background 24–28 px), Full: gather **14.77 / +14.81**; Optimized: half gather 2.19 + composite gather 0.33 / **+2.57**. f/4 focused at 6 m, Full: gather 1.58 / +1.66; Optimized: 0.15 + 0.46 / **+0.73**. These confirm C8c's hidden-run ranking (Full worst case about 15 ms; Optimized about 2.6 ms).</li><li>**Lens output effects, T-F1-all** (vignette 1, chromatic aberration 0.5, grain 0.3): the output transform 0.05 → 0.19 ms, GPU frame **+0.14**.</li><li>**Lens flare, T-DOF-lab** (C9b defaults): flare 0.58 + chain 0.03 ms, GPU frame **+0.62**.</li></ul> | `out/m9/timing/m9c-c8d-dof-{wide,typ}-{full,opt}`, `m9c-c9-lens-output`, `m9c-c9-lens-flare` |
 | 2026-12-16 | **Owner gate 3 approved.** Optimized is the default quality for motion blur and depth of field (`MotionBlurSettings::quality`, `DepthOfFieldSettings::quality`); Full stays selectable (CLI `--motion-blur-quality full`, `--depth-of-field-quality full`, project settings, editor checkboxes) for stills and capture. Budget lines, each off by default and reported on its own outside the 6.94 ms table: motion blur 0.60 ms, depth of field 0.75 ms typical / 2.60 ms worst case (f/1.4), vignette + chromatic aberration + grain 0.15 ms, lens flare 0.65 ms (`FRAME_BUDGET.md`). Project files that already store `quality: full` (the editor writes every field) keep Full until changed. Tests: CLI parity and project-settings round trip now select Full (the non-default). | `FRAME_BUDGET.md` |
 | 2026-12-17 | **Owner gate 4 passed: eye check on the reference display.** `tools/m9c/Run-EyeCheck.ps1` showed eleven cases live, full screen at native 4K on the AW3225QF in HDR10 (Iridium Neutral, Windows peak 460 nits; TAA, auto exposure, bloom; the product picture, not the measurement route's pinned SDR output): motion blur off / Optimized / Full on MB-car, Optimized on MB-strafe; depth of field on DOF-lab at f/1.4 focused on the car (Optimized and Full), the worst case focused on the pole at 1.2 m, a 5-blade f/2 aperture; the gate cars at f/1.4 focused at 9 m; vignette, chromatic aberration and grain on the gate scene; lens flare on DOF-lab. Owner verdict: all looks good. **Limit, disclosed to the owner:** the fixtures' own run length (600 or 2,000 frames) closed each case after 2–7 seconds instead of at Esc; the owner accepted the gate on that viewing. The launcher now passes `--frame-limit 0` so cases stay until Esc (`1789ff2`); a hidden smoke run of all eleven cases exits cleanly with 0 error lines. | `out/m9/eye-check/case*.log` |
+| 2026-12-17 | **C10: qualification and hand-off.** Plain terms: prove every effect on the second opaque path, prove that turning every effect off changes nothing, and write the report and the M9d brief.<ul><li>**Admissions on the `gbuffer` fallback** (trimmed protocol, 3 processes per side, 300 + 2,000 frames, visible 4K window on the AW3225QF, `-RequireQuiet`; A = TAA, B adds the effect at its default Optimized quality; 30 processes, 5.3 minutes). GPU frame B − A (pass ms), visibility path from C7d / C8d / C9 in brackets: motion blur MB-car **+0.48** (blur 0.48) [+0.52]; depth of field f/4 at 6 m **+0.72** (setup 0.07, half 0.15, composite 0.45) [+0.73]; f/1.4 at 1.2 m **+2.59** (half 2.19, composite 0.33) [+2.57]; lens output T-F1-all **+0.15** (output transform 0.05 → 0.19) [+0.14]; flare **+0.61** (0.57 + chain 0.03) [+0.62]. B slower in 3/3 pairs everywhere, run-median spread under 0.03 ms, 0 allocations, 0 drains, committed memory unchanged.</li><li>**TAA-off identity with every effect off:** frozen `m9c-c10-vis` and `m9c-c10-gb` (validation and sync validation, 0 messages, 0 hazards) byte-identical to `m9c-c3g-*` (F4-woit within its `woit-order` class). Against the pre-M9c `m9c-c0-*`: every scene capture identical; final-sdr differs only in C3's documented rounding shift (F5-point, F5-hetero, F6-probe, F6-probecap, max 1 code on both paths).</li><li>**Motion evidence on the `gbuffer` path** (hidden, validation, 0 messages; scored against the C7b shutter and C8b aperture references): motion blur Optimized tone-mapped error where blur matters TF-pan 0.0075, TF-disocclude 0.0193, TF-reactive 0.0143, MB-car 0.0287, MB-strafe 0.0309, equal to the visibility path's C7c scores; depth of field Optimized DOF-lab focused on the car 0.0233 (highlight energy 0.75) and on the pole 0.0590 (0.93), equal to `c8c-optF-*` to four decimals. One run with every effect on (motion blur, depth of field, vignette, chromatic aberration, grain, flare) on the `gbuffer` path: 0 validation messages.</li><li>**Hand-off check:** the plan's M9d hooks ("designed in now") were checked against source: most exist only in part (the display query and peak override exist; surround and calibration do not reach the operator; no Helmholtz-Kohlrausch metering slot; no colour-matching-function table; dispersion parsed but not rendered). No unused scaffolding was added; `M9c-to-M9d-handoff.md` lists what exists and what M9d adds, item by item.</li><li>**Docs:** completion report (below), `M9c-to-M9d-handoff.md`, `FRAME_BUDGET.md` (the `gbuffer` results under the camera-effect lines), `ROADMAP.md` (M9c Accepted, M9d Ready), `PROJECT_CONTEXT.md` (current direction).</li><li>**Builds and tests:** no source change since gate 3 (Release and Debug 143/143 there).</li></ul> | `out/m9/timing/m9c-c10-gb-*`, `out/m7r/captures/m9c-c10-*`, `out/m9/captures/c10-gb-*` |
 
 ## Completion report
 
-To be written at acceptance.
+**M9c is accepted (2026-12-17)** on `m9c-camera-post`: 68 commits from `717f78f` (plan) to
+C10. The next lead starts from `docs/milestones/M9c-to-M9d-handoff.md`.
+
+### Changed behaviour and architecture
+
+- **Camera and volumes (C1).** A physical `CameraComponent` (aperture, shutter, ISO, focal
+  length, sensor, focus, aperture shape); the active camera and view-through; physical
+  exposure (EV100, D-C1b) beside auto-exposure; global and bounded post-process volumes
+  (priority, weight, falloff) resolved in `PostProcessResolve` into `RenderFrame::post`.
+  True camera settings are off by default; each drive has a switch and a strength.
+- **Colour (C2–C6, ADR-0018).** HDR screenshots (JPEG XR, PQ PNG) and the
+  colour-evaluation set; an engine-owned ACES 2 fitted to the display (peak from Windows,
+  EDID or a setting), baked off the frame into a 192³ RGBA16F fitted-shaper atlas and
+  published without a drain; the `IOutputOperator` interface with **Iridium Neutral as the
+  default** (gamut focus 1, reference white 203 nits; ADR-0018 Amendment 1), ACES 2, AgX
+  and Khronos PBR Neutral; scene-referred grading (white balance, ASC CDL, lift/gamma/gain,
+  perceptual OKLab-family controls, `.cube` looks, presets) on the project, volumes and
+  cameras, folded into the output table when settled; final-write dither.
+- **Motion blur (C7).** Tile-based reconstruction from M9 velocity, after TAA (D-C7a),
+  scored against a shutter-accumulation ground truth; Full and **Optimized (default,
+  gate 3)**.
+- **Depth of field (C8).** Thin-lens CoC with near and far fields and aperture-shaped
+  bokeh, before TAA (D-C8a) with a TAA defocus-history variant, scored against an
+  aperture-accumulation ground truth; Full and **Optimized (default)**: a half-resolution
+  gather where blur reaches 6 px.
+- **Lens effects (C9).** Natural and stylistic vignette, lateral chromatic aberration and
+  scene-referred grain in the output pass's lens variant; ghost and starburst flare from
+  its own thresholded chain (D-C9b); the `post_lens` volume component.
+- **Measurement route** (`Get-M7REngineBaseArgs`) pins the Academy ACES 2 SDR table,
+  dither off and every M9c effect off, so every earlier baseline stays comparable.
+
+### Files and interfaces
+
+New: `src/renderer/color/` (`Aces2`, `IridiumNeutral`, `CompatibilityOperators`,
+`OutputOperator`, `ColorGrade`, `ColorScience`), `src/app/OutputLutService`,
+`src/platform/DisplayCapabilities`, `src/assets/color/CubeLutImporter`,
+`src/extraction/{ViewCameraResolve, PostProcessResolve}`, the camera and volume components,
+`VulkanMotionBlurFeature`, `VulkanDepthOfFieldFeature`, `VulkanLensFlareFeature`,
+`VulkanScreenshotFeature`; shaders `motion_blur.comp`, `depth_of_field_{setup,gather}.comp`
+(`_half`, `_composite` variants), `lens_flare.comp`, `output.frag` lens variant,
+`taa_resolve` defocus variant. Interfaces: `IRenderBackend::setOutputTransformLut` (shape),
+`setLensEffects`, output screenshots; `RenderBackendConfig` motion-blur, depth-of-field and
+lens settings; `project.settings.json` schema 2 (`output`, grade, effect groups). Tools:
+`tools/color/*`, `tools/m9c/*`. 266 files changed; most added lines are engine-generated benchmark fixtures
+(`assets/benchmarks/m9c`, chiefly the colour ramps).
+
+### Per-effect cost against its line (native 4K, GPU frame B − A, ms)
+
+| Effect | Line | Optimized, visibility / `gbuffer` | Full (visibility) |
+|---|---:|---|---|
+| Motion blur | 0.60 | +0.22 to +0.61 / +0.48 (MB-car) | +0.55 to +0.97 |
+| Depth of field, f/4 | 0.75 | +0.73 / +0.72 | +1.66 |
+| Depth of field, f/1.4 worst case | 2.60 | +2.57 / +2.59 | +14.81 |
+| Vignette + CA + grain | 0.15 | +0.14 / +0.15 | — |
+| Lens flare | 0.65 | +0.62 / +0.61 | — |
+
+All are off by default and reported outside the 6.94 ms table (`FRAME_BUDGET.md`). The
+colour work costs nothing per pixel beyond the output pass: the generated 192³ table is
+5 µs faster than the pinned 128³ one, folded grades cost 0, dither +0.017 ms. Every
+admission: 0 allocations, 0 drains. Protocol: five processes per side for motion blur
+(C7d); three per side, 2,000 frames for the rest (owner decision 2026-12-16, validated on
+the C7d data).
+
+### Fidelity evidence
+
+- **Colour** (gate 1 and 2 reports): ACES 2 matches the Academy tables by more than 10x
+  the tolerance (SDR max 7.1e-6, HDR 6.7e-5 encoded); GPU = CPU within 0.58 SDR code and
+  0.094% HDR10. Iridium Neutral (focus 1) at HDR 1000: luminance-matched chart ΔE ITP 0.85 mean
+  against ACES 2's 6.47, neutral axis exact, nothing outside the display gamut. **Owner choice: Iridium Neutral,
+  gamut focus 1** (gate 2).
+- **HDR and SDR captures:** `out/m9c/gate1`, `out/m9c/gate2`, `out/m9c/hdr-screenshots`
+  (JPEG XR, PQ PNG, SDR PNG), kept for the owner.
+- **Motion blur** (tone-mapped error where blur matters, Optimized): TF-pan 0.0075, MB-car
+  0.0287, MB-strafe 0.0309, against 0.091–0.097 with no blur; equal on both opaque paths.
+- **Depth of field** (Optimized): DOF-lab car 0.0233 (highlight energy 0.75 of the
+  reference; 0.09 if run after TAA), pole 0.0590 (0.93); equal on both paths; temporal
+  variation of the highlight rows 0.0005 (C8b).
+- **Owner eye check** (gate 4, AW3225QF, HDR10, Iridium Neutral at 460 nits): eleven
+  cases passed. The cases closed after 2–7 s (fixture run length; launcher fixed); the
+  owner accepted the gate on that viewing.
+- **Identity:** TAA-off frozen set byte-identical with every effect off, on both paths,
+  against `m9c-c3g-*`; against the pre-M9c `m9c-c0-*` only C3's accepted one-code shift
+  in four final images.
+
+### Memory
+
+Generated output table: +28 MB persistent live (+50 MB peak while a table swaps).
+Effect transients (packed motion 66 MB, depth-of-field half target, flare chain at a
+quarter of the scene) are graph transients; committed memory was unchanged by every
+effect in every admission.
+
+### ADR and roadmap changes
+
+ADR-0018 accepted (2026-12-14) and amended (Amendment 1, 2026-12-15: Iridium Neutral is
+the default operator). Plan decisions D-C7a (motion blur after TAA), D-C8a (depth of field
+before TAA) and D-C9b (own flare chain) settled by evidence. ROADMAP: M9c **Accepted**,
+M9d **Ready**. FRAME_BUDGET: the optional camera and lens effect lines (gate 3) and the
+trimmed admission protocol.
+
+### Remaining risks and deferred work
+
+- The M9d hooks the plan described are only partly built; M9d builds them (hand-off §5).
+- Transparent surfaces write no velocity, so glass is not motion-blurred.
+- D-C7b per-volume shutter angle; a depth-of-field volume group; a sharper flare starburst.
+- C3 follow-ups (instant transport switch-back, mDCV primaries from the limiting gamut, a
+  sidecar operator id, a C++ manifest test for the M9c fixtures, screenshots without grid
+  and selection); the Khronos licence text before distribution.
+- Wide-aperture depth of field costs 2.6 ms, over a third of the frame budget: the owner's
+  accepted price, reported on its own line.
+- T02's TAA non-determinism (pre-M9c) has a tolerance class but no root cause.
+
