@@ -70,6 +70,10 @@ if ($SmokeFrames -gt 0) {
     $base = @($base | ForEach-Object { $_ }) 
     $at = [array]::IndexOf($base, '--window-monitor'); $base = $base[0..($at - 1)] + $base[($at + 2)..($base.Count - 1)]
     $base = @($base | ForEach-Object { $_ }) + @('--hidden-window', '--frame-limit', "$SmokeFrames")
+} else {
+    # A benchmark fixture exits after its own measured-frame count (600 or 2,000 frames, a few
+    # seconds); 0 lifts the limit so each case stays on screen until Esc.
+    $base = @($base | ForEach-Object { $_ }) + @('--frame-limit', '0')
 }
 Enable-M7RDisplayRequired
 Push-Location $root
