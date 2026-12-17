@@ -1020,8 +1020,9 @@ without justification; and a written M7R-to-M9 handoff.
 ### M9d - Colour fidelity
 
 Status: `Ready` (2026-12-17, after M9c's acceptance; owner decision 2026-12-14: immediately
-after M9c, before M8). Entry hand-off `docs/milestones/M9c-to-M9d-handoff.md`; a lead prompt
-is written by the director before work starts.
+after M9c, before M8). Entry hand-off `docs/milestones/M9c-to-M9d-handoff.md`; lead prompt
+`docs/milestones/M9d-task-lead-prompt.md`; execution plan to be written by the lead as
+`docs/milestones/M9d-colour-fidelity.md`.
 
 Dependencies: M9c colour-evaluation set, HDR screenshots, operator interface and
 grading; ADR-0018 (accepted); ADR-0001 shared BSDF; ADR-0007 photometric lights.
