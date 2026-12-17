@@ -35,7 +35,8 @@ Claude Code took over from Codex on 2026-10-02.
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
 - **Next:** M9d colour fidelity (Ready; entry hand-off
-  `docs/milestones/M9c-to-M9d-handoff.md`, lead prompt to be written), then M8, resumed
+  `docs/milestones/M9c-to-M9d-handoff.md`; lead prompt
+  `docs/milestones/M9d-task-lead-prompt.md`), then M8, resumed
   M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule). ADR-0018
   (HDR-referenced colour): HDR is the colour reference; M9d takes calibration and
   surround, perceived brightness, input accuracy and the spectral light and material
