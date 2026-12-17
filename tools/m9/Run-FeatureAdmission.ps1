@@ -32,8 +32,13 @@ param(
     [string[]] $ArgsA = @(),
     [string[]] $ArgsB = @(),
     [string[]] $ExtraArgs = @(),
-    [int] $Warmup = 500,
-    [int] $Frames = 10000,
+    # Owner decision 2026-12-16: the minimum that is still accurate. On the M9c C7d
+    # motion-blur admissions, 3 processes per side matched 5 per side within 0.01 ms
+    # (GPU frame B-A) and a 512-frame sample matched 10,000 frames within ~0.03 ms.
+    # Raise these only when a delta is within noise or contested.
+    [ValidateRange(1, 5)] [int] $ProcessesPerSide = 3,
+    [int] $Warmup = 300,
+    [int] $Frames = 2000,
     [string] $RepoDataRoot = '',
     [string] $OutRoot = '',
     # 'off' (default) or a cache directory; see Get-M7RPipelineCacheArgs.
@@ -69,7 +74,8 @@ $M9AdmissionRoutes = @(@($M9TemporalSet) + @($M9cMotionSet) | ForEach-Object {
 })
 Enable-M7RDisplayRequired
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$Order = @('A', 'B', 'B', 'A', 'A', 'B', 'B', 'A', 'A', 'B')
+# Interleaved A,B,B,A,... order; the first 2n entries hold n processes per side.
+$Order = @('A', 'B', 'B', 'A', 'A', 'B', 'B', 'A', 'A', 'B')[0..(2 * $ProcessesPerSide - 1)]
 $EngineProcessName = 'IridiumEngine'
 
 function Get-MainCheckout([string] $checkout) {

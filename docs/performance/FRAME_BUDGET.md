@@ -339,7 +339,14 @@ lower per pixel).
 | Change type | Required evidence |
 |---|---|
 | **Refactor / behavior-preserving** (build, code motion, API reshaping, allocator or synchronization changes that must not alter output) | Debug and Release builds and tests; Vulkan validation clean on representative fixtures; byte-identical scene-linear and final-output captures on the frozen fixture set; one matched native-4K Release timing pair (before/after, reversed order) showing no CPU/GPU median or p99 regression beyond noise. |
-| **Feature admission / optimization promotion** (new visible feature, new default, technique replacing another) | The full protocol: five fresh native-4K Release processes per route, median/p95/p99, matched captures with per-fixture thresholds, memory and counters, as defined below and in the milestone contract. |
+| **Feature admission / optimization promotion** (new visible feature, new default, technique replacing another) | The full protocol: three fresh native-4K Release processes per side per route (A,B,B,A,A,B), 300 warm-up + 2,000 measured frames, median/p95/p99, matched captures with per-fixture thresholds, memory and counters, as defined below and in the milestone contract. Raise to five processes per side and 10,000 frames only when a delta is within noise or contested. |
+
+The trimmed admission (owner decision, 2026-12-16: do the minimum that stays
+accurate) replaced five processes per side with 500 + 10,000 frames, which took about an
+hour for a few effects. On the M9c C7d motion-blur admissions (10 routes), the GPU-frame
+B − A from the first three processes per side matched all five within 0.01 ms, and the
+median of a run's 512 retained frames matched its 10,000-frame median within 0.03 ms
+(one 0.26 ms outlier run, absorbed by the median of runs).
 
 A refactor that cannot remain byte-identical (for example, floating-point
 reassociation from reordered work) must state why and use the feature-admission
