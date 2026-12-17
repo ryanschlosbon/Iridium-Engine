@@ -1,0 +1,347 @@
+# M9d — Colour Fidelity (ADR-0018 decision 7)
+
+## Header
+
+- **Milestone:** M9d — Colour fidelity
+- **Status:** **Proposed; waiting for owner approval.** D0 (audit and baseline) done. No
+  engine code has changed.
+- **Lead:** one Claude Code lead session (`docs/milestones/M9d-task-lead-prompt.md`)
+- **Branch / PR:** `m9d-colour-fidelity` from `main` (`730ad4e`, PR #15 merged); one PR into
+  `main`. The work happens in the worktree `C:/ir-m9d`; the owner's checkout is not touched.
+- **Entry hand-off:** `docs/milestones/M9c-to-M9d-handoff.md`
+- **Exit hand-off (to write):** `docs/milestones/M9d-to-M8-handoff.md`
+- **Governing ADRs:** ADR-0018 (decision 7, Amendment 1); ADR-0001 (shared material code);
+  ADR-0007 (lights); ADR-0012 (transparency); ADR-0013 (transport switching); ADR-0016 and
+  ADR-0017 (graph and History)
+- **Evidence tiers and budget:** `docs/performance/FRAME_BUDGET.md`
+- **Reference display:** Dell AW3225QF QD-OLED, in HDR 400 True Black (460-nit peak, 240
+  full frame, the owner's everyday mode) and HDR Peak 1000
+- **Last updated:** 2026-12-17
+
+## Objective and user-visible outcome
+
+When M9d is accepted:
+
+1. The image is fitted to the owner's actual screen and room, from a calibration screen,
+   not only to what Windows reports.
+2. Lights and glowing materials can be set by colour temperature, with the colour computed
+   from physics.
+3. Soap films, oil and anodised metal show the correct interference colours.
+4. Glass authored with dispersion splits light into colours.
+5. Wide-gamut textures keep their full colour, and a debug view shows albedo that no real
+   material has.
+6. The owner has compared auto-exposure and emissive brightness with and without the
+   perceived-brightness correction, and has decided whether it becomes a default.
+
+## Current context (audit 2026-12-17 against `730ad4e`)
+
+### Baseline
+
+- The frozen TAA-off baselines `m9c-c10-vis` and `m9c-c10-gb` are complete: 24 images each,
+  every file matching its recorded SHA-256.
+- A fresh Release build of `730ad4e` in the M9d worktree reproduces them: see the decision
+  log, D0.
+- The colour-evaluation set is present: the fixtures in `assets/benchmarks/m9c`, the cooked
+  models in the main checkout's `out/m9c/ddc`, and the report baselines in `out/m9c/color`.
+
+### Fixtures with iridescence or dispersion
+
+Only one file uses either extension: `assets/benchmarks/m2/complex_closure_lab.gltf`
+(iridescence: film IOR 1.35, 250–650 nm; dispersion 0.04). The local asset library has none.
+
+| Consumer of the lab file | Effect of M9d |
+|---|---|
+| Frozen set (`$M7RFrozenSet`) | Not used. The set stays identical through D5 and D6 |
+| `m2/material-gpu-manifest.v1.json`, `m3/descriptor-cutover-run-manifest.v1.json`, `m5/fixture-matrix.v1.json` | Historical manifests; the image changes in D5 (thin film) and D6 (dispersion) |
+| `m7-virtual-shadow-depth-qualification-manifest.v1.json` (sweep route O05) | Judges shadow depth, not material colour; confirm in D5 |
+
+The lab file is a single open triangle, so it never reaches layered glass. D5 and D6
+therefore need new engine-generated fixtures.
+
+### Corrections to the prompt and the hand-off
+
+| # | Finding in source | Consequence |
+|---|---|---|
+| K1 | glTF 2.0 says colour information embedded in PNG or JPEG images must be ignored | Honouring it automatically would break the standard: owner decision 2 |
+| K2 | The texture importer reads PNG, JPEG, BMP, TIFF, TGA and DDS. It reads neither EXR nor KTX2 | EXR and KTX2 tags cannot be read without adding new decoders (scope table) |
+| K3 | Conversion from Rec.709 to ACEScg happens in the shader, per sample, after the material factor. Textures are stored in BC7, which holds only 0–1 | Wide-gamut textures need a "this texture is already ACEScg" bit (D3) |
+| K4 | With Bradford adaptation, P3-D65 and Rec.2020 convert to ACEScg with no negative matrix coefficient (smallest 0.0022) | Wide-gamut texels fit BC7 unclipped; no new texture format |
+| K5 | **Glass attenuation colour is never converted.** The authored Rec.709 value is used as if it were ACEScg (`complex_material_body.glsl`, lobe 5). The other authored colours are converted | Tinted glass renders with the wrong colour: owner decision 3 |
+| K6 | CPU and GPU thin film disagree without a thickness texture: the CPU uses the mean of minimum and maximum, the GPU the maximum (which is what glTF specifies) | D5 fixes the CPU side |
+| K7 | Layered glass is always "reactive" to TAA, so little history is kept there. Compatibility glass keeps 0.97 | One random wavelength per pixel would be noisy in layered glass (D6) |
+| K8 | The temporal jitter index keeps advancing with TAA off | Dispersion must gate on the jitter-active flag, or TAA-off captures would change per frame |
+| K9 | Shader variants are compile-time defines only, and each layered pass binds one fixed pipeline | Dispersion needs its own shader programs and a per-draw switch in the layered passes |
+| K10 | Windows reports the monitor's colour profile, not its on-screen HDR mode, and the EDID is the same in both modes | One calibration per display is not enough: D2 stores named profiles per display |
+| K11 | The grade's Planckian curve is a fit (Krystek) clamped at 1,000 K | Unchanged, so existing grades keep their result; lights and emission use the D1 integral |
+| K12 | `DisplayCapabilities` keeps no monitor serial or product code | D2 extends the EDID parser to form a stable display id |
+
+The rest of the hand-off's section 5 table matches the source.
+
+## Invariants
+
+1. **One output transform.** Grading stays before the operator. Calibration and surround are
+   operator display parameters, part of the LUT key, and never volume settings. No
+   half-baked table is ever bound.
+2. **Measurement route.** Every M9d feature is off or byte-identical under
+   `Get-M7REngineBaseArgs`. New pins go there behind the same `--help` probe; a later flag
+   wins. Benchmark runs ignore the per-machine calibration file unless a flag asks for it.
+3. **Frozen set.** TAA-off captures stay byte-identical to `m9c-c10-*` on both opaque paths,
+   apart from changes listed in this plan with their reason.
+4. **Off means absent.** For each feature, disabled is bit-identical to the build without it.
+5. **Shared material code,** with a CPU twin for every shader colour function.
+6. **Both opaque paths,** the M9 contracts (revealage alpha, velocity, History through
+   `createHistory`), declared graph resources only, no `waitForAllFrames`, no blocking
+   uploads, and zero steady-frame allocations.
+7. **Schemas** are versioned with migrations. New cook fields are written only when they
+   differ from the default, so unaffected CookKeys do not change. Material-only edits never
+   recook geometry.
+8. **Layering.** No test hooks in core interfaces, the shipping preset stays clean, and files
+   stay under 2,500 lines.
+
+## Scope and non-goals
+
+**In scope:** the six items of ADR-0018 decision 7 assigned to M9d, their qualification, and
+the M9d-to-M8 hand-off.
+
+| Out of scope | Where it goes |
+|---|---|
+| EXR and KTX2 texture import (K2) | A later asset-pipeline item. The tag type and conversion built here will serve it |
+| Spectral sky | M10b (reuses D1) |
+| Ray-traced dispersion, spectral path tracer | M11 (reuses D1) |
+| Packaged-game calibration screen | M14 (reuses the D2 screen) |
+| Dispersion in weighted OIT and in opaque materials | None planned: neither has a refraction lookup |
+| M8, M7.8, M10, M9b, stylised closures, vision effects | As in the lead prompt |
+| Carried M9 items, hand-off section 4 items, the Porsche glass ordering defect | Raised with the owner first if a slice touches them |
+
+## Design and data flow
+
+### Spectral foundation (D1)
+
+New `src/renderer/color/Spectral.{h,cpp}`: pure, double precision, backend-neutral.
+
+- **Colour-matching functions:** CIE 1931 2°, 360–830 nm at 1 nm, as a generated table in its
+  own file (source: owner decision 1).
+- **Planck:** spectral radiance from the exact SI constants (second radiation constant
+  1.438776877e-2 m·K).
+- **Projection:** spectrum → XYZ → ACEScg. The default path adapts D65 to the ACES white with
+  Bradford, the same adaptation as the engine's Rec.709 matrix. A light with D65's
+  chromaticity therefore equals an RGB (1,1,1) light.
+- **Reference integrator:** a CPU function that integrates any reflectance or transmittance
+  over the visible range, used by the thin-film and dispersion tests.
+- **Runtime cost:** none per frame. Blackbody colour is computed when a value changes.
+
+The contract is recorded as ADR-0018 Amendment 2.
+
+### Display parameters, calibration and surround (D2)
+
+```
+DXGI / EDID ─┐
+calibration ─┼─> resolve per field ─> OutputOperatorParameters ─> OutputLutRequest ─> bake ─> LUT
+CLI flags  ──┘                         (peak, min, full frame, reference white, surround)
+```
+
+- **Parameters.** A `DisplayParameters` struct holds peak, minimum and full-frame nits,
+  reference white, surround with its strength, and the source of each field. It is part of
+  the operator parameters and of the LUT key.
+- **Precedence per field:** command line, then the active calibration profile, then the
+  existing "Peak from" choice (Windows, EDID or setting).
+- **What each field does:**
+
+  | Field | Effect |
+  |---|---|
+  | Peak | Fits the highlight roll-off (already built in M9c) |
+  | Black level | A BT.2390-class lift near black so detail is not lost. At 0 nits, the OLED case, it is skipped |
+  | Reference white | Where scene 1.0 shows in Iridium Neutral |
+  | Full frame | Caps reference white so a full white screen does not trigger the panel's dimming; also the HDR10 frame-average metadata |
+  | Surround | Dark, dim or bright room, with a strength. Changes contrast below reference white and joins smoothly to the unchanged peak |
+
+- **Surround model.** ACES 2's appearance model is built for a dim room. Two candidates are
+  compared on the evaluation set: the model's own dark/dim/average constants, and the
+  BT.2390 ambient rule, which is gentler. **Dim is the default and is bit-identical to
+  today.** The owner judges the choice at gate 1. AgX, PBR Neutral and the pinned Academy
+  tables ignore surround, and the editor says so.
+- **Storage.** `display.calibration.json` beside `editor.preferences.json`: gitignored,
+  versioned, written atomically. It is keyed by a display id made from a hash of the EDID
+  manufacturer, product and serial. Each display has **named profiles** (K10), for example
+  "True Black 400" and "Peak 1000". A profile stores the peak Windows reported when it was
+  made, and is selected automatically when exactly one profile matches.
+- **Calibration screen.** A full-screen editor mode that steps through peak, black level,
+  reference white, full frame and surround. Patterns must reach the screen in absolute nits
+  without the operator, so the output pass uses a separate shader variant while the screen
+  is open. `output.display` keeps one writer and the normal shader is unchanged.
+- **OLED behaviour.** Peak is set on a small window (about 10% of the screen) on black;
+  full frame uses a full-screen patch; the controls are dim and small so they do not change
+  the panel's brightness limit.
+
+### Input accuracy (D3)
+
+- **Tags:** sRGB (default), linear sRGB, Display P3, Rec.2020, ACEScg, and custom primaries
+  read from a matrix ICC profile.
+- **Reading embedded tags:** PNG `cICP` by a small chunk reader; ICC profiles through Windows
+  WIC, which the importer already uses, plus an in-repo reader for the profile's primaries.
+  No new library. How glTF images use them is owner decision 2.
+- **Override:** a per-image colour-space setting in the model's import settings, keyed by the
+  image's GUID (the `transparency_policies` pattern). Standalone textures get the same choice.
+- **Storage:** the cook converts wide-gamut texels to ACEScg before mip filtering and stores
+  them in BC7 with the sRGB curve (K4). Alpha is untouched.
+- **Shader:** a free material feature bit per colour input says "already ACEScg", so the
+  Rec.709 matrix is skipped for that input and its factor is converted instead. With the bit
+  clear the result must be byte-identical.
+- **CookKeys:** the tag is written only when it is not the default, so every other key stays
+  the same.
+- **Albedo plausibility view** (`RenderDebugView` 27): marks albedo that is too dark or too
+  bright for a real non-metal, and metal reflectance that is too dark. It works on both
+  opaque paths and in forward materials. D3 states the limits with their source.
+- **Attenuation colour (K5):** converted like every other authored colour, if the owner
+  agrees (decision 3).
+
+### Blackbody (D4)
+
+- **Lights, schema 3:** adds a colour mode (RGB or temperature), Kelvin (1,000–40,000,
+  default 6,500) and a tint (Duv, default 0). Tint is included because real lamps sit off the
+  blackbody curve, and the grade already has the same control. Both colours persist; switching
+  modes keeps the other value. Version 2 lights load in RGB mode with no warning and no
+  image change. Photometric units are unchanged. ADR-0007 gets an amendment.
+- **Extraction** goes from Kelvin straight to ACEScg, so warm lights outside Rec.709 (below
+  about 1,900 K) keep their colour.
+- **Emission** is an Iridium override stored with the existing material edits; the source
+  material is preserved. Proposed modes, for gate 3:
+
+  | Mode | Brightness | Use |
+  |---|---|---|
+  | Off (default) | As authored | Every existing material |
+  | Colour only | The authored strength; temperature sets the hue | Lamps, screens, signs |
+  | Physical | From Planck's law at that temperature, times an emissivity, in the lights' photometric scale | Glowing metal, filaments, lava |
+
+  The emissive texture stays a mask in both modes.
+
+### Spectral thin film (D5)
+
+- **Method:** Belcour and Barla (2017). The film's interference is summed as a short series,
+  with the eye's response applied analytically per term. The response is **fitted to the D1
+  tables directly in ACEScg**, so the shader constants come from our own data and no
+  third-party code is copied.
+- **Integration:** film Fresnel replaces the base reflectance in the same place as today (IBL
+  and direct light), in `material_complex.glsl` with the CPU twin.
+- **Reference:** a CPU sum at 1 nm of the exact Airy formula, both polarisations, over film
+  thickness (0–2,000 nm), angle, film IOR and base reflectance. The error is reported as
+  ΔE ITP and as maximum ACEScg difference; D5 proposes the tolerance from the first scores.
+- **Controls:** project-level enable and strength. The old cosine model stays as a diagnostic
+  option only if it costs nothing when unused.
+
+### Raster dispersion (D6)
+
+- **Physics:** the glTF definition (20 / Abbe number) gives an IOR per wavelength.
+- **Sampling:** each pixel takes a small set of wavelengths spread across the spectrum, with a
+  per-pixel random offset that advances with the TAA jitter. Each bends the refraction lookup
+  differently. The weights come from D1 and sum to one, so neutral glass over a neutral
+  background stays neutral.
+- **Sample count (K7):** one sample is the ADR's baseline. One, two, four and eight are scored
+  against a many-sample reference, in compatibility and layered glass separately, and the
+  smallest stable count is chosen for each.
+- **TAA off (K8):** a fixed, deterministic pattern.
+- **Zero cost elsewhere (K9):** separate shader programs chosen only for materials with a
+  dispersion lobe. Verified by unchanged SPIR-V for every existing shader.
+- **Known limit:** the zero-distance contact case in layered glass has no bending, so it shows
+  no dispersion.
+- **Controls:** project-level enable and strength.
+
+### Perceived brightness, Helmholtz-Kohlrausch (D7)
+
+- **Model:** a factor per chromaticity that says how much brighter a saturated colour looks
+  than a grey of the same luminance. Candidates from the literature (Nayatani 1997;
+  Fairchild and Pirrotta 1991; High, Green and Nussbaum 2023) are implemented in
+  `ColorScience` and compared. The choice and its valid range are stated in the code and in
+  this plan. Published work reports that such models can overestimate on bright
+  backgrounds, so strength is part of the design.
+- **Metering:** the factor weights each pixel's luminance in `exposure_histogram.comp`
+  (`range.w` carries the strength; 0 keeps today's code path and result).
+- **Emissive balance:** a project option that divides an emitter's luminance by its factor, so
+  a blue and a white sign of equal strength look equally bright. Applied when the material is
+  packed, at no per-pixel cost.
+- **Default off** unless the owner accepts it at gate 2.
+
+## Vertical slices
+
+Each slice: explain, implement, build Debug and Release, run all tests, run the frozen set on
+both opaque paths, check Vulkan validation, commit, push, prune evidence.
+
+| Slice | Depends on | Delivers | Evidence for acceptance | Fallback |
+|---|---|---|---|---|
+| **D0** Audit and baseline | — | This plan | Baseline reproduced on both paths | — |
+| **D1** Spectral foundation | approval | `Spectral.*`, tests, ADR-0018 Amendment 2 | CIE illuminant A, equal-energy white and published Planckian chromaticities within a stated tolerance; step-size convergence; D65 maps to RGB white | None needed: nothing uses it yet |
+| **D2** Display and surround (**gate 1**) | — | Display parameters, calibration screen, per-machine file | Dim with a 0-nit black level is bit-identical; evaluation set at 100, 460 and 1,000 nits per surround; rebake without a drain | Calibration off: today's behaviour |
+| **D3** Input accuracy | — | Tags, conversion, override, debug view, attenuation fix | Round-trip error of generated P3, Rec.2020 and ACEScg charts before and after; unaffected CookKeys unchanged; view on both paths | Tag left at default |
+| **D4** Blackbody | D1, D3 | Light schema 3 and migration, emission override, ADR-0007 amendment | Error against D1; v1 and v2 migration tests; cooked-scene determinism; undo | RGB mode |
+| **D5** Thin film | D1 | Spectral Airy model, CPU twin, reference, fixtures (soap film, oil on dark, anodised metal) | Reference scores over thickness, angle and IOR; GPU equals CPU twin | Project switch |
+| **D6** Dispersion | D1 | Dispersive programs, fixtures including closed glass | Scores against the many-sample reference; temporal variation still and moving (M9 tools); unchanged SPIR-V elsewhere | Project switch |
+| **Gate 3** | D3–D6 | Live material and light eye check | Owner | — |
+| **D7** Perceived brightness (**gate 2**) | D1 | Model, metering mode, emissive balance | With/without HDR captures at both peaks and a plain-language breakdown; strength 0 identical | Off |
+| **D8** Qualification (**gate 4**) | all | Batched timing, completion report, hand-off | See "Verification" | — |
+
+Files that need care:
+
+- `InspectorPanel.cpp` (2,375 lines): D4 first moves the light drawer into its own file.
+- `RenderExtractor.cpp` (2,445) and `AssetBrowserPanel.cpp` (2,425): no additions without a
+  split.
+
+## Delegation and integration
+
+- The lead owns the output pass, material shaders, light schema, graph, and CMake. Each has
+  one writer at a time.
+- Subagents do read-only audits and isolated work: reference integrators, fixture generators,
+  colour-model comparisons. A writing subagent gets its own worktree, at most two at once.
+- The lead reviews every change against this plan and runs the evidence.
+
+## Verification
+
+| Area | What runs |
+|---|---|
+| Builds | Debug and Release through `tools/m7r/Build.ps1`; the shipping preset at D8 |
+| Tests | All tests on Debug and Release; new tests per slice |
+| Validation | Vulkan and synchronisation validation for each slice that touches the GPU |
+| Identity | Frozen set, TAA off, both opaque paths, against `m9c-c10-*` |
+| Colour | `IridiumColorEval`, HDR first, at 460 and 1,000 nits, then SDR; `IridiumColorVerify` for GPU against CPU |
+| Motion | M9 motion tools for dispersion |
+| Timing | **None until gate 4.** Then 3 processes per side, 300 + 2,000 frames, one route per effect, with the run time stated first and permission asked before covering the screen |
+
+## Risks, fallback and rollback
+
+| Risk | Mitigation |
+|---|---|
+| Dispersion is too noisy in layered glass (K7) | More samples there. TAA's reactive rule is changed only if evidence demands it, and only for dispersive pixels |
+| Dispersion programs add pipeline compile time | Created only when a scene has a dispersive material |
+| Thin-film error is high for thick films or metals | Report error by region; add terms, or use a small lookup table baked from D1 |
+| The surround effect is too strong in HDR highlights | Strength control, and the gentler BT.2390 candidate |
+| Monitor mode cannot be detected (K10) | Named profiles, and a visible "active profile" line |
+| The wide-gamut bit changes existing pixels | Captures must be byte-identical with the bit clear |
+| Perceived-brightness models disagree with each other | Gate 2 decides; off by default |
+
+## Owner decisions requested with this plan
+
+| # | Question | Recommendation | Alternative |
+|---|---|---|---|
+| 1 | Which colour-matching table? | **The CIE's own dataset** (1 nm, DOI 10.25039/CIE.DS.xvudnb9b). It is the measured table describing how the average eye responds to each wavelength, and all spectral colour depends on it. Licence: **CC BY-SA 4.0**, which needs attribution and keeps that licence on the table itself. It goes in its own data file with a notice. Benefit: the authoritative reference, with no approximation error. Approval includes downloading the CSV (a few tens of KB) from cie.co.at | A published curve fit: no data licence, but an approximation, which weakens every "spectral reference" claim |
+| 2 | Should colour profiles embedded in glTF images be used? | **No by default**, as the standard requires. The editor reports the profile it found, and a per-image "From file" choice uses it. Standalone textures use their profile automatically | Always use them: fewer clicks, but some glTF files would look different from other viewers |
+| 3 | Fix the glass attenuation colour (K5)? | **Yes, in D3.** Tinted glass changes slightly. The frozen fixtures F4-ord2 and F4-cine8 change by design and get new baselines | Leave it and log it as a defect |
+
+Product defaults chosen in this plan, open to change at the gates: calibration off until the
+user runs it; surround dim; thin film on; dispersion on; lights and emission unchanged;
+perceived brightness off.
+
+## Decision log
+
+- **2026-12-17, D0.**
+  - Audit done against `730ad4e`; corrections K1–K12 above.
+  - Both baselines verified by hash.
+  - Release build of `730ad4e` in `C:/ir-m9d`, compared with `m9c-c10-vis` and
+    `m9c-c10-gb`: on each opaque path 22 of 24 captures are byte-identical and F4-woit's two
+    are within its `woit-order` class. Validation layers were not enabled for this identity
+    run.
+  - Release tests: 143 of 143 pass in the worktree. Debug was not built in D0.
+  - The worktree sits at a short path because long worktree paths break the cook tests
+    (Windows path limit).
+
+## Completion report
+
+To be written at D8.
