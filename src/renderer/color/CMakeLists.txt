@@ -3,6 +3,14 @@ add_library(iridium_color STATIC
         SceneColor.cpp
         OutputTransformConfig.cpp
         AcesOutputLut.cpp
+        Aces2.cpp
+        OutputOperator.cpp
+        IridiumNeutral.cpp
+        CompatibilityOperators.cpp
+        ColorGrade.cpp
+        ColorLooks.cpp
+        ColorLut.cpp
+        ColorScience.cpp
 )
 target_link_libraries(iridium_color PUBLIC iridium_core)
 iridium_target_pch(iridium_color ENGINE)

@@ -41,6 +41,40 @@ iridium_add_executable(IridiumTemporalMetrics
         SOURCES TemporalMetrics.cpp
         LIBS iridium_temporal_metrics nlohmann_json::nlohmann_json)
 
+# Engine ACES 2 against the pinned LUT oracles (M9c C3, L-aces2).
+iridium_add_executable(IridiumAces2Oracle
+        SOURCES color/CompareAces2Oracle.cpp
+        LIBS iridium_color nlohmann_json::nlohmann_json)
+
+# Colour-evaluation set (M9c C2, ADR-0018 decision 4). Qualification-side only: the
+# operator-under-test interface lives in tools/color/, never in the engine.
+# GPU output pass against the CPU operator on a frame's scene and final captures (M9c C2).
+iridium_add_executable(IridiumColorVerify
+        SOURCES color/ColorVerifyCapture.cpp
+        LIBS iridium_color iridium_capture nlohmann_json::nlohmann_json)
+# --generated bakes the engine's display-fitted LUT exactly as the engine does (M9c C3).
+if(TARGET iridium_qualification)
+    target_link_libraries(IridiumColorVerify PRIVATE iridium_qualification)
+    target_compile_definitions(IridiumColorVerify PRIVATE IRIDIUM_COLOR_VERIFY_GENERATED=1)
+endif()
+
+# Diagnostic probe of the engine ACES 2 at given LUT nodes (M9c C3).
+iridium_add_executable(IridiumAces2Probe
+        SOURCES color/Aces2Probe.cpp
+        LIBS iridium_color)
+
+# Header-only evaluation helpers (engine ACES 2 LUT bake and on-demand sampler,
+# LutPrecision.h) shared with tests/renderer/ColorEvaluationTests.cpp (M9c C3).
+add_library(iridium_color_eval_support INTERFACE)
+target_include_directories(iridium_color_eval_support INTERFACE
+        "${CMAKE_CURRENT_SOURCE_DIR}/color")
+target_link_libraries(iridium_color_eval_support INTERFACE iridium_color)
+
+iridium_add_executable(IridiumColorEval
+        SOURCES color/ColorEval.cpp color/ColorEvalOperator.h color/LutPrecision.h
+                color/LutPrecisionStudy.cpp color/LutPrecisionStudy.h
+        LIBS iridium_color_eval_support nlohmann_json::nlohmann_json)
+
 # --- Benchmarks ------------------------------------------------------------------------
 iridium_add_executable(IridiumSourceSceneBenchmark
         SOURCES SourceSceneBenchmark.cpp

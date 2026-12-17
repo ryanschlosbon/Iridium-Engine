@@ -14,6 +14,7 @@
 // Since R2.9 the parse result is ApplicationConfig plus the qualification
 // library's QualificationOptions (CombinedConfig).
 
+#include "app/ProjectSettingsFile.h"
 #include "app/ApplicationConfig.h"
 #include "app/cli/ApplicationCliOptions.h"
 #include "qualification/QualificationOptions.h"
@@ -138,6 +139,30 @@ namespace {
                 std::to_string(c.autoExposureSettings->centreWeight)
             : std::string("default"));
         flag("bloom.enabled", c.bloom.enabled);
+        field("motionBlur", std::string(c.motionBlur.enabled ? "on/" : "off/") +   // M9c C7
+            exact(c.motionBlur.strength) + "/" + exact(c.motionBlur.shutterAngleDegrees) + "/" +
+            exact(c.motionBlur.maxRadiusPixels) + "/" + exact(c.motionBlur.samples) +
+            (c.motionBlur.beforeTemporalAa ? "/before-taa" : "/after-taa") +
+            (c.motionBlur.quality == MotionBlurQuality::Optimized ? "/optimized" : "/full"));
+        field("depthOfField", std::string(c.depthOfField.enabled ? "on/" : "off/") +   // M9c C8
+            exact(c.depthOfField.strength) + "/" + exact(c.depthOfField.maxRadiusPixels) + "/" +
+            exact(c.depthOfField.rings) +
+            (c.depthOfField.beforeTemporalAa ? "/before-taa" : "/after-taa") +
+            (c.depthOfField.quality == DepthOfFieldQuality::Optimized ? "/optimized" : "/full"));
+        field("lensEffects", std::string(c.lensEffects.vignette ? "v:" : "-:") +   // M9c C9
+            exact(c.lensEffects.vignetteIntensity) + "/" + exact(c.lensEffects.vignetteFalloff) +
+            "/" + exact(c.lensEffects.vignetteRoundness) +
+            (c.lensEffects.chromaticAberration ? " ca:" : " -:") +
+            exact(c.lensEffects.chromaticAberrationStrength) + "/" +
+            exact(c.lensEffects.chromaticAberrationSamples) +
+            (c.lensEffects.filmGrain ? " g:" : " -:") + exact(c.lensEffects.grainIntensity) +
+            "/" + exact(c.lensEffects.grainSize) + "/" + exact(c.lensEffects.grainColour) + "/" +
+            exact(c.lensEffects.grainResponse) + (c.lensEffects.flare ? " f:" : " -:") +
+            exact(c.lensEffects.flareIntensity) + "/" + exact(c.lensEffects.flareThreshold) + "/" +
+            exact(c.lensEffects.flareGhosts) + "/" +
+            exact(c.lensEffects.flareGhostSize) + "/" + exact(c.lensEffects.flareStarburst) + "/" +
+            exact(c.lensEffects.flareStarburstLength) + "/" + exact(c.lensEffects.flareBlades) +
+            "/" + exact(c.lensEffects.flareBladeRotationDegrees));
         field("bloom.settings", exact(c.bloom.intensity) + "/" + exact(c.bloom.threshold) +
             "/" + exact(c.bloom.knee) + "/" + exact(c.bloom.levels) + "/" +
             exact(static_cast<int>(c.bloom.karis)));
@@ -199,6 +224,25 @@ namespace {
         field("probe.prefilterSampleCount", exact(rp.prefilterSampleCount));
         field("manualExposureEv", exact(c.manualExposureEv));
         field("outputOperator", exact(enumValue(c.outputOperator)));
+        field("outputLutMode", exact(enumValue(c.outputLutMode)));
+        field("peakSource", exact(enumValue(c.peakSource)));
+        flag("aces2AcademyExactGamutEdge", c.aces2AcademyExactGamutEdge);
+        flag("volumeGradeFold", c.volumeGradeFold);   // M9c C5e
+        flag("outputDither.enabled", c.outputDither.enabled);   // M9c C6
+        field("outputDither.strength", exact(c.outputDither.strength));
+        field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
+        field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
+        field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
+        {
+            const Color::ColorGrade& g = c.grade;   // M9c C5
+            field("grade.white", exact(g.temperatureKelvin) + "/" + exact(g.tint));
+            field("grade.contrast", exact(g.contrast) + "/" + exact(g.saturation));
+            for (const auto& [label, v] : { std::pair{ "grade.slope", g.slope },
+                     std::pair{ "grade.offset", g.offset }, std::pair{ "grade.power", g.power },
+                     std::pair{ "grade.lift", g.lift }, std::pair{ "grade.gamma", g.gamma },
+                     std::pair{ "grade.gain", g.gain } })
+                field(label, exact(v.x) + "/" + exact(v.y) + "/" + exact(v.z));
+        }
         field("outputTransport", exact(enumValue(c.outputTransport)));
         field("paperWhiteNits", exact(c.paperWhiteNits));
         field("peakNits", exact(c.peakNits));
@@ -229,6 +273,10 @@ namespace {
             : std::string("none"));
         field("benchmarkHoldFrame", c.benchmarkHoldFrame
             ? exact(*c.benchmarkHoldFrame) : std::string("none"));
+        field("benchmarkShutter", exact(c.benchmarkShutterSamples) + "/" +   // M9c C7
+            exact(c.benchmarkShutterFrames));
+        field("benchmarkAperture", exact(c.benchmarkApertureSamples));   // M9c C8
+        flag("captureAccumulate", c.captureAccumulate);
         {
             std::string artifacts;
             for (const std::filesystem::path& artifact : c.benchmarkModelArtifacts)
@@ -237,6 +285,12 @@ namespace {
         }
         flag("requireCaptureSignal", c.requireCaptureSignal);
         field("capturePoint", exact(enumValue(c.capturePoint)));
+        {
+            std::string formats;
+            for (const CaptureImageFormat format : c.captureImageFormats)
+                formats += std::string(captureImageFormatName(format)) + ";";
+            field("captureImageFormats", formats);
+        }
         field("captureDirectory", c.captureDirectory.generic_string());
         field("cacheState", c.cacheState);
         field("scriptedChanges", c.scriptedChanges.generic_string());
@@ -245,6 +299,19 @@ namespace {
         flag("allocationTrace", c.allocationTrace);
         flag("probeFinalizeDrain", c.probeFinalizeDrain);
         flag("exposureTrace", c.exposureTrace);
+        field("physicalCamera", c.physicalCamera
+            ? exact((*c.physicalCamera)[0]) + "," + exact((*c.physicalCamera)[1]) + "," +
+                exact((*c.physicalCamera)[2]) + "," + exact((*c.physicalCamera)[3])
+            : std::string("none"));
+        field("lens", c.lens   // M9c C8
+            ? exact((*c.lens)[0]) + "," + exact((*c.lens)[1]) + "," + exact((*c.lens)[2]) +
+                "," + exact((*c.lens)[3]) + "," + exact((*c.lens)[4])
+            : std::string("none"));
+        field("outputScreenshotFrame", c.outputScreenshotFrame
+            ? exact(*c.outputScreenshotFrame) : std::string("none"));
+        field("volumeGradeFile", c.volumeGradeFile
+            ? c.volumeGradeFile->generic_string() : std::string("none"));
+        field("naturalVignette", c.naturalVignette ? exact(*c.naturalVignette) : std::string("none"));
         field("simulateDeviceLostReportFrame", c.simulateDeviceLostReportFrame
             ? exact(*c.simulateDeviceLostReportFrame) : std::string("none"));
         return s.str();
@@ -326,6 +393,12 @@ namespace {
     constexpr std::string_view kCaptureFramesMessage =
         "--capture-frames requires FIRST:LAST[:STEP] measured-frame indices "
         "with FIRST <= LAST and STEP >= 1";
+
+    constexpr std::string_view kCaptureFormatMessage =
+        "--capture-format requires a comma-separated list of pfm, jxr, png-pq";
+    constexpr std::string_view kCaptureFormatHdrMessage =
+        "--capture-format jxr and png-pq require a capture request with "
+        "--capture-point final-output and --output-transport scrgb, hdr10, or auto";
 
     constexpr std::string_view R = "runtime";
     constexpr std::string_view E = "editor";
@@ -461,8 +534,57 @@ namespace {
                   { "nan", "--exposure-ev requires a finite value in [-16, 16]" } } },
             { "--output-operator", G, "legacy", {}, [](C& c) {
                 c.outputOperator = OutputTransformOperator::AcesFittedLegacy; },
-                "--output-operator requires aces2, legacy, or identity",
-                { { "reinhard", "--output-operator requires aces2, legacy, or identity" } } },
+                "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity",
+                { { "reinhard", "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity" } } },
+            // M9c C4.
+            { "--reference-white-nits", G, "300", {}, [](C& c) {
+                c.neutral.referenceWhiteNits = 300.0f; },
+                "--reference-white-nits requires a value",
+                { { "20", "--reference-white-nits requires a finite luminance in "
+                          "[80.000000, 1000.000000] nits" } } },
+            { "--neutral-gamut-start", G, "0.65", {}, [](C& c) {
+                c.neutral.gamutCompressionStart = 0.65f; },
+                "--neutral-gamut-start requires a value",
+                { { "1.5", "--neutral-gamut-start requires a finite value in "
+                          "[0.000000, 0.990000]" } } },
+            { "--grade-file", G, PROJECT_ROOT_DIR "assets/benchmarks/m9c/grades/warm-contrast.json",
+                {}, [](C& c) {
+                    std::string diagnostic;
+                    (void)loadColorGradeFile(PROJECT_ROOT_DIR
+                        "assets/benchmarks/m9c/grades/warm-contrast.json", c.grade, diagnostic); },
+                "--grade-file requires a path",
+                { { "missing-grade.json", "Cannot open grade file missing-grade.json" } } },
+            { "--neutral-gamut-focus", G, "0.5", {}, [](C& c) {
+                c.neutral.gamutCompressionFocus = 0.5f; },
+                "--neutral-gamut-focus requires a value",
+                { { "2", "--neutral-gamut-focus requires a finite value in "
+                          "[0.000000, 1.000000]" } } },
+            // M9c C3.
+            { "--output-lut", G, "pinned", {}, [](C& c) {
+                c.outputLutMode = OutputLutMode::Pinned; },
+                "--output-lut requires pinned or generated",
+                { { "academy", "--output-lut requires pinned or generated" } } },
+            { "--output-dither", G, "off", {}, [](C& c) {   // M9c C6
+                c.outputDither.enabled = false; },
+                "--output-dither requires on or off",
+                { { "maybe", "--output-dither requires on or off" } } },
+            { "--output-dither-strength", G, "0.5", {}, [](C& c) {
+                c.outputDither.strength = 0.5f; },
+                "--output-dither-strength requires a value",
+                { { "3", "--output-dither-strength requires a finite value in "
+                          "[0.000000, 2.000000]" } } },
+            { "--volume-grade-fold", G, "off", {}, [](C& c) {   // M9c C5e
+                c.volumeGradeFold = false; },
+                "--volume-grade-fold requires on or off",
+                { { "maybe", "--volume-grade-fold requires on or off" } } },
+            { "--display-peak-source", G, "edid", {}, [](C& c) {
+                c.peakSource = DisplayPeakSource::MonitorEdid; },
+                "--display-peak-source requires setting, windows, or edid",
+                { { "panel", "--display-peak-source requires setting, windows, or edid" } } },
+            { "--aces2-gamut-edge", G, "academy", {}, [](C& c) {
+                c.aces2AcademyExactGamutEdge = true; },
+                "--aces2-gamut-edge requires smooth or academy",
+                { { "exact", "--aces2-gamut-edge requires smooth or academy" } } },
             { "--output-transport", G, "hdr10", {}, [](C& c) {
                 c.outputTransport = Color::OutputTransport::Hdr10Pq; },
                 "--output-transport requires auto, sdr, scrgb, or hdr10",
@@ -569,6 +691,87 @@ namespace {
                 "--bloom requires off or on",
                 { { "yes", "--bloom requires off or on" },
                   { "", "--bloom requires off or on" } } },
+            // M9c C7: off by default, so the row selects on.
+            { "--motion-blur", G, "on", {}, [](C& c) { c.motionBlur.enabled = true; },
+                "--motion-blur requires off or on",
+                { { "yes", "--motion-blur requires off or on" } } },
+            { "--motion-blur-settings", G, "0.5,270,48,24", {}, [](C& c) {
+                c.motionBlur.strength = 0.5f;
+                c.motionBlur.shutterAngleDegrees = 270.0f;
+                c.motionBlur.maxRadiusPixels = 48u;
+                c.motionBlur.samples = 24u; },
+                "--motion-blur-settings requires four comma-separated numbers",
+                { { "1,180,4,16", "--motion-blur-settings requires four comma-separated numbers" },
+                  { "1,180,32", "--motion-blur-settings requires four comma-separated numbers" } } },
+            // Optimized by default since gate 3, so the row selects full.
+            { "--motion-blur-quality", G, "full", {}, [](C& c) {
+                    c.motionBlur.quality = MotionBlurQuality::Full; },
+                "--motion-blur-quality requires full or optimized",
+                { { "fast", "--motion-blur-quality requires full or optimized" } } },
+            { "--motion-blur-order", G, "before-taa", {}, [](C& c) {
+                    c.motionBlur.beforeTemporalAa = true; },
+                "--motion-blur-order requires after-taa or before-taa",
+                { { "before", "--motion-blur-order requires after-taa or before-taa" } } },
+            // M9c C8: off by default, so the row selects on.
+            { "--depth-of-field", G, "on", {}, [](C& c) { c.depthOfField.enabled = true; },
+                "--depth-of-field requires off or on",
+                { { "yes", "--depth-of-field requires off or on" } } },
+            { "--depth-of-field-settings", G, "0.5,48,12", {}, [](C& c) {
+                c.depthOfField.strength = 0.5f;
+                c.depthOfField.maxRadiusPixels = 48u;
+                c.depthOfField.rings = 12u; },
+                "--depth-of-field-settings requires three comma-separated numbers",
+                { { "1,4,8", "--depth-of-field-settings requires three comma-separated numbers" },
+                  { "1,32,1", "--depth-of-field-settings requires three comma-separated numbers" },
+                  { "1,32", "--depth-of-field-settings requires three comma-separated numbers" } } },
+            // Before TAA by default since C8b, so the row selects after.
+            { "--depth-of-field-order", G, "after-taa", {}, [](C& c) {
+                    c.depthOfField.beforeTemporalAa = false; },
+                "--depth-of-field-order requires after-taa or before-taa",
+                { { "before", "--depth-of-field-order requires after-taa or before-taa" } } },
+            // Optimized by default since gate 3, so the row selects full.
+            { "--depth-of-field-quality", G, "full", {}, [](C& c) {
+                    c.depthOfField.quality = DepthOfFieldQuality::Full; },
+                "--depth-of-field-quality requires full or optimized",
+                { { "fast", "--depth-of-field-quality requires full or optimized" } } },
+            // M9c C9: off by default, so the rows select on.
+            { "--lens-vignette", G, "1.5,3,0.5", {}, [](C& c) {
+                c.lensEffects.vignette = true;
+                c.lensEffects.vignetteIntensity = 1.5f;
+                c.lensEffects.vignetteFalloff = 3.0f;
+                c.lensEffects.vignetteRoundness = 0.5f; },
+                "--lens-vignette requires off or three comma-separated numbers",
+                { { "1,3", "--lens-vignette requires off or three comma-separated numbers" },
+                  { "5,3,1", "--lens-vignette requires off or three comma-separated numbers" } } },
+            { "--lens-chromatic-aberration", G, "1,7", {}, [](C& c) {
+                c.lensEffects.chromaticAberration = true;
+                c.lensEffects.chromaticAberrationStrength = 1.0f;
+                c.lensEffects.chromaticAberrationSamples = 7u; },
+                "--lens-chromatic-aberration requires off or two comma-separated numbers",
+                { { "1,2", "--lens-chromatic-aberration requires off or two comma-separated numbers" },
+                  { "on", "--lens-chromatic-aberration requires off or two comma-separated numbers" } } },
+            { "--lens-grain", G, "0.5,2,0.5,1", {}, [](C& c) {
+                c.lensEffects.filmGrain = true;
+                c.lensEffects.grainIntensity = 0.5f;
+                c.lensEffects.grainSize = 2.0f;
+                c.lensEffects.grainColour = 0.5f;
+                c.lensEffects.grainResponse = 1.0f; },
+                "--lens-grain requires off or four comma-separated numbers",
+                { { "0.5,2,0.5", "--lens-grain requires off or four comma-separated numbers" },
+                  { "2,2,0.5,1", "--lens-grain requires off or four comma-separated numbers" } } },
+            { "--lens-flare", G, "2,4,4,1.5,0.5,2,6,30", {}, [](C& c) {
+                c.lensEffects.flare = true;
+                c.lensEffects.flareIntensity = 2.0f;
+                c.lensEffects.flareThreshold = 4.0f;
+                c.lensEffects.flareGhosts = 4u;
+                c.lensEffects.flareGhostSize = 1.5f;
+                c.lensEffects.flareStarburst = 0.5f;
+                c.lensEffects.flareStarburstLength = 2.0f;
+                c.lensEffects.flareBlades = 6;
+                c.lensEffects.flareBladeRotationDegrees = 30.0f; },
+                "--lens-flare requires off or eight comma-separated numbers",
+                { { "1,2,6,1,1,1,7", "--lens-flare requires off or eight comma-separated numbers" },
+                  { "1,2,9,1,1,1,7,0", "--lens-flare requires off or eight comma-separated numbers" } } },
             // M7-AF; 16x by default, so the row selects off.
             { "--texture-anisotropy", G, "1", {}, [](C& c) { c.textureAnisotropy = 1u; },
                 "--texture-anisotropy requires 1, 2, 4, 8 or 16",
@@ -724,6 +927,32 @@ namespace {
             // M9.5.
             { "--qualification-exposure-trace", Q, {}, {}, [](C& c) {
                 c.exposureTrace = true; }, {}, {} },
+            // M9c C1d.
+            { "--qualification-physical-camera", Q, "8,0.01,100,1", {}, [](C& c) {
+                c.physicalCamera = std::array<float, 4>{ 8.0f, 0.01f, 100.0f, 1.0f }; },
+                "--qualification-physical-camera requires four comma-separated numbers",
+                { { "8,0.01,100", "--qualification-physical-camera requires four comma-separated numbers" },
+                  { "8,0.01,100,1,2", "--qualification-physical-camera requires four comma-separated numbers" } } },
+            // M9c C8.
+            { "--qualification-lens", Q, "2.8,3,7,0.25,10", {}, [](C& c) {
+                c.lens = std::array<float, 5>{ 2.8f, 3.0f, 7.0f, 0.25f, 10.0f }; },
+                "--qualification-lens requires five comma-separated numbers",
+                { { "2.8,3,7,0.25", "--qualification-lens requires five comma-separated numbers" },
+                  { "0.5,3,7,0,0", "--qualification-lens requires an f-number in [0.7, 64], a "
+                      "positive focus distance, 0-16 blades and curvature in [0, 1]" } } },
+            // M9c C9.
+            { "--qualification-vignette", Q, "0.75", {}, [](C& c) { c.naturalVignette = 0.75f; },
+                "--qualification-vignette requires a strength in [0, 1]",
+                { { "2", "--qualification-vignette requires a strength in [0, 1]" } } },
+            // M9c C3.
+            // M9c C5b.
+            { "--qualification-volume-grade", Q, "grade.json", {}, [](C& c) {
+                c.volumeGradeFile = std::filesystem::path("grade.json"); },
+                "--qualification-volume-grade requires a path", {} },
+            { "--qualification-output-screenshot", Q, "12", {}, [](C& c) {
+                c.outputScreenshotFrame = 12; },
+                "--qualification-output-screenshot requires a frame index",
+                { { "x", "--qualification-output-screenshot requires an unsigned integer" } } },
             // M7.10.D.
             { "--qualification-simulate-device-lost-report", Q, "30", {}, [](C& c) {
                 c.simulateDeviceLostReportFrame = 30; },
@@ -769,6 +998,14 @@ namespace {
                 c.benchmarkHoldFrame = 130; c.benchmarkId = "m9_tf_pan_v1"; },
                 "--benchmark-hold-frame requires a benchmark frame index",
                 { { "x", "--benchmark-hold-frame requires an unsigned integer" } } },
+            // M9c C7: the shutter-accumulation reference.
+            { "--benchmark-shutter-samples", Q, "64,0.5",
+                { "--benchmark", "m9_tf_pan_v1", "--benchmark-hold-frame", "300" }, [](C& c) {
+                c.benchmarkShutterSamples = 64; c.benchmarkShutterFrames = 0.5;
+                c.benchmarkHoldFrame = 300; c.benchmarkId = "m9_tf_pan_v1"; },
+                "--benchmark-shutter-samples requires N,SHUTTER",
+                { { "64", "--benchmark-shutter-samples requires N,SHUTTER" },
+                  { "0,0.5", "--benchmark-shutter-samples requires N in [1, 4096] and SHUTTER in [0, 4] frames" } } },
             // M7C P1; repeatable (see the accumulation check below).
             { "--benchmark-model-artifact", Q, "out/b.irartifact", { "--benchmark", "m7c_pc3" },
                 [](C& c) {
@@ -783,6 +1020,34 @@ namespace {
                 c.capturePoint = FrameCapturePoint::FinalOutput; },
                 "--capture-point requires scene, scene-resolved, final-sdr, or final-output",
                 { { "swapchain", "--capture-point requires scene, scene-resolved, final-sdr, or final-output" } } },
+            // M9c C2.
+            { "--capture-format", Q, "png-pq,jxr,pfm,jxr",
+                { "--capture-frame", "0", "--capture-directory", "out/cap",
+                  "--capture-point", "final-output", "--output-transport", "scrgb" },
+                [](C& c) {
+                    c.captureFrameIndex = 0;
+                    c.captureDirectory = "out/cap";
+                    c.capturePoint = FrameCapturePoint::FinalOutput;
+                    c.outputTransport = Color::OutputTransport::ScRgb;
+                    c.captureImageFormats = { CaptureImageFormat::Pfm,
+                        CaptureImageFormat::JpegXrScRgb, CaptureImageFormat::PngPq }; },
+                "--capture-format requires a format list",
+                { { "tiff", kCaptureFormatMessage }, { "", kCaptureFormatMessage },
+                  { "pfm,,jxr", kCaptureFormatMessage }, { "jxr,", kCaptureFormatMessage },
+                  { "PFM", kCaptureFormatMessage } } },
+            // M9c C8.
+            { "--benchmark-aperture-samples", Q, "256",
+                { "--benchmark", "m9_tf_pan_v1", "--benchmark-hold-frame", "300",
+                  "--qualification-lens", "2.8,3,7,0,0" }, [](C& c) {
+                c.benchmarkApertureSamples = 256; c.benchmarkHoldFrame = 300;
+                c.benchmarkId = "m9_tf_pan_v1";
+                c.lens = std::array<float, 5>{ 2.8f, 3.0f, 7.0f, 0.0f, 0.0f }; },
+                "--benchmark-aperture-samples requires N in [1, 4096]",
+                { { "0", "--benchmark-aperture-samples requires N in [1, 4096]" } } },
+            { "--capture-accumulate", Q, {}, { "--capture-frames", "4:9", "--capture-directory",
+                "out/cap" }, [](C& c) {
+                c.captureFrameRange = CaptureFrameRange{ 4, 9, 1 };
+                c.captureDirectory = "out/cap"; c.captureAccumulate = true; }, {}, {} },
             { "--require-capture-signal", Q, {}, captureContext, [withCapture](C& c) {
                 withCapture(c); c.requireCaptureSignal = true; }, {}, {} },
             { "--profile-cpu-output", Q, "profiles/run.jsonl", {}, [](C& c) {
@@ -811,8 +1076,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 115);
-        CHECK(registry.options().size() == 115);
+        CHECK(table.size() == 146);
+        CHECK(registry.options().size() == 146);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -871,6 +1136,36 @@ namespace {
             CHECK(newOutcome({ "--capture-frames", "0:3", "--capture-directory", "out/cap",
                       "--require-capture-signal" }) == "OK:" + describe(sequence));
         }
+        {
+            // M9c C2: HDR screenshot files need an HDR final-output capture;
+            // the PFM alone needs nothing.
+            const Args hdrCapture{ "--capture-frame", "0", "--capture-directory", "out/cap",
+                "--capture-point", "final-output", "--output-transport", "hdr10" };
+            CombinedConfig hdr10{};
+            hdr10.captureFrameIndex = 0;
+            hdr10.captureDirectory = "out/cap";
+            hdr10.capturePoint = FrameCapturePoint::FinalOutput;
+            hdr10.outputTransport = Color::OutputTransport::Hdr10Pq;
+            hdr10.captureImageFormats = { CaptureImageFormat::Pfm, CaptureImageFormat::PngPq };
+            Args accepted{ "--capture-format", "png-pq" };
+            accepted.insert(accepted.end(), hdrCapture.begin(), hdrCapture.end());
+            CHECK(newOutcome(accepted) == "OK:" + describe(hdr10));
+            CHECK(newOutcome({ "--capture-format", "pfm" }) == "OK:" + describe(CombinedConfig{}));
+            CHECK(newOutcome({ "--capture-format", "jxr" }) == error(kCaptureFormatHdrMessage));
+            CHECK(newOutcome({ "--capture-format", "png-pq", "--capture-frame", "0",
+                      "--capture-directory", "out/cap", "--output-transport", "scrgb" }) ==
+                error(kCaptureFormatHdrMessage));
+            CHECK(newOutcome({ "--capture-format", "jxr", "--capture-frame", "0",
+                      "--capture-directory", "out/cap", "--capture-point", "final-output" }) ==
+                error(kCaptureFormatHdrMessage));
+            CombinedConfig automatic = hdr10;
+            automatic.outputTransport = Color::OutputTransport::Automatic;
+            automatic.captureImageFormats = { CaptureImageFormat::Pfm,
+                CaptureImageFormat::JpegXrScRgb };
+            CHECK(newOutcome({ "--capture-format", "jxr", "--capture-frame", "0",
+                      "--capture-directory", "out/cap", "--capture-point", "final-output",
+                      "--output-transport", "auto" }) == "OK:" + describe(automatic));
+        }
         CHECK(newOutcome({ "--require-capture-signal" }) ==
             error("--require-capture-signal requires a capture request"));
         CHECK(newOutcome({ "--benchmark-hold-frame", "5" }) ==
@@ -907,8 +1202,8 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 43);
-        CHECK(ownerCounts[Q] == 53);
+        CHECK(ownerCounts[G] == 65);
+        CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -959,7 +1254,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 115);
+        CHECK(optionLines(usage).size() == 146);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -978,7 +1273,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 62);
+        CHECK(registry.options().size() == 84);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
@@ -1020,8 +1315,14 @@ namespace {
         }
         catch (const std::invalid_argument& error) {
             CHECK(std::string_view(error.what()) ==
-                "HDR output transports currently require --output-operator aces2");
+                "HDR output transports require a baked output operator (not legacy or identity)");
         }
+        // M9c C4: Iridium Neutral bakes the output LUT, so HDR transports accept it.
+        ApplicationConfig neutral{};
+        Cli::CliOptionRegistry neutralHdr;
+        AppCli::registerRendererOptions(neutralHdr, neutral);
+        neutralHdr.parse(Args{ "--output-transport", "hdr10", "--output-operator", "neutral" });
+        CHECK(neutral.outputOperator == OutputTransformOperator::IridiumNeutral);
         return true;
     }
 

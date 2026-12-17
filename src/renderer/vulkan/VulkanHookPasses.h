@@ -7,7 +7,7 @@
 // hooks: "scene-color-capture-hook" (scene-linear captures) and
 // "final-capture-hook" (final-output captures and the editor bridge's
 // retained views, which consume the pass through a VulkanFinalCaptureConsumer;
-// R3c.10).
+// R3c.10; and the M9c C3 screenshot feature, a VulkanFinalOutputReader).
 
 #include "VulkanBackendExtension.h"
 #include "VulkanFeatureContext.h"
@@ -28,6 +28,16 @@ namespace Iridium {
         void (*copy)(void* owner, VkCommandBuffer commandBuffer) = nullptr;
     };
 
+    // M9c C3: a product reader of the final output (the screenshot feature).
+    // `wanted` is asked once per frame at the drain point; when it is true
+    // the pass runs and `record` copies from the output (TransferSource).
+    struct VulkanFinalOutputReader {
+        void* owner = nullptr;
+        bool (*wanted)(const void* owner) = nullptr;
+        void (*record)(void* owner, VkCommandBuffer commandBuffer,
+            const VulkanCaptureHookPayload& source) = nullptr;
+    };
+
     class VulkanHookPasses final : public IVulkanFeature {
     public:
         // The validation readback hooks, in graph order.
@@ -45,6 +55,9 @@ namespace Iridium {
 
         void setFinalCaptureConsumer(const VulkanFinalCaptureConsumer& consumer) noexcept {
             finalConsumer_ = consumer;
+        }
+        void setFinalOutputReader(const VulkanFinalOutputReader& reader) noexcept {
+            finalReader_ = reader;
         }
 
         // IVulkanFeature
@@ -81,6 +94,7 @@ namespace Iridium {
         RenderGraph::PassId sceneCapturePass_{};
         RenderGraph::PassId finalCapturePass_{};
         VulkanFinalCaptureConsumer finalConsumer_{};
+        VulkanFinalOutputReader finalReader_{};
 
         // Staged for the frame's callbacks (see VulkanFeatureContext.h).
         VulkanHookContext stagedScene_{};
@@ -89,6 +103,7 @@ namespace Iridium {
         VulkanCaptureHookPayload stagedFinalSource_{};
         bool stagedFinalWanted_ = false;
         bool stagedRetainedViews_ = false;
+        bool stagedReaderWanted_ = false;
     };
 
 } // namespace Iridium

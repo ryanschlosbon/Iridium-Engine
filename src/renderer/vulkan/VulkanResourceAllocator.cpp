@@ -235,8 +235,12 @@ namespace Iridium {
         VkExtent2D extent, VkFormat format, VkImageUsageFlags usage,
         VkImageAspectFlags aspect, ProfileMemoryCategory category,
         uint32_t mipLevels, uint32_t arrayLayers, VkImageCreateFlags flags,
-        VkImageViewType viewType) {
+        VkImageViewType viewType, uint32_t depth) {
         requireInitialized(physicalDevice_, device_);
+        const bool volume = viewType == VK_IMAGE_VIEW_TYPE_3D;
+        if (depth == 0 || (!volume && depth != 1) ||
+            (volume && (arrayLayers != 1 || mipLevels != 1)))
+            throw std::invalid_argument("3D images need one layer and one level; others depth 1");
         if (mipLevels == 0) throw std::invalid_argument("image mip count must be nonzero");
         if (arrayLayers == 0) throw std::invalid_argument("image layer count must be nonzero");
         if (viewType == VK_IMAGE_VIEW_TYPE_CUBE &&
@@ -248,9 +252,9 @@ namespace Iridium {
 
         VkImageCreateInfo imageInfo{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
         imageInfo.flags = flags;
-        imageInfo.imageType = VK_IMAGE_TYPE_2D;
+        imageInfo.imageType = volume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
         imageInfo.format = format;
-        imageInfo.extent = { extent.width, extent.height, 1 };
+        imageInfo.extent = { extent.width, extent.height, depth };
         imageInfo.mipLevels = mipLevels;
         imageInfo.arrayLayers = arrayLayers;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -311,6 +315,7 @@ namespace Iridium {
         resource.memory = info.deviceMemory;
         resource.memoryOffset = info.offset;
         resource.extent = extent;
+        resource.depth = depth;
         resource.format = format;
         resource.aspect = aspect;
         resource.mipLevels = mipLevels;
@@ -321,7 +326,7 @@ namespace Iridium {
         const uint32_t memoryHeapIndex =
             memoryProperties_.memoryTypes[info.memoryType].heapIndex;
         memoryProfile_.recordAllocation(resource.allocation, category,
-            imageRequestedBytes(extent, format, mipLevels, arrayLayers),
+            imageRequestedBytes(extent, format, mipLevels, arrayLayers) * depth,
             static_cast<uint64_t>(info.size), info.memoryType, memoryHeapIndex);
         return resource;
     }

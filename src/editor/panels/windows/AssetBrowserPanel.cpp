@@ -1960,14 +1960,14 @@ void AssetBrowserPanel::OnImGuiRender(Registry& registry,
         ImGui::SetNextItemWidth(-FLT_MIN);
     constexpr const char* typeNames[] = {
         "All types", "Meshes / Models", "Materials", "Model primitives",
-        "Textures", "HDRI environments",
+        "Textures", "HDRI environments", "Look LUTs",
     };
     if (ImGui::Combo("##asset-type", &typeFilter_, typeNames,
         static_cast<int>(std::size(typeNames)))) {
         constexpr const char* types[] = {
             "", "iridium.model", "iridium.material",
             "iridium.model-primitive", "iridium.texture",
-            "iridium.environment",
+            "iridium.environment", "iridium.color-lut",   // M9c C5c
         };
         model_.setAssetType(typeFilter_ == 0 ? std::nullopt
             : std::optional<std::string>(types[typeFilter_]));

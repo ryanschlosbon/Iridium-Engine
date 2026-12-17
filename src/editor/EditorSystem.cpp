@@ -4,6 +4,7 @@
 #include "panels/core/InspectorPanel.h"
 #include "panels/core/ViewPortPanel.h"
 #include "panels/menus/MenuBarPanel.h"
+#include <utility>
 #include "panels/windows/PreferencesPanel.h"
 #include "panels/windows/ProjectSettingsPanel.h"
 #include "panels/windows/ProfilerPanel.h"
@@ -148,12 +149,14 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
     panels.push_back(std::move(assetBrowserPanel));
     panels.push_back(std::make_unique<ConsolePanel>(
         &uiState.showConsole, engineLog));
-    panels.push_back(std::make_unique<ProjectSettingsPanel>(
+    auto projectSettings = std::make_unique<ProjectSettingsPanel>(
         &uiState.showProjectSettings, &uiState.outputSettings,
         &uiState.shadowSettings, &uiState.shadowSettingsChanged,
         &uiState.reflectionProbeSettings,
         &uiState.reflectionProbeSettingsChanged,
-        &uiState.layeredInterfaceOverride));
+        &uiState.layeredInterfaceOverride);
+    projectSettings->assetCatalog = assetCatalog;   // M9c C5c
+    panels.push_back(std::move(projectSettings));
     panels.push_back(std::make_unique<PreferencesPanel>(
         &uiState.showPreferences, &uiState.preferences,
         &uiState.preferencesChanged));
@@ -168,6 +171,20 @@ bool EditorSystem::consumePreferences(Iridium::EditorPreferences& preferences) {
 
 void EditorSystem::setPreferences(const Iridium::EditorPreferences& preferences) {
     uiState.preferences = preferences;
+}
+
+bool EditorSystem::consumeScreenshotRequest() noexcept {
+    const bool requested = uiState.screenshotRequested ||
+        viewportPanel.screenshotRequested;
+    uiState.screenshotRequested = false;
+    viewportPanel.screenshotRequested = false;
+    viewportPanel.hdrOutput = uiState.outputSettings.effectiveTransport !=
+        Iridium::Color::OutputTransport::SdrSrgb;
+    return requested;
+}
+
+void EditorSystem::setScreenshotStatus(std::string status) {
+    viewportPanel.screenshotStatus = std::move(status);
 }
 
 bool EditorSystem::consumeOutputSettings(EditorOutputSettings& settings) {
@@ -187,6 +204,28 @@ void EditorSystem::setOutputTransportStatus(
     uiState.outputSettings.effectiveTransport = effective;
     uiState.outputSettings.supportedTransports = supported;
     uiState.outputSettings.transportDiagnostic = std::move(diagnostic);
+}
+
+void EditorSystem::setOutputLutSettings(Iridium::OutputLutMode mode,
+    Iridium::DisplayPeakSource source, bool academyExactGamutEdge) {
+    uiState.outputSettings.aces2AcademyExactGamutEdge = academyExactGamutEdge;
+    uiState.outputSettings.outputLutMode = mode;
+    uiState.outputSettings.peakSource = source;
+}
+
+void EditorSystem::setOutputOperatorSettings(Iridium::Color::OutputOperator outputOperator,
+    const Iridium::NeutralOperatorSettings& neutral, const Iridium::Color::ColorGrade& grade) {
+    uiState.outputSettings.outputOperator = outputOperator;
+    uiState.outputSettings.neutral = neutral;
+    uiState.outputSettings.grade = grade;
+}
+
+void EditorSystem::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
+    float windowsPeakNits, float edidPeakNits) {
+    uiState.outputSettings.windowsPeakNits = windowsPeakNits;
+    uiState.outputSettings.edidPeakNits = edidPeakNits;
+    uiState.outputSettings.displayStatus = std::move(displayStatus);
+    uiState.outputSettings.outputLutStatus = std::move(lutStatus);
 }
 
 void EditorSystem::setTemporalAntiAliasingTuning(const Iridium::TemporalAntiAliasingTuning& tuning) {
@@ -210,6 +249,24 @@ void EditorSystem::setBloomStatus(const Iridium::BloomSettings& active,
     std::string diagnostic) {
     uiState.outputSettings.bloom = active;
     uiState.outputSettings.bloomDiagnostic = std::move(diagnostic);
+}
+
+void EditorSystem::setMotionBlurStatus(const Iridium::MotionBlurSettings& active,
+    std::string diagnostic) {
+    uiState.outputSettings.motionBlur = active;
+    uiState.outputSettings.motionBlurDiagnostic = std::move(diagnostic);
+}
+
+void EditorSystem::setDepthOfFieldStatus(const Iridium::DepthOfFieldSettings& active,
+    std::string diagnostic) {
+    uiState.outputSettings.depthOfField = active;
+    uiState.outputSettings.depthOfFieldDiagnostic = std::move(diagnostic);
+}
+
+void EditorSystem::setLensEffectsStatus(const Iridium::LensEffectsSettings& active,
+    std::string diagnostic) {
+    uiState.outputSettings.lensEffects = active;
+    uiState.outputSettings.lensEffectsDiagnostic = std::move(diagnostic);
 }
 
 void EditorSystem::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,

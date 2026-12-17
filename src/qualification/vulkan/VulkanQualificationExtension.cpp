@@ -211,10 +211,15 @@ namespace Iridium {
 
     VulkanBufferResource VulkanQualificationExtension::createReadback(
         VkDeviceSize bytes) {
+        // M9c C8b: host-cached memory where the device has it. The CPU reads every
+        // byte of a readback; from uncached (write-combined) memory a 4K float
+        // capture took about 0.6 s, which made accumulation references slow.
+        constexpr VkMemoryPropertyFlags Coherent = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        constexpr VkMemoryPropertyFlags Cached = Coherent | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
         return services_.allocator->createBuffer(bytes,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            services_.allocator->hasMemoryType(Cached) ? Cached : Coherent,
             true, ProfileMemoryCategory::CaptureReadback);
     }
 

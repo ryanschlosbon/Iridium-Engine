@@ -5,6 +5,7 @@
 struct EditorOutputSettings;
 namespace Iridium { struct ProjectShadowSettings; }
 namespace Iridium { struct ProjectReflectionProbeSettings; }
+namespace Iridium { class AssetCatalog; }
 
 class ProjectSettingsPanel : public EditorPanel {
 public:
@@ -17,6 +18,9 @@ public:
         int* layeredInterfaceOverridePtr);
 
     void OnImGuiRender(Registry& registry, Iridium::AssetManager* assetManager) override;
+
+    // M9c C5c: the catalog the look-LUT picker lists (null: none in this run).
+    const Iridium::AssetCatalog* assetCatalog = nullptr;
 
 private:
     bool* isOpen;

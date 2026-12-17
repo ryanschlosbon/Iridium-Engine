@@ -21,7 +21,8 @@ namespace Iridium {
         // for "hdr10-encode-present"; the executor transitions the swapchain,
         // discarded on first use, and moves it to PRESENT at frame end).
         void record(VkCommandBuffer commandBuffer, uint32_t frameIndex,
-            VkExtent2D extent, float paperWhiteNits, float peakNits) const;
+            VkExtent2D extent, float paperWhiteNits, float peakNits,
+            float ditherStrength = 0.0f, uint32_t ditherFrame = 0) const;
         void cleanup();
 
     private:

@@ -81,6 +81,8 @@ namespace Iridium {
         stagedFinalSource_ = source;
         stagedFinalWanted_ = context_->extensions.anyWants(stagedFinal_);
         stagedRetainedViews_ = retainedViews && finalConsumer_.copy != nullptr;
+        stagedReaderWanted_ = finalReader_.wanted != nullptr &&
+            finalReader_.wanted(finalReader_.owner);
         // Without a capture, retained views initialize new images before the
         // pass begins; after a capture they do so after its copy (as recorded
         // before R3c.4).
@@ -113,7 +115,8 @@ namespace Iridium {
 
     bool VulkanHookPasses::finalCaptureActive(void* owner, const VulkanFrameRecordContext&) {
         const auto& self = *static_cast<const VulkanHookPasses*>(owner);
-        return self.stagedFinalWanted_ || self.stagedRetainedViews_;
+        return self.stagedFinalWanted_ || self.stagedRetainedViews_ ||
+            self.stagedReaderWanted_;
     }
 
     void VulkanHookPasses::executeFinalCapture(void* owner, VulkanPassContext& context) {
@@ -123,6 +126,9 @@ namespace Iridium {
             capture.payload = self.stagedFinalSource_;
             self.context_->extensions.notify(capture);
         }
+        if (self.stagedReaderWanted_)
+            self.finalReader_.record(self.finalReader_.owner, context.commandBuffer,
+                self.stagedFinalSource_);
         if (self.stagedRetainedViews_) {
             if (self.stagedFinalWanted_)
                 self.finalConsumer_.prepare(self.finalConsumer_.owner, context.commandBuffer);

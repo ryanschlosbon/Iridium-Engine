@@ -16,6 +16,7 @@
 // after beginFrame because shadow-caster revisions, queried while the frame
 // is extracted, read the slot's published mirror.
 
+#include "renderer/rhi/PostProcessOverrides.h"
 #include "DrawPacket.h"
 #include "GpuScene.h"
 #include "GpuSceneVisibility.h"
@@ -168,6 +169,12 @@ namespace Iridium {
         float manualExposureEv = 0.0f;
         float paperWhiteNits = 203.0f;
         float peakNits = 1000.0f;
+        // M9c C4: the display's black level (HDR10 mastering minimum; 0 unknown).
+        float blackNits = 0.0f;
+        // M9c C6: final-output dither amplitude in code steps (0: off) and the frame
+        // its pattern is keyed by.
+        float ditherStrength = 0.0f;
+        uint32_t ditherFrame = 0;
     };
 
     // Stage boundaries reported during submitFrame, in this order.
@@ -226,6 +233,19 @@ namespace Iridium {
         float viewDeltaSeconds = 0.0f;
         RenderDebugView debugView = RenderDebugView::Final;
         RenderFrameOutputSettings output{};
+        // M9c C1c: post-process volume overrides resolved for this view (identity
+        // with no volume, and for the asset preview). The output's exposure EV
+        // already includes them.
+        PostProcessOverrides post{};
+        // M9c C1d: the view camera's physical exposure (inactive by default and
+        // for the asset preview).
+        PhysicalExposureInputs physicalExposure{};
+        // M9c C7: the view camera's physical shutter (inactive by default).
+        PhysicalMotionBlurInputs physicalMotionBlur{};
+        // M9c C8: the view camera's lens (inactive by default).
+        PhysicalDepthOfFieldInputs physicalDepthOfField{};
+        // M9c C9: the view camera's natural vignette (inactive by default).
+        PhysicalLensInputs physicalLens{};
         // Not visible unless the editor supplies one.
         ViewportGridOverlay gridOverlay{};
 

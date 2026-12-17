@@ -104,6 +104,10 @@ namespace Iridium {
         // Benchmark presentation: the lit scene full-window, no editor UI.
         bool fullscreenScenePresentation = false;
         bool colorValidationOverlay = false;
+        // M9c C1e: the scene's active camera (highlighted by the camera gizmos) and
+        // the camera the view renders through (null: the free camera).
+        Entity activeSceneCamera{};
+        Entity viewedSceneCamera{};
     };
 
     struct EditorViewSelection {
@@ -126,14 +130,27 @@ namespace Iridium {
             Color::OutputTransport effective,
             const std::array<bool, 3>& supported, std::string diagnostic);
         void setAntiAliasingStatus(AntiAliasingMode active, std::string diagnostic);
+        // M9c C3.
+        void setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source,
+            bool academyExactGamutEdge);
+        void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
+            float windowsPeakNits, float edidPeakNits);
+        void setOutputOperatorSettings(Color::OutputOperator outputOperator,
+            const NeutralOperatorSettings& neutral, const Color::ColorGrade& grade);
+        void setOutputDitherSettings(const OutputDitherSettings& dither);   // M9c C6
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
+        void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);
+        void setDepthOfFieldStatus(const DepthOfFieldSettings& active, std::string diagnostic);
+        void setLensEffectsStatus(const LensEffectsSettings& active, std::string diagnostic);
         void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
             std::string diagnostic);
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,
             std::string diagnostic);
         void setEditorPreferences(const EditorPreferences& preferences);
         void setDebugView(RenderDebugView view);
+        // M9c C3: the last screenshot's outcome (viewport button tooltip).
+        void setScreenshotStatus(std::string status);
         // --open-asset-viewer: opens the ready model or material asset; throws
         // when it is not one.
         void openConfiguredAssetViewer(AssetGuid asset);

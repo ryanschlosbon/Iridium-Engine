@@ -3,6 +3,7 @@
 // frame that never opened, validator sequences, and probe-resource ownership.
 
 #include "qualification/harness/QualificationHarness.h"
+#include "qualification/harness/ApertureSampling.h"
 #include "FakeRenderBackend.h"
 
 #include "profiling/CpuProfiler.h"
@@ -13,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -682,6 +684,45 @@ namespace {
         return true;
     }
 
+    // M9c C8: the depth-of-field ground truth's aperture points. The shape function is
+    // the gather's (a regular polygon of circumradius 1, vertex up, rounded by the
+    // curvature): its area integrates to the polygon's; the points lie inside it, are
+    // centred, and are area-uniform (a quarter inside the half-size shape).
+    bool testApertureSampling() {
+        using namespace ApertureSampling;
+        for (const int32_t blades : { 0, 5, 7, 9 }) {
+            for (const float curvature : { 0.0f, 0.5f }) {
+                double area = 0.0;
+                constexpr int Steps = 8192;
+                for (int i = 0; i < Steps; ++i) {
+                    const float angle = (static_cast<float>(i) + 0.5f) * (2.0f * Pi / Steps);
+                    const double r = radius(angle, blades, curvature, 0.3f);
+                    area += 0.5 * r * r * (2.0 * Pi / Steps);
+                }
+                if (blades == 0) CHECK(std::abs(area - Pi) < 1.0e-3);
+                if (blades >= 3 && curvature == 0.0f)
+                    CHECK(std::abs(area - 0.5 * blades * std::sin(2.0 * Pi / blades)) < 1.0e-3);
+                constexpr uint32_t Count = 512;
+                glm::dvec2 mean{ 0.0 };
+                uint32_t inner = 0;
+                for (uint32_t index = 0; index < Count; ++index) {
+                    const glm::vec2 p = point(index, Count, blades, curvature, 0.3f);
+                    const float angle = std::atan2(p.y, p.x);
+                    const float limit = radius(angle, blades, curvature, 0.3f);
+                    CHECK(glm::length(p) <= limit * 1.0001f);
+                    if (glm::length(p) <= 0.5f * limit) ++inner;
+                    mean += glm::dvec2(p);
+                }
+                mean /= static_cast<double>(Count);
+                CHECK(glm::length(mean) < 0.02);
+                CHECK(inner == Count / 4u);
+            }
+        }
+        // Rotation zero puts a vertex at the top.
+        CHECK(std::abs(radius(0.5f * Pi, 7, 0.0f, 0.0f) - 1.0f) < 1.0e-5f);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -692,6 +733,7 @@ int main() {
 
     constexpr TestCase tests[] = {
         { "Run policy", testRunPolicy },
+        { "Aperture sampling (M9c C8)", testApertureSampling },
         { "Backend configured at Configure", testBackendConfiguredAtConfigure },
         { "Capture points", testCapturePoints },
         { "Readback validations arm inside the open frame",

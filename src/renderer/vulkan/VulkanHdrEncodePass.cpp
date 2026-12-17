@@ -1,5 +1,7 @@
 #include "renderer/vulkan/VulkanHdrEncodePass.h"
 
+#include <algorithm>
+
 #include "renderer/vulkan/VulkanFrameTargets.h"
 #include "utils/File.h"
 
@@ -39,8 +41,9 @@ namespace Iridium {
         if (vkCreateDescriptorSetLayout(device_, &setInfo, nullptr,
             &descriptorSetLayout_) != VK_SUCCESS)
             throw std::runtime_error("Failed to create HDR encode descriptor layout.");
+        // paper white, peak, dither amplitude (10-bit code steps), dither frame (M9c C6).
         VkPushConstantRange push{ VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-            sizeof(float) * 2 };
+            sizeof(float) * 4 };
         VkPipelineLayoutCreateInfo layoutInfo{
             VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
         layoutInfo.setLayoutCount = 1;
@@ -135,14 +138,20 @@ namespace Iridium {
 
     void VulkanHdrEncodePass::record(VkCommandBuffer commandBuffer,
         uint32_t frameIndex, VkExtent2D extent,
-        float paperWhiteNits, float peakNits) const {
+        float paperWhiteNits, float peakNits, float ditherStrength,
+        uint32_t ditherFrame) const {
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
         const VkDescriptorSet set = descriptorSets_.at(frameIndex);
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
             pipelineLayout_, 0, 1, &set, 0, nullptr);
-        const float push[2] = { paperWhiteNits, peakNits };
+        struct {
+            float paperWhiteNits, peakNits, ditherStrength;
+            uint32_t ditherFrame;
+        } push{ paperWhiteNits, peakNits, std::clamp(ditherStrength, 0.0f, 2.0f),
+            ditherFrame & 0x3Fu };
+        static_assert(sizeof(push) == 16);
         vkCmdPushConstants(commandBuffer, pipelineLayout_,
-            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
+            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
         const VkViewport viewport{ 0, 0, static_cast<float>(extent.width),
             static_cast<float>(extent.height), 0, 1 };
         const VkRect2D scissor{ { 0, 0 }, extent };

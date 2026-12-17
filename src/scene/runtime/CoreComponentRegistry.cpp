@@ -1,6 +1,10 @@
 #include "scene/runtime/CoreComponentRegistry.h"
 #include "scene/runtime/CoreComponentIds.h"
+#include "scene/components/CameraComponent.h"
 #include "scene/components/MeshComponent.h"
+#include "scene/runtime/CameraComponentFields.h"
+#include "scene/components/PostProcessComponents.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 
 #include <initializer_list>
 #include <string_view>
@@ -208,6 +212,38 @@ namespace Iridium {
             property("apply_visibility", PropertyValueType::Boolean, 6,
                 false, false, true),
         }, callbacks.bakedLightingSet));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        const CameraComponent cameraDefaults{};
+        status = add(descriptor(CoreCameraComponentId, "CAM1",
+            componentFieldProperties(cameraComponentFields(), &cameraDefaults),
+            callbacks.camera));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        const PostProcessVolumeComponent volumeDefaults{};
+        status = add(descriptor(CorePostProcessVolumeComponentId, "PPV1",
+            componentFieldProperties(postProcessVolumeFields(), &volumeDefaults),
+            callbacks.postProcessVolume));
+        if (!status) return { std::move(registry), std::move(status) };
+        const PostExposureComponent exposureDefaults{};
+        status = add(descriptor(CorePostExposureComponentId, "PEX1",
+            componentFieldProperties(postExposureFields(), &exposureDefaults),
+            callbacks.postExposure));
+        if (!status) return { std::move(registry), std::move(status) };
+        const PostBloomComponent bloomDefaults{};
+        status = add(descriptor(CorePostBloomComponentId, "PBL1",
+            componentFieldProperties(postBloomFields(), &bloomDefaults),
+            callbacks.postBloom));
+        if (!status) return { std::move(registry), std::move(status) };
+        const PostGradingComponent gradingDefaults{};
+        status = add(descriptor(CorePostGradingComponentId, "PGR1",
+            componentFieldProperties(postGradingFields(), &gradingDefaults),
+            callbacks.postGrading));
+        if (!status) return { std::move(registry), std::move(status) };
+        const PostLensComponent lensDefaults{};   // M9c C9
+        status = add(descriptor(CorePostLensComponentId, "PLN1",
+            componentFieldProperties(postLensFields(), &lensDefaults),
+            callbacks.postLens));
         if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();

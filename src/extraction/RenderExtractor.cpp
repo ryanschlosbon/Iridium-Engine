@@ -912,6 +912,13 @@ namespace Iridium {
             glm::radians(camera.verticalFovDegrees), aspect,
             camera.nearPlane, camera.farPlane);
         projMatrix_[1][1] *= -1.0f; // Vulkan inverted Y
+        // M9c C8: a lens shift moves the image by the projection of (shift x depth), the
+        // same at every depth: NDC += P_ii x shift_i, i.e. P[2][i] = -P[i][i] x shift_i
+        // (clip w is -z). Zero shift leaves the matrix bit-identical.
+        if (camera.lensShift.x != 0.0f || camera.lensShift.y != 0.0f) {
+            projMatrix_[2][0] = -projMatrix_[0][0] * camera.lensShift.x;
+            projMatrix_[2][1] = -projMatrix_[1][1] * camera.lensShift.y;
+        }
         usePreviewCamera(preBuildView);
     }
 
@@ -941,7 +948,10 @@ namespace Iridium {
         const RenderDebugView debugView = view.debugView;
         renderBackend->setEnvironmentLightingSettings(assetPreviewActive
             ? view.previewEnvironmentSettings : inputs.sceneEnvironmentSettings);
-        const float viewExposure = assetPreviewActive ? view.previewExposureEv : inputs.manualExposureEv;
+        const PostProcessOverrides postOverrides =
+            assetPreviewActive ? PostProcessOverrides{} : inputs.postOverrides;
+        const float viewExposure = assetPreviewActive ? view.previewExposureEv :
+            postOverrides.exposureEv.apply(static_cast<float>(inputs.manualExposureEv));
         // M9 G2: the retained view's History context. Set 0 is the scene view
         // (identity 1), set 1 the asset preview (identity sessionSerial + 2).
         lastViewMotion_ = viewMotion_.update({
@@ -988,7 +998,16 @@ namespace Iridium {
             .viewDeltaSeconds = lastViewMotion_.deltaSeconds,
             .debugView = debugView,
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
-                static_cast<float>(inputs.peakNits) },
+                static_cast<float>(inputs.peakNits), static_cast<float>(inputs.blackNits),
+                inputs.ditherStrength, inputs.ditherFrame },
+            .post = postOverrides,
+            .physicalExposure = assetPreviewActive ? PhysicalExposureInputs{}
+                : inputs.physicalExposure,
+            .physicalMotionBlur = assetPreviewActive ? PhysicalMotionBlurInputs{}
+                : inputs.physicalMotionBlur,
+            .physicalDepthOfField = assetPreviewActive ? PhysicalDepthOfFieldInputs{}
+                : inputs.physicalDepthOfField,
+            .physicalLens = assetPreviewActive ? PhysicalLensInputs{} : inputs.physicalLens,
         };
     }
 

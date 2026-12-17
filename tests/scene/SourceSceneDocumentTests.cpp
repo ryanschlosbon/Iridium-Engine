@@ -133,14 +133,16 @@ namespace {
         };
         const auto runtime = Iridium::createRuntimeSceneComponentRegistry(
             { runtimeValue, runtimeValue, runtimeValue, runtimeValue, runtimeValue,
-                runtimeValue, runtimeValue, runtimeValue });
+                runtimeValue, runtimeValue, runtimeValue, runtimeValue,
+                runtimeValue, runtimeValue, runtimeValue, runtimeValue, runtimeValue });
         const Iridium::SourceComponentCallbacks sourceValue{
             serializeSource, deserializeSource, validateSource,
         };
         auto source = Iridium::createSourceComponentSerializerRegistry(
             runtime.registry,
             { sourceValue, sourceValue, sourceValue, sourceValue, sourceValue,
-                sourceValue, sourceValue, sourceValue });
+                sourceValue, sourceValue, sourceValue, sourceValue,
+                sourceValue, sourceValue, sourceValue, sourceValue, sourceValue });
         return { runtime.registry, std::move(source.registry) };
     }
 

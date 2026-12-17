@@ -114,6 +114,16 @@ if(TARGET iridium_qualification)
             SOURCES core/ApplicationConfigTests.cpp
             LIBS iridium_qualification)
 
+    # M9c C3: EDID HDR static metadata parsing.
+    iridium_add_test(DisplayCapabilitiesTests
+            SOURCES core/DisplayCapabilitiesTests.cpp
+            LIBS iridium_platform)
+
+    # M9c C3: the output LUT service (generated ACES 2 bake, request superseding).
+    iridium_add_test(OutputLutServiceTests
+            SOURCES core/OutputLutServiceTests.cpp
+            LIBS iridium_qualification)
+
     # M9.8c: the persisted Project Settings file.
     iridium_add_test(ProjectSettingsFileTests
             SOURCES core/ProjectSettingsFileTests.cpp
@@ -214,6 +224,20 @@ iridium_add_test(ImageComparisonTests
         SOURCES capture/ImageComparisonTests.cpp
         LIBS iridium_capture)
 
+# M9c C2: JPEG XR / PNG-PQ HDR screenshots; SceneColor is the PQ and
+# primaries reference, stb_image an independent 16-bit PNG decoder.
+iridium_add_test(HdrImageWritersTests
+        SOURCES capture/HdrImageWritersTests.cpp
+        LIBS iridium_capture iridium_color iridium_vendor_stb)
+
+# M9c C3: the screenshot command's helpers (stems, pixel conversion, files and
+# sidecar; stb_image decodes the PNGs).
+iridium_add_test(OutputScreenshotTests
+        SOURCES app/OutputScreenshotTests.cpp
+        LIBS iridium_app iridium_vendor_stb
+        ALLOCATION_PROFILE
+        NO_PCH)
+
 # M9 G6d temporal metrics tool library; iridium_capture supplies the engine's PFM/TGA
 # writers and readers for the round-trip checks.
 iridium_add_test(TemporalMetricsTests
@@ -250,9 +274,52 @@ iridium_add_test(AcesOutputLutTests
         SOURCES renderer/AcesOutputLutTests.cpp
         LIBS iridium_color)
 
+iridium_add_test(Aces2Tests
+        SOURCES renderer/Aces2Tests.cpp
+        LIBS iridium_color)
+
+# M9c C4: the Iridium Neutral output operator and the operator interface.
+iridium_add_test(IridiumNeutralTests
+        SOURCES renderer/IridiumNeutralTests.cpp
+        LIBS iridium_color)
+
+# M9c C5: scene-referred grading.
+iridium_add_test(ColorGradeTests
+        SOURCES renderer/ColorGradeTests.cpp
+        LIBS iridium_color)
+
+# M9c C6: final-output dither noise (the shaders' CPU twin).
+iridium_add_test(OutputDitherTests
+        SOURCES renderer/OutputDitherTests.cpp
+        LIBS iridium_color)
+
+# M9c C4: AgX and Khronos PBR Neutral (compatibility operators).
+iridium_add_test(CompatibilityOperatorTests
+        SOURCES renderer/CompatibilityOperatorTests.cpp
+        LIBS iridium_color)
+
 iridium_add_test(SceneColorTests
         SOURCES renderer/SceneColorTests.cpp
         LIBS iridium_color)
+
+# M9c C2: colour-science reference math (CIEDE2000, ICtCp, OKLab, ACEScct).
+iridium_add_test(ColorScienceTests
+        SOURCES renderer/ColorScienceTests.cpp
+        LIBS iridium_color)
+
+# M9c C3 (L-precision): pinned colour-evaluation regressions of the engine ACES 2 and
+# its output LUT (neutral axis, grey placement, ramps, JMh helpers, LUT precision
+# gate). The LUT helpers come from tools/color/LutPrecision.h; with the
+# qualification build the bake is also checked byte-for-byte against
+# OutputLutService.
+iridium_add_test(ColorEvaluationTests
+        SOURCES renderer/ColorEvaluationTests.cpp
+        LIBS iridium_color_eval_support nlohmann_json::nlohmann_json)
+if(TARGET iridium_qualification)
+    target_link_libraries(ColorEvaluationTests PRIVATE iridium_qualification)
+    target_compile_definitions(ColorEvaluationTests PRIVATE
+            IRIDIUM_COLOR_EVAL_WITH_OUTPUT_LUT_SERVICE=1)
+endif()
 
 iridium_add_test(OutputTransformConfigTests
         SOURCES renderer/OutputTransformConfigTests.cpp
@@ -295,6 +362,16 @@ iridium_add_test(GpuSceneObservationTests
 # M9 G4: previous transforms of packets without a GPU-scene record.
 iridium_add_test(PreviousTransformCacheTests
         SOURCES renderer/PreviousTransformCacheTests.cpp
+        LIBS iridium_render_extraction)
+
+# M9c C1c: post-process volume resolution.
+iridium_add_test(PostProcessResolveTests
+        SOURCES renderer/PostProcessResolveTests.cpp
+        LIBS iridium_render_extraction)
+
+# M9c C1b: active-camera selection and camera-entity views.
+iridium_add_test(ViewCameraResolveTests
+        SOURCES renderer/ViewCameraResolveTests.cpp
         LIBS iridium_render_extraction)
 
 # M7.10.1: conservative transparent frustum culling (whole-owner bound,
@@ -551,11 +628,19 @@ if(TARGET iridium_shaders)
 
     # M7R R3c.10: the production backend on a hidden window, with and
     # without the ImGui editor bridge, under synchronization validation.
+    # M9c C3: also output screenshots (iridium_app's writers; compared with
+    # the qualification final-output capture when the harness is built).
     iridium_add_test(VulkanBackendFrameTests
             SOURCES renderer/VulkanBackendFrameTests.cpp
-            LIBS iridium_vulkan_imgui
+            LIBS iridium_vulkan_imgui iridium_app iridium_vendor_stb
             LABELS vulkan)
     add_dependencies(VulkanBackendFrameTests iridium_shaders)
+    if(TARGET iridium_qualification)
+        target_link_libraries(VulkanBackendFrameTests PRIVATE iridium_qualification)
+        target_compile_definitions(VulkanBackendFrameTests PRIVATE IRIDIUM_TEST_QUALIFICATION=1)
+    else()
+        target_compile_definitions(VulkanBackendFrameTests PRIVATE IRIDIUM_TEST_QUALIFICATION=0)
+    endif()
 
     iridium_add_test(VulkanShaderParityTests
             SOURCES renderer/VulkanShaderParityTests.cpp
@@ -579,6 +664,7 @@ foreach(_asset_test IN ITEMS
         AssetSourceMonitorTests
         AssetThumbnailServiceTests
         BakedLightingProductTests
+        ColorLutAssetTests
         CompiledMaterialProductTests
         GltfModelImporterTests
         GltfModelLodCacheTests
@@ -610,6 +696,7 @@ iridium_add_test(SceneAssetReferenceTests
 # --- scene ---------------------------------------------------------------------------
 foreach(_scene_test IN ITEMS
         AtomicSourceSceneFileTests
+        CameraComponentTests
         CookedSceneTests
         CoreComponentRegistryTests
         CoreSceneComponentAdaptersTests
@@ -660,6 +747,7 @@ set_tests_properties(CookSceneCliTests PROPERTIES LABELS process)
 
 # --- editor --------------------------------------------------------------------------
 foreach(_editor_test IN ITEMS
+        CameraGizmoGeometryTests
         EditorAssetDocumentServiceTests
         EditorAssetSettingsTransactionServiceTests
         EditorComponentRegistryTests

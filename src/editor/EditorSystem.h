@@ -101,10 +101,23 @@ public:
     [[nodiscard]] Iridium::RenderDebugView getDebugView() const;
     void drawColorValidationOverlay() const;
     [[nodiscard]] bool consumeOutputSettings(EditorOutputSettings& settings);
+    // M9c C3: File > Save Screenshot or the viewport button, once per click.
+    [[nodiscard]] bool consumeScreenshotRequest() noexcept;
+    void setScreenshotStatus(std::string status);
     // Edit > Preferences: the edited preferences, once per edit.
     [[nodiscard]] bool consumePreferences(Iridium::EditorPreferences& preferences);
     void setPreferences(const Iridium::EditorPreferences& preferences);
     [[nodiscard]] int layeredInterfaceOverride() const noexcept { return uiState.layeredInterfaceOverride; }
+    // M9c C3: the output LUT settings (startup) and status (each publication).
+    void setOutputLutSettings(Iridium::OutputLutMode mode, Iridium::DisplayPeakSource source,
+        bool academyExactGamutEdge);
+    void setOutputLutStatus(std::string displayStatus, std::string lutStatus,
+        float windowsPeakNits, float edidPeakNits);
+    void setOutputOperatorSettings(Iridium::Color::OutputOperator outputOperator,
+        const Iridium::NeutralOperatorSettings& neutral, const Iridium::Color::ColorGrade& grade);
+    void setOutputDitherSettings(const Iridium::OutputDitherSettings& dither) {   // M9c C6
+        uiState.outputSettings.dither = dither;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,
@@ -113,6 +126,9 @@ public:
     void setAntiAliasingStatus(Iridium::AntiAliasingMode active, std::string diagnostic);
     void setTemporalAntiAliasingTuning(const Iridium::TemporalAntiAliasingTuning& tuning);
     void setBloomStatus(const Iridium::BloomSettings& active, std::string diagnostic);
+    void setMotionBlurStatus(const Iridium::MotionBlurSettings& active, std::string diagnostic);
+    void setDepthOfFieldStatus(const Iridium::DepthOfFieldSettings& active, std::string diagnostic);
+    void setLensEffectsStatus(const Iridium::LensEffectsSettings& active, std::string diagnostic);
     void setTextureAnisotropyStatus(uint32_t requested, uint32_t effective, std::string diagnostic);
     void setExposureStatus(Iridium::ExposureMode mode,
         const Iridium::AutoExposureSettings& settings, std::string diagnostic);

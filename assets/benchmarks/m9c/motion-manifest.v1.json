@@ -1,0 +1,553 @@
+{
+  "schema_version": 1,
+  "generator": "Iridium Engine M9c C7b deterministic motion-blur fixture generator v1",
+  "fixtures": [
+    {
+      "id": "m9c_mb_car_v1",
+      "revision": 1,
+      "required": true,
+      "source_asset": "motion_car.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.06,
+          0.07,
+          0.09
+        ]
+      },
+      "camera": {
+        "id": "m9c_mb_car_camera_v1",
+        "position": [
+          -13.2,
+          1.25,
+          6.2
+        ],
+        "target": [
+          -11.8,
+          0.75,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 40.0,
+        "near": 0.05,
+        "far": 120.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "ground",
+            "node": 0
+          },
+          {
+            "id": "wall_left",
+            "node": 1,
+            "transform": {
+              "translation": [
+                -14.0,
+                0.0,
+                -4.0
+              ]
+            }
+          },
+          {
+            "id": "wall_centre",
+            "node": 1,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                -4.0
+              ]
+            }
+          },
+          {
+            "id": "wall_right",
+            "node": 1,
+            "transform": {
+              "translation": [
+                14.0,
+                0.0,
+                -4.0
+              ]
+            }
+          },
+          {
+            "id": "props_left",
+            "node": 2,
+            "transform": {
+              "translation": [
+                -8.0,
+                0.0,
+                -1.8
+              ]
+            }
+          },
+          {
+            "id": "props_centre",
+            "node": 2,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                -1.8
+              ]
+            }
+          },
+          {
+            "id": "props_right",
+            "node": 2,
+            "transform": {
+              "translation": [
+                8.0,
+                0.0,
+                -1.8
+              ]
+            }
+          },
+          {
+            "id": "car",
+            "node": 3,
+            "transform": {
+              "translation": [
+                -12.0,
+                0.0,
+                0.0
+              ]
+            },
+            "motion": {
+              "kind": "linear",
+              "velocity_per_frame": [
+                0.2,
+                0.0,
+                0.0
+              ],
+              "period_frames": 120
+            }
+          },
+          {
+            "id": "wheel_front_near",
+            "node": 4,
+            "transform": {
+              "translation": [
+                -10.7,
+                0.34,
+                0.86
+              ]
+            },
+            "motion": {
+              "kind": "rotation",
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "degrees_per_frame": -33.7034,
+              "velocity_per_frame": [
+                0.2,
+                0.0,
+                0.0
+              ],
+              "period_frames": 120
+            }
+          },
+          {
+            "id": "wheel_rear_near",
+            "node": 4,
+            "transform": {
+              "translation": [
+                -13.3,
+                0.34,
+                0.86
+              ]
+            },
+            "motion": {
+              "kind": "rotation",
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "degrees_per_frame": -33.7034,
+              "velocity_per_frame": [
+                0.2,
+                0.0,
+                0.0
+              ],
+              "period_frames": 120
+            }
+          },
+          {
+            "id": "wheel_front_far",
+            "node": 4,
+            "transform": {
+              "translation": [
+                -10.7,
+                0.34,
+                -0.86
+              ],
+              "rotation_degrees": [
+                0.0,
+                180.0,
+                0.0
+              ]
+            },
+            "motion": {
+              "kind": "rotation",
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "degrees_per_frame": -33.7034,
+              "velocity_per_frame": [
+                0.2,
+                0.0,
+                0.0
+              ],
+              "period_frames": 120
+            }
+          },
+          {
+            "id": "wheel_rear_far",
+            "node": 4,
+            "transform": {
+              "translation": [
+                -13.3,
+                0.34,
+                -0.86
+              ],
+              "rotation_degrees": [
+                0.0,
+                180.0,
+                0.0
+              ]
+            },
+            "motion": {
+              "kind": "rotation",
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "degrees_per_frame": -33.7034,
+              "velocity_per_frame": [
+                0.2,
+                0.0,
+                0.0
+              ],
+              "period_frames": 120
+            }
+          }
+        ],
+        "camera_motion": {
+          "path": {
+            "period_frames": 120,
+            "cuts": [
+              0
+            ],
+            "keyframes": [
+              {
+                "frame": 0,
+                "position": [
+                  -13.2,
+                  1.25,
+                  6.2
+                ],
+                "target": [
+                  -11.8,
+                  0.75,
+                  0.0
+                ]
+              },
+              {
+                "frame": 119,
+                "position": [
+                  10.6,
+                  1.25,
+                  6.2
+                ],
+                "target": [
+                  12.0,
+                  0.75,
+                  0.0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            160.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 80000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "ultra",
+          "priority": 1
+        }
+      ],
+      "output_label": "m9c_mb_car_v1",
+      "warmup_frames": 120,
+      "measured_frames": 600,
+      "content_files": [
+        {
+          "path": "motion_car.gltf",
+          "sha256": "11c3a063af5fa15fac48624eab849ea6211d685eae0de861b88e67a80670337d"
+        },
+        {
+          "path": "motion_car.gltf.iridium.meta",
+          "sha256": "b48815579073105d02ad4df3aaa7ab78a9887d30c6b466f119a66768f2d9584f"
+        }
+      ],
+      "expected_behavior": [
+        "Tracking shot: the camera travels with a car driving +x at 0.2 m per frame (43 km/h at 60 Hz); car and camera wrap together (a cut) every 120 frames.",
+        "The car body stays still on screen; its four wheels roll without slip (about -33.7 degrees per frame about their hubs while they travel with the car).",
+        "With motion blur, the ground, the prop row 1.8 m behind the car and the backdrop streak along -x; the car silhouette stays sharp with no halo or smear of background over it; the wheels blur around their hubs (spoke rims fastest), and the background between the car and the ground is reconstructed."
+      ],
+      "unavailable_capabilities": []
+    },
+    {
+      "id": "m9c_mb_strafe_v1",
+      "revision": 1,
+      "required": true,
+      "source_asset": "motion_strafe.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.06,
+          0.07,
+          0.09
+        ]
+      },
+      "camera": {
+        "id": "m9c_mb_strafe_camera_v1",
+        "position": [
+          -8.0,
+          1.4,
+          6.0
+        ],
+        "target": [
+          -8.0,
+          1.1,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 40.0,
+        "near": 0.05,
+        "far": 120.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "ground",
+            "node": 0
+          },
+          {
+            "id": "wall_left",
+            "node": 1,
+            "transform": {
+              "translation": [
+                -14.0,
+                0.0,
+                -4.0
+              ]
+            }
+          },
+          {
+            "id": "wall_centre",
+            "node": 1,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                -4.0
+              ]
+            }
+          },
+          {
+            "id": "wall_right",
+            "node": 1,
+            "transform": {
+              "translation": [
+                14.0,
+                0.0,
+                -4.0
+              ]
+            }
+          },
+          {
+            "id": "fence_left",
+            "node": 2,
+            "transform": {
+              "translation": [
+                -6.0,
+                0.0,
+                -1.0
+              ]
+            }
+          },
+          {
+            "id": "fence_centre",
+            "node": 2,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                -1.0
+              ]
+            }
+          },
+          {
+            "id": "fence_right",
+            "node": 2,
+            "transform": {
+              "translation": [
+                6.0,
+                0.0,
+                -1.0
+              ]
+            }
+          },
+          {
+            "id": "props_left",
+            "node": 3,
+            "transform": {
+              "translation": [
+                -6.5,
+                0.0,
+                0.8
+              ]
+            }
+          },
+          {
+            "id": "props_right",
+            "node": 3,
+            "transform": {
+              "translation": [
+                6.5,
+                0.0,
+                0.8
+              ]
+            }
+          },
+          {
+            "id": "posts",
+            "node": 4,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                3.5
+              ]
+            }
+          }
+        ],
+        "camera_motion": {
+          "path": {
+            "period_frames": 160,
+            "cuts": [
+              0
+            ],
+            "keyframes": [
+              {
+                "frame": 0,
+                "position": [
+                  -8.0,
+                  1.4,
+                  6.0
+                ],
+                "target": [
+                  -8.0,
+                  1.1,
+                  0.0
+                ]
+              },
+              {
+                "frame": 159,
+                "position": [
+                  7.9,
+                  1.4,
+                  6.0
+                ],
+                "target": [
+                  7.9,
+                  1.1,
+                  0.0
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            160.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 80000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "ultra",
+          "priority": 1
+        }
+      ],
+      "output_label": "m9c_mb_strafe_v1",
+      "warmup_frames": 120,
+      "measured_frames": 600,
+      "content_files": [
+        {
+          "path": "motion_strafe.gltf",
+          "sha256": "9147b86539c143e698fb10375c2a2ff4e74b37606f25a638bac0cc3fa708384e"
+        },
+        {
+          "path": "motion_strafe.gltf.iridium.meta",
+          "sha256": "3daee82017c892ddf2aa3109861015c18e57ff7b4d28bed750c19fa446ce00a1"
+        }
+      ],
+      "expected_behavior": [
+        "The camera strafes +x at 0.1 m per frame (looking along -z), wrapping (a cut) every 160 frames.",
+        "Posts 2.5 m from the camera cross the screen at about 119 px per frame at native 4K; the grille (7 m), props (5.2 m) and wall (10 m) move at about 30-57 px per frame.",
+        "With motion blur, each post streaks over a less-blurred background that stays visible through and beside it (background reconstruction); the rail, moving along its own length, keeps its edges; the screen edges do not smear or darken."
+      ],
+      "unavailable_capabilities": []
+    }
+  ]
+}

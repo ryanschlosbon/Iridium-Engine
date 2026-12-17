@@ -239,11 +239,25 @@ void main() {
     // and the high still weight.
     vec3 historySample = vec3(0.0);
     float stillness = (1.0 - clamp(movedPixels, 0.0, 1.0)) * (1.0 - effectiveReactive);
+#ifdef IRIDIUM_TAA_DEFOCUS
+    // M9c C8b (variant taa_resolve_defocus, used only when depth of field runs before
+    // TAA): depth of field marks opaque defocused pixels with alpha 2 + amount (alpha
+    // is otherwise a revealage in [0, 1]). A still defocused pixel keeps its history
+    // even when this frame's samples disagree: inside a disc the image is smooth, and a
+    // sub-pixel highlight the raster misses in some jitter phases would otherwise
+    // flicker its bokeh.
+    float centreAlpha = texelFetch(currentColor, pixel, 0).a;
+    float defocus = isnan(centreAlpha) ? 0.0 : clamp(centreAlpha - 2.0, 0.0, 1.0);
+#endif
     if (historyAvailable) {
         historySample = toYCoCg(compress(sampleHistory(previousUv), historyExposure));
         float outside = max(max(boxMin.x - historySample.x, historySample.x - boxMax.x), 0.0);
         float relative = outside / max(max(historySample.x, boxMax.x), 0.05);
+#ifdef IRIDIUM_TAA_DEFOCUS
+        stillness *= 1.0 - smoothstep(0.1, 0.3, relative) * (1.0 - defocus);
+#else
         stillness *= 1.0 - smoothstep(0.1, 0.3, relative);
+#endif
     }
     float gamma = mix(push.feedback.w, push.tuning.y, stillness);
     vec3 clipMin = max(boxMin, m1 - gamma * sigma);
@@ -257,6 +271,9 @@ void main() {
     vec3 resolved = filtered;
     if (historyAvailable) {
         vec3 history = clipToBox(historySample, clipMin, clipMax);
+#ifdef IRIDIUM_TAA_DEFOCUS
+        history = mix(history, historySample, defocus * stillness);
+#endif
         // Moving content: similar lumas keep more history (Lottes), so a
         // changed surface refreshes quickly.
         float lumaCurrent = filtered.x;

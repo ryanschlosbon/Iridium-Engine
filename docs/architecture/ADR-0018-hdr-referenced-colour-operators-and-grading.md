@@ -1,7 +1,7 @@
 # ADR-0018: HDR-Referenced Colour, Selectable Output Operators, and Perceptual Grading
 
 - Status: Accepted (owner, 2026-12-14), including the scheduling and spectral
-  decisions below.
+  decisions below. Amended 2026-12-15 (owner gate 2): see "Amendment 1" at the end.
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -99,7 +99,8 @@ Every production operator must:
 
 - be defined for any peak from 100 to 10,000 nits from one set of equations;
 - hold hue through compression in a stated perceptual space;
-- compress lightness and chroma, not R, G and B independently;
+- compress lightness and chroma, not R, G and B independently (out-of-gamut colours
+  may trade lightness for chroma toward the gamut cusp; Amendment 1);
 - be monotonic and smooth along exposure, hue and chroma ramps;
 - bake to the existing shaper-LUT form, so runtime cost does not depend on the
   operator chosen.
@@ -108,8 +109,8 @@ Operators:
 
 | Operator | Role |
 |---|---|
-| ACES 2 | Default. The interchange standard; keeps captures comparable with other tools. |
-| Iridium Neutral | Proposed. Minimal look: under neutral light, material colours below reference white reproduce as authored; only highlights and out-of-gamut colours are compressed. Admitted only by the evidence in decision 4. |
+| ACES 2 | The interchange standard; keeps captures comparable with other tools. Default until 2026-12-15 (Amendment 1). |
+| Iridium Neutral | Default since 2026-12-15 (Amendment 1). Minimal look: under neutral light, material colours below reference white reproduce as authored; only highlights and out-of-gamut colours are compressed. Admitted by the decision 4 evidence and the owner at M9c gate 2. |
 | ACES fitted (legacy) | Compatibility only. Per-channel; never the default. |
 | Identity clamp | Diagnostic only. |
 
@@ -276,3 +277,34 @@ plan before work starts.
   between SDR and HDR and between displays, and would need re-authoring per target.
 - **Per-volume output operators.** The operator depends on the display, not on where
   the camera is. Blending two operators has no defined meaning.
+
+## Amendment 1: Iridium Neutral is the default (owner, 2026-12-15)
+
+M9c owner gate 2 (`docs/milestones/M9c-gate2-report.md`) compared ACES 2 and Iridium
+Neutral on the decision 4 evaluation set and on HDR captures. The owner chose
+**Iridium Neutral with gamut compression focus 1** as the default operator.
+
+- **Evidence.**
+  - Neutral is better on chart reproduction: luminance-matched ΔE ITP 0.73–0.85
+    against 6.47 at HDR 1000; ΔE 2000 0.37–0.38 against 1.66 in SDR.
+  - It holds hue better at full saturation in the core exposure range.
+  - With focus 1, its HDR chroma ramps are as smooth as ACES 2's: 1 significant
+    reversal against 3.
+  - ACES 2 remains better on HDR/SDR agreement in the highlights, on SDR chroma ramps
+    at the AP1 blue corner, and for interchange.
+- **Rule change (decision 3).** "Chroma is compressed at constant hue and lightness"
+  becomes: chroma is compressed at constant hue. Out-of-gamut colours may trade
+  lightness toward the lightness of the display gamut's cusp, along the ACES 2 focus
+  geometry. The amount is set by Iridium Neutral's gamut compression focus: 0 is
+  constant lightness (the original rule), 1 the default. Colours inside the display
+  gamut are not affected. Reason: at constant lightness, AP1-edge blues keep the high
+  lightness the appearance model gives them, and turn paler as they get more saturated
+  (chroma reversals).
+- **What does not change.**
+  - ACES 2 stays available for interchange and a filmic look (Project Settings >
+    Output operator, `--output-operator aces2`).
+  - The measurement route pins ACES 2 with the Academy table.
+  - A schema 1 `project.settings.json`, written before operators existed, keeps ACES 2.
+  - Reference white stays an Iridium Neutral input: 203 nits by default (BT.2408),
+    capped at the peak, so SDR uses 100.
+

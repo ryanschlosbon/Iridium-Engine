@@ -2,6 +2,8 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/cli/CliValueParsers.h"
+#include "app/ProjectSettingsFile.h"
+#include "renderer/color/OutputOperator.h"
 
 #include <array>
 #include <charconv>
@@ -192,11 +194,21 @@ namespace Iridium::AppCli {
             "--exposure-ev requires a value",
             [&c](std::string_view value) { c.manualExposureEv = parseExposure(value); });
         addValueOption(registry, owner, "--output-operator", "NAME",
-            "aces2 (default), legacy, or identity",
-            "--output-operator requires aces2, legacy, or identity",
+            "neutral (Iridium Neutral, default), aces2, agx, pbr-neutral (Khronos PBR "
+            "Neutral), legacy, or identity",
+            "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity",
             [&c](std::string_view value) {
                 if (value == "aces2") {
                     c.outputOperator = OutputTransformOperator::Aces2;
+                }
+                else if (value == "neutral") {
+                    c.outputOperator = OutputTransformOperator::IridiumNeutral;
+                }
+                else if (value == "agx") {
+                    c.outputOperator = OutputTransformOperator::AgX;
+                }
+                else if (value == "pbr-neutral") {
+                    c.outputOperator = OutputTransformOperator::KhronosPbrNeutral;
                 }
                 else if (value == "legacy") {
                     c.outputOperator = OutputTransformOperator::AcesFittedLegacy;
@@ -206,8 +218,58 @@ namespace Iridium::AppCli {
                 }
                 else {
                     throw std::invalid_argument(
-                        "--output-operator requires aces2, legacy, or identity");
+                        "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity");
                 }
+            });
+        addValueOption(registry, owner, "--output-lut", "MODE",
+            "generated (default: engine ACES 2 fitted to the display) or pinned (the Academy-baked LUTs)",
+            "--output-lut requires pinned or generated",
+            [&c](std::string_view value) {
+                if (value == "pinned") c.outputLutMode = OutputLutMode::Pinned;
+                else if (value == "generated") c.outputLutMode = OutputLutMode::Generated;
+                else throw std::invalid_argument("--output-lut requires pinned or generated");
+            });
+        addValueOption(registry, owner, "--output-dither", "MODE",
+            "on (default: triangular dither at the final 8-bit SDR / 10-bit PQ write) or off",
+            "--output-dither requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.outputDither.enabled = true;
+                else if (value == "off") c.outputDither.enabled = false;
+                else throw std::invalid_argument("--output-dither requires on or off");
+            });
+        addValueOption(registry, owner, "--output-dither-strength", "STEPS",
+            "dither amplitude in code steps (default 1, 0 to 2)",
+            "--output-dither-strength requires a value",
+            [&c](std::string_view value) {
+                c.outputDither.strength = static_cast<float>(
+                    parseFiniteRange(value, "--output-dither-strength", 0.0, 2.0));
+            });
+        addValueOption(registry, owner, "--volume-grade-fold", "MODE",
+            "on (default: a settled volume / camera grade is baked into the output table) or off (always per pixel)",
+            "--volume-grade-fold requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.volumeGradeFold = true;
+                else if (value == "off") c.volumeGradeFold = false;
+                else throw std::invalid_argument("--volume-grade-fold requires on or off");
+            });
+        addValueOption(registry, owner, "--display-peak-source", "SOURCE",
+            "windows (default: Windows' value, the display's colour profile or EDID), edid (the monitor's EDID), or setting (--peak-nits / project)",
+            "--display-peak-source requires setting, windows, or edid",
+            [&c](std::string_view value) {
+                if (value == "setting") c.peakSource = DisplayPeakSource::Setting;
+                else if (value == "windows" || value == "display")
+                    c.peakSource = DisplayPeakSource::WindowsProfile;
+                else if (value == "edid") c.peakSource = DisplayPeakSource::MonitorEdid;
+                else throw std::invalid_argument(
+                    "--display-peak-source requires setting, windows, or edid");
+            });
+        addValueOption(registry, owner, "--aces2-gamut-edge", "MODE",
+            "smooth (default) or academy (the reference's hard switch, for interchange checks)",
+            "--aces2-gamut-edge requires smooth or academy",
+            [&c](std::string_view value) {
+                if (value == "smooth") c.aces2AcademyExactGamutEdge = false;
+                else if (value == "academy") c.aces2AcademyExactGamutEdge = true;
+                else throw std::invalid_argument("--aces2-gamut-edge requires smooth or academy");
             });
         addValueOption(registry, owner, "--output-transport", "NAME",
             "auto, sdr (default), scrgb, or hdr10",
@@ -235,6 +297,40 @@ namespace Iridium::AppCli {
             "--paper-white-nits requires a value",
             [&c](std::string_view value) {
                 c.paperWhiteNits = parseLuminance(value, "--paper-white-nits", 80.0, 1000.0);
+            });
+        addValueOption(registry, owner, "--reference-white-nits", "NITS",
+            "Iridium Neutral: luminance of scene 1.0 in HDR (default 203; SDR caps it at 100)",
+            "--reference-white-nits requires a value",
+            [&c](std::string_view value) {
+                c.neutral.referenceWhiteNits = static_cast<float>(
+                    parseLuminance(value, "--reference-white-nits", 80.0, 1000.0));
+            });
+        addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
+            "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
+            "display gamut boundary (default 0.8)",
+            "--neutral-gamut-start requires a value",
+            [&c](std::string_view value) {
+                c.neutral.gamutCompressionStart = static_cast<float>(
+                    parseFiniteRange(value, "--neutral-gamut-start", 0.0, 0.99));
+            });
+        addValueOption(registry, owner, "--neutral-gamut-focus", "FRACTION",
+            "Iridium Neutral: 0 compresses out-of-gamut colours at constant lightness, "
+            "1 toward the display gamut cusp's lightness (keeps more chroma; default)",
+            "--neutral-gamut-focus requires a value",
+            [&c](std::string_view value) {
+                c.neutral.gamutCompressionFocus = static_cast<float>(
+                    parseFiniteRange(value, "--neutral-gamut-focus", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--grade-file", "PATH",
+            "Scene grade from a JSON file with the project file's \"grading\" fields "
+            "(white balance, contrast, CDL, lift/gamma/gain)",
+            "--grade-file requires a path",
+            [&c](std::string_view value) {
+                std::string diagnostic;
+                std::shared_ptr<const Color::ColorLut> lut;   // M9c C5c: "lut_file"
+                if (!loadColorGradeFile(std::filesystem::path(value), c.grade, diagnostic, &lut))
+                    throw std::invalid_argument(diagnostic);
+                if (lut) c.fileColorLuts[c.grade.lut] = std::move(lut);
             });
         addValueOption(registry, owner, "--peak-nits", "NITS",
             "HDR mastering/display peak (default 1000)",
@@ -426,6 +522,178 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("--bloom requires off or on");
             });
 
+        // M9c C7.
+        addValueOption(registry, owner, "--motion-blur", "off|on",
+            "Motion blur from the per-pixel velocity and the shutter (default off)",
+            "--motion-blur requires off or on",
+            [&c](std::string_view value) {
+                if (value == "on") c.motionBlur.enabled = true;
+                else if (value == "off") c.motionBlur.enabled = false;
+                else throw std::invalid_argument("--motion-blur requires off or on");
+            });
+        addValueOption(registry, owner, "--motion-blur-settings",
+            "STRENGTH,SHUTTER_ANGLE,MAX_RADIUS,SAMPLES",
+            "Motion blur tuning: strength 0-2, shutter angle 0-360 degrees (without a physical camera), maximum blur radius 8-128 px, 4-64 samples",
+            "--motion-blur-settings requires four comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--motion-blur-settings requires four comma-separated numbers";
+                const std::array<float, 4> v = parseNumberList<4>(value, message);
+                if (v[0] < 0.0f || v[0] > 2.0f || v[1] < 0.0f || v[1] > 360.0f ||
+                    v[2] < 8.0f || v[2] > 128.0f || v[2] != std::floor(v[2]) ||
+                    v[3] < 4.0f || v[3] > 64.0f || v[3] != std::floor(v[3]))
+                    throw std::invalid_argument(message);
+                c.motionBlur.strength = v[0];
+                c.motionBlur.shutterAngleDegrees = v[1];
+                c.motionBlur.maxRadiusPixels = static_cast<uint32_t>(v[2]);
+                c.motionBlur.samples = static_cast<uint32_t>(v[3]);
+            });
+
+        // M9c C7c.
+        addValueOption(registry, owner, "--motion-blur-quality", "full|optimized",
+            "Motion blur reconstruction: optimized (default; a plain average where the neighbourhood moves as one, taps by blur length) or full everywhere",
+            "--motion-blur-quality requires full or optimized",
+            [&c](std::string_view value) {
+                if (value == "full") c.motionBlur.quality = MotionBlurQuality::Full;
+                else if (value == "optimized") c.motionBlur.quality = MotionBlurQuality::Optimized;
+                else throw std::invalid_argument(
+                    "--motion-blur-quality requires full or optimized");
+            });
+        // M9c C7b (D-C7a).
+        addValueOption(registry, owner, "--motion-blur-order", "after-taa|before-taa",
+            "Where motion blur runs: on the TAA-resolved colour (default) or on the scene colour before the TAA resolve (TAA integrates its noise; no effect without TAA)",
+            "--motion-blur-order requires after-taa or before-taa",
+            [&c](std::string_view value) {
+                if (value == "after-taa") c.motionBlur.beforeTemporalAa = false;
+                else if (value == "before-taa") c.motionBlur.beforeTemporalAa = true;
+                else throw std::invalid_argument(
+                    "--motion-blur-order requires after-taa or before-taa");
+            });
+
+        // M9c C8.
+        addValueOption(registry, owner, "--depth-of-field", "off|on",
+            "Depth of field through a camera whose true settings drive it (default off)",
+            "--depth-of-field requires off or on",
+            [&c](std::string_view value) {
+                if (value == "on") c.depthOfField.enabled = true;
+                else if (value == "off") c.depthOfField.enabled = false;
+                else throw std::invalid_argument("--depth-of-field requires off or on");
+            });
+        addValueOption(registry, owner, "--depth-of-field-settings", "STRENGTH,MAX_RADIUS,RINGS",
+            "Depth of field tuning: strength 0-2 (scales the circle of confusion), maximum blur radius 8-128 px, 2-16 gather rings",
+            "--depth-of-field-settings requires three comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--depth-of-field-settings requires three comma-separated numbers";
+                const std::array<float, 3> v = parseNumberList<3>(value, message);
+                if (v[0] < 0.0f || v[0] > 2.0f ||
+                    v[1] < 8.0f || v[1] > 128.0f || v[1] != std::floor(v[1]) ||
+                    v[2] < 2.0f || v[2] > 16.0f || v[2] != std::floor(v[2]))
+                    throw std::invalid_argument(message);
+                c.depthOfField.strength = v[0];
+                c.depthOfField.maxRadiusPixels = static_cast<uint32_t>(v[1]);
+                c.depthOfField.rings = static_cast<uint32_t>(v[2]);
+            });
+
+        // M9c C8b (D-C8a).
+        addValueOption(registry, owner, "--depth-of-field-order", "after-taa|before-taa",
+            "Where depth of field runs: on the scene colour before the TAA resolve (default; TAA integrates its noise and keeps highlight energy) or on the TAA-resolved colour (no effect without TAA)",
+            "--depth-of-field-order requires after-taa or before-taa",
+            [&c](std::string_view value) {
+                if (value == "after-taa") c.depthOfField.beforeTemporalAa = false;
+                else if (value == "before-taa") c.depthOfField.beforeTemporalAa = true;
+                else throw std::invalid_argument(
+                    "--depth-of-field-order requires after-taa or before-taa");
+            });
+
+        // M9c C8c.
+        addValueOption(registry, owner, "--depth-of-field-quality", "full|optimized",
+            "Depth of field gather: optimized (default; strongly defocused pixels gathered at half resolution and upsampled by circle of confusion) or full resolution everywhere",
+            "--depth-of-field-quality requires full or optimized",
+            [&c](std::string_view value) {
+                if (value == "full") c.depthOfField.quality = DepthOfFieldQuality::Full;
+                else if (value == "optimized") c.depthOfField.quality = DepthOfFieldQuality::Optimized;
+                else throw std::invalid_argument(
+                    "--depth-of-field-quality requires full or optimized");
+            });
+
+        // M9c C9: lens effects (each off by default).
+        addValueOption(registry, owner, "--lens-vignette", "off|INTENSITY,FALLOFF,ROUNDNESS",
+            "Stylistic vignette: stops of darkening at the corner 0-4, radial falloff 0.5-8, roundness 0-1 (0 follows the frame's aspect); default off",
+            "--lens-vignette requires off or three comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-vignette requires off or three comma-separated numbers";
+                if (value == "off") { c.lensEffects.vignette = false; return; }
+                const std::array<float, 3> v = parseNumberList<3>(value, message);
+                if (v[0] < 0.0f || v[0] > 4.0f || v[1] < 0.5f || v[1] > 8.0f ||
+                    v[2] < 0.0f || v[2] > 1.0f)
+                    throw std::invalid_argument(message);
+                c.lensEffects.vignette = true;
+                c.lensEffects.vignetteIntensity = v[0];
+                c.lensEffects.vignetteFalloff = v[1];
+                c.lensEffects.vignetteRoundness = v[2];
+            });
+        addValueOption(registry, owner, "--lens-chromatic-aberration", "off|STRENGTH,SAMPLES",
+            "Lateral chromatic aberration: strength 0-2 (1 = the spectrum's ends 0.6% of the half-diagonal apart at the corner), 3-16 spectral samples; default off",
+            "--lens-chromatic-aberration requires off or two comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-chromatic-aberration requires off or two comma-separated numbers";
+                if (value == "off") { c.lensEffects.chromaticAberration = false; return; }
+                const std::array<float, 2> v = parseNumberList<2>(value, message);
+                if (v[0] < 0.0f || v[0] > 2.0f || v[1] < 3.0f || v[1] > 16.0f ||
+                    v[1] != std::floor(v[1]))
+                    throw std::invalid_argument(message);
+                c.lensEffects.chromaticAberration = true;
+                c.lensEffects.chromaticAberrationStrength = v[0];
+                c.lensEffects.chromaticAberrationSamples = static_cast<uint32_t>(v[1]);
+            });
+        addValueOption(registry, owner, "--lens-grain", "off|INTENSITY,SIZE,COLOUR,RESPONSE",
+            "Film grain: intensity 0-1 (x 0.5 stops), size 0.5-8 px at 1080 lines, colour 0-1 (0 monochrome), highlight response 0-2; default off",
+            "--lens-grain requires off or four comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-grain requires off or four comma-separated numbers";
+                if (value == "off") { c.lensEffects.filmGrain = false; return; }
+                const std::array<float, 4> v = parseNumberList<4>(value, message);
+                if (v[0] < 0.0f || v[0] > 1.0f || v[1] < 0.5f || v[1] > 8.0f ||
+                    v[2] < 0.0f || v[2] > 1.0f || v[3] < 0.0f || v[3] > 2.0f)
+                    throw std::invalid_argument(message);
+                c.lensEffects.filmGrain = true;
+                c.lensEffects.grainIntensity = v[0];
+                c.lensEffects.grainSize = v[1];
+                c.lensEffects.grainColour = v[2];
+                c.lensEffects.grainResponse = v[3];
+            });
+
+        // M9c C9b.
+        addValueOption(registry, owner, "--lens-flare",
+            "off|INTENSITY,THRESHOLD,GHOSTS,GHOST_SIZE,STARBURST,LENGTH,BLADES,ROTATION",
+            "Lens flare from the bloom chain: intensity 0-4, threshold 0-64 (exposed units; 0: all light), 0-8 ghosts, ghost size 0.25-4, starburst 0-4, starburst length 0.25-4, and the aperture's 0-16 blades and rotation in degrees when the camera's true settings are off; default off",
+            "--lens-flare requires off or eight comma-separated numbers",
+            [&c](std::string_view value) {
+                constexpr const char* message =
+                    "--lens-flare requires off or eight comma-separated numbers";
+                if (value == "off") { c.lensEffects.flare = false; return; }
+                const std::array<float, 8> v = parseNumberList<8>(value, message);
+                if (v[0] < 0.0f || v[0] > 4.0f || v[1] < 0.0f || v[1] > 64.0f ||
+                    v[2] < 0.0f || v[2] > 8.0f || v[2] != std::floor(v[2]) ||
+                    v[3] < 0.25f || v[3] > 4.0f || v[4] < 0.0f || v[4] > 4.0f ||
+                    v[5] < 0.25f || v[5] > 4.0f ||
+                    v[6] < 0.0f || v[6] > 16.0f || v[6] != std::floor(v[6]))
+                    throw std::invalid_argument(message);
+                c.lensEffects.flare = true;
+                c.lensEffects.flareIntensity = v[0];
+                c.lensEffects.flareThreshold = v[1];
+                c.lensEffects.flareGhosts = static_cast<uint32_t>(v[2]);
+                c.lensEffects.flareGhostSize = v[3];
+                c.lensEffects.flareStarburst = v[4];
+                c.lensEffects.flareStarburstLength = v[5];
+                c.lensEffects.flareBlades = static_cast<int32_t>(v[6]);
+                c.lensEffects.flareBladeRotationDegrees = v[7];
+            });
+
         addValueOption(registry, owner, "--texture-anisotropy", "1|2|4|8|16",
             "Anisotropic filtering of material textures, clamped to the device (default 16; measurement tools pin 1)",
             "--texture-anisotropy requires 1, 2, 4, 8 or 16",
@@ -504,9 +772,9 @@ namespace Iridium::AppCli {
 
         registry.addValidator(std::string(owner), [&c] {
             if (c.outputTransport != Color::OutputTransport::SdrSrgb &&
-                c.outputOperator != OutputTransformOperator::Aces2) {
+                !Color::bakesToOutputLut(c.outputOperator)) {
                 throw std::invalid_argument(
-                    "HDR output transports currently require --output-operator aces2");
+                    "HDR output transports require a baked output operator (not legacy or identity)");
             }
         }, kValidateHdrOperator);
         registry.addValidator(std::string(owner), [&c] {

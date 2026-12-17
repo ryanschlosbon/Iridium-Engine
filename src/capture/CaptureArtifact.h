@@ -1,5 +1,6 @@
 #pragma once
 
+#include "capture/HdrImageWriters.h"
 #include "core/types/FrameCapture.h"
 
 #include <array>
@@ -111,12 +112,19 @@ namespace Iridium {
         // Null in the sidecar when the frame's view record was not observed.
         std::optional<CaptureTemporalJitter> temporalJitter;
         std::vector<std::string> unavailableFields;
+        // M9c C2 --capture-format: files written beside the PFM of a
+        // display-linear HDR capture (jxr, png-pq; pfm is always written and
+        // is ignored here). For other captures each is recorded as skipped.
+        // Empty leaves the sidecar unchanged.
+        std::vector<CaptureImageFormat> additionalImageFormats;
     };
 
     struct CaptureArtifactPaths {
         std::filesystem::path image;
         std::filesystem::path metadata;
         std::string imageSha256;
+        // M9c C2: the HDR screenshot files written beside the image.
+        std::vector<std::filesystem::path> additionalImages;
     };
 
     // RGB signal statistics of a written image (image.signal in the sidecar).
@@ -128,6 +136,17 @@ namespace Iridium {
         std::array<double, 3> minimum{};
         std::array<double, 3> maximum{};
         double maximumRange = 0.0;
+    };
+
+    // M9c C2: one --capture-format file beside the PFM, or the reason it was
+    // not written.
+    struct PendingAdditionalImage {
+        CaptureImageFormat format = CaptureImageFormat::Pfm;
+        std::filesystem::path image;           // final name
+        std::filesystem::path temporaryImage;  // empty when skipped
+        std::string sha256;
+        HdrImageSummary summary{};
+        std::string skipped;                   // nonempty: not written, and why
     };
 
     // An image written under its temporary name, not yet committed: the
@@ -146,6 +165,10 @@ namespace Iridium {
         FrameCaptureColorDomain colorDomain =
             FrameCaptureColorDomain::LegacyDisplayReferred;
         CaptureSignalSummary signal{};
+        // M9c C2: requested additional formats, in canonical order (jxr,
+        // png-pq), and the encoding they were converted from.
+        std::vector<PendingAdditionalImage> additionalImages;
+        std::optional<HdrOutputEncoding> hdrEncoding;
     };
 
     [[nodiscard]] std::string makeCaptureArtifactStem(
@@ -157,7 +180,9 @@ namespace Iridium {
     // Writes the image under a temporary name and checks its signal. The
     // stem comes from the naming fields of `metadata` (fixture, revision,
     // camera, debug view, measured frame) and the requireSpatialSignal gate
-    // applies; nothing else of `metadata` is read.
+    // applies. With additionalImageFormats, the HDR files are written too,
+    // converted per hdrOutputEncodingFromMetadata (display profile, transfer,
+    // paper white, peak); nothing else of `metadata` is read.
     [[nodiscard]] PendingCaptureImage writeCaptureImage(
         const std::filesystem::path& directory, const FrameCapture& capture,
         const CaptureArtifactMetadata& metadata);

@@ -1,10 +1,15 @@
 #include "ProjectSettingsPanel.h"
 #include "editor/EditorUIState.h"
 #include "editor/Reflection.h"
+#include "editor/ColorLutPicker.h"
+#include "renderer/color/ColorLooks.h"
+#include "renderer/color/OutputOperator.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
+#include <cstdio>
 #include <imgui.h>
 #include <array>
 #include <iterator>
+#include <string>
 
 ProjectSettingsPanel::ProjectSettingsPanel(bool* isOpenPtr,
     EditorOutputSettings* outputSettingsPtr,
@@ -152,14 +157,243 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             outputSettings->peakNits = outputSettings->paperWhiteNits;
             changed = true;
         }
+        // M9c C4 (ADR-0018 decision 3): the project's output operator. Every choice
+        // here bakes the output table, so switching is a rebake.
+        using Iridium::Color::OutputOperator;
+        const bool neutral = outputSettings->outputOperator == OutputOperator::IridiumNeutral;
+        if (Iridium::Color::bakesToOutputLut(outputSettings->outputOperator)) {
+            constexpr OutputOperator operators[] = { OutputOperator::IridiumNeutral,
+                OutputOperator::Aces2, OutputOperator::AgX, OutputOperator::KhronosPbrNeutral };
+            const char* operatorItems[] = { "Iridium Neutral", "ACES 2", "AgX",
+                "Khronos PBR Neutral" };
+            int op = 0;
+            for (int i = 0; i < IM_ARRAYSIZE(operators); ++i)
+                if (operators[i] == outputSettings->outputOperator) op = i;
+            if (ImGui::Combo("Output operator", &op, operatorItems, IM_ARRAYSIZE(operatorItems))) {
+                outputSettings->outputOperator = operators[op];
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Iridium Neutral (default): colours up to the reference white show\n"
+                    "as authored; only brighter highlights and colours beyond the display's\n"
+                    "gamut are compressed, at constant hue.\n"
+                    "ACES 2: the interchange standard, with its filmic look.\n"
+                    "AgX: Blender's look (per channel; highlights fade toward white).\n"
+                    "Khronos PBR Neutral: matches glTF viewers such as model-viewer in SDR.\n"
+                    "All fit the display's peak below.");
+        }
+        else {
+            ImGui::TextDisabled("Output operator: %s (set on the command line)",
+                Iridium::Color::outputOperatorSettingName(
+                    outputSettings->outputOperator).data());
+        }
+        const bool usesReferenceWhite = neutral ||
+            outputSettings->outputOperator == OutputOperator::AgX ||
+            outputSettings->outputOperator == OutputOperator::KhronosPbrNeutral;
+        if (usesReferenceWhite) {
+            changed |= Reflection::DrawField("Reference white (nits)",
+                outputSettings->neutral.referenceWhiteNits, 80.0f, 1000.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The luminance a scene value of 1.0 (a white surface at the\n"
+                    "current exposure) shows at in HDR. 203 nits is the broadcast\n"
+                    "reference (BT.2408). SDR always uses 100 nits.");
+        }
+        if (neutral) {
+            changed |= Reflection::DrawField("Gamut compression start",
+                outputSettings->neutral.gamutCompressionStart, 0.0f, 0.99f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("How far from neutral, as a fraction of the way to the display's\n"
+                    "gamut edge, compression of very saturated colours begins. Colours\n"
+                    "inside it are unchanged; higher keeps more saturation, lower gives\n"
+                    "smoother transitions into the gamut edge.");
+            changed |= Reflection::DrawField("Gamut compression focus",
+                outputSettings->neutral.gamutCompressionFocus, 0.0f, 1.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("0: colours beyond the display's gamut keep their lightness and\n"
+                    "lose chroma (very saturated blues turn paler). 1: they move toward\n"
+                    "the lightness where the display is most colourful, keeping more\n"
+                    "chroma. Colours inside the display gamut are not affected.");
+        }
+        // M9c C3 (ADR-0018 decision 2): the output transform fitted to the display.
+        {
+            ImGui::BeginDisabled(neutral);
+            int lutMode = outputSettings->outputLutMode == Iridium::OutputLutMode::Generated ? 1 : 0;
+            const char* lutItems[] = { "ACES 2, Academy table (fixed 1000 nits)",
+                "ACES 2 fitted to this display (engine)" };
+            if (ImGui::Combo("Output transform", &lutMode, lutItems, IM_ARRAYSIZE(lutItems))) {
+                outputSettings->outputLutMode = lutMode == 1
+                    ? Iridium::OutputLutMode::Generated : Iridium::OutputLutMode::Pinned;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Academy table: the pinned 1000-nit HDR rendering, clipped at\n"
+                    "the display peak. Fitted: the engine evaluates ACES 2 for the\n"
+                    "peak below, so highlights roll off into what the display can show.");
+            ImGui::BeginDisabled(outputSettings->outputLutMode != Iridium::OutputLutMode::Generated);
+            changed |= ImGui::Checkbox("ACES 2 Academy-exact gamut edge",
+                &outputSettings->aces2AcademyExactGamutEdge);
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();   // neutral: the ACES 2 table controls do not apply
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Off (default): the engine smooths a hard switch in the ACES 2\n"
+                    "reference's gamut compression (a small edge in blue-violets at the\n"
+                    "display gamut boundary). On: reproduce the Academy reference exactly,\n"
+                    "for comparisons with other ACES 2 tools.");
+            int peakSource = static_cast<int>(outputSettings->peakSource);
+            const char* peakItems[] = { "Setting below", "Windows (display colour profile)",
+                "Monitor EDID" };
+            if (ImGui::Combo("Peak from", &peakSource, peakItems, IM_ARRAYSIZE(peakItems))) {
+                outputSettings->peakSource = static_cast<Iridium::DisplayPeakSource>(peakSource);
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Monitors do not tell the PC their OSD HDR mode, so pick the\n"
+                    "source that matches it. Windows: the value Windows reports, from the\n"
+                    "display's colour profile (e.g. a vendor True Black 400 profile or a\n"
+                    "Windows HDR Calibration profile) or else the EDID. Monitor EDID: the\n"
+                    "monitor's own figure for this connection (usually its brightest mode).\n"
+                    "Implausible or missing values fall back to the setting.");
+            // One-click presets for the two common OLED modes: they pick the source
+            // whose value matches each mode (owner's AW3225QF: Windows 460 from the
+            // Dell True Black 400 profile; EDID 994).
+            char trueBlack[64], peak1000[64];
+            std::snprintf(trueBlack, sizeof(trueBlack), "True Black 400 (%.0f nits)##tb400",
+                outputSettings->windowsPeakNits);
+            std::snprintf(peak1000, sizeof(peak1000), "Peak 1000 (%.0f nits)##p1000",
+                outputSettings->edidPeakNits);
+            ImGui::BeginDisabled(outputSettings->windowsPeakNits < 100.0f);
+            if (ImGui::Button(trueBlack)) {
+                outputSettings->peakSource = Iridium::DisplayPeakSource::WindowsProfile;
+                changed = true;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Peak from Windows (the display colour profile). Matches a\n"
+                    "True Black 400 mode when Windows has the vendor's True Black profile.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(outputSettings->edidPeakNits < 100.0f);
+            if (ImGui::Button(peak1000)) {
+                outputSettings->peakSource = Iridium::DisplayPeakSource::MonitorEdid;
+                changed = true;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Peak from the monitor's EDID: its brightest HDR mode.");
+            if (!outputSettings->displayStatus.empty())
+                ImGui::TextDisabled("%s", outputSettings->displayStatus.c_str());
+            if (!outputSettings->outputLutStatus.empty())
+                ImGui::TextDisabled("%s", outputSettings->outputLutStatus.c_str());
+        }
+        ImGui::BeginDisabled(outputSettings->peakSource != Iridium::DisplayPeakSource::Setting);
         changed |= Reflection::DrawField("Display peak (nits)",
             outputSettings->peakNits, outputSettings->paperWhiteNits, 10000.0f);
+        ImGui::EndDisabled();
         ImGui::TextWrapped("Paper white controls editor/UI brightness. Peak limits "
             "scene highlights and updates HDR10 display metadata when available.%s",
             hdrTransport ? "" : " These values are retained but do not alter SDR output.");
 
         ImGui::TextDisabled(
             "Double-click or Ctrl-click a numeric control to type a value.");
+        // M9c C5: the project's scene-referred grade, folded into the output table
+        // (a change rebakes it; no per-pixel cost).
+        if (ImGui::TreeNode("Grading (project)")) {
+            Iridium::Color::ColorGrade& g = outputSettings->grade;
+            ImGui::TextDisabled("White balance");
+            changed |= Reflection::DrawField("Temperature (K)", g.temperatureKelvin, 1500.0f, 20000.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The colour temperature of the light to neutralise. 6504 K\n"
+                    "changes nothing; lower values cool the image, higher warm it.");
+            changed |= Reflection::DrawField("Tint", g.tint, -1.0f, 1.0f);
+            ImGui::TextDisabled("Tone and colour (ACEScct)");
+            changed |= Reflection::DrawField("Contrast", g.contrast, 0.0f, 4.0f);
+            changed |= Reflection::DrawField("Saturation", g.saturation, 0.0f, 4.0f);
+            ImGui::TextDisabled("ASC CDL (per channel)");
+            changed |= ImGui::DragFloat3("Slope", &g.slope.x, 0.005f, 0.0f, 8.0f);
+            changed |= ImGui::DragFloat3("Offset", &g.offset.x, 0.002f, -1.0f, 1.0f);
+            changed |= ImGui::DragFloat3("Power", &g.power.x, 0.005f, 0.1f, 8.0f);
+            ImGui::TextDisabled("Lift / gamma / gain (per channel)");
+            changed |= ImGui::DragFloat3("Lift", &g.lift.x, 0.002f, -1.0f, 1.0f);
+            changed |= ImGui::DragFloat3("Gamma", &g.gamma.x, 0.005f, 0.1f, 8.0f);
+            changed |= ImGui::DragFloat3("Gain", &g.gain.x, 0.005f, 0.0f, 8.0f);
+            // M9c C5d: the perceptual set (OKLab).
+            ImGui::TextDisabled("Perceptual (OKLab: lightness kept)");
+            changed |= Reflection::DrawField("Perceptual saturation", g.perceptualSaturation, 0.0f, 4.0f);
+            changed |= Reflection::DrawField("Vibrance", g.vibrance, -1.0f, 1.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Saturation that favours muted colours: raises dull tones\n"
+                    "more than already-vivid ones (negative quietens them).");
+            if (ImGui::TreeNode("Hue bands")) {
+                static constexpr const char* BandNames[] = {
+                    "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta" };
+                for (int b = 0; b < Iridium::Color::HueBandCount; ++b) {
+                    ImGui::PushID(b);
+                    ImGui::TextDisabled("%s", BandNames[b]);
+                    auto& band = g.hueBands[b];
+                    changed |= Reflection::DrawField("Hue shift (deg)", band.hueShiftDegrees, -60.0f, 60.0f);
+                    changed |= Reflection::DrawField("Saturation", band.saturation, 0.0f, 4.0f);
+                    changed |= Reflection::DrawField("Exposure (stops)", band.exposureStops, -4.0f, 4.0f);
+                    ImGui::PopID();
+                }
+                ImGui::TreePop();
+            }
+            if (ImGui::TreeNode("Shadow / midtone / highlight tints")) {
+                const auto tintRow = [&](const char* label, Iridium::Color::ZoneTint& t) {
+                    ImGui::PushID(label);
+                    ImGui::TextDisabled("%s", label);
+                    changed |= Reflection::DrawField("Hue (deg)", t.hueDegrees, -360.0f, 360.0f);
+                    changed |= Reflection::DrawField("Strength", t.strength, 0.0f, 1.0f);
+                    ImGui::PopID();
+                };
+                tintRow("Shadows", g.shadowTint);
+                tintRow("Midtones", g.midtoneTint);
+                tintRow("Highlights", g.highlightTint);
+                ImGui::TextDisabled("OKLab hues: red 29, orange 60, yellow 110, green 142,\n"
+                    "teal 205, blue 264, magenta 328.");
+                ImGui::TreePop();
+            }
+            // M9c C5c: the look LUT (applied last).
+            ImGui::TextDisabled("Look LUT (ACEScct)");
+            changed |= Iridium::drawColorLutPicker("Look LUT", g.lut, assetCatalog);
+            ImGui::BeginDisabled(g.lut.isNil());
+            changed |= Reflection::DrawField("LUT strength", g.lutStrength, 0.0f, 1.0f);
+            ImGui::EndDisabled();
+            {
+                const auto looks = Iridium::Color::builtInLooks();
+                if (ImGui::BeginCombo("Look", "Apply a look...")) {
+                    for (const auto& look : looks) {
+                        if (ImGui::Selectable(std::string(look.name).c_str())) {
+                            // A look sets the controls; the chosen LUT stays.
+                            const Iridium::AssetGuid keepLut = g.lut;
+                            const float keepStrength = g.lutStrength;
+                            g = look.grade;
+                            g.lut = keepLut;
+                            g.lutStrength = keepStrength;
+                            changed = true;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("%s", std::string(look.description).c_str());
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+            if (ImGui::Button("Reset grade")) {
+                g = Iridium::Color::ColorGrade{};
+                changed = true;
+            }
+            ImGui::TreePop();
+        }
+        // M9c C6: final-output dither.
+        {
+            Iridium::OutputDitherSettings& dither = outputSettings->dither;
+            changed |= ImGui::Checkbox("Dither final output", &dither.enabled);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Adds sub-code-step noise at the last 8-bit (SDR) or 10-bit\n"
+                    "(HDR10) write so smooth gradients do not band. scRGB needs none.\n"
+                    "True black and white are never dithered.");
+            ImGui::BeginDisabled(!dither.enabled);
+            changed |= Reflection::DrawField("Dither strength (code steps)", dither.strength, 0.0f, 2.0f);
+            ImGui::EndDisabled();
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;
@@ -588,6 +822,185 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             }
             if (!outputSettings->bloomDiagnostic.empty())
                 ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s", outputSettings->bloomDiagnostic.c_str());
+
+            // M9c C7: motion blur.
+            ImGui::SeparatorText("Motion blur");
+            Iridium::MotionBlurSettings& blur = outputSettings->motionBlur;
+            if (ImGui::Checkbox("Motion blur", &blur.enabled)) outputSettings->changed = true;
+            tip("Smears moving things along their motion over the shutter interval, as a camera "
+                "does. Off by default. Turning it on or off rebuilds the frame graph at the next "
+                "frame boundary.");
+            ImGui::BeginDisabled(!blur.enabled);
+            slider("Strength", blur.strength, 0.0f, 2.0f, "%.2f",
+                "Scales the blur length (1 = the shutter's true length).");
+            slider("Shutter angle", blur.shutterAngleDegrees, 0.0f, 360.0f, "%.0f deg",
+                "How long the shutter stays open, as a fraction of a frame (180 = half, the film "
+                "standard). Looks the same at any frame rate. A scene camera whose true settings "
+                "drive motion blur uses its shutter speed instead.");
+            int radius = static_cast<int>(blur.maxRadiusPixels);
+            if (ImGui::SliderInt("Maximum radius (px)", &radius, 8, 128, "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                blur.maxRadiusPixels = static_cast<uint32_t>(radius);
+                outputSettings->changed = true;
+            }
+            tip("The longest blur, in pixels either side, before clamping. Also the reconstruction's "
+                "tile size: changing it rebuilds the frame graph.");
+            int samples = static_cast<int>(blur.samples);
+            if (ImGui::SliderInt("Samples", &samples, 4, 64, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                blur.samples = static_cast<uint32_t>(samples);
+                outputSettings->changed = true;
+            }
+            tip("Taps per pixel along the motion: more is smoother and costs more.");
+            bool optimized = blur.quality == Iridium::MotionBlurQuality::Optimized;
+            if (ImGui::Checkbox("Optimized reconstruction", &optimized)) {
+                blur.quality = optimized ? Iridium::MotionBlurQuality::Optimized
+                    : Iridium::MotionBlurQuality::Full;
+                outputSettings->changed = true;
+            }
+            tip("Where everything nearby moves together (a camera pan), a cheaper exact average; "
+                "fewer taps for short blurs. Measured at about 2-6% more error than the full "
+                "reconstruction for 35-60% less cost.");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset motion blur defaults")) {
+                const bool enabled = blur.enabled;
+                blur = Iridium::MotionBlurSettings{};
+                blur.enabled = enabled;
+                outputSettings->changed = true;
+            }
+            if (!outputSettings->motionBlurDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->motionBlurDiagnostic.c_str());
+
+            // M9c C8: depth of field.
+            ImGui::SeparatorText("Depth of field");
+            Iridium::DepthOfFieldSettings& dof = outputSettings->depthOfField;
+            if (ImGui::Checkbox("Depth of field", &dof.enabled)) outputSettings->changed = true;
+            tip("Blurs what is nearer or farther than the focus distance, as a real lens does. "
+                "It follows the viewing camera's true settings (aperture, focal length, focus "
+                "distance, blades), so it shows only through a camera whose true settings are "
+                "on and drive depth of field. Off by default. Turning it on or off rebuilds the "
+                "frame graph at the next frame boundary.");
+            ImGui::BeginDisabled(!dof.enabled);
+            slider("Strength##dof", dof.strength, 0.0f, 2.0f, "%.2f",
+                "Scales the blur (1 = the lens's true circle of confusion).");
+            int dofRadius = static_cast<int>(dof.maxRadiusPixels);
+            if (ImGui::SliderInt("Maximum radius (px)##dof", &dofRadius, 8, 128, "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                dof.maxRadiusPixels = static_cast<uint32_t>(dofRadius);
+                outputSettings->changed = true;
+            }
+            tip("The largest blur radius, in pixels, before clamping. Also the gather's tile "
+                "size: changing it rebuilds the frame graph.");
+            int rings = static_cast<int>(dof.rings);
+            if (ImGui::SliderInt("Rings", &rings, 2, 16, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                dof.rings = static_cast<uint32_t>(rings);
+                outputSettings->changed = true;
+            }
+            tip("Sampling rings over the blur: more is smoother and costs more (taps grow with "
+                "the square).");
+            bool dofOptimized = dof.quality == Iridium::DepthOfFieldQuality::Optimized;
+            if (ImGui::Checkbox("Optimized gather##dof", &dofOptimized)) {
+                dof.quality = dofOptimized ? Iridium::DepthOfFieldQuality::Optimized
+                    : Iridium::DepthOfFieldQuality::Full;
+                outputSettings->changed = true;
+            }
+            tip("Strongly blurred areas are gathered at half resolution and upsampled; sharp and "
+                "lightly blurred areas stay at full resolution. Much cheaper for wide apertures. "
+                "Changing it rebuilds the frame graph.");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset depth of field defaults")) {
+                const bool enabled = dof.enabled;
+                dof = Iridium::DepthOfFieldSettings{};
+                dof.enabled = enabled;
+                outputSettings->changed = true;
+            }
+            if (!outputSettings->depthOfFieldDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->depthOfFieldDiagnostic.c_str());
+
+            // M9c C9: lens effects (each off by default; post-process volumes can
+            // override their strengths).
+            ImGui::SeparatorText("Lens effects");
+            Iridium::LensEffectsSettings& lens = outputSettings->lensEffects;
+            if (ImGui::Checkbox("Vignette", &lens.vignette)) outputSettings->changed = true;
+            tip("A stylistic darkening toward the corners. The natural lens vignette is "
+                "separate: it follows the viewing camera's true settings (Inspector, Camera).");
+            ImGui::BeginDisabled(!lens.vignette);
+            slider("Intensity (stops)##vignette", lens.vignetteIntensity, 0.0f, 4.0f, "%.2f",
+                "Darkening at the frame corner, in stops.");
+            slider("Falloff##vignette", lens.vignetteFalloff, 0.5f, 8.0f, "%.2f",
+                "How the darkening grows toward the edge: higher keeps more of the frame clear.");
+            slider("Roundness##vignette", lens.vignetteRoundness, 0.0f, 1.0f, "%.2f",
+                "1 is circular; 0 follows the frame's aspect.");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Chromatic aberration", &lens.chromaticAberration))
+                outputSettings->changed = true;
+            tip("Lateral colour fringes toward the frame edges, as a lens focuses each "
+                "wavelength at a slightly different magnification. Neutral colours stay neutral.");
+            ImGui::BeginDisabled(!lens.chromaticAberration);
+            slider("Strength##ca", lens.chromaticAberrationStrength, 0.0f, 2.0f, "%.2f",
+                "1 separates the spectrum's ends by 0.6% of the half-diagonal at the corner.");
+            int caSamples = static_cast<int>(lens.chromaticAberrationSamples);
+            if (ImGui::SliderInt("Spectral samples", &caSamples, 3, 16, "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                lens.chromaticAberrationSamples = static_cast<uint32_t>(caSamples);
+                outputSettings->changed = true;
+            }
+            tip("Samples across the spectrum: more gives smoother fringes at a higher cost.");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Film grain", &lens.filmGrain)) outputSettings->changed = true;
+            tip("Grain in the scene's light, before tone mapping, so it looks the same in SDR "
+                "and HDR. Repeats exactly for the same frame.");
+            ImGui::BeginDisabled(!lens.filmGrain);
+            slider("Intensity##grain", lens.grainIntensity, 0.0f, 1.0f, "%.2f",
+                "1 is a standard deviation of half a stop.");
+            slider("Size##grain", lens.grainSize, 0.5f, 8.0f, "%.2f",
+                "Grain size in pixels at 1080 lines (it scales with the output height).");
+            slider("Colour##grain", lens.grainColour, 0.0f, 1.0f, "%.2f",
+                "0 is monochrome grain; 1 is independent per channel.");
+            slider("Highlight response##grain", lens.grainResponse, 0.0f, 2.0f, "%.2f",
+                "How much the grain fades toward the highlights (0: even at every level).");
+            ImGui::EndDisabled();
+            if (ImGui::Checkbox("Lens flare", &lens.flare)) outputSettings->changed = true;
+            tip("Ghosts (the scene reflected between lens surfaces, mirrored through the "
+                "centre in the aperture's shape) and a diffraction starburst from the blades, "
+                "taken from the bloom chain: only bright sources show. Turning it on or off "
+                "rebuilds the frame graph.");
+            ImGui::BeginDisabled(!lens.flare);
+            slider("Intensity##flare", lens.flareIntensity, 0.0f, 4.0f, "%.2f",
+                "Scales the light the ghosts and starburst take from each source.");
+            slider("Threshold##flare", lens.flareThreshold, 0.0f, 64.0f, "%.2f",
+                "Only light brighter than this (exposed units, 1 is about diffuse white) "
+                "feeds the flare. 0 takes all light: the lens's faint veiling glare.");
+            int ghosts = static_cast<int>(lens.flareGhosts);
+            if (ImGui::SliderInt("Ghosts", &ghosts, 0, 8, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+                lens.flareGhosts = static_cast<uint32_t>(ghosts);
+                outputSettings->changed = true;
+            }
+            slider("Ghost size", lens.flareGhostSize, 0.25f, 4.0f, "%.2f",
+                "Scales the ghosts' aperture images.");
+            slider("Starburst", lens.flareStarburst, 0.0f, 4.0f, "%.2f",
+                "Diffraction spikes from the blades (0: none; a round aperture has none).");
+            slider("Starburst length", lens.flareStarburstLength, 0.25f, 4.0f, "%.2f",
+                "1 reaches a quarter of the frame height.");
+            int blades = lens.flareBlades;
+            if (ImGui::SliderInt("Blades##flare", &blades, 0, 16, blades < 3 ? "Round" : "%d",
+                    ImGuiSliderFlags_AlwaysClamp)) {
+                lens.flareBlades = blades;
+                outputSettings->changed = true;
+            }
+            tip("The aperture when the viewing camera's true settings are off (with them on, "
+                "the camera's blades, curvature and rotation apply).");
+            slider("Blade rotation##flare", lens.flareBladeRotationDegrees, 0.0f, 360.0f,
+                "%.0f deg", "Rotates the aperture (and so the spikes).");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset lens effect defaults")) {
+                lens = Iridium::LensEffectsSettings{};
+                outputSettings->changed = true;
+            }
+            if (!outputSettings->lensEffectsDiagnostic.empty())
+                ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
+                    outputSettings->lensEffectsDiagnostic.c_str());
         }
         if (show(6)) {
             // M7-AF: material texture anisotropic filtering (applies live).

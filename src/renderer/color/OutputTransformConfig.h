@@ -10,6 +10,11 @@ namespace Iridium::Color {
         Aces2,
         AcesFittedLegacy,
         IdentityClampDiagnostic,
+        // M9c C4 (ADR-0018 decision 3): baked to the output LUT like ACES 2.
+        IridiumNeutral,
+        // M9c C4 compatibility operators (per channel; never the default).
+        AgX,
+        KhronosPbrNeutral,
     };
 
     enum class OutputTransport : uint8_t {

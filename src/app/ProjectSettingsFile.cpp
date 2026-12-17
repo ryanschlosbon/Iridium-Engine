@@ -1,10 +1,18 @@
 #include "app/ProjectSettingsFile.h"
 
+#include "renderer/color/OutputOperator.h"
+#include "utils/Sha256.h"
+
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <span>
 #include <system_error>
 
 namespace Iridium {
@@ -12,7 +20,9 @@ namespace Iridium {
     namespace {
 
         using Json = nlohmann::json;
-        constexpr int SchemaVersion = 1;
+        // 2 (M9c C4): adds "output" (operator, Iridium Neutral controls). A version 1
+        // file has none and loads as ACES 2.
+        constexpr int SchemaVersion = 2;
 
         // Reads `object[key]` into `value` when present and of a compatible
         // type; anything else keeps the current value.
@@ -46,6 +56,20 @@ namespace Iridium {
 
         constexpr std::pair<AntiAliasingMode, const char*> AntiAliasingNames[]{
             { AntiAliasingMode::None, "none" }, { AntiAliasingMode::Taa, "taa" } };
+        constexpr std::pair<OutputLutMode, const char*> OutputLutNames[]{
+            { OutputLutMode::Pinned, "pinned" }, { OutputLutMode::Generated, "generated" } };
+        constexpr std::pair<DisplayPeakSource, const char*> PeakSourceNames[]{
+            { DisplayPeakSource::Setting, "setting" },
+            { DisplayPeakSource::WindowsProfile, "windows" },
+            { DisplayPeakSource::MonitorEdid, "edid" },
+            { DisplayPeakSource::WindowsProfile, "display" } };   // C3 draft name
+        // Only the operators that bake the output LUT persist; legacy fitted and
+        // identity are launch-time diagnostics (--output-operator).
+        constexpr std::pair<Color::OutputOperator, const char*> OperatorNames[]{
+            { Color::OutputOperator::Aces2, "aces2" },
+            { Color::OutputOperator::IridiumNeutral, "neutral" },
+            { Color::OutputOperator::AgX, "agx" },
+            { Color::OutputOperator::KhronosPbrNeutral, "pbr-neutral" } };
         constexpr std::pair<ExposureMode, const char*> ExposureNames[]{
             { ExposureMode::Manual, "manual" }, { ExposureMode::Auto, "auto" } };
         constexpr std::pair<ExposureAdaptation, const char*> AdaptationNames[]{
@@ -111,6 +135,111 @@ namespace Iridium {
                 { "tint", b.tint }, { "levels", b.levels },
                 { "anti_firefly", enumName(b.karis, KarisNames) } };
         }
+        // M9c C7.
+        constexpr std::pair<MotionBlurQuality, const char*> MotionBlurQualityNames[]{
+            { MotionBlurQuality::Full, "full" }, { MotionBlurQuality::Optimized, "optimized" } };
+
+        Json motionBlurJson(const MotionBlurSettings& m) {
+            return { { "enabled", m.enabled }, { "strength", m.strength },
+                { "shutter_angle_degrees", m.shutterAngleDegrees },
+                { "max_radius_pixels", m.maxRadiusPixels }, { "samples", m.samples },
+                { "quality", enumName(m.quality, MotionBlurQualityNames) } };
+        }
+
+        void readMotionBlur(const Json& j, MotionBlurSettings& m) {
+            read(j, "enabled", m.enabled);
+            read(j, "strength", m.strength);
+            read(j, "shutter_angle_degrees", m.shutterAngleDegrees);
+            read(j, "max_radius_pixels", m.maxRadiusPixels);
+            read(j, "samples", m.samples);
+            readEnum(j, "quality", m.quality, MotionBlurQualityNames);
+            if (!std::isfinite(m.strength)) m.strength = 1.0f;
+            if (!std::isfinite(m.shutterAngleDegrees)) m.shutterAngleDegrees = 180.0f;
+            m.strength = std::clamp(m.strength, 0.0f, 2.0f);
+            m.shutterAngleDegrees = std::clamp(m.shutterAngleDegrees, 0.0f, 360.0f);
+            m.maxRadiusPixels = std::clamp(m.maxRadiusPixels, 8u, 128u);
+            m.samples = std::clamp(m.samples, 4u, 64u);
+        }
+
+        // M9c C8 (C8c: quality).
+        constexpr std::pair<DepthOfFieldQuality, const char*> DepthOfFieldQualityNames[]{
+            { DepthOfFieldQuality::Full, "full" }, { DepthOfFieldQuality::Optimized, "optimized" } };
+
+        Json depthOfFieldJson(const DepthOfFieldSettings& d) {
+            return { { "enabled", d.enabled }, { "strength", d.strength },
+                { "max_radius_pixels", d.maxRadiusPixels }, { "rings", d.rings },
+                { "quality", enumName(d.quality, DepthOfFieldQualityNames) } };
+        }
+
+        void readDepthOfField(const Json& j, DepthOfFieldSettings& d) {
+            read(j, "enabled", d.enabled);
+            read(j, "strength", d.strength);
+            read(j, "max_radius_pixels", d.maxRadiusPixels);
+            read(j, "rings", d.rings);
+            readEnum(j, "quality", d.quality, DepthOfFieldQualityNames);
+            if (!std::isfinite(d.strength)) d.strength = 1.0f;
+            d.strength = std::clamp(d.strength, 0.0f, 2.0f);
+            d.maxRadiusPixels = std::clamp(d.maxRadiusPixels, 8u, 128u);
+            d.rings = std::clamp(d.rings, 2u, 16u);
+        }
+
+        // M9c C9.
+        Json lensEffectsJson(const LensEffectsSettings& l) {
+            return { { "vignette", l.vignette }, { "vignette_intensity", l.vignetteIntensity },
+                { "vignette_falloff", l.vignetteFalloff },
+                { "vignette_roundness", l.vignetteRoundness },
+                { "chromatic_aberration", l.chromaticAberration },
+                { "chromatic_aberration_strength", l.chromaticAberrationStrength },
+                { "chromatic_aberration_samples", l.chromaticAberrationSamples },
+                { "film_grain", l.filmGrain }, { "grain_intensity", l.grainIntensity },
+                { "grain_size", l.grainSize }, { "grain_colour", l.grainColour },
+                { "grain_response", l.grainResponse },
+                { "flare", l.flare }, { "flare_intensity", l.flareIntensity },
+                { "flare_threshold", l.flareThreshold },
+                { "flare_ghosts", l.flareGhosts }, { "flare_ghost_size", l.flareGhostSize },
+                { "flare_starburst", l.flareStarburst },
+                { "flare_starburst_length", l.flareStarburstLength },
+                { "flare_blades", l.flareBlades },
+                { "flare_blade_rotation_degrees", l.flareBladeRotationDegrees } };
+        }
+
+        void readLensEffects(const Json& j, LensEffectsSettings& l) {
+            const LensEffectsSettings defaults{};
+            const auto number = [&j](const char* key, float& value, float fallback,
+                float low, float high) {
+                read(j, key, value);
+                if (!std::isfinite(value)) value = fallback;
+                value = std::clamp(value, low, high);
+            };
+            read(j, "vignette", l.vignette);
+            number("vignette_intensity", l.vignetteIntensity, defaults.vignetteIntensity, 0.0f, 4.0f);
+            number("vignette_falloff", l.vignetteFalloff, defaults.vignetteFalloff, 0.5f, 8.0f);
+            number("vignette_roundness", l.vignetteRoundness, defaults.vignetteRoundness, 0.0f, 1.0f);
+            read(j, "chromatic_aberration", l.chromaticAberration);
+            number("chromatic_aberration_strength", l.chromaticAberrationStrength,
+                defaults.chromaticAberrationStrength, 0.0f, 2.0f);
+            read(j, "chromatic_aberration_samples", l.chromaticAberrationSamples);
+            l.chromaticAberrationSamples = std::clamp(l.chromaticAberrationSamples, 3u, 16u);
+            read(j, "film_grain", l.filmGrain);
+            number("grain_intensity", l.grainIntensity, defaults.grainIntensity, 0.0f, 1.0f);
+            number("grain_size", l.grainSize, defaults.grainSize, 0.5f, 8.0f);
+            number("grain_colour", l.grainColour, defaults.grainColour, 0.0f, 1.0f);
+            number("grain_response", l.grainResponse, defaults.grainResponse, 0.0f, 2.0f);
+            read(j, "flare", l.flare);   // C9b
+            number("flare_intensity", l.flareIntensity, defaults.flareIntensity, 0.0f, 4.0f);
+            number("flare_threshold", l.flareThreshold, defaults.flareThreshold, 0.0f, 64.0f);
+            read(j, "flare_ghosts", l.flareGhosts);
+            l.flareGhosts = (std::min)(l.flareGhosts, 8u);
+            number("flare_ghost_size", l.flareGhostSize, defaults.flareGhostSize, 0.25f, 4.0f);
+            number("flare_starburst", l.flareStarburst, defaults.flareStarburst, 0.0f, 4.0f);
+            number("flare_starburst_length", l.flareStarburstLength,
+                defaults.flareStarburstLength, 0.25f, 4.0f);
+            read(j, "flare_blades", l.flareBlades);
+            l.flareBlades = std::clamp(l.flareBlades, 0, 16);
+            number("flare_blade_rotation_degrees", l.flareBladeRotationDegrees,
+                defaults.flareBladeRotationDegrees, -360.0f, 360.0f);
+        }
+
         void readBloom(const Json& j, BloomSettings& b) {
             read(j, "enabled", b.enabled);
             read(j, "intensity", b.intensity);
@@ -120,6 +249,84 @@ namespace Iridium {
             read(j, "tint", b.tint);
             read(j, "levels", b.levels);
             readEnum(j, "anti_firefly", b.karis, KarisNames);
+        }
+
+        // M9c C5d: hue bands by name, and zone tints.
+        constexpr std::array<const char*, Color::HueBandCount> HueBandNames{
+            "red", "yellow", "green", "cyan", "blue", "magenta" };
+
+        Json hueBandsJson(const Color::ColorGrade& g) {
+            Json bands = Json::object();
+            for (int b = 0; b < Color::HueBandCount; ++b)
+                bands[HueBandNames[b]] = { { "hue_shift_degrees", g.hueBands[b].hueShiftDegrees },
+                    { "saturation", g.hueBands[b].saturation },
+                    { "exposure_stops", g.hueBands[b].exposureStops } };
+            return bands;
+        }
+
+        Json tintJson(const Color::ZoneTint& t) {
+            return { { "hue_degrees", t.hueDegrees }, { "strength", t.strength } };
+        }
+
+        void readTint(const Json& j, const char* key, Color::ZoneTint& t) {
+            if (!j.contains(key) || !j[key].is_object()) return;
+            read(j[key], "hue_degrees", t.hueDegrees);
+            read(j[key], "strength", t.strength);
+        }
+
+        // M9c C5: the project grade ("grading"); vectors as [r, g, b].
+        Json gradeJson(const Color::ColorGrade& g) {
+            const auto v = [](glm::vec3 x) { return std::array<float, 3>{ x.x, x.y, x.z }; };
+            return { { "temperature_k", g.temperatureKelvin }, { "tint", g.tint },
+                { "contrast", g.contrast }, { "slope", v(g.slope) }, { "offset", v(g.offset) },
+                { "power", v(g.power) }, { "saturation", g.saturation }, { "lift", v(g.lift) },
+                { "gamma", v(g.gamma) }, { "gain", v(g.gain) },
+                // M9c C5d: the perceptual set.
+                { "perceptual_saturation", g.perceptualSaturation }, { "vibrance", g.vibrance },
+                { "hue_bands", hueBandsJson(g) }, { "shadow_tint", tintJson(g.shadowTint) },
+                { "midtone_tint", tintJson(g.midtoneTint) },
+                { "highlight_tint", tintJson(g.highlightTint) },
+                // M9c C5c: the look LUT asset (null: none).
+                { "lut", g.lut.isNil() ? Json(nullptr) : Json(g.lut.toString()) },
+                { "lut_strength", g.lutStrength } };
+        }
+
+        void readGrade(const Json& j, Color::ColorGrade& g) {
+            const auto vec = [&j](const char* key, glm::vec3& x) {
+                std::array<float, 3> a{ x.x, x.y, x.z };
+                read(j, key, a);
+                x = { a[0], a[1], a[2] };
+            };
+            read(j, "temperature_k", g.temperatureKelvin);
+            read(j, "tint", g.tint);
+            read(j, "contrast", g.contrast);
+            vec("slope", g.slope);
+            vec("offset", g.offset);
+            vec("power", g.power);
+            read(j, "saturation", g.saturation);
+            vec("lift", g.lift);
+            vec("gamma", g.gamma);
+            vec("gain", g.gain);
+            read(j, "perceptual_saturation", g.perceptualSaturation);
+            read(j, "vibrance", g.vibrance);
+            if (j.contains("hue_bands") && j["hue_bands"].is_object()) {
+                const Json& bands = j["hue_bands"];
+                for (int b = 0; b < Color::HueBandCount; ++b) {
+                    if (!bands.contains(HueBandNames[b])) continue;
+                    const Json& band = bands[HueBandNames[b]];
+                    read(band, "hue_shift_degrees", g.hueBands[b].hueShiftDegrees);
+                    read(band, "saturation", g.hueBands[b].saturation);
+                    read(band, "exposure_stops", g.hueBands[b].exposureStops);
+                }
+            }
+            readTint(j, "shadow_tint", g.shadowTint);
+            readTint(j, "midtone_tint", g.midtoneTint);
+            readTint(j, "highlight_tint", g.highlightTint);
+            if (const auto lut = j.find("lut"); lut != j.end() && lut->is_string()) {
+                if (const auto guid = AssetGuid::parse(lut->get<std::string>())) g.lut = *guid;
+            }
+            read(j, "lut_strength", g.lutStrength);
+            g = Color::sanitised(g);
         }
 
         Json shadowJson(const ProjectShadowSettings& s) {
@@ -227,7 +434,38 @@ namespace Iridium {
             read(*display, "exposure_ev", config.manualExposureEv);
             read(*display, "paper_white_nits", config.paperWhiteNits);
             read(*display, "peak_nits", config.peakNits);
+            readEnum(*display, "output_lut", config.outputLutMode, OutputLutNames);
+            readEnum(*display, "peak_source", config.peakSource, PeakSourceNames);
+            if (const auto edge = display->find("aces2_gamut_edge");
+                edge != display->end() && edge->is_string())
+                config.aces2AcademyExactGamutEdge = edge->get<std::string>() == "academy";
+            read(*display, "dither", config.outputDither.enabled);   // M9c C6
+            read(*display, "dither_strength", config.outputDither.strength);
+            if (!std::isfinite(config.outputDither.strength)) config.outputDither.strength = 1.0f;
+            config.outputDither.strength = std::clamp(config.outputDither.strength, 0.0f, 2.0f);
         }
+        // A schema 1 file predates operators: it keeps ACES 2, the look it was made
+        // with (the engine default became Iridium Neutral at owner gate 2).
+        int schema = 1;
+        read(root, "schema_version", schema);
+        if (schema < 2) config.outputOperator = Color::OutputOperator::Aces2;
+        if (const auto output = root.find("output"); output != root.end() && output->is_object()) {
+            readEnum(*output, "operator", config.outputOperator, OperatorNames);
+            float white = config.neutral.referenceWhiteNits;
+            read(*output, "reference_white_nits", white);
+            if (std::isfinite(white) && white >= 80.0f && white <= 1000.0f)
+                config.neutral.referenceWhiteNits = white;
+            float start = config.neutral.gamutCompressionStart;
+            read(*output, "neutral_gamut_start", start);
+            if (std::isfinite(start) && start >= 0.0f && start <= 0.99f)
+                config.neutral.gamutCompressionStart = start;
+            float focus = config.neutral.gamutCompressionFocus;
+            read(*output, "neutral_gamut_focus", focus);
+            if (std::isfinite(focus) && focus >= 0.0f && focus <= 1.0f)
+                config.neutral.gamutCompressionFocus = focus;
+        }
+        if (const auto grading = root.find("grading"); grading != root.end() && grading->is_object())
+            readGrade(*grading, config.grade);
         if (const auto aa = root.find("anti_aliasing"); aa != root.end() && aa->is_object()) {
             readEnum(*aa, "mode", config.antiAliasing, AntiAliasingNames);
             if (const auto taa = aa->find("taa"); taa != aa->end() && taa->is_object()) {
@@ -244,6 +482,12 @@ namespace Iridium {
         }
         if (const auto bloom = root.find("bloom"); bloom != root.end() && bloom->is_object())
             readBloom(*bloom, config.bloom);
+        if (const auto blur = root.find("motion_blur"); blur != root.end() && blur->is_object())
+            readMotionBlur(*blur, config.motionBlur);   // M9c C7
+        if (const auto dof = root.find("depth_of_field"); dof != root.end() && dof->is_object())
+            readDepthOfField(*dof, config.depthOfField);   // M9c C8
+        if (const auto lens = root.find("lens_effects"); lens != root.end() && lens->is_object())
+            readLensEffects(*lens, config.lensEffects);   // M9c C9
         if (const auto textures = root.find("texture_filtering");
             textures != root.end() && textures->is_object()) {
             uint32_t anisotropy = config.textureAnisotropy;
@@ -257,6 +501,65 @@ namespace Iridium {
         return true;
     }
 
+    bool loadColorGradeFile(const std::filesystem::path& path, Color::ColorGrade& grade,
+        std::string& diagnostic, std::shared_ptr<const Color::ColorLut>* lut) {
+        diagnostic.clear();
+        try {
+            std::ifstream stream(path, std::ios::binary);
+            if (!stream) {
+                diagnostic = "Cannot open grade file " + path.string();
+                return false;
+            }
+            const Json root = Json::parse(stream);
+            const auto nested = root.find("grading");
+            const Json& j = nested != root.end() && nested->is_object() ? *nested : root;
+            if (!j.is_object()) {
+                diagnostic = "Grade file " + path.string() + " is not a JSON object";
+                return false;
+            }
+            Color::ColorGrade loaded{};
+            readGrade(j, loaded);
+            if (const auto file = j.find("lut_file"); file != j.end()) {   // M9c C5c
+                if (!lut || !file->is_string()) {
+                    diagnostic = "Grade file " + path.string() + ": lut_file is not supported here";
+                    return false;
+                }
+                const std::filesystem::path cubePath =
+                    path.parent_path() / std::filesystem::path(file->get<std::string>());
+                std::ifstream cube(cubePath, std::ios::binary);
+                if (!cube) {
+                    diagnostic = "Cannot open look LUT " + cubePath.string();
+                    return false;
+                }
+                const std::string text((std::istreambuf_iterator<char>(cube)),
+                    std::istreambuf_iterator<char>());
+                Color::CubeLutParseResult parsed = Color::parseCubeLut(text);
+                if (!parsed.lut) {
+                    diagnostic = "Look LUT " + cubePath.string() + ": " + parsed.error;
+                    return false;
+                }
+                // A GUID from the bytes: the same file is the same LUT in every run.
+                const std::string hash = sha256(std::as_bytes(std::span(text)));
+                std::array<uint8_t, 16> bytes{};
+                for (size_t i = 0; i < bytes.size(); ++i)
+                    bytes[i] = static_cast<uint8_t>(std::stoul(hash.substr(2 * i, 2), nullptr, 16));
+                uint64_t milliseconds = 0;
+                for (size_t i = 0; i < 6; ++i) milliseconds = (milliseconds << 8) | bytes[i];
+                std::array<uint8_t, 10> rest{};
+                std::copy(bytes.begin() + 6, bytes.end(), rest.begin());
+                loaded.lut = AssetGuid::fromUuidV7Fields(milliseconds, rest);
+                *lut = std::make_shared<const Color::ColorLut>(std::move(*parsed.lut));
+            }
+            loaded = Color::sanitised(loaded);
+            grade = loaded;
+            return true;
+        }
+        catch (const std::exception& exception) {
+            diagnostic = "Grade file " + path.string() + ": " + exception.what();
+            return false;
+        }
+    }
+
     bool saveProjectSettings(const std::filesystem::path& path, const ApplicationConfig& config,
         std::string& diagnostic) {
         diagnostic.clear();
@@ -264,7 +567,17 @@ namespace Iridium {
             { "schema_version", SchemaVersion },
             { "display", { { "exposure_ev", config.manualExposureEv },
                 { "paper_white_nits", config.paperWhiteNits },
-                { "peak_nits", config.peakNits } } },
+                { "peak_nits", config.peakNits },
+                { "output_lut", enumName(config.outputLutMode, OutputLutNames) },
+                { "peak_source", enumName(config.peakSource, PeakSourceNames) },
+                { "aces2_gamut_edge", config.aces2AcademyExactGamutEdge ? "academy" : "smooth" },
+                { "dither", config.outputDither.enabled },
+                { "dither_strength", config.outputDither.strength } } },
+            { "output", { { "operator", Color::bakesToOutputLut(config.outputOperator)
+                    ? enumName(config.outputOperator, OperatorNames) : "aces2" },
+                { "reference_white_nits", config.neutral.referenceWhiteNits },
+                { "neutral_gamut_start", config.neutral.gamutCompressionStart },
+                { "neutral_gamut_focus", config.neutral.gamutCompressionFocus } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {
@@ -273,7 +586,11 @@ namespace Iridium {
                 return exposure;
             }() },
             { "bloom", bloomJson(config.bloom) },
+            { "motion_blur", motionBlurJson(config.motionBlur) },
+            { "depth_of_field", depthOfFieldJson(config.depthOfField) },
+            { "lens_effects", lensEffectsJson(config.lensEffects) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
+            { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },
             { "reflection_probes", probeJson(config.reflectionProbeSettings) },
         };

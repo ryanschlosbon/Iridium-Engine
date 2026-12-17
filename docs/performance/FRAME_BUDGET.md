@@ -192,6 +192,32 @@ reported separately (never folded into the post row) and is not hidden by spendi
 the scheduling margin. Grading is expected to fold into the output LUT and must fit
 the existing post row (ADR-0018 decision 5).
 
+**Optional camera and lens effect lines (M9c gate 3, owner-approved 2026-12-16).**
+Measured at native 4K in visible-window admissions (GPU frame B − A, A = TAA; trimmed
+protocol, 3 processes per side). Optimized is the default quality for motion blur and
+depth of field; Full stays selectable for stills and capture and has no budget line.
+
+| Line | Budget | Measured (Optimized unless noted) | Full, for reference |
+|---|---:|---|---|
+| Motion blur | 0.60 ms | +0.22 (TF-pan), +0.52 (MB-car), +0.61 (MB-strafe) | +0.55 to +0.97 |
+| Depth of field, typical (f/4) | 0.75 ms | +0.73 (DOF-lab, focus 6 m) | +1.66 |
+| Depth of field, worst case (f/1.4, whole background 24–28 px) | 2.60 ms | +2.57 (DOF-lab, focus 1.2 m) | +14.81 |
+| Lens: vignette, chromatic aberration, grain | 0.15 ms | +0.14 (T-F1-all; in the output pass) | — |
+| Lens flare | 0.65 ms | +0.62 (DOF-lab, C9b defaults) | — |
+
+All are off by default. A scene that turns one on reports it on its own line, outside
+the 6.94 ms table and its scheduling margin. A wide-aperture shot therefore spends
+over a third of the frame budget again on depth of field; that is the owner's
+accepted price of the effect, not headroom for other work. Evidence:
+`out/m9/timing/m9c-c7d-mb-opt`, `m9c-c8d-dof-*`, `m9c-c9-lens-*`.
+
+The measured column is the visibility (default) opaque path. M9c C10 repeated the
+Optimized admissions on the `gbuffer` fallback (`--opaque-path gbuffer`, 2026-12-17,
+same protocol): motion blur +0.48 ms (MB-car), depth of field +0.72 (f/4) and +2.59
+(f/1.4), lens output +0.15, flare +0.61; every pass within 0.01–0.03 ms of the
+visibility path, 0 allocations, 0 drains, committed memory unchanged
+(`out/m9/timing/m9c-c10-gb-*`).
+
 CPU work must not limit the 144 FPS target. Provisional targets on the reference
 CPU: no more than 3.0 ms of serial main-thread simulation plus render preparation
 and submission per frame, with additional work parallelized across worker threads;
@@ -339,7 +365,14 @@ lower per pixel).
 | Change type | Required evidence |
 |---|---|
 | **Refactor / behavior-preserving** (build, code motion, API reshaping, allocator or synchronization changes that must not alter output) | Debug and Release builds and tests; Vulkan validation clean on representative fixtures; byte-identical scene-linear and final-output captures on the frozen fixture set; one matched native-4K Release timing pair (before/after, reversed order) showing no CPU/GPU median or p99 regression beyond noise. |
-| **Feature admission / optimization promotion** (new visible feature, new default, technique replacing another) | The full protocol: five fresh native-4K Release processes per route, median/p95/p99, matched captures with per-fixture thresholds, memory and counters, as defined below and in the milestone contract. |
+| **Feature admission / optimization promotion** (new visible feature, new default, technique replacing another) | The full protocol: three fresh native-4K Release processes per side per route (A,B,B,A,A,B), 300 warm-up + 2,000 measured frames, median/p95/p99, matched captures with per-fixture thresholds, memory and counters, as defined below and in the milestone contract. Raise to five processes per side and 10,000 frames only when a delta is within noise or contested. |
+
+The trimmed admission (owner decision, 2026-12-16: do the minimum that stays
+accurate) replaced five processes per side with 500 + 10,000 frames, which took about an
+hour for a few effects. On the M9c C7d motion-blur admissions (10 routes), the GPU-frame
+B − A from the first three processes per side matched all five within 0.01 ms, and the
+median of a run's 512 retained frames matched its 10,000-frame median within 0.03 ms
+(one 0.26 ms outlier run, absorbed by the median of runs).
 
 A refactor that cannot remain byte-identical (for example, floating-point
 reassociation from reordered work) must state why and use the feature-admission

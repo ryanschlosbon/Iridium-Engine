@@ -132,9 +132,25 @@ namespace {
 
 } // namespace
 
+namespace {
+    // M9c C4: HDR10 static metadata: the peak as mastering maximum and MaxCLL, the
+    // display's black level as mastering minimum (bounded), MaxFALL unknown.
+    bool testHdr10Metadata() {
+        const VkHdrMetadataEXT m = Iridium::makeHdr10Metadata(460.0f, 0.0001f);
+        CHECK(m.sType == VK_STRUCTURE_TYPE_HDR_METADATA_EXT);
+        CHECK(m.maxLuminance == 460.0f && m.maxContentLightLevel == 460.0f);
+        CHECK(m.minLuminance == 0.0001f && m.maxFrameAverageLightLevel == 0.0f);
+        CHECK(m.displayPrimaryRed.x == 0.680f && m.whitePoint.y == 0.3290f);
+        CHECK(Iridium::makeHdr10Metadata(1000.0f, -1.0f).minLuminance == 0.0f);
+        CHECK(Iridium::makeHdr10Metadata(1000.0f, 5.0f).minLuminance == 1.0f);
+        return true;
+    }
+}
+
 int main() {
     const struct TestCase { const char* name; bool (*run)(); } tests[] = {
         { "exact transport selections", testExactSelections },
+        { "HDR10 metadata", testHdr10Metadata },
         { "automatic transport preference", testAutomaticPreferenceOrder },
         { "explicit SDR fallbacks", testExplicitSdrFallbacks },
         { "optional HDR metadata", testHdrMetadataIsOptionalAndReported },

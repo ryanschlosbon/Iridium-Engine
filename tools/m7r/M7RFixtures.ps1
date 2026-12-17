@@ -54,8 +54,13 @@ $M7RFrozenSet = @(
 # must be byte-identical; the others pass when within these envelopes against the
 # baseline. depth-tie: a few depth-equal pixels resolve differently because GPU
 # compaction order varies with 256 instances. woit-order: WeightedOIT accumulation
-# order varies; limits are the frozen M6.7 draw-order thresholds.
+# order varies; limits are the frozen M6.7 draw-order thresholds. taa-motion-shadow
+# (M9c C0, sweep T02): with TAA on the moving, shadowed hetero scene, run-to-run
+# differences in earlier frames accumulate in TAA history (three runs of one build:
+# about 7.5% of pixels, max abs 0.0091, RMSE 6.8e-5, also with manual exposure; the
+# TAA-off frozen F5-hetero capture is exact). Limits are about 2x the measured spread.
 $M7RTolerances = @{
+    'taa-motion-shadow' = @{ 'scene-resolved' = @('--max-abs', '0.02', '--max-rmse', '0.00015') }
     'depth-tie'  = @{ scene = @('--max-changed-pixels', '64'); 'final-sdr' = @('--max-changed-pixels', '64') }
     'woit-order' = @{ scene = @('--max-abs', '0.0625', '--max-rmse', '0.002', '--max-rel', '0.005'); 'final-sdr' = @('--max-abs', '1', '--max-changed-fraction', '0.005') }
 }
@@ -145,6 +150,23 @@ $M7CTimingRoutes = @($M7COwnerCases | ForEach-Object {
 function Select-M7RTimingRoutes([string[]] $keys) {
     if (-not $keys -or $keys.Count -eq 0) { return @($M7RTimingRoutes) }
     return @(@($M7RTimingRoutes) + @($M7CTimingRoutes) | Where-Object { $keys -contains $_.Key })
+}
+
+# Keeps the display (and system) awake for the rest of this PowerShell process (M9c C3).
+# A visible timing window does not count as input: the power plan's display-off timer
+# fired during an engine launch on 2026-12-15, hung the driver and needed a hard reset.
+# The request ends when the process exits.
+function Enable-M7RDisplayRequired {
+    if (-not ('IridiumExecutionState' -as [type])) {
+        Add-Type -Namespace '' -Name 'IridiumExecutionState' -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern uint SetThreadExecutionState(uint flags);
+'@
+    }
+    # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    if ([IridiumExecutionState]::SetThreadExecutionState([uint32]'0x80000003') -eq 0) {
+        Write-Warning 'Could not keep the display awake; a display-off timeout may interrupt the run.'
+    }
 }
 
 function Get-M7RRepoRoot { (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
@@ -267,7 +289,25 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--anti-aliasing') { '--anti-aliasing'; 'none' })
             $(if ($usage -match '--exposure ') { '--exposure'; 'manual' })
             $(if ($usage -match '--bloom ') { '--bloom'; 'off' })
-            $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' }))
+            $(if ($usage -match '--texture-anisotropy') { '--texture-anisotropy'; '1' })
+            # M9c C3 (D-C3c): the measurement route keeps the Academy-pinned LUT.
+            $(if ($usage -match '--output-lut') { '--output-lut'; 'pinned' })
+            # M9c C4: and ACES 2 whatever operator the project default becomes.
+            $(if ($usage -match 'neutral \(Iridium Neutral') { '--output-operator'; 'aces2' })
+            # ...and a peak independent of the attached monitor (owner gate 1 made
+            # the display's report the product default).
+            $(if ($usage -match '--display-peak-source') { '--display-peak-source'; 'setting' })
+            # M9c C6 (D-C6a): final-output dither off, so byte-exact fixtures stay exact.
+            $(if ($usage -match '--output-dither ') { '--output-dither'; 'off' })
+            # M9c C7: motion blur off (its product default; pinned against project files).
+            $(if ($usage -match '--motion-blur ') { '--motion-blur'; 'off' })
+            # M9c C8: depth of field off (likewise).
+            $(if ($usage -match '--depth-of-field ') { '--depth-of-field'; 'off' })
+            # M9c C9: lens effects off (likewise).
+            $(if ($usage -match '--lens-vignette ') { '--lens-vignette'; 'off' })
+            $(if ($usage -match '--lens-chromatic-aberration ') { '--lens-chromatic-aberration'; 'off' })
+            $(if ($usage -match '--lens-grain ') { '--lens-grain'; 'off' })
+            $(if ($usage -match '--lens-flare ') { '--lens-flare'; 'off' }))
     }
     return $M7RRouteSupport[$exe]
 }

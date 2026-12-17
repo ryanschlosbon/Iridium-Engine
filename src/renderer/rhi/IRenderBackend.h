@@ -17,9 +17,11 @@
 #include "GpuScene.h"
 #include "GeometryArena.h"
 #include "DepthPyramid.h"
+#include "OutputScreenshot.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -30,6 +32,13 @@
 struct GLFWwindow;
 
 namespace Iridium {
+
+    // M9c C3: the output LUT's shape. The shaper bottom is 2^-10 for every
+    // table (the output pass assumes it); logRange = log2(2^max + 2^-10) + 10.
+    struct OutputLutShape {
+        uint32_t size = 128;
+        float logRange = 26.0f;   // the pinned Academy tables' [2^-10, 2^16]
+    };
 
     struct EnvironmentLightingHandles {
         TextureHandle radiance;
@@ -104,6 +113,20 @@ namespace Iridium {
         // settings remain active.
         [[nodiscard]] virtual bool setBloom(
             const BloomSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M9c C7): motion blur. Strength, shutter angle and samples
+        // take effect next frame; enabling, disabling or a new maximum radius changes
+        // the graph topology. On failure the previous settings remain active.
+        [[nodiscard]] virtual bool setMotionBlur(
+            const MotionBlurSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M9c C8): depth of field. Strength and rings take effect next
+        // frame; enabling, disabling or a new maximum radius changes the graph
+        // topology. On failure the previous settings remain active.
+        [[nodiscard]] virtual bool setDepthOfField(
+            const DepthOfFieldSettings& settings, std::string& diagnostic) = 0;
+        // Between frames (M9c C9): lens effects. Vignette, chromatic aberration and grain
+        // take effect next frame. On failure the previous settings remain active.
+        [[nodiscard]] virtual bool setLensEffects(
+            const LensEffectsSettings& settings, std::string& diagnostic) = 0;
         // Between frames (M7-AF): the anisotropic filtering level of material
         // textures (1, 2, 4, 8 or 16; clamped to the device limit, see
         // RenderBackendRuntimeInfo::textureAnisotropy). Applies from the next
@@ -196,6 +219,26 @@ namespace Iridium {
         // Submits the command buffers to the GPU and presents to the monitor
         virtual FrameStatus endFrame() = 0;
 
+        // M9c C3 (product screenshots, OutputScreenshot.h). Reads back the
+        // display output (before the UI) of the next submitFrame: the open
+        // frame when called between beginFrame and submitFrame. One
+        // screenshot at a time: false (with a diagnostic) while another is
+        // requested, in flight or not yet released, or when unsupported.
+        [[nodiscard]] virtual bool requestOutputScreenshot(uint64_t requestId,
+            std::string& diagnostic) {
+            (void)requestId;
+            diagnostic = "Screenshots are not supported by this backend.";
+            return false;
+        }
+        // The requested screenshot once its frame's GPU work has completed
+        // (seen at a later beginFrame; never waits). Returned once; its pixels
+        // stay valid until releaseOutputScreenshot.
+        [[nodiscard]] virtual std::optional<OutputScreenshotImage>
+            takeOutputScreenshot() { return std::nullopt; }
+        // Frees a taken screenshot's pixels (or cancels a request whose
+        // frame was never submitted). Main thread.
+        virtual void releaseOutputScreenshot(uint64_t requestId) { (void)requestId; }
+
         // ==============================================================================
         // 3. RESOURCE MANAGEMENT (The Vault Doors)
         // ==============================================================================
@@ -277,7 +320,18 @@ namespace Iridium {
         [[nodiscard]] virtual EnvironmentLightingHandles getEnvironmentLighting() const { return {}; }
         virtual void setEnvironmentLightingSettings(
             const EnvironmentLightingSettings&) {}
-        virtual void setOutputTransformLut(TextureHandle lutHandle) = 0;
+        // The output transform's LUT (M9c C3): the size^3 2D tile atlas of
+        // Color::AcesOutputLut (RGBA32F or RGBA16F; a size x size tile per blue
+        // node), over the log2 shaper [2^-10, 2^-10 + 2^max] whose span `shape` carries.
+        virtual void setOutputTransformLut(TextureHandle lutHandle,
+            const OutputLutShape& shape) = 0;
+        // M9c C5b: the volume / camera grade the output pass evaluates per pixel before
+        // the LUT: Color::GradeShaderParameters as a TexelCount x 1 RGBA32F Texture2D, or an
+        // invalid handle for none. Published like the LUT: no frame drain; the caller
+        // frees the previous one through the deletion queue.
+        // M9c C5c: `lut` is the grade's look LUT as a Color::ColorLut atlas (RGBA32F,
+        // size^2 x size: texel (r + size * b, g)), or invalid for none.
+        virtual void setOutputVolumeGrade(TextureHandle parameters, TextureHandle lut) = 0;
     };
 
 } // namespace Iridium

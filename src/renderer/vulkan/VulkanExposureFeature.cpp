@@ -10,6 +10,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <span>
@@ -31,8 +32,9 @@ namespace {
         glm::vec4 limits{ 0.0f };       // x low, y high percentile, z min, w max EV100
         glm::vec4 adaptation{ 0.0f };   // x up, y down speed, z delta seconds, w compensation EV
         glm::uvec4 control{ 0u };       // x rows, y previous valid, z 1 = linear adaptation
+        glm::vec4 physical{ 0.0f };     // x physical log2 luminance, y influence (0: none)
     };
-    static_assert(sizeof(AdaptPushConstants) == 64);
+    static_assert(sizeof(AdaptPushConstants) == 80);
 
     constexpr uint32_t AdaptGroupSize = 1024;
 
@@ -214,7 +216,7 @@ void VulkanExposureFeature::executeHistogram(void* owner, VulkanPassContext& con
         writes.data(), 0, nullptr);
 
     const VkExtent2D extent = self.context_->frameTargets.extent();
-    const AutoExposureSettings& settings = self.settings_;
+    const AutoExposureSettings& settings = self.frameSettings_;
     const float minimum = log2LuminanceOfEv100(settings.histogramMinEv100);
     const float span = settings.histogramMaxEv100 - settings.histogramMinEv100;
     HistogramPushConstants push{};
@@ -255,7 +257,7 @@ void VulkanExposureFeature::executeAdapt(void* owner, VulkanPassContext& context
         writes.data(), 0, nullptr);
 
     const VkExtent2D extent = self.context_->frameTargets.extent();
-    const AutoExposureSettings& settings = self.settings_;
+    const AutoExposureSettings& settings = self.frameSettings_;
     AdaptPushConstants push{};
     push.range = { log2LuminanceOfEv100(settings.histogramMinEv100),
         (settings.histogramMaxEv100 - settings.histogramMinEv100) /
@@ -270,6 +272,10 @@ void VulkanExposureFeature::executeAdapt(void* owner, VulkanPassContext& context
     push.control = { exposureHistogramRowCount(extent.width, extent.height),
         graph.historyValid(self.previous_) ? 1u : 0u,
         settings.adaptation == ExposureAdaptation::Linear ? 1u : 0u, 0u };
+    const PhysicalExposureInputs& physical = self.staged_.physical;
+    if (physical.active && std::isfinite(physical.ev100) && physical.influence > 0.0f)
+        push.physical = { log2LuminanceOfEv100(physical.ev100),
+            (std::min)(physical.influence, 1.0f), 0.0f, 0.0f };
 
     const VkCommandBuffer cmd = context.commandBuffer;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.adaptPipeline_);
@@ -280,6 +286,15 @@ void VulkanExposureFeature::executeAdapt(void* owner, VulkanPassContext& context
     vkCmdDispatch(cmd, 1, 1, 1);
     VulkanFrameTelemetry& telemetry = self.context_->telemetry;
     if (telemetry.collecting()) ++telemetry.counters().dispatchRecorded;
+}
+
+float VulkanExposureFeature::blendManualExposure(float manualEv,
+    const PhysicalExposureInputs& physical) noexcept {
+    if (!physical.active || !std::isfinite(physical.ev100) ||
+        !(physical.influence > 0.0f)) return manualEv;
+    const float physicalEv = std::log2(0.18f) - log2LuminanceOfEv100(physical.ev100);
+    const float influence = (std::min)(physical.influence, 1.0f);
+    return std::clamp(manualEv + (physicalEv - manualEv) * influence, -32.0f, 32.0f);
 }
 
 void VulkanExposureFeature::destroy() noexcept {

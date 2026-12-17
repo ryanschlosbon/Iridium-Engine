@@ -1,0 +1,288 @@
+#version 450
+
+// M9c C7: motion blur (McGuire et al. 2012, "A Reconstruction Filter for Plausible
+// Motion Blur", with the Guertin et al. 2014 / Jimenez 2014 refinements: sampling
+// alternates the dominant (neighbour-max) and the pixel's own direction, a fixed
+// per-pixel jitter, a jittered neighbour-max lookup, soft depth classification,
+// screen-edge clamping). C7b, measured against shutter-accumulation references:
+//   - spreads count only along the sampling line (component, gated by direction), so
+//     surfaces moving across it (a rolling wheel's outline) do not smear sideways;
+//   - same-depth neighbours weigh as a box (the shutter's average), not cones;
+//   - colour taps average their stretch of the line (anisotropic footprint);
+//   - alpha is carried, and the noise varies per frame when the blur runs before TAA.
+//
+// Three modes in one shader, dispatched in order inside "post.motion-blur":
+//   0 tile max: per pixel, the packed blur half-vector and view distance (C7c: one fetch
+//     per tap instead of depth twice, velocity and matrix work); per K x K tile, the
+//     longest half-vector and how far any of its pixels' vectors are from it
+//   1 neighbour max: per tile, the longest of its 3 x 3 neighbourhood and a bound on how
+//     far any pixel of that neighbourhood is from it
+//   2 gather: per pixel, the reconstruction along the dominant and own motion. C7c
+//     (the optimised quality): a neighbourhood moving as one (every vector within about
+//     half a pixel of the dominant) is a plain average along the motion, with no depth
+//     or velocity tests, which is exact there; and the tap count follows the blur length.
+//
+// Blur half-vector (pixels) = velocity (UV per frame) x extent x shutter / 2, the
+// shutter as a fraction of the frame (shutter angle / 360, or the physical camera's
+// shutter time over the frame time), clamped to the maximum radius K. Velocity is
+// current minus previous UV, so a surface swept from uv - v to uv during the shutter;
+// the blur is centred on the pixel. "No history" pixels (|v| >= 3.5) blur nothing.
+// Pixels without geometry (depth 1) take the camera's motion, as the TAA resolve.
+
+#include "include/view_uniforms.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D sceneColor;     // bilinear, clamp
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;     // point
+layout(set = 1, binding = 2) uniform sampler2D motionVectors;  // point
+layout(set = 1, binding = 3, rgba16f) uniform image2D tileMax;      // xy longest, z spread
+layout(set = 1, binding = 4, rgba16f) uniform image2D neighborMax;  // xy dominant, z spread
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D blurred;
+layout(set = 1, binding = 6, rgba16f) uniform image2D packedMotion; // xy half-vector, z distance
+
+layout(push_constant) uniform MotionBlurPushConstants {
+    vec4 extent;      // xy size, zw 1 / size
+    vec4 blur;        // x shutter fraction x strength / 2, y max radius K (px), z samples,
+                      // w 1: noise varies per frame (the blur runs before TAA, C7b)
+    uvec4 control;    // x mode, y tile size K, z tiles x, w tiles y
+    uvec4 options;    // x: bit 0 uniform-neighbourhood fast path, bit 1 taps by blur length
+} push;
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+const float NoHistoryMotion = 3.5;
+
+ivec2 clampPixel(ivec2 p) { return clamp(p, ivec2(0), ivec2(push.extent.xy) - 1); }
+
+// The blur half-vector in pixels at a pixel (camera motion where there is no geometry).
+vec2 blurVector(ivec2 pixel) {
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    vec2 uv = (vec2(pixel) + 0.5) * push.extent.zw;
+    vec2 motion;
+    if (depth >= 1.0) {
+        vec4 view = ubo.inverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+        vec4 world = ubo.inverseView * (view / view.w);
+        vec4 previous = ubo.previousViewProjection * world;
+        if (previous.w <= 0.0) return vec2(0.0);
+        motion = uv - (previous.xy / previous.w * 0.5 + 0.5);
+    }
+    else {
+        motion = texelFetch(motionVectors, pixel, 0).xy;
+        if (any(greaterThanEqual(abs(motion), vec2(NoHistoryMotion)))) return vec2(0.0);
+    }
+    vec2 v = motion * push.extent.xy * push.blur.x;
+    float len = length(v);
+    return len > push.blur.y ? v * (push.blur.y / len) : v;
+}
+
+// View distance (positive, metres) from the depth buffer; the sky is far (kept inside
+// half-float range for the packed buffer).
+float viewDistance(ivec2 pixel) {
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    vec2 ndc = (vec2(pixel) + 0.5) * push.extent.zw * 2.0 - 1.0;
+    vec4 view = ubo.inverseProjection * vec4(ndc, min(depth, 0.999999), 1.0);
+    return clamp(-view.z / view.w, 1.0e-4, 60000.0);
+}
+
+// 1 when `candidate` is in front of (or level with) `reference`, fading over a soft
+// extent of 1% of the distance.
+float inFront(float candidate, float reference) {
+    float extent = max(0.01 * max(candidate, reference), 1.0e-3);
+    return clamp(1.0 - (candidate - reference) / extent, 0.0, 1.0);
+}
+
+float cone(float distance, float halfLength) {
+    return clamp(1.0 - distance / max(halfLength, 1.0e-3), 0.0, 1.0);
+}
+
+float cylinder(float distance, float halfLength) {
+    return 1.0 - smoothstep(0.95 * halfLength, 1.05 * halfLength, distance);
+}
+
+// Interleaved gradient noise. After TAA: on the pixel only, a fixed pattern (no
+// temporal noise to flicker). Before TAA: offset per frame (Jimenez 2014's 5.588238
+// pixel step per frame), so TAA integrates it.
+float pixelJitter(ivec2 pixel) {
+    vec2 p = vec2(pixel);
+    if (push.blur.w > 0.5) p += 5.588238 * float(ubo.temporalInfo.x & 63u);
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+// The part of a blur half-vector that spreads along a sampling line (unit axis): its
+// component along the line, gated to zero once it is more than about 25 degrees off.
+float alongLine(vec2 v, vec2 axis) {
+    float along = abs(dot(v, axis));
+    float len = length(v);
+    return along * smoothstep(0.90, 0.98, along / max(len, 1.0e-6));
+}
+
+shared vec3 tileCandidates[256];   // xy vector, z squared length (then spread)
+
+void tileMaxPass() {
+    uint tile = push.control.y;
+    ivec2 tileCoord = ivec2(gl_WorkGroupID.xy);
+    ivec2 origin = tileCoord * int(tile);
+    ivec2 size = ivec2(push.extent.xy);
+    vec3 best = vec3(0.0);
+    for (uint y = gl_LocalInvocationID.y; y < tile; y += 16u)
+        for (uint x = gl_LocalInvocationID.x; x < tile; x += 16u) {
+            ivec2 pixel = origin + ivec2(x, y);
+            if (any(greaterThanEqual(pixel, size))) continue;
+            vec2 v = blurVector(pixel);
+            imageStore(packedMotion, pixel, vec4(v, viewDistance(pixel), 0.0));
+            float len2 = dot(v, v);
+            if (len2 > best.z) best = vec3(v, len2);
+        }
+    uint index = gl_LocalInvocationIndex;
+    tileCandidates[index] = best;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (index < stride && tileCandidates[index + stride].z > tileCandidates[index].z)
+            tileCandidates[index] = tileCandidates[index + stride];
+        barrier();
+    }
+    vec2 longest = tileCandidates[0].xy;
+    barrier();
+    // How far the tile's vectors are from its longest (each invocation re-reads only the
+    // texels it wrote, so no cross-invocation image visibility is needed).
+    float spread = 0.0;
+    for (uint y = gl_LocalInvocationID.y; y < tile; y += 16u)
+        for (uint x = gl_LocalInvocationID.x; x < tile; x += 16u) {
+            ivec2 pixel = origin + ivec2(x, y);
+            if (any(greaterThanEqual(pixel, size))) continue;
+            spread = max(spread, length(imageLoad(packedMotion, pixel).xy - longest));
+        }
+    tileCandidates[index].z = spread;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (index < stride)
+            tileCandidates[index].z = max(tileCandidates[index].z, tileCandidates[index + stride].z);
+        barrier();
+    }
+    if (index == 0u) imageStore(tileMax, tileCoord, vec4(longest, tileCandidates[0].z, 0.0));
+}
+
+void neighborMaxPass() {
+    ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 tiles = ivec2(push.control.zw);
+    if (any(greaterThanEqual(tile, tiles))) return;
+    vec2 best = vec2(0.0);
+    float bestLen2 = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec2 v = imageLoad(tileMax, clamp(tile + ivec2(x, y), ivec2(0), tiles - 1)).xy;
+            float len2 = dot(v, v);
+            if (len2 > bestLen2) { best = v; bestLen2 = len2; }
+        }
+    // Every vector of a neighbour tile is within its spread of that tile's longest, so
+    // within spread + |longest - best| of best (triangle inequality).
+    float spread = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec4 t = imageLoad(tileMax, clamp(tile + ivec2(x, y), ivec2(0), tiles - 1));
+            spread = max(spread, t.z + length(t.xy - best));
+        }
+    imageStore(neighborMax, tile, vec4(best, spread, 0.0));
+}
+
+void gatherPass() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(push.extent.xy)))) return;
+    // Alpha is carried (blurred with the colour): before TAA it is the revealage the
+    // resolve reads as its reactive mask (C7b).
+    vec4 centerColor = texelFetch(sceneColor, pixel, 0);
+    // The neighbour-max tile is looked up at a jittered position (up to a quarter
+    // tile each way, Jimenez 2014), so tile seams read as fine noise, not blocks.
+    float tile = float(push.control.y);
+    vec2 tileJitter = vec2(pixelJitter(pixel + ivec2(17, 59)), pixelJitter(pixel + ivec2(83, -31)));
+    ivec2 tileCoord = clamp(ivec2(floor((vec2(pixel) + 0.5 + (tileJitter - 0.5) * 0.5 * tile) / tile)),
+        ivec2(0), ivec2(push.control.zw) - 1);
+    vec4 neighborhood = imageLoad(neighborMax, tileCoord);
+    vec2 vN = neighborhood.xy;
+    float lenN = length(vN);
+    // Still neighbourhood: nothing moves far enough to show.
+    if (lenN < 0.5) {
+        imageStore(blurred, pixel, centerColor);
+        return;
+    }
+    uint samples = uint(push.blur.z);
+    // C7c: taps by blur length, so that a line's taps are at most about 3 px apart
+    // (each averages its stretch of the line); even, at least 4.
+    if ((push.options.x & 2u) != 0u)
+        samples = min(samples, max(4u, (uint(ceil(4.0 * lenN / 3.0)) + 1u) & ~1u));
+    float jitter = pixelJitter(pixel) - 0.5;
+    vec2 center = vec2(pixel) + 0.5;
+    vec2 axisN = vN / lenN;
+    vec2 across = vec2(-axisN.y, axisN.x) * push.extent.zw;
+    // C7c fast path: every vector of the neighbourhood is within about half a pixel of
+    // the dominant (a pan, or anything moving as one), so the shutter's result is the
+    // plain average of the colour along it: no depth or velocity per tap.
+    if ((push.options.x & 1u) != 0u && neighborhood.z <= 0.5 + 0.02 * lenN) {
+        vec2 along = axisN * max(2.0 * lenN / float(samples), 1.0) * push.extent.zw;
+        vec4 average = vec4(0.0);
+        for (uint i = 0u; i < samples; ++i) {
+            float t = mix(-1.0, 1.0, (float(i) + jitter + 0.5) / float(samples));
+            vec2 position = clamp(center + vN * t, vec2(0.5), push.extent.xy - 0.5);
+            average += textureGrad(sceneColor, position * push.extent.zw, along, across);
+        }
+        imageStore(blurred, pixel, average / float(samples));
+        return;
+    }
+    vec3 packedX = imageLoad(packedMotion, pixel).xyz;
+    vec2 vX = packedX.xy;
+    float lenX = length(vX);
+    float zX = packedX.z;
+    float halfX = max(lenX, 0.5);
+    float weight = 1.0 / halfX;
+    vec4 sum = centerColor * weight;
+    vec2 axisX = lenX > 0.5 ? vX / lenX : axisN;
+    // Each direction gets every other tap across its (-1, 1) span: the spacing, in
+    // pixels, that a tap's colour footprint covers along the line (at least one).
+    float lines = lenX > 0.5 ? 0.5 : 1.0;
+    float spacingN = max(2.0 * lenN / (float(samples) * lines + 1.0), 1.0);
+    float spacingX = max(2.0 * lenX / (float(samples) * 0.5 + 1.0), 1.0);
+    for (uint i = 0u; i < samples; ++i) {
+        // Symmetric offsets in (-1, 1), jittered per pixel; odd samples follow the
+        // pixel's own motion when it has one (Guertin 2014), even ones the dominant.
+        float t = mix(-1.0, 1.0, (float(i) + jitter + 1.0) / float(samples + 1u));
+        bool own = (i & 1u) == 1u && lenX > 0.5;
+        vec2 offset = (own ? vX : vN) * t;
+        vec2 axis = own ? axisX : axisN;
+        ivec2 y = clampPixel(ivec2(floor(center + offset)));
+        float distance = length(offset);
+        vec3 packedY = imageLoad(packedMotion, y).xyz;
+        vec2 vY = packedY.xy;
+        // C7b: a pixel's blur spreads along its own motion only, so each spread counts
+        // only along this sample's line: its motion's component along the line, and
+        // none once the motion is more than about 25 degrees off it. McGuire 2012 uses
+        // the full length, which smears a surface moving across the line (the sides
+        // and outline of a rolling wheel) sideways.
+        float spreadY = max(alongLine(vY, axis), 0.5);
+        float spreadX = max(alongLine(vX, axis), 0.5);
+        float zY = packedY.z;
+        float foreground = inFront(zY, zX);
+        float background = inFront(zX, zY);
+        // C7b: the cones are for one surface in front of the other. At the same depth
+        // (both classifications 1) only the cylinder term remains: a box over the
+        // shared spread, as a shutter averages one moving surface (the cones there
+        // made a trapezoid that kept about half the contrast of thin moving bars).
+        float same = foreground * background;
+        float alpha = (foreground - same) * cone(distance, spreadY) +
+            (background - same) * cone(distance, spreadX) +
+            cylinder(distance, spreadY) * cylinder(distance, spreadX) * 2.0;
+        // Colour at the exact offset, averaged over the tap's stretch of the line
+        // (C7b): point taps miss or hit 1-3 px features (thin bars) by phase, which
+        // shows as stripes and a hatch; the footprint integrates them, as the shutter.
+        vec2 position = clamp(center + offset, vec2(0.5), push.extent.xy - 0.5);
+        vec2 along = axis * (own ? spacingX : spacingN) * push.extent.zw;
+        vec2 normal = vec2(-axis.y, axis.x) * push.extent.zw;
+        sum += textureGrad(sceneColor, position * push.extent.zw, along, normal) * alpha;
+        weight += alpha;
+    }
+    imageStore(blurred, pixel, sum / weight);
+}
+
+void main() {
+    if (push.control.x == 0u) tileMaxPass();
+    else if (push.control.x == 1u) neighborMaxPass();
+    else gatherPass();
+}

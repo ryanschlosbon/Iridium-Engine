@@ -124,7 +124,7 @@ void VulkanBloomFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
     // A rebuild follows device idle; views of the previous plan are unused.
     releaseViews();
     bloomPass_ = ids.bloom;
-    sceneColor_ = ids.resolvedSceneColor;
+    sceneColor_ = ids.postSceneColor;   // M9c C7: blurred when motion blur is on
     // Karis Auto follows the plan: off when TAA resolves the scene colour.
     temporalResolve_ = ids.taaResolve.isValid();
     exposureState_ = ids.exposureCurrent;
@@ -220,7 +220,7 @@ void VulkanBloomFeature::execute(void* owner, VulkanPassContext& context) {
     const VkExtent2D sceneExtent = self.context_->frameTargets.extent();
     const VkExtent2D chainExtent = graph.image(frame, self.chain_).extent;
     const uint32_t levels = self.levels_;
-    const BloomSettings& settings = self.settings_;
+    const BloomSettings& settings = self.frameSettings_;
     const VkCommandBuffer cmd = context.commandBuffer;
     // Each level is read by the next dispatch (and level i is rewritten by
     // its upsample): a compute write -> read/write dependency between them.

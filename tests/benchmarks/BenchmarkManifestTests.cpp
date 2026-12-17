@@ -2257,10 +2257,96 @@ namespace {
 
 } // namespace
 
+    // M9c C7: fractional benchmark time (the shutter-accumulation reference). Offset
+    // 0 is the integer path; half a frame is the midpoint of a linear segment; a cut
+    // still separates the segments around it.
+    bool testFractionalBenchmarkTime() {
+        const BenchmarkManifest manifest = loadBenchmarkManifest(m9TemporalManifestPath());
+        const BenchmarkFixture& pan = findBenchmarkFixture(manifest, "m9_tf_pan_v1");
+        for (const uint64_t frame : { 40u, 301u, 520u }) {
+            const BenchmarkCameraPose integer = evaluateBenchmarkCamera(pan, frame);
+            CHECK(evaluateBenchmarkCamera(pan, frame, 0.0).target == integer.target);
+            const BenchmarkCameraPose next = evaluateBenchmarkCamera(pan, frame + 1);
+            const BenchmarkCameraPose half = evaluateBenchmarkCamera(pan, frame, 0.5);
+            CHECK(glm::length(half.target - 0.5f * (integer.target + next.target)) < 1.0e-4f);
+            const BenchmarkCameraPose before = evaluateBenchmarkCamera(pan, frame, -0.25);
+            const BenchmarkCameraPose previous = evaluateBenchmarkCamera(pan, frame - 1);
+            CHECK(glm::length(before.target -
+                (0.75f * integer.target + 0.25f * previous.target)) < 1.0e-4f);
+        }
+        // Frame 90 is a cut: just before it the pose is the segment ending at 89.
+        const BenchmarkCameraPose late = evaluateBenchmarkCamera(pan, 89, 0.4);
+        CHECK(glm::length(late.target - evaluateBenchmarkCamera(pan, 89).target) < 1.0e-4f);
+        const BenchmarkFixture& disocclude = findBenchmarkFixture(manifest, "m9_tf_disocclude_v1");
+        for (const BenchmarkCompositionEntity& entity : disocclude.sceneFactory.compositionEntities) {
+            if (entity.motion.kind == BenchmarkEntityMotionKind::None) continue;
+            const glm::vec3 a = evaluateBenchmarkCompositionEntity(entity, 150).translation;
+            const glm::vec3 b = evaluateBenchmarkCompositionEntity(entity, 151).translation;
+            const glm::vec3 m = evaluateBenchmarkCompositionEntity(entity, 150, 0.5).translation;
+            CHECK(evaluateBenchmarkCompositionEntity(entity, 150, 0.0).translation == a);
+            CHECK(glm::length(m - 0.5f * (a + b)) < 1.0e-4f);
+        }
+
+        // M9c C7b: a rolling wheel (rotation with travel) of the motion-blur car
+        // fixture translates with the car and spins about its hub; the travel wraps
+        // with the car (a teleport), the spin never does.
+        const BenchmarkManifest motion = loadBenchmarkManifest(
+            std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "benchmarks" / "m9c" /
+            "motion-manifest.v1.json");
+        CHECK(motion.fixtures.size() == 2);
+        for (const BenchmarkFixture& fixture : motion.fixtures) {
+            // Engine-authored (tools/m9c/Generate-MotionAssets.py), hash-pinned.
+            CHECK(fixture.contentFiles.size() == 2);
+            for (const BenchmarkContentFile& content : fixture.contentFiles)
+                CHECK(sha256File(content.path) == content.sha256);
+            CHECK(fixture.sceneFactory.cameraPathEnabled);
+        }
+        const BenchmarkFixture& car = findBenchmarkFixture(motion, "m9c_mb_car_v1");
+        const auto entityNamed = [&](std::string_view id) -> const BenchmarkCompositionEntity& {
+            for (const BenchmarkCompositionEntity& entity : car.sceneFactory.compositionEntities)
+                if (entity.id == id) return entity;
+            throw std::runtime_error("missing entity");
+        };
+        const BenchmarkCompositionEntity& body = entityNamed("car");
+        const BenchmarkCompositionEntity& wheel = entityNamed("wheel_front_near");
+        CHECK(wheel.motion.kind == BenchmarkEntityMotionKind::Rotation);
+        CHECK(wheel.motion.periodFrames == 120u);
+        for (const uint64_t frame : { 0u, 61u, 119u, 300u }) {
+            const glm::vec3 bodyTravel = evaluateBenchmarkCompositionEntity(body, frame).translation -
+                body.translation;
+            const BenchmarkEntityPose pose = evaluateBenchmarkCompositionEntity(wheel, frame);
+            CHECK(glm::length((pose.translation - wheel.translation) - bodyTravel) < 1.0e-4f);
+            const glm::vec3 half = evaluateBenchmarkCompositionEntity(wheel, frame, 0.5).translation;
+            const glm::vec3 next = evaluateBenchmarkCompositionEntity(wheel, frame + 1).translation;
+            if (frame % 120u != 119u)
+                CHECK(glm::length(half - 0.5f * (pose.translation + next)) < 1.0e-4f);
+            CHECK(pose.teleported == (frame != 0u && frame % 120u == 0u));
+        }
+        CHECK(evaluateBenchmarkCompositionEntity(wheel, 240).teleported);
+        // Rolling without slip: v / r radians per frame, clockwise about +z for +x travel.
+        CHECK(std::abs(wheel.motion.rotationDegreesPerFrame +
+            glm::degrees(0.2f / 0.34f)) < 1.0e-3f);
+
+        // M9c C8b: the depth-of-field fixture (tools/m9c/Generate-DepthOfFieldAssets.py),
+        // a still view, hash-pinned.
+        const BenchmarkManifest dof = loadBenchmarkManifest(
+            std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "benchmarks" / "m9c" /
+            "dof-manifest.v1.json");
+        CHECK(dof.fixtures.size() == 1);
+        const BenchmarkFixture& lab = findBenchmarkFixture(dof, "m9c_dof_lab_v1");
+        CHECK(lab.contentFiles.size() == 2);
+        for (const BenchmarkContentFile& content : lab.contentFiles)
+            CHECK(sha256File(content.path) == content.sha256);
+        CHECK(!lab.sceneFactory.cameraPathEnabled);
+        CHECK(lab.sceneFactory.compositionEntities.size() == 7);
+        return true;
+    }
+
 int main() {
     struct TestCase { const char* name; bool (*run)(); };
     constexpr TestCase tests[] = {
         { "SHA-256 known vector", testSha256KnownVector },
+        { "fractional benchmark time, the motion-blur and depth-of-field fixtures (M9c C7, C8b)", testFractionalBenchmarkTime },
         { "manifest and content verification", testManifestAndContentVerification },
         { "content resolution through the local asset root", testContentResolutionThroughLocalRoot },
         { "nested transparency fixture contract", testNestedTransparencyFixtureContract },

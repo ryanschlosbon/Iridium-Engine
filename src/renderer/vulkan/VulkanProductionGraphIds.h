@@ -108,8 +108,38 @@ namespace Iridium {
         RenderGraph::GraphResourceId exposurePrevious;
         RenderGraph::GraphResourceId exposureCurrent;
         // M9.4 bloom (invalid when off; bloomHook is declared instead).
+        // M9c C7: motion blur, and the colour bloom and the output read (the
+        // blurred colour when declared, else resolvedSceneColor).
+        RenderGraph::PassId motionBlur;
+        RenderGraph::GraphResourceId motionBlurTileMax;
+        RenderGraph::GraphResourceId motionBlurNeighborMax;
+        RenderGraph::GraphResourceId motionBlurColor;
+        RenderGraph::GraphResourceId motionBlurPacked;   // C7c: per-pixel half-vector + distance
+        RenderGraph::GraphResourceId postSceneColor;
+        // M9c C8: depth of field (reads depthOfFieldInput, the resolved colour).
+        RenderGraph::PassId depthOfFieldSetup;
+        RenderGraph::PassId depthOfFieldGather;
+        RenderGraph::PassId depthOfFieldGatherHalf;              // C8c: Optimized only
+        RenderGraph::GraphResourceId depthOfFieldHalfDefocused;  // C8c: Optimized only
+        RenderGraph::GraphResourceId depthOfFieldCoc;
+        RenderGraph::GraphResourceId depthOfFieldHalfColor;
+        RenderGraph::GraphResourceId depthOfFieldQuarterColor;
+        RenderGraph::GraphResourceId depthOfFieldTileMax;
+        RenderGraph::GraphResourceId depthOfFieldNeighborMax;
+        RenderGraph::GraphResourceId depthOfFieldColor;
+        RenderGraph::GraphResourceId depthOfFieldInput;
+        // M9c C7b: what the blur reads (the resolved colour, or scene.color when it
+        // runs before TAA) and what the TAA resolve reads as this frame's colour
+        // (scene.color, or the blurred colour when the blur runs before TAA).
+        RenderGraph::GraphResourceId motionBlurInput;
+        RenderGraph::GraphResourceId temporalInput;
         RenderGraph::PassId bloom;
         RenderGraph::GraphResourceId bloomChain;
+        // M9c C9b: the lens flare (invalid when off).
+        RenderGraph::PassId lensFlare;            // the gather
+        RenderGraph::PassId lensFlareChainPass;   // prefilter and downsamples
+        RenderGraph::GraphResourceId lensFlareColor;
+        RenderGraph::GraphResourceId lensFlareChain;
         RenderGraph::PassId outputTransform;
         RenderGraph::PassId finalCaptureHook;
         // "ui-compose" (HDR10 composition) or "ui-present".

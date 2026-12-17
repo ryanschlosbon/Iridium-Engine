@@ -6,27 +6,44 @@
 //   - with the ImGui editor bridge: viewport, editor-texture and retained-view
 //     ids, the final-capture-hook consumer, a scene-extent resize and an
 //     output-transport recreate (the bridge's target and presentation events).
+//   - M9c C3: output screenshots (IRenderBackend::requestOutputScreenshot) in
+//     SDR and, when the device presents them, scRGB and HDR10: complete only
+//     at a later frame, equal the qualification final-output capture of the
+//     same frame (qualification builds), and the written files decode to it.
 // Every run must produce zero validation messages, and submitFrame reports
 // its stage boundaries in order.
 
+#include "app/OutputScreenshots.h"
+#include "capture/HdrImageWriters.h"
 #include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/rhi/EditorRenderBridge.h"
 #include "renderer/rhi/GeometryArena.h"
 #include "renderer/rhi/Mesh.h"
 #include "renderer/rhi/RenderBackendFactory.h"
 #include "renderer/vulkan_imgui/VulkanImGuiEditorBridge.h"
 
+#if IRIDIUM_TEST_QUALIFICATION
+#include "qualification/vulkan/VulkanQualificationExtension.h"
+#endif
+
 #include <GLFW/glfw3.h>
 #include "imgui.h"
+#include <stb_image.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
+#include <functional>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <optional>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -123,10 +140,9 @@ namespace {
                 .magFilter = FilterMode::Nearest,
                 .addressU = SamplerAddressMode::ClampToEdge,
                 .addressV = SamplerAddressMode::ClampToEdge,
-                .addressW = SamplerAddressMode::ClampToEdge,
             },
         }, std::as_bytes(std::span(lut.rgba32f)));
-        backend.setOutputTransformLut(texture);
+        backend.setOutputTransformLut(texture, { .size = lut.size, .logRange = lut.logRange() });
         return texture;
     }
 
@@ -137,7 +153,8 @@ namespace {
     // the swapchain asked to be recreated.
     bool renderFrame(IRenderBackend& backend, IEditorRenderBridge* bridge,
         GLFWwindow* window, bool retainedViews, uint32_t renderView,
-        StageLog* stages = nullptr, RenderFrameOutputSettings output = {}) {
+        StageLog* stages = nullptr, RenderFrameOutputSettings output = {},
+        bool gridOverlay = false) {
         const LightingFramePacket lights{};
         const ReflectionProbeGpuFramePacket probes{};
         backend.prepareLighting(lights.requiredCapacity);
@@ -176,6 +193,9 @@ namespace {
                 .historySet = retainedViews ? renderView : 0u },
             .output = output,
         };
+        if (gridOverlay)   // structure in the output (screenshot tests)
+            frame.gridOverlay = { .inverseViewProjection = glm::inverse(projection * view),
+                .visible = true };
         frame.submitReflectionProbeCaptures = true;
         frame.lights = &lights;
         frame.reflectionProbes = &probes;
@@ -218,6 +238,92 @@ namespace {
             try { backend->submitFrame(RenderFrame{}); }
             catch (const std::logic_error&) { rejected = true; }
             CHECK(rejected);
+            backend->cleanup();
+        }
+        if (validation.messages() != 0u) std::cout << validation.text();
+        CHECK(validation.messages() == 0u);
+        return true;
+    }
+
+    // M9c C3: a generated-shape output LUT (the 192^3 RGBA16F 2D tile atlas) binds
+    // and renders; a table that is not its shape's atlas is refused. A Texture3D
+    // (RHI capability kept for later volume work) allocates, uploads and frees.
+    bool testOutputLutAtlasAndTexture3D() {
+        HiddenWindow window;
+        ValidationCapture validation;
+        {
+            std::unique_ptr<IRenderBackend> backend =
+                createRenderBackend(RenderBackendCreateInfo{});
+            backend->init(window.get(), deviceConfig());
+            const TextureHandle pinned = installOutputLut(*backend);
+
+            constexpr uint32_t size = 192;
+            const uint32_t width = Color::AcesOutputLut::atlasColumns(size) * size;
+            const uint32_t height = size * size * size / width;
+            CHECK(width == 12288 && height == 576);
+            const TextureDesc atlasDesc{ .width = width, .height = height,
+                .format = TextureFormat::RGBA16_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest,
+                    .magFilter = FilterMode::Nearest } };
+            const std::vector<std::byte> atlasBytes(
+                static_cast<size_t>(textureDataSize(atlasDesc)), std::byte{ 0x3c });
+            const TextureHandle atlas = backend->allocateTexture(atlasDesc, atlasBytes);
+            backend->setOutputTransformLut(atlas, { .size = size, .logRange = 21.58f });
+            backend->freeTexture(pinned);
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            bool rejected = false;
+            try { backend->setOutputTransformLut(atlas, { .size = 128, .logRange = 26.0f }); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+
+            const TextureDesc volumeDesc{ .width = 4, .height = 4,
+                .format = TextureFormat::RGBA16_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .topology = TextureTopology::Texture3D, .depth = 4 };
+            CHECK(validTextureTopology(volumeDesc) && textureDataSize(volumeDesc) == 512u);
+            const std::vector<std::byte> volumeBytes(512, std::byte{ 0x11 });
+            const TextureHandle volume = backend->allocateTexture(volumeDesc, volumeBytes);
+            CHECK(volume.isValid());
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+
+            // M9c C5b: volume grade parameters bind, render and unbind; a texture of the
+            // wrong shape is refused.
+            const Color::GradeShaderParameters gradeParameters =
+                Color::ColorGradeFunction(Color::ColorGrade{ .contrast = 1.2f }).shaderParameters();
+            const TextureHandle grade = backend->allocateTexture(TextureDesc{
+                .width = Color::GradeShaderParameters::TexelCount, .height = 1,
+                .format = TextureFormat::RGBA32_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest } },
+                std::as_bytes(std::span(gradeParameters.texels)));
+            // M9c C5c: with a 2-node look LUT atlas (4 x 2).
+            const std::array<float, 4 * 2 * 4> lutTexels{};
+            const TextureHandle look = backend->allocateTexture(TextureDesc{
+                .width = 4, .height = 2, .format = TextureFormat::RGBA32_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest, .magFilter = FilterMode::Nearest } },
+                std::as_bytes(std::span(lutTexels)));
+            backend->setOutputVolumeGrade(grade, look);
+            for (uint32_t frame = 0; frame < 3; ++frame)
+                (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            rejected = false;
+            try { backend->setOutputVolumeGrade(volume, {}); }
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            rejected = false;
+            try { backend->setOutputVolumeGrade(grade, grade); }   // not size^2 x size
+            catch (const std::invalid_argument&) { rejected = true; }
+            CHECK(rejected);
+            backend->setOutputVolumeGrade({}, {});
+            backend->freeTexture(look);
+            backend->freeTexture(grade);
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+
+            backend->freeTexture(volume);
+            (void)renderFrame(*backend, nullptr, window.get(), false, 0);
+            backend->freeTexture(atlas);
             backend->cleanup();
         }
         if (validation.messages() != 0u) std::cout << validation.text();
@@ -515,6 +621,174 @@ namespace {
         return true;
     }
 
+    std::vector<uint8_t> readBytes(const std::filesystem::path& path) {
+        std::ifstream input(path, std::ios::binary);
+        return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+    }
+
+    // One screenshot at the backend's current transport. `reference` is the
+    // qualification final-output capture of the same frame (null without
+    // qualification).
+    bool shootAndCheck(IRenderBackend& backend, GLFWwindow* window, uint64_t requestId,
+        const std::function<void()>& armReference,
+        const std::function<std::optional<FrameCapture>()>& takeReference) {
+        const auto frame = [&] {
+            return renderFrame(backend, nullptr, window, false, 0, nullptr, {}, true);
+        };
+        for (uint32_t warm = 0; warm < 3; ++warm) (void)frame();
+        const Color::OutputTransport transport =
+            backend.getRuntimeInfo().effectiveOutputTransportMode;
+        std::string diagnostic;
+        CHECK(backend.requestOutputScreenshot(requestId, diagnostic));
+        CHECK(!backend.requestOutputScreenshot(requestId + 100u, diagnostic));
+        CHECK(!diagnostic.empty());
+        armReference();
+        CHECK(frame());
+        // Never waits: the frame's fence is seen at a later beginFrame.
+        CHECK(!backend.takeOutputScreenshot());
+        std::optional<OutputScreenshotImage> image;
+        for (uint32_t later = 0; later < 6 && !image; ++later) {
+            (void)frame();
+            image = backend.takeOutputScreenshot();
+        }
+        CHECK(image.has_value());
+        CHECK(!backend.takeOutputScreenshot());   // handed out once
+        CHECK(image->failure == nullptr);
+        CHECK(image->requestId == requestId);
+        CHECK(image->transport == transport);
+        const RenderExtent extent = backend.getRenderExtent();
+        CHECK(image->width == extent.width && image->height == extent.height);
+        CHECK(image->format == (transport == Color::OutputTransport::SdrSrgb
+            ? OutputScreenshotPixelFormat::Bgra8Srgb : OutputScreenshotPixelFormat::Rgba16Float));
+        CHECK(image->pixels.size() == size_t(extent.width) * extent.height *
+            image->bytesPerPixel());
+        // Still in use: another request is refused until release.
+        CHECK(!backend.requestOutputScreenshot(requestId + 100u, diagnostic));
+
+        const FrameCapture capture = outputScreenshotCapture(*image);
+        // The grid drew something: not every pixel equals the first.
+        const size_t stride = capture.pixelFormat == FrameCapturePixelFormat::Rgba32Float
+            ? 16u : 4u;
+        bool structured = false;
+        for (size_t at = stride; at + stride <= capture.pixels.size() && !structured;
+                at += stride)
+            structured = std::memcmp(capture.pixels.data() + at, capture.pixels.data(),
+                stride) != 0;
+        CHECK(structured);
+        const std::optional<FrameCapture> reference = takeReference();
+        if (reference) {
+            CHECK(reference->width == capture.width && reference->height == capture.height);
+            CHECK(reference->pixelFormat == capture.pixelFormat);
+            CHECK(reference->colorDomain == capture.colorDomain);
+            CHECK(reference->pixels == capture.pixels);
+        }
+
+        // The files decode to the same values.
+        const std::filesystem::path root = std::filesystem::current_path() /
+            "vulkan_backend_frame_screenshots";
+        const std::string stem = "shot-" + std::string(outputScreenshotTransportName(transport));
+        const OutputScreenshotResult result = writeOutputScreenshot(root, stem, *image,
+            capture, {});
+        backend.releaseOutputScreenshot(requestId);
+        CHECK(result.succeeded);
+        const FrameCapture& expected = reference ? *reference : capture;
+        if (transport == Color::OutputTransport::SdrSrgb) {
+            const std::vector<uint8_t> file = readBytes(root / (stem + ".png"));
+            int width = 0, height = 0, channels = 0;
+            stbi_uc* decoded = stbi_load_from_memory(file.data(), int(file.size()),
+                &width, &height, &channels, 3);
+            CHECK(decoded != nullptr);
+            bool same = width == int(expected.width) && height == int(expected.height);
+            for (size_t pixel = 0; same && pixel < size_t(width) * height; ++pixel) {
+                const auto* bgra = reinterpret_cast<const uint8_t*>(
+                    expected.pixels.data()) + pixel * 4u;
+                same = decoded[pixel * 3] == bgra[2] && decoded[pixel * 3 + 1] == bgra[1] &&
+                    decoded[pixel * 3 + 2] == bgra[0];
+            }
+            stbi_image_free(decoded);
+            CHECK(same);
+        }
+        else {
+            const HdrOutputEncoding encoding{
+                .primaries = transport == Color::OutputTransport::ScRgb
+                    ? HdrPrimaries::Rec709 : HdrPrimaries::Rec2020,
+                .paperWhiteNits = image->paperWhiteNits, .peakNits = image->peakNits };
+            (void)writeFrameCapturePngPq(root / "expected.png", expected, encoding);
+            CHECK(readBytes(root / (stem + ".png")) == readBytes(root / "expected.png"));
+            if (jpegXrSupported()) {
+                (void)writeFrameCaptureJpegXr(root / "expected.jxr", expected, encoding);
+                const JpegXrHalfImage shot = readJpegXrHalf(root / (stem + ".jxr"));
+                const JpegXrHalfImage want = readJpegXrHalf(root / "expected.jxr");
+                CHECK(shot.width == want.width && shot.height == want.height);
+                CHECK(shot.rgbaHalf == want.rgbaHalf);
+            }
+        }
+        std::filesystem::remove_all(root);
+        // Released: the next request is accepted (and cancelled unrecorded).
+        CHECK(backend.requestOutputScreenshot(requestId + 1u, diagnostic));
+        backend.releaseOutputScreenshot(requestId + 1u);
+        CHECK(backend.requestOutputScreenshot(requestId + 2u, diagnostic));
+        backend.releaseOutputScreenshot(requestId + 2u);
+        std::cout << "  " << outputScreenshotTransportName(transport) << ' '
+            << image->width << 'x' << image->height
+            << (reference ? ", equal to the final-output capture" : "") << '\n';
+        return true;
+    }
+
+    bool testOutputScreenshots() {
+        HiddenWindow window;
+        ValidationCapture validation;
+        {
+#if IRIDIUM_TEST_QUALIFICATION
+            VulkanQualificationExtension qualification;
+            IRenderBackendExtension* const extensions[] = { &qualification };
+            std::unique_ptr<IRenderBackend> backend =
+                createRenderBackend(RenderBackendCreateInfo{ .extensions = extensions });
+#else
+            std::unique_ptr<IRenderBackend> backend =
+                createRenderBackend(RenderBackendCreateInfo{});
+#endif
+            backend->init(window.get(), deviceConfig());
+            (void)installOutputLut(*backend);
+            uint64_t requestId = 1;
+            for (const Color::OutputTransport transport : { Color::OutputTransport::SdrSrgb,
+                     Color::OutputTransport::ScRgb, Color::OutputTransport::Hdr10Pq }) {
+                if (transport != Color::OutputTransport::SdrSrgb) {
+                    backend->setOutputTransport(window.get(), transport);
+                    if (backend->getRuntimeInfo().effectiveOutputTransportMode != transport) {
+                        std::cout << "  " << outputScreenshotTransportName(transport)
+                            << " not presentable here; skipped\n";
+                        continue;
+                    }
+                }
+                const uint64_t id = requestId;
+                requestId += 10u;
+#if IRIDIUM_TEST_QUALIFICATION
+                const FrameCapturePoint point = transport == Color::OutputTransport::SdrSrgb
+                    ? FrameCapturePoint::FinalSdr : FrameCapturePoint::FinalOutput;
+                const bool ok = shootAndCheck(*backend, window.get(), id,
+                    [&] { qualification.armFrameCapture(id, point); },
+                    [&]() -> std::optional<FrameCapture> {
+                        // Collected at the same retirement; no wait.
+                        std::vector<FrameCapture> captures =
+                            qualification.collectFrameCaptures(false);
+                        if (captures.size() != 1u) return std::nullopt;
+                        return std::move(captures.front());
+                    });
+#else
+                const bool ok = shootAndCheck(*backend, window.get(), id, [] {},
+                    []() -> std::optional<FrameCapture> { return std::nullopt; });
+#endif
+                CHECK(ok);
+            }
+            backend->setOutputTransport(window.get(), Color::OutputTransport::SdrSrgb);
+            backend->cleanup();
+        }
+        if (validation.messages() != 0u) std::cout << validation.text();
+        CHECK(validation.messages() == 0u);
+        return true;
+    }
+
     struct TestCase {
         const char* name;
         bool (*run)();
@@ -525,9 +799,11 @@ namespace {
 int main() {
     constexpr TestCase tests[] = {
         { "Headless frames without an editor bridge", testHeadlessFramesWithoutEditorBridge },
+        { "Output LUT atlas and Texture3D", testOutputLutAtlasAndTexture3D },
         { "Editor bridge frames", testEditorBridgeFrames },
         { "Progressive texture levels", testProgressiveTextureLevels },
         { "Geometry arena in parts", testGeometryArenaInParts },
+        { "Output screenshots", testOutputScreenshots },
     };
     size_t failures = 0;
     for (const TestCase& test : tests) {

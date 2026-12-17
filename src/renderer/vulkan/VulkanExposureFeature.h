@@ -21,6 +21,7 @@
 // the feature only owns the fallback state buffer that the output and TAA
 // descriptor sets bind (never read: their shaders select the manual EV).
 
+#include "renderer/rhi/PostProcessOverrides.h"
 #include "VulkanFeatureContext.h"
 #include "VulkanFrameScheduler.h"
 #include "VulkanRenderGraphExecutor.h"
@@ -59,6 +60,7 @@ namespace Iridium {
         struct FrameInputs {
             float deltaSeconds = 0.0f;     // the view's time since its previous turn
             float compensationEv = 0.0f;   // the manual EV
+            PhysicalExposureInputs physical{};   // M9c C1d (Auto mode)
         };
         // The state a reader of last frame's exposure binds (TAA).
         struct PreviousState {
@@ -74,6 +76,12 @@ namespace Iridium {
         void configure(ExposureMode mode, const AutoExposureSettings& settings) noexcept {
             mode_ = mode;
             settings_ = settings;
+            frameSettings_ = settings;
+        }
+        // M9c C1c: this frame's post-process volume overrides of the (non-graph)
+        // auto-exposure settings; the passes record with the result.
+        void applyFrameOverrides(const PostProcessOverrides& overrides) noexcept {
+            frameSettings_ = overrides.apply(settings_);
         }
         [[nodiscard]] ExposureMode mode() const noexcept { return mode_; }
         [[nodiscard]] const AutoExposureSettings& settings() const noexcept { return settings_; }
@@ -89,6 +97,12 @@ namespace Iridium {
         [[nodiscard]] bool active() const noexcept { return adaptPass_.isValid(); }
         // Valid between create and destroy (16 bytes, multiplier 1).
         [[nodiscard]] VkBuffer fallbackState() const noexcept { return fallback_.buffer; }
+        // M9c C1d, Manual mode: the manual exposure EV (log2 of the scene-linear
+        // multiplier) blended toward the physical camera's by its influence. The
+        // physical multiplier maps the scene luminance of its EV100 to middle grey,
+        // as Auto does for the adapted luminance (K = 12.5). Unchanged when inactive.
+        [[nodiscard]] static float blendManualExposure(float manualEv,
+            const PhysicalExposureInputs& physical) noexcept;
         // This frame's manual exposure multiplier (2^EV; Manual mode).
         [[nodiscard]] float manualMultiplier() const noexcept {
             return std::exp2(staged_.compensationEv);
@@ -105,6 +119,7 @@ namespace Iridium {
         const VulkanFeatureContext* context_ = nullptr;
         ExposureMode mode_ = ExposureMode::Manual;
         AutoExposureSettings settings_{};
+        AutoExposureSettings frameSettings_{};
         VulkanBufferResource fallback_{};
         VkDescriptorSetLayout histogramLayout_ = VK_NULL_HANDLE;
         VkDescriptorSetLayout adaptLayout_ = VK_NULL_HANDLE;

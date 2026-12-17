@@ -1,6 +1,8 @@
 #include "VulkanVertexBackend.h"
 #include "VulkanProductionRenderGraph.h"
 #include "VulkanGBufferLayout.h"
+#include "renderer/color/AcesOutputLut.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/rhi/MaterialTableCapacity.h"
 #include "renderer/rhi/TextureFilteringSettings.h"
@@ -64,6 +66,10 @@ namespace Iridium {
         taaTuning_ = config.taaTuning;
         exposure_.configure(config.exposureMode, config.autoExposure);   // M9.5
         bloom_.configure(config.bloom);   // M9.4
+        motionBlur_.configure(config.motionBlur);   // M9c C7
+        depthOfField_.configure(config.depthOfField);   // M9c C8
+        lensEffects_ = config.lensEffects;   // M9c C9
+        lensFlare_.configure(config.lensEffects);   // C9b
         uploadQueueMode_ = config.uploadQueue;
         experimentalShadowLodErrorTexels_ =
             config.experimentalShadowLodErrorTexels;
@@ -147,7 +153,7 @@ namespace Iridium {
 			outputTransport_);
 		sceneExtent_ = vkSwapchain->getExtent();
 		outputTransport_ = vkSwapchain->getOutputTransportSelection().effective;
-		vkSwapchain->setHdrMetadata(peakNits_);
+		vkSwapchain->setHdrMetadata(peakNits_, blackNits_);
 		outputTargetFormat_ = outputTransport_ == Color::OutputTransport::SdrSrgb
 			? VulkanSdrOutputFormat : VK_FORMAT_R16G16B16A16_SFLOAT;
         scheduler.init(vkContext->getDevice(), vkContext->getGraphicsQueue(),
@@ -292,6 +298,10 @@ namespace Iridium {
         exposure_.create(*featureContext_);   // M9.5 (before its consumers)
         taa_.create(*featureContext_);   // M9.2
         bloom_.create(*featureContext_);   // M9.4
+        motionBlur_.create(*featureContext_);   // M9c C7
+        depthOfField_.create(*featureContext_);   // M9c C8
+        lensFlare_.create(*featureContext_);   // M9c C9b
+        lensFlare_.setExposureFallback(exposure_.fallbackState());
         bloom_.setExposureSource(&exposure_);   // exposed-unit threshold
         output_.create(*featureContext_);
         output_.setExposureFallback(exposure_.fallbackState());
@@ -300,6 +310,8 @@ namespace Iridium {
             vkSwapchain->getImageFormat());
         oit_.create(*featureContext_);
         hooks_.create(*featureContext_);
+        screenshot_.create(*featureContext_);   // M9c C3
+        hooks_.setFinalOutputReader(screenshot_.reader());
         // R3c.10: the editor bridge's retained views consume the final
         // capture hook; without a bridge there are no retained views.
         if (IVulkanEditorUi* editor = editorUi()) {
@@ -506,18 +518,52 @@ namespace Iridium {
         lighting_.setEnvironmentSettings(settings);
     }
 
-    void VulkanVertexBackend::setOutputTransformLut(TextureHandle lutHandle) {
+    void VulkanVertexBackend::setOutputTransformLut(TextureHandle lutHandle,
+        const OutputLutShape& shape) {
         VulkanTexturePayload* payload = resources_.textures().get(lutHandle);
         if (payload == nullptr || payload->retired ||
-            payload->format != TextureFormat::RGBA32_SFloat ||
-            payload->width != 16384 || payload->height != 128) {
+            (payload->format != TextureFormat::RGBA32_SFloat &&
+                payload->format != TextureFormat::RGBA16_SFloat) ||
+            payload->image.viewType != VK_IMAGE_VIEW_TYPE_2D || shape.size < 2 ||
+            payload->width != Color::AcesOutputLut::atlasColumns(shape.size) * shape.size ||
+            static_cast<uint64_t>(payload->width) * payload->height !=
+                static_cast<uint64_t>(shape.size) * shape.size * shape.size ||
+            !(shape.logRange > 0.0f) || !std::isfinite(shape.logRange)) {
             throw std::invalid_argument(
-                "ACES 2 output LUT must be the pinned 128^3 RGBA32F asset.");
+                "ACES 2 output LUT must be the size^3 RGBA32F/RGBA16F 2D tile atlas "
+                "of its shape.");
         }
-        scheduler.waitForAllFrames();
-        for (uint32_t frame = 0; frame < VulkanFrameScheduler::FramesInFlight; ++frame)
-            shadows_.collectVirtualShadowRequests(frame);
-        output_.setLut(lutHandle);
+        // M9c C3: no frame drain. The output feature rewrites each frame slot's
+        // LUT binding as that slot next records; the caller frees the previous
+        // LUT through the deletion queue (destroyed after its last frame).
+        output_.setLut(lutHandle, shape);
+    }
+
+    void VulkanVertexBackend::setOutputVolumeGrade(TextureHandle parameters,
+        TextureHandle lut) {
+        if (parameters.isValid()) {
+            const VulkanTexturePayload* payload = resources_.textures().get(parameters);
+            if (payload == nullptr || payload->retired ||
+                payload->format != TextureFormat::RGBA32_SFloat ||
+                payload->image.viewType != VK_IMAGE_VIEW_TYPE_2D ||
+                payload->width != Color::GradeShaderParameters::TexelCount ||
+                payload->height != 1) {
+                throw std::invalid_argument(
+                    "The volume grade must be a GradeShaderParameters::TexelCount x 1 RGBA32F 2D texture.");
+            }
+        }
+        if (lut.isValid()) {
+            const VulkanTexturePayload* payload = resources_.textures().get(lut);
+            if (payload == nullptr || payload->retired ||
+                payload->format != TextureFormat::RGBA32_SFloat ||
+                payload->image.viewType != VK_IMAGE_VIEW_TYPE_2D ||
+                payload->height < 2 || payload->height > Color::ColorLut::MaxStoredSize ||
+                payload->width != payload->height * payload->height) {
+                throw std::invalid_argument(
+                    "The volume grade LUT must be an RGBA32F size^2 x size 2D texture.");
+            }
+        }
+        output_.setVolumeGrade(parameters, lut);
     }
 
     void VulkanVertexBackend::applyOutputSettings(
@@ -526,12 +572,14 @@ namespace Iridium {
         // display colour), as the editor host used to skip the call.
         if (settings.manualExposureEv == output_.manualExposure() &&
             settings.paperWhiteNits == paperWhiteNits_ &&
-            settings.peakNits == peakNits_) return;
+            settings.peakNits == peakNits_ && settings.blackNits == blackNits_) return;
         const float manualExposureEv = settings.manualExposureEv;
         const float paperWhiteNits = settings.paperWhiteNits;
         const float peakNits = settings.peakNits;
-        if (!std::isfinite(manualExposureEv) || manualExposureEv < -16.0f ||
-            manualExposureEv > 16.0f || !std::isfinite(paperWhiteNits) ||
+        // +-32 EV: a physical camera's scene-linear exposure (M9c C1d) reaches
+        // about +20 EV at night (EV100 -6); editor and CLI keep their own ranges.
+        if (!std::isfinite(manualExposureEv) || manualExposureEv < -32.0f ||
+            manualExposureEv > 32.0f || !std::isfinite(paperWhiteNits) ||
             paperWhiteNits < 80.0f || paperWhiteNits > 1000.0f ||
             !std::isfinite(peakNits) || peakNits < paperWhiteNits ||
             peakNits > 10000.0f) {
@@ -540,7 +588,9 @@ namespace Iridium {
         output_.setManualExposure(manualExposureEv);
         paperWhiteNits_ = paperWhiteNits;
         peakNits_ = peakNits;
-        if (vkSwapchain) vkSwapchain->setHdrMetadata(peakNits_);
+        blackNits_ = std::isfinite(settings.blackNits)
+            ? std::clamp(settings.blackNits, 0.0f, 1.0f) : 0.0f;
+        if (vkSwapchain) vkSwapchain->setHdrMetadata(peakNits_, blackNits_);
         if (IVulkanEditorUi* editor = editorUi())
             editor->onDisplayColorChanged(outputTransport_, paperWhiteNits_);
     }
@@ -601,12 +651,16 @@ namespace Iridium {
         output_.destroy();
         taa_.destroy();
         bloom_.destroy();
+        motionBlur_.destroy();
+        depthOfField_.destroy();
+        lensFlare_.destroy();
         exposure_.destroy();
 
         forward_.destroy();
         layered_.destroy();
         oit_.destroy();
         hooks_.destroy();
+        screenshot_.destroy();
 
         meshLayouts.cleanup();
         resources_.textureTable().cleanup();
@@ -667,6 +721,15 @@ namespace Iridium {
             .temporalAntiAliasing = antiAliasing_ == AntiAliasingMode::Taa,
             .autoExposure = exposure_.mode() == ExposureMode::Auto,
             .bloomLevels = bloom_.graphLevels(),
+            .motionBlur = motionBlur_.graphEnabled(),
+            .motionBlurTileSize = motionBlur_.tileSize(),
+            .motionBlurBeforeTemporalAa = motionBlur_.settings().beforeTemporalAa,
+            .depthOfField = depthOfField_.graphEnabled(),
+            .depthOfFieldTileSize = depthOfField_.tileSize(),
+            .depthOfFieldBeforeTemporalAa = depthOfField_.settings().beforeTemporalAa,
+            .depthOfFieldHalfResolution =
+                depthOfField_.settings().quality == DepthOfFieldQuality::Optimized,
+            .lensFlare = lensFlare_.graphEnabled(),   // M9c C9b
         };
     }
 
@@ -957,7 +1020,7 @@ namespace Iridium {
 		requestedOutputTransport_ = requestedTransport;
 		outputTransport_ = candidateTransport;
 		outputTargetFormat_ = candidateOutputFormat;
-        vkSwapchain->setHdrMetadata(peakNits_);
+        vkSwapchain->setHdrMetadata(peakNits_, blackNits_);
         output_.createPipelines(outputTargetFormat_,
             outputTransport_ == Color::OutputTransport::Hdr10Pq,
             vkSwapchain->getImageFormat());
@@ -1135,6 +1198,68 @@ namespace Iridium {
         const AntiAliasingMode previous = antiAliasing_;
         antiAliasing_ = mode;
         return rebuildFrameTargets([&] { antiAliasing_ = previous; }, diagnostic, "Anti-aliasing");
+    }
+
+    bool VulkanVertexBackend::setMotionBlur(const MotionBlurSettings& settings,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Motion blur can only change between frames of an initialized backend";
+            return false;
+        }
+        // Strength, shutter angle and samples apply from the next frame; turning it
+        // on or off, a new maximum radius (the tile size) or a new order around TAA
+        // changes the graph.
+        const MotionBlurSettings previous = motionBlur_.settings();
+        const bool previousEnabled = motionBlur_.graphEnabled();
+        const uint32_t previousTile = motionBlur_.tileSize();
+        motionBlur_.configure(settings);
+        if (motionBlur_.graphEnabled() == previousEnabled &&
+            (!previousEnabled || (motionBlur_.tileSize() == previousTile &&
+                settings.beforeTemporalAa == previous.beforeTemporalAa))) return true;
+        return rebuildFrameTargets([&] { motionBlur_.configure(previous); }, diagnostic,
+            "Motion blur");
+    }
+
+    bool VulkanVertexBackend::setDepthOfField(const DepthOfFieldSettings& settings,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Depth of field can only change between frames of an initialized backend";
+            return false;
+        }
+        // Strength and rings apply from the next frame; turning it on or off, a new
+        // maximum radius (the tile size), the order or the quality changes the graph.
+        const DepthOfFieldSettings previous = depthOfField_.settings();
+        const bool previousEnabled = depthOfField_.graphEnabled();
+        const uint32_t previousTile = depthOfField_.tileSize();
+        depthOfField_.configure(settings);
+        if (depthOfField_.graphEnabled() == previousEnabled &&
+            (!previousEnabled || (depthOfField_.tileSize() == previousTile &&
+                settings.beforeTemporalAa == previous.beforeTemporalAa &&
+                settings.quality == previous.quality))) return true;
+        return rebuildFrameTargets([&] { depthOfField_.configure(previous); }, diagnostic,
+            "Depth of field");
+    }
+
+    bool VulkanVertexBackend::setLensEffects(const LensEffectsSettings& settings,
+        std::string& diagnostic) {
+        diagnostic.clear();
+        if (!initialized_ || frameOpen_) {
+            diagnostic = "Lens effects can only change between frames of an initialized backend";
+            return false;
+        }
+        // Vignette, chromatic aberration and grain apply from the next frame; turning the
+        // flare on or off changes the graph (C9b).
+        const LensEffectsSettings previous = lensEffects_;
+        lensEffects_ = settings;
+        if (settings.flare == lensFlare_.graphEnabled()) return true;
+        const auto apply = [this](const LensEffectsSettings& value) {
+            lensEffects_ = value;
+            lensFlare_.configure(value);
+        };
+        apply(settings);
+        return rebuildFrameTargets([&] { apply(previous); }, diagnostic, "Lens flare");
     }
 
     bool VulkanVertexBackend::setBloom(const BloomSettings& settings,
@@ -1509,7 +1634,15 @@ namespace Iridium {
         };
         // View and output state first (the camera uniforms encode the debug
         // view), as the separate setters were called before extraction.
-        applyOutputSettings(frame.output);
+        // M9c C1d: in Manual mode a physical camera blends the manual exposure
+        // (in Auto mode the adapt pass blends it; see exposure_.stage below).
+        RenderFrameOutputSettings output = frame.output;
+        if (exposure_.mode() == ExposureMode::Manual)
+            output.manualExposureEv = VulkanExposureFeature::blendManualExposure(
+                output.manualExposureEv, frame.physicalExposure);
+        applyOutputSettings(output);
+        ditherStrength_ = output.ditherStrength;   // M9c C6 (per frame)
+        ditherFrame_ = output.ditherFrame;
         debugView_ = frame.debugView;
         // M9 G1: History is keyed by this frame's view before any pass runs.
         renderGraph_.beginViewExecution(frame.history);
@@ -1541,12 +1674,27 @@ namespace Iridium {
         stageComplete(RenderFrameStage::Lighting);
         // M9.5: auto-exposure adapts over the view's time, with the manual EV
         // as compensation; its passes drain with the output transform.
-        exposure_.stage({ frame.viewDeltaSeconds, output_.manualExposure() });
+        exposure_.applyFrameOverrides(frame.post);   // M9c C1c volumes
+        bloom_.applyFrameOverrides(frame.post);
+        // M9c C9: the lens effects after the volumes; the field of view from the
+        // (unjittered) projection.
+        frameLensEffects_ = frame.post.apply(lensEffects_);
+        framePhysicalLens_ = frame.physicalLens;
+        frameTanHalfFovX_ = 1.0f / (std::max)(std::abs(frame.view.projection[0][0]), 1.0e-6f);
+        frameTanHalfFovY_ = 1.0f / (std::max)(std::abs(frame.view.projection[1][1]), 1.0e-6f);
+        lensFlare_.stageFrame(frameLensEffects_, framePhysicalLens_, exposure_.manualMultiplier());
+        exposure_.stage({ frame.viewDeltaSeconds, output_.manualExposure(),
+            frame.physicalExposure });
         // M9.2: TAA pre-exposes with the output's manual EV, or (M9.5) with
         // last frame's adapted exposure; its pass drains with the output.
-        taa_.stageFrame(frame.view, frame.output.manualExposureEv,
+        taa_.stageFrame(frame.view, output.manualExposureEv,
             frame.viewDeltaSeconds, sceneExtent_, taaTuning_,
             view_.globalSet(scheduler.currentFrameIndex()), exposure_);
+        motionBlur_.stageFrame(frame.physicalMotionBlur, frame.viewDeltaSeconds,   // M9c C7
+            view_.globalSet(scheduler.currentFrameIndex()));
+        depthOfField_.stageFrame(frame.physicalDepthOfField, frame.view.projection,   // M9c C8
+            frame.view.temporalInfo.x,
+            view_.globalSet(scheduler.currentFrameIndex()));
         submitForwardQueues(frame.forwardOpaqueQueue,
             frame.forwardOpaquePreviousTransforms, frame.sortedSurfaceQueue,
             frame.compatibilityTransparentQueue, frame.instanceTransforms, frame);
@@ -1956,15 +2104,23 @@ namespace Iridium {
             .motionVectorView = debugView_ == RenderDebugView::MotionVectors,
             .bloomIntensity = bloom_.composite().intensity,
             .bloomAdditive = bloom_.composite().additive,
+            .ditherStrength = ditherStrength_,
+            .ditherFrame = ditherFrame_,
+            .lensEffects = frameLensEffects_,   // M9c C9
+            .physicalLens = framePhysicalLens_,
+            .tanHalfFovX = frameTanHalfFovX_,
+            .tanHalfFovY = frameTanHalfFovY_,
+            .lensFlare = lensFlare_.contributes(),
         });
         // R3c.4 drain point: final-output captures and the retained views.
         const IVulkanEditorUi* editor = editorUi();
         VulkanCaptureHookPayload finalSource =
             captureSource(outputTransport_ == Color::OutputTransport::SdrSrgb
                 ? FrameCapturePoint::FinalSdr : FrameCapturePoint::FinalOutput);
-        // M9.2: the post chain's scene colour (TAA history slot or scene.color).
+        // M9.2: the post chain's scene colour (TAA history slot or scene.color;
+        // M9c C7/C8: the motion-blurred or defocused colour when those are on).
         finalSource.sceneResolved = &renderGraph_.image(scheduler.currentFrameIndex(),
-            graphIds_.resolvedSceneColor);
+            graphIds_.postSceneColor);
         finalSource.sceneResolvedFormat = frameTargets.format();
         if (graphIds_.exposureCurrent.isValid()) {   // M9.5
             finalSource.exposureState = &renderGraph_.buffer(scheduler.currentFrameIndex(),
@@ -1972,6 +2128,7 @@ namespace Iridium {
             finalSource.exposureMetering = &renderGraph_.buffer(
                 scheduler.currentFrameIndex(), graphIds_.exposureMetering);
         }
+        screenshot_.stageOutput(outputTransport_, paperWhiteNits_, peakNits_);
         hooks_.runFinalCapture(currentCmd, finalSource,
             editor != nullptr && editor->retainedViewsEnabled());
     }

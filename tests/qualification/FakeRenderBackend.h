@@ -70,6 +70,9 @@ namespace IridiumTest {
         bool setAntiAliasing(AntiAliasingMode, std::string&) override { return true; }
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning&) override {}
         bool setBloom(const BloomSettings&, std::string&) override { return true; }
+        bool setMotionBlur(const MotionBlurSettings&, std::string&) override { return true; }
+        bool setDepthOfField(const DepthOfFieldSettings&, std::string&) override { return true; }
+        bool setLensEffects(const LensEffectsSettings&, std::string&) override { return true; }
         bool setTextureAnisotropy(uint32_t, std::string&) override { return true; }
         bool setExposure(ExposureMode, const AutoExposureSettings&, std::string&) override {
             return true;
@@ -217,7 +220,8 @@ namespace IridiumTest {
             record(BackendCall::Kind::FreeMaterial, handle.getIndex());
         }
         void setEnvironmentLighting(const EnvironmentLightingHandles&) override {}
-        void setOutputTransformLut(TextureHandle) override {}
+        void setOutputTransformLut(TextureHandle, const OutputLutShape&) override {}
+        void setOutputVolumeGrade(TextureHandle, TextureHandle) override {}
 
         // Also used by FakeQualificationBackend, so render-backend and
         // qualification-backend calls share one ordered log.

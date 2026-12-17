@@ -179,7 +179,7 @@ void VkSwapchain::createImageViews() {
 	}
 }
 
-void VkSwapchain::setHdrMetadata(float peakNits) const {
+void VkSwapchain::setHdrMetadata(float peakNits, float blackNits) const {
     if (!context->hasHdrMetadata() ||
         outputTransportSelection.effective !=
             Iridium::Color::OutputTransport::Hdr10Pq) {
@@ -191,14 +191,6 @@ void VkSwapchain::setHdrMetadata(float peakNits) const {
         throw std::runtime_error(
             "VK_EXT_hdr_metadata was enabled but vkSetHdrMetadataEXT is unavailable.");
     }
-    VkHdrMetadataEXT metadata{ VK_STRUCTURE_TYPE_HDR_METADATA_EXT };
-    metadata.displayPrimaryRed = { 0.680f, 0.320f };
-    metadata.displayPrimaryGreen = { 0.265f, 0.690f };
-    metadata.displayPrimaryBlue = { 0.150f, 0.060f };
-    metadata.whitePoint = { 0.3127f, 0.3290f };
-    metadata.maxLuminance = peakNits;
-    metadata.minLuminance = 0.0f;
-    metadata.maxContentLightLevel = 0.0f;
-    metadata.maxFrameAverageLightLevel = 0.0f;
+    const VkHdrMetadataEXT metadata = Iridium::makeHdr10Metadata(peakNits, blackNits);
     setMetadata(context->getDevice(), 1, &swapChain, &metadata);
 }

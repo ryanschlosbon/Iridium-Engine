@@ -163,6 +163,33 @@ namespace Iridium {
         // replaces it with post.bloom (the transient mipped "bloom.chain",
         // a whole-resource write), which the output transform reads.
         uint32_t bloomLevels = 0;
+        // M9c C7: motion blur. Declares post.motion-blur after exposure metering
+        // (which keeps the pre-blur colour, D-C8c) with its tile, neighbour-max and
+        // colour transients; bloom and the output transform then read the blurred
+        // colour.
+        bool motionBlur = false;
+        uint32_t motionBlurTileSize = 32;   // pixels (the maximum blur radius)
+        // M9c C7b (D-C7a): blur the single-frame scene colour before the TAA
+        // resolve (TAA then integrates the blur's per-frame sampling noise). Only
+        // with TAA; otherwise the blur reads the resolved colour.
+        bool motionBlurBeforeTemporalAa = false;
+        // M9c C8: depth of field. Declares post.depth-of-field after exposure metering
+        // (D-C8c) and before motion blur (D-C8a: on the TAA-resolved colour), with its
+        // circle-of-confusion, half-resolution colour, tile and colour transients;
+        // motion blur (or bloom and the output transform) then reads its colour.
+        bool depthOfField = false;
+        uint32_t depthOfFieldTileSize = 32;   // pixels (the maximum blur radius)
+        // M9c C8b (D-C8a): defocus the single-frame scene colour before the TAA resolve
+        // (before motion blur when that is also before TAA). Only with TAA.
+        bool depthOfFieldBeforeTemporalAa = false;
+        // M9c C8c: Optimized quality. Adds post.depth-of-field.gather-half (the gather of
+        // strongly defocused pixels at half resolution into "depth-of-field.half-defocused")
+        // ahead of the full-resolution gather, which reads it.
+        bool depthOfFieldHalfResolution = false;
+        // M9c C9b: the lens flare. Declares post.lens-flare, which reads the post colour
+        // (bloom's input) into its own thresholded quarter-resolution chain and writes the
+        // flare colour that the output transform reads.
+        bool lensFlare = false;
     };
 
     [[nodiscard]] RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(

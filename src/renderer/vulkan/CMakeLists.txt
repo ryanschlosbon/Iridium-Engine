@@ -18,6 +18,9 @@ add_library(iridium_vulkan STATIC
         VulkanDeviceLossDiagnostics.cpp
         VulkanDirectionalShadowMap.cpp
         VulkanBloomFeature.cpp
+        VulkanMotionBlurFeature.cpp
+        VulkanDepthOfFieldFeature.cpp
+        VulkanLensFlareFeature.cpp
         VulkanExposureFeature.cpp
         VulkanExtensionHooks.cpp
         VulkanForwardFeature.cpp
@@ -58,6 +61,7 @@ add_library(iridium_vulkan STATIC
         VulkanResourceRegistry.cpp
         VulkanResourceState.cpp
         VulkanRuntimeInfo.cpp
+        VulkanScreenshotFeature.cpp
         VulkanSceneDescriptors.cpp
         VulkanShadowCasters.cpp
         VulkanShadowFeature.cpp

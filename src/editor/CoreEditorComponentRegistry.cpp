@@ -1,5 +1,11 @@
 #include "editor/CoreEditorComponentRegistry.h"
 
+#include "editor/EditorComponentFields.h"
+#include "scene/components/CameraComponent.h"
+#include "scene/runtime/CameraComponentFields.h"
+#include "scene/components/PostProcessComponents.h"
+#include "scene/runtime/PostProcessComponentFields.h"
+
 #include "scene/components/LightComponent.h"
 #include "scene/components/MeshComponent.h"
 #include "scene/components/NameComponent.h"
@@ -193,6 +199,41 @@ namespace Iridium {
             &BakedLightingSetComponent::specularIntensity, false, false, 1.0f,
             0.0f, 64.0f));
         status = add(std::move(bakedLighting));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        auto camera = editorComponentDescriptor<CameraComponent>(
+            CoreCameraComponentId, "Camera", 8, 620.0f, true, false, true);
+        const CameraComponent cameraDefaults{};
+        appendComponentFieldProperties(camera, cameraComponentFields(),
+            &cameraDefaults);
+        status = add(std::move(camera));
+        if (!status) return { std::move(registry), std::move(status) };
+
+        // M9c C1c: post-process volume and effect components (field tables).
+        const auto addFieldTable = [&](auto descriptor, const auto& defaults,
+            std::span<const ComponentField> fields) {
+            appendComponentFieldProperties(descriptor, fields, &defaults);
+            return add(std::move(descriptor));
+        };
+        status = addFieldTable(editorComponentDescriptor<PostProcessVolumeComponent>(
+            CorePostProcessVolumeComponentId, "Post-Process Volume", 9, 300.0f,
+            true, false, true), PostProcessVolumeComponent{}, postProcessVolumeFields());
+        if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostExposureComponent>(
+            CorePostExposureComponentId, "Post: Exposure", 10, 420.0f,
+            true, false, true), PostExposureComponent{}, postExposureFields());
+        if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostBloomComponent>(
+            CorePostBloomComponentId, "Post: Bloom", 11, 320.0f,
+            true, false, true), PostBloomComponent{}, postBloomFields());
+        if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostGradingComponent>(
+            CorePostGradingComponentId, "Post: Grading", 12, 380.0f,
+            true, false, true), PostGradingComponent{}, postGradingFields());
+        if (!status) return { std::move(registry), std::move(status) };
+        status = addFieldTable(editorComponentDescriptor<PostLensComponent>(   // M9c C9
+            CorePostLensComponentId, "Post: Lens", 13, 260.0f,
+            true, false, true), PostLensComponent{}, postLensFields());
         if (!status) return { std::move(registry), std::move(status) };
 
         status = registry.freezeAndValidate();

@@ -1,6 +1,7 @@
 # iridium_editor: editor services (transactions, documents, component registry),
 # viewport helpers and ImGui panels.
 add_library(iridium_editor STATIC
+        CameraGizmoGeometry.cpp
         CoreEditorComponentRegistry.cpp
         EditorAssetDocumentService.cpp
         EditorAssetSettingsTransactionService.cpp
@@ -24,6 +25,10 @@ add_library(iridium_editor STATIC
         panels/core/InspectorPanel.cpp
         panels/core/SceneHierarchyPanel.cpp
         panels/core/ViewPortPanel.cpp
+        panels/core/ViewportSceneGizmos.cpp
+        panels/core/InspectorCameraDrawer.cpp
+        panels/core/InspectorGradingDrawer.cpp
+        ColorLutPicker.cpp
         panels/menus/MenuBarPanel.cpp
         panels/windows/AssetActivityStatusBar.cpp
         panels/windows/AssetBrowserPanel.cpp

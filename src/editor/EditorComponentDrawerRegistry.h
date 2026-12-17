@@ -72,6 +72,7 @@ namespace Iridium {
         DrawEditorComponentFn sky;
         DrawEditorComponentFn reflectionProbe;
         DrawEditorComponentFn bakedLightingSet;
+        DrawEditorComponentFn camera;   // M9c C1e
     };
 
     struct CoreEditorComponentDrawerRegistryResult {

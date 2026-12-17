@@ -311,11 +311,12 @@ namespace {
         callbacks.sky = noop;
         callbacks.reflectionProbe = noop;
         callbacks.bakedLightingSet = noop;
+        callbacks.camera = noop;
         auto drawers = Iridium::createCoreEditorComponentDrawerRegistry(
             components.registry, std::move(callbacks));
         CHECK(drawers);
         if (!drawers) return;
-        CHECK(drawers.registry.descriptors().size() == 7);
+        CHECK(drawers.registry.descriptors().size() == 8);
         CHECK(drawers.registry.find(id(Iridium::CoreTransformComponentId)) !=
             nullptr);
         CHECK(drawers.registry.find(id(Iridium::CoreRelationshipComponentId)) !=
@@ -336,6 +337,7 @@ namespace {
         missing.sky = noop;
         missing.reflectionProbe = noop;
         missing.bakedLightingSet = noop;
+        missing.camera = noop;
         const auto rejected =
             Iridium::createCoreEditorComponentDrawerRegistry(
                 components.registry, std::move(missing));
@@ -348,7 +350,7 @@ namespace {
         CHECK(core);
         if (!core) return;
         const auto descriptors = core.registry.descriptors();
-        CHECK(descriptors.size() == 8);
+        CHECK(descriptors.size() == 14);
         CHECK(descriptors[0].id == id(Iridium::CoreNameComponentId));
         CHECK(descriptors[1].id == id(Iridium::CoreTransformComponentId));
         CHECK(descriptors[2].id == id(Iridium::CoreRelationshipComponentId));
@@ -389,6 +391,11 @@ namespace {
         CHECK(descriptors[6].properties.size() == 3);
         CHECK(descriptors[7].addable && !descriptors[7].required);
         CHECK(descriptors[7].properties.size() == 4);
+        CHECK(descriptors[8].id == id(Iridium::CoreCameraComponentId));
+        CHECK(descriptors[8].addable && !descriptors[8].required);
+        CHECK(descriptors[8].properties.size() == 23);
+        CHECK(descriptors[8].properties[7].id.value() == "physical_enabled");
+        CHECK(descriptors[8].properties[7].displayName == "Use camera settings");
 
         const Iridium::RuntimeComponentCallbacks callbacks{
             .resolveReferences = resolveReferences,
@@ -405,6 +412,12 @@ namespace {
         runtimeCallbacks.sky = callbacks;
         runtimeCallbacks.reflectionProbe = callbacks;
         runtimeCallbacks.bakedLightingSet = callbacks;
+        runtimeCallbacks.camera = callbacks;
+        runtimeCallbacks.postProcessVolume = callbacks;
+        runtimeCallbacks.postExposure = callbacks;
+        runtimeCallbacks.postBloom = callbacks;
+        runtimeCallbacks.postGrading = callbacks;
+        runtimeCallbacks.postLens = callbacks;
         auto runtime = Iridium::createRuntimeSceneComponentRegistry(
             runtimeCallbacks);
         CHECK(runtime);

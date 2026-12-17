@@ -36,6 +36,17 @@ namespace Iridium {
             // M9.4 (read only when the graph declares bloom).
             float bloomIntensity = 0.0f;
             bool bloomAdditive = false;
+            // M9c C6: final-output dither (0: off) and its pattern's frame.
+            float ditherStrength = 0.0f;
+            uint32_t ditherFrame = 0;
+            // M9c C9: lens effects (volumes applied), the camera's natural vignette
+            // and the view's field of view; inactive: the default output shader.
+            LensEffectsSettings lensEffects{};
+            PhysicalLensInputs physicalLens{};
+            float tanHalfFovX = 1.0f;
+            float tanHalfFovY = 1.0f;
+            // M9c C9b: composite the lens flare (binding 9; read only when declared).
+            bool lensFlare = false;
         };
 
         VulkanOutputFeature() = default;
@@ -58,7 +69,11 @@ namespace Iridium {
             return outputOperator_;
         }
         // The caller has validated the LUT and drained the frames in flight.
-        void setLut(TextureHandle lut);
+        void setLut(TextureHandle lut, const OutputLutShape& shape);
+        // M9c C5b: the volume grade parameters (TexelCount x 1 RGBA32F), or none, and
+        // (C5c) its look LUT atlas (RGBA32F size^2 x size), or none. Like the LUT, each
+        // slot rebinds them when it next records.
+        void setVolumeGrade(TextureHandle parameters, TextureHandle lut);
         // M9.5: the state buffer bound when no adapted exposure exists
         // (before rebuildDescriptors; VulkanExposureFeature owns it).
         void setExposureFallback(VkBuffer buffer) noexcept {
@@ -100,11 +115,32 @@ namespace Iridium {
         bool taaActive_ = false;
         RenderGraph::GraphResourceId exposureState_{};   // M9.5 (auto only)
         RenderGraph::GraphResourceId bloomChain_{};      // M9.4 (bloom only)
+        RenderGraph::GraphResourceId lensFlare_{};       // M9c C9b (flare only)
         RenderGraph::PassId hdr10EncodePass_{};
         float manualExposureEv_ = 0.0f;
         OutputTransformOperator outputOperator_ = OutputTransformOperator::Aces2;
         ViewportGridOverlay gridOverlay_{};
         TextureHandle lut_{};
+        // M9c C3: a LUT change bumps the generation; each frame slot rewrites its
+        // own LUT binding when it next records (its previous use has completed),
+        // so publishing a LUT never drains the frames in flight.
+        uint64_t lutGeneration_ = 0;
+        std::vector<uint64_t> slotLutGeneration_;
+        // The shape travels with the binding: a slot pushes the shape of the
+        // LUT it has bound.
+        OutputLutShape lutShape_{};
+        std::vector<OutputLutShape> slotLutShape_;
+        // M9c C5b: binding 7. The fallback (zeros, TexelCount x 1) keeps the descriptor valid
+        // while no volume grade is set; the shader skips the grade then.
+        TextureHandle gradeFallback_{};
+        TextureHandle gradeLut_{};
+        // M9c C5c: binding 8, with a 1 x 1 fallback (the shader skips a LUT of size < 2).
+        TextureHandle gradeLookFallback_{};
+        TextureHandle gradeLook_{};
+        uint64_t gradeGeneration_ = 0;
+        std::vector<uint64_t> slotGradeGeneration_;
+        std::vector<uint8_t> slotGradeActive_;
+        void bindGrade(uint32_t frameIndex);
 
         // Staged for the frame's callbacks (see VulkanFeatureContext.h).
         FrameInputs staged_{};

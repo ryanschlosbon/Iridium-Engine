@@ -66,6 +66,26 @@ namespace Iridium {
             std::move(diagnostic));
     }
 
+    void EditorHost::setOutputLutSettings(OutputLutMode mode, DisplayPeakSource source,
+        bool academyExactGamutEdge) {
+        editor_->setOutputLutSettings(mode, source, academyExactGamutEdge);
+    }
+
+    void EditorHost::setOutputOperatorSettings(Color::OutputOperator outputOperator,
+        const NeutralOperatorSettings& neutral, const Color::ColorGrade& grade) {
+        editor_->setOutputOperatorSettings(outputOperator, neutral, grade);
+    }
+
+    void EditorHost::setOutputDitherSettings(const OutputDitherSettings& dither) {
+        editor_->setOutputDitherSettings(dither);
+    }
+
+    void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
+        float windowsPeakNits, float edidPeakNits) {
+        editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),
+            windowsPeakNits, edidPeakNits);
+    }
+
     void EditorHost::setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning) {
         editor_->setTemporalAntiAliasingTuning(tuning);
     }
@@ -86,6 +106,21 @@ namespace Iridium {
 
     void EditorHost::setBloomStatus(const BloomSettings& active, std::string diagnostic) {
         editor_->setBloomStatus(active, std::move(diagnostic));
+    }
+
+    void EditorHost::setMotionBlurStatus(const MotionBlurSettings& active,
+        std::string diagnostic) {
+        editor_->setMotionBlurStatus(active, std::move(diagnostic));
+    }
+
+    void EditorHost::setDepthOfFieldStatus(const DepthOfFieldSettings& active,
+        std::string diagnostic) {
+        editor_->setDepthOfFieldStatus(active, std::move(diagnostic));
+    }
+
+    void EditorHost::setLensEffectsStatus(const LensEffectsSettings& active,
+        std::string diagnostic) {
+        editor_->setLensEffectsStatus(active, std::move(diagnostic));
     }
 
     void EditorHost::setTextureAnisotropyStatus(uint32_t requested, uint32_t effective,
@@ -368,6 +403,9 @@ namespace Iridium {
         view.wireframe = view.assetPreviewActive
             ? viewer.debugRenderMode == 1 : editor.currentRenderMode == 1;
         view.layeredInterfaceOverride = editor.layeredInterfaceOverride();
+        view.viewThroughSceneCamera = !view.assetPreviewActive &&
+            editor.getViewportPanel().viewThroughSceneCamera;
+        view.editorCameraLens = editor.getViewportPanel().editorCameraLens;
         return view;
     }
 
@@ -380,6 +418,8 @@ namespace Iridium {
         CpuScope editorScope(cpuProfiler_, "cpu.editor.build");
         bridge_->beginUI();
         const float aspect = inputs.aspect;
+        editor.getViewportPanel().activeSceneCamera = inputs.activeSceneCamera;
+        editor.getViewportPanel().viewedSceneCamera = inputs.viewedSceneCamera;
         if (!inputs.fullscreenScenePresentation) {
             glm::mat4 sceneProjection = glm::perspective(glm::radians(inputs.verticalFovDegrees), aspect, inputs.nearPlane, inputs.farPlane);
             sceneProjection[1][1] *= -1.0f;
@@ -401,6 +441,7 @@ namespace Iridium {
                 requests.preferences = preferences;
             requests.requestedSceneExtent =
                 editor.requestedRenderExtent();
+            requests.saveScreenshot = editor.consumeScreenshotRequest();
             requests.view = viewState(aspect, inputs.renderExtent,
                 inputs.measuredFrameCount);
         }
@@ -430,6 +471,10 @@ namespace Iridium {
     ViewportGridOverlay EditorHost::viewportGridOverlay(const glm::mat4& view,
         const glm::mat4& projection) const {
         return editor_->viewportGridOverlay(view, projection);
+    }
+
+    void EditorHost::setScreenshotStatus(std::string status) {
+        if (editor_) editor_->setScreenshotStatus(std::move(status));
     }
 
     void EditorHost::viewRendered(uint32_t renderView) {

@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "assetGuid": "01a19000-0070-7000-8000-37112072d950",
+  "assetType": "iridium.model",
+  "importer": {
+    "id": "iridium.gltf-model",
+    "version": 7
+  },
+  "settings": {
+    "schemaVersion": 2,
+    "values": {
+      "bake_node_transforms": true,
+      "generate_missing_tangents": true,
+      "import_scale": 1.0,
+      "preserve_rt_geometry": true,
+      "transparency_execution_mode": "classified",
+      "transparency_policies": {}
+    }
+  },
+  "subassets": [
+    {
+      "guid": "01a19000-0070-700c-8000-11a8e49503bd",
+      "assetType": "iridium.texture",
+      "sourceKey": "images/0"
+    },
+    {
+      "guid": "01a19000-0070-7001-8000-4b73e202bbe1",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/0"
+    },
+    {
+      "guid": "01a19000-0070-7002-8000-138aec6dd7dd",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/1"
+    },
+    {
+      "guid": "01a19000-0070-700b-8000-76c53b8d1ad7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/10"
+    },
+    {
+      "guid": "01a19000-0070-7003-8000-9a40e56c0998",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/2"
+    },
+    {
+      "guid": "01a19000-0070-7004-8000-4b82ab30a114",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/3"
+    },
+    {
+      "guid": "01a19000-0070-7005-8000-1b7d5b1a9505",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/4"
+    },
+    {
+      "guid": "01a19000-0070-7006-8000-d32809a94719",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/5"
+    },
+    {
+      "guid": "01a19000-0070-7007-8000-ed0c648d9c3d",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/6"
+    },
+    {
+      "guid": "01a19000-0070-7008-8000-87c630e3462c",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/7"
+    },
+    {
+      "guid": "01a19000-0070-7009-8000-b545c8d733f7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/8"
+    },
+    {
+      "guid": "01a19000-0070-700a-8000-f26ead674cd9",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/9"
+    },
+    {
+      "guid": "01a19000-0070-700d-8000-dec2167c4a74",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-700e-8000-e4844a91bd3c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/1/meshes/1/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-700f-8000-08334908ea25",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/2/meshes/2/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-7010-8000-9e91cfa073f6",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/2/meshes/2/primitives/1"
+    },
+    {
+      "guid": "01a19000-0070-7011-8000-180d76c7c65d",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/2/meshes/2/primitives/2"
+    },
+    {
+      "guid": "01a19000-0070-7012-8000-ff8e9858666b",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/3/meshes/3/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-7013-8000-7cd87ac29d6c",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/4/meshes/4/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-7014-8000-02c2409122e5",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/5/meshes/5/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-7015-8000-cc5730bed89f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/5/meshes/5/primitives/1"
+    },
+    {
+      "guid": "01a19000-0070-7016-8000-1aa7e02fb018",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/6/meshes/6/primitives/0"
+    },
+    {
+      "guid": "01a19000-0070-7017-8000-9e2d382d7bcd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/6/meshes/6/primitives/1"
+    }
+  ],
+  "tags": [
+    "m9c-c8b-fixture",
+    "tracked"
+  ]
+}

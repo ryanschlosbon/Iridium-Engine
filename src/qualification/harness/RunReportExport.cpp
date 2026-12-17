@@ -22,6 +22,12 @@ namespace Iridium {
     void QualificationHarness::setCaptureNaming(CaptureArtifactMetadata& metadata,
         const ApplicationConfig& config, uint64_t measuredFrameIndex) const {
         metadata.measuredFrameIndex = measuredFrameIndex;
+        // M9c C2: the HDR screenshot files (the PFM is always the image).
+        metadata.additionalImageFormats.clear();
+        for (const CaptureImageFormat format : options_.captureImageFormats) {
+            if (format != CaptureImageFormat::Pfm)
+                metadata.additionalImageFormats.push_back(format);
+        }
         metadata.debugView = config.forceWireframe
             ? "wireframe"
             : std::string(renderDebugViewName(config.debugView));
@@ -29,6 +35,27 @@ namespace Iridium {
             metadata.fixtureId = benchmark_->id;
             metadata.fixtureRevision = benchmark_->revision;
             metadata.cameraId = benchmark_->camera.id;
+        }
+    }
+
+    void QualificationHarness::setCaptureDisplay(CaptureArtifactMetadata& metadata,
+        const ApplicationConfig& config,
+        Color::OutputTransport effectiveOutputTransport) const {
+        if (effectiveOutputTransport == Color::OutputTransport::SdrSrgb) {
+            metadata.displayProfile = "windows_sdr_rec709_srgb";
+            metadata.outputTransfer = "iec_61966_2_1_srgb";
+            metadata.paperWhiteNits = 100.0;
+            metadata.peakNits = 100.0;
+        }
+        else {
+            metadata.displayProfile = effectiveOutputTransport ==
+                Color::OutputTransport::ScRgb
+                ? "windows_scrgb_extended_srgb_linear"
+                : "windows_hdr10_rec2100_pq";
+            metadata.outputTransfer = effectiveOutputTransport ==
+                Color::OutputTransport::ScRgb ? "linear" : "st2084_pq";
+            metadata.paperWhiteNits = config.paperWhiteNits;
+            metadata.peakNits = config.peakNits;
         }
     }
 
@@ -187,22 +214,7 @@ namespace Iridium {
         captureMetadata.gamutMapping = gamutMappingName(config.outputOperator);
         const Color::OutputTransport effectiveOutputTransport =
             runtimeInfo_.effectiveOutputTransportMode;
-        if (effectiveOutputTransport == Color::OutputTransport::SdrSrgb) {
-            captureMetadata.displayProfile = "windows_sdr_rec709_srgb";
-            captureMetadata.outputTransfer = "iec_61966_2_1_srgb";
-            captureMetadata.paperWhiteNits = 100.0;
-            captureMetadata.peakNits = 100.0;
-        }
-        else {
-            captureMetadata.displayProfile = effectiveOutputTransport ==
-                Color::OutputTransport::ScRgb
-                ? "windows_scrgb_extended_srgb_linear"
-                : "windows_hdr10_rec2100_pq";
-            captureMetadata.outputTransfer = effectiveOutputTransport ==
-                Color::OutputTransport::ScRgb ? "linear" : "st2084_pq";
-            captureMetadata.paperWhiteNits = config.paperWhiteNits;
-            captureMetadata.peakNits = config.peakNits;
-        }
+        setCaptureDisplay(captureMetadata, config, effectiveOutputTransport);
         captureMetadata.acesPackageVersion = "v2.0.0+2025.04.04";
         captureMetadata.acesTransformId = transformId(config.outputOperator,
             effectiveOutputTransport);

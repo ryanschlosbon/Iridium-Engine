@@ -1,5 +1,6 @@
 #include "assets/AssetImport.h"
 
+#include "assets/color/CubeLutImporter.h"
 #include "assets/cooker/TextFixtureImporter.h"
 #include "assets/model/GltfModelImporter.h"
 #include "assets/texture/TextureImporter.h"
@@ -76,6 +77,7 @@ namespace Iridium {
         registry.registerImporter(
             std::make_shared<BakedProbeEnvironmentImporter>());
         registerGltfModelImporters(registry);
+        registry.registerImporter(std::make_shared<CubeLutImporter>());   // M9c C5c
         return registry;
     }
 

@@ -21,6 +21,7 @@
 #       -ArgsB '--anti-aliasing taa' [-Routes T-F1-all,T-F5-hetero] [-RequireQuiet]
 #   ... -Label smoke -Routes T-F1-all -Warmup 5 -Frames 50
 #   ... -Label pc3 -Routes T-PC3-point-r10   (M7C owner-case routes run only when named)
+#   ... -Label mb -Routes T-MB-strafe,T-DOF-lab   (M9 temporal and M9c motion fixtures: when named)
 param(
     [Parameter(Mandatory)] [string] $Label,
     [string[]] $Routes = @(),
@@ -31,8 +32,13 @@ param(
     [string[]] $ArgsA = @(),
     [string[]] $ArgsB = @(),
     [string[]] $ExtraArgs = @(),
-    [int] $Warmup = 500,
-    [int] $Frames = 10000,
+    # Owner decision 2026-12-16: the minimum that is still accurate. On the M9c C7d
+    # motion-blur admissions, 3 processes per side matched 5 per side within 0.01 ms
+    # (GPU frame B-A) and a 512-frame sample matched 10,000 frames within ~0.03 ms.
+    # Raise these only when a delta is within noise or contested.
+    [ValidateRange(1, 5)] [int] $ProcessesPerSide = 3,
+    [int] $Warmup = 300,
+    [int] $Frames = 2000,
     [string] $RepoDataRoot = '',
     [string] $OutRoot = '',
     # 'off' (default) or a cache directory; see Get-M7RPipelineCacheArgs.
@@ -56,8 +62,20 @@ $ArgsA = @($ArgsA | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 $ArgsB = @($ArgsB | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 $ExtraArgs = @($ExtraArgs | ForEach-Object { $_ -split ' ' } | Where-Object { $_ })
 . (Join-Path $PSScriptRoot '..\m7r\M7RFixtures.ps1')
+. (Join-Path $PSScriptRoot 'M9Fixtures.ps1')
+# M9c C7d/C8d: the M9 temporal and M9c motion / depth-of-field fixtures as routes (T-TF-pan,
+# T-MB-strafe, T-MB-car, T-DOF-lab, ...), run only when named. Their cooked models come
+# from out/m9/ddc (tools/m9/Cook-TemporalModels.ps1) under -RepoDataRoot.
+$M9AdmissionRoutes = @(@($M9TemporalSet) + @($M9cMotionSet) | ForEach-Object {
+    $route = $_.Clone()
+    $route.Key = "T-$($_.Key)"
+    $route.M9 = $true
+    $route
+})
+Enable-M7RDisplayRequired
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$Order = @('A', 'B', 'B', 'A', 'A', 'B', 'B', 'A', 'A', 'B')
+# Interleaved A,B,B,A,... order; the first 2n entries hold n processes per side.
+$Order = @('A', 'B', 'B', 'A', 'A', 'B', 'B', 'A', 'A', 'B')[0..(2 * $ProcessesPerSide - 1)]
 $EngineProcessName = 'IridiumEngine'
 
 function Get-MainCheckout([string] $checkout) {
@@ -204,8 +222,9 @@ if (-not $OutRoot) { $OutRoot = Join-Path $root 'out/m9/timing' }
 $outDir = Join-Path $OutRoot $Label
 if (Test-Path $outDir) { throw "Output directory already exists: $outDir" }
 
-$selected = @(Select-M7RTimingRoutes $Routes)
-$known = @($M7RTimingRoutes) + @($M7CTimingRoutes)
+$selected = @(@(Select-M7RTimingRoutes $Routes) +
+    @($M9AdmissionRoutes | Where-Object { $Routes -contains $_.Key }))
+$known = @($M7RTimingRoutes) + @($M7CTimingRoutes) + @($M9AdmissionRoutes)
 $unknown = @($Routes | Where-Object { $r = $_; -not ($known | Where-Object { $_.Key -eq $r }) })
 if ($unknown.Count -gt 0) { throw "Unknown route(s): $($unknown -join ', '). Known: $(($known | ForEach-Object { $_.Key }) -join ', ')" }
 if ($selected.Count -eq 0) { throw 'No routes selected.' }
@@ -254,7 +273,9 @@ function Save-Records($runs) {
 $runs = @()
 try {
     foreach ($route in $selected) {
-        $modelArgs = @(Get-M7RModelArtifactArgs $RepoDataRoot $route)
+        $modelArgs = if ($route.M9) {
+            @('--cooked-model-artifact', (Join-Path $RepoDataRoot (Get-M9ModelArtifact $RepoDataRoot $route.Model)))
+        } else { @(Get-M7RModelArtifactArgs $RepoDataRoot $route) }
         $index = 0
         foreach ($side in $Order) {
             $index++

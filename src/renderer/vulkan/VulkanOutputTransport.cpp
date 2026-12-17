@@ -1,6 +1,8 @@
 #include "renderer/vulkan/VulkanOutputTransport.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 
 namespace Iridium {
@@ -118,6 +120,20 @@ namespace Iridium {
             else result.diagnostic += std::string("; ") + suffix;
         }
         return result;
+    }
+
+    VkHdrMetadataEXT makeHdr10Metadata(float peakNits, float blackNits) noexcept {
+        VkHdrMetadataEXT metadata{ VK_STRUCTURE_TYPE_HDR_METADATA_EXT };
+        metadata.displayPrimaryRed = { 0.680f, 0.320f };
+        metadata.displayPrimaryGreen = { 0.265f, 0.690f };
+        metadata.displayPrimaryBlue = { 0.150f, 0.060f };
+        metadata.whitePoint = { 0.3127f, 0.3290f };
+        metadata.maxLuminance = peakNits;
+        metadata.minLuminance = std::isfinite(blackNits) && blackNits > 0.0f
+            ? std::min(blackNits, 1.0f) : 0.0f;
+        metadata.maxContentLightLevel = peakNits;
+        metadata.maxFrameAverageLightLevel = 0.0f;
+        return metadata;
     }
 
 } // namespace Iridium

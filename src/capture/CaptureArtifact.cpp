@@ -1,5 +1,6 @@
 #include "capture/CaptureArtifact.h"
 
+#include "capture/HdrImageWriters.h"
 #include "capture/PfmImage.h"
 #include "capture/TgaImage.h"
 #include "utils/Sha256.h"
@@ -170,6 +171,62 @@ namespace Iridium {
             return stem;
         }
 
+        // M9c C2: the requested additional formats, deduplicated, in
+        // canonical order (the PFM is the primary image, never additional).
+        [[nodiscard]] std::vector<CaptureImageFormat> additionalFormats(
+            const CaptureArtifactMetadata& metadata) {
+            std::vector<CaptureImageFormat> formats;
+            for (const CaptureImageFormat format : { CaptureImageFormat::JpegXrScRgb,
+                     CaptureImageFormat::PngPq }) {
+                if (std::ranges::find(metadata.additionalImageFormats, format) !=
+                    metadata.additionalImageFormats.end())
+                    formats.push_back(format);
+            }
+            return formats;
+        }
+
+        [[nodiscard]] nlohmann::json additionalImageJson(const PendingAdditionalImage& image,
+            const std::optional<HdrOutputEncoding>& encoding) {
+            nlohmann::json entry{ { "format", captureImageFormatName(image.format) } };
+            if (!image.skipped.empty()) {
+                entry["skipped"] = image.skipped;
+                return entry;
+            }
+            const bool jxr = image.format == CaptureImageFormat::JpegXrScRgb;
+            entry["path"] = image.image.filename().generic_string();
+            entry["sha256"] = image.sha256;
+            entry["encoding"] = jxr
+                ? "jpeg_xr_wic_64bpp_rgba_half_lossless"
+                : "png_16bit_rgb_zlib_stored_blocks";
+            entry["origin"] = "top_left";
+            entry["primaries"] = hdrPrimariesName(image.summary.primaries);
+            entry["transfer"] = jxr ? "linear_scrgb" : "st2084_pq";
+            entry["nits_per_unit"] = jxr ? nlohmann::json(ScRgbNitsPerUnit) :
+                nlohmann::json(nullptr);
+            if (!jxr) {
+                entry["cicp"] = { 9, 16, 0, 1 };
+                entry["mastering_display"] = {
+                    { "primaries", "p3_d65" },
+                    { "white_point", "d65" },
+                    { "max_luminance_nits", encoding ? encoding->peakNits : 0.0 },
+                    { "min_luminance_nits", 0.0 },
+                };
+            }
+            entry["conversion"] = {
+                { "source_primaries", encoding ?
+                    nlohmann::json(hdrPrimariesName(encoding->primaries)) :
+                    nlohmann::json(nullptr) },
+                { "source_scale", "relative_to_paper_white" },
+                { "paper_white_nits", encoding ? encoding->paperWhiteNits : 0.0 },
+                { "peak_nits", encoding ? encoding->peakNits : 0.0 },
+            };
+            entry["max_cll_nits"] = image.summary.maxCllNits;
+            entry["max_fall_nits"] = image.summary.maxFallNits;
+            entry["nonfinite_samples_zeroed"] = image.summary.nonfiniteSamples;
+            entry["clamped_samples"] = image.summary.clampedSamples;
+            return entry;
+        }
+
     } // namespace
 
     std::string makeCaptureArtifactStem(const CaptureArtifactMetadata& metadata,
@@ -210,6 +267,30 @@ namespace Iridium {
         temporary.image += ".tmp";
         temporary.metadata += ".tmp";
         requireNewArtifactPaths(temporary);
+        for (const CaptureImageFormat format : additionalFormats(metadata)) {
+            PendingAdditionalImage additional{};
+            additional.format = format;
+            if (!kind.displayLinearHdr) {
+                additional.skipped = "capture is not display-linear HDR (color domain " +
+                    std::string(frameCaptureColorDomainName(capture.colorDomain)) + ")";
+            }
+            else {
+                additional.image = directory /
+                    (image.stem + std::string(captureImageFormatExtension(format)));
+                additional.temporaryImage = additional.image;
+                additional.temporaryImage += ".tmp";
+                if (std::filesystem::exists(additional.image) ||
+                    std::filesystem::exists(additional.temporaryImage)) {
+                    throw std::runtime_error(
+                        "Refusing to overwrite an existing capture artifact: " +
+                        additional.image.generic_string());
+                }
+            }
+            image.additionalImages.push_back(std::move(additional));
+        }
+        if (kind.displayLinearHdr && !image.additionalImages.empty()) {
+            image.hdrEncoding = hdrOutputEncodingFromMetadata(metadata);
+        }
         image.temporaryImage = temporary.image;
         image.temporaryMetadata = temporary.metadata;
         std::filesystem::create_directories(directory);
@@ -223,6 +304,15 @@ namespace Iridium {
                     "Capture signal check failed: RGB image is constant or contains nonfinite pixels.");
             }
             paths.imageSha256 = sha256File(temporary.image);
+            for (PendingAdditionalImage& additional : image.additionalImages) {
+                if (!additional.skipped.empty()) continue;
+                additional.summary = additional.format == CaptureImageFormat::JpegXrScRgb
+                    ? writeFrameCaptureJpegXr(additional.temporaryImage, capture,
+                        *image.hdrEncoding)
+                    : writeFrameCapturePngPq(additional.temporaryImage, capture,
+                        *image.hdrEncoding);
+                additional.sha256 = sha256File(additional.temporaryImage);
+            }
         }
         catch (...) {
             discardCaptureImage(image);
@@ -237,6 +327,10 @@ namespace Iridium {
             std::filesystem::remove(image.temporaryImage, ignored);
         if (!image.temporaryMetadata.empty())
             std::filesystem::remove(image.temporaryMetadata, ignored);
+        for (const PendingAdditionalImage& additional : image.additionalImages) {
+            if (!additional.temporaryImage.empty())
+                std::filesystem::remove(additional.temporaryImage, ignored);
+        }
     }
 
     CaptureArtifactPaths writeCaptureArtifact(
@@ -254,12 +348,13 @@ namespace Iridium {
         const bool sceneLinear = kind.sceneLinear;
         const bool displayLinearHdr = kind.displayLinearHdr;
         const bool modernFinal = kind.modernFinal;
-        const CaptureArtifactPaths paths = image.paths;
+        CaptureArtifactPaths paths = image.paths;
         CaptureArtifactPaths temporary = paths;
         temporary.image = image.temporaryImage;
         temporary.metadata = image.temporaryMetadata;
 
         bool imageCommitted = false;
+        size_t additionalCommitted = 0;
         try {
         if (captureStem(metadata, capture.width, capture.height, capture.colorDomain,
                 kind) != image.stem) {
@@ -267,6 +362,13 @@ namespace Iridium {
                 "Capture metadata names a different artifact than its pending image.");
         }
         requireNewArtifactPaths(paths);
+        for (const PendingAdditionalImage& additional : image.additionalImages) {
+            if (additional.skipped.empty() && std::filesystem::exists(additional.image)) {
+                throw std::runtime_error(
+                    "Refusing to overwrite an existing capture artifact: " +
+                    additional.image.generic_string());
+            }
+        }
         nlohmann::json contentHashes = nlohmann::json::array();
         for (const auto& [path, sha] : metadata.contentHashes) {
             contentHashes.push_back({ { "path", path }, { "sha256", sha } });
@@ -439,6 +541,14 @@ namespace Iridium {
             } },
             { "unavailable_fields", metadata.unavailableFields }
         };
+        if (!image.additionalImages.empty()) {
+            // M9c C2: present only when --capture-format asked for more than
+            // the PFM, so default sidecars are unchanged.
+            nlohmann::json additional = nlohmann::json::array();
+            for (const PendingAdditionalImage& entry : image.additionalImages)
+                additional.push_back(additionalImageJson(entry, image.hdrEncoding));
+            document["additional_images"] = std::move(additional);
+        }
 
         std::ofstream output(temporary.metadata, std::ios::out | std::ios::binary);
         if (!output) {
@@ -454,6 +564,15 @@ namespace Iridium {
         output.close();
         std::filesystem::rename(temporary.image, paths.image);
         imageCommitted = true;
+        for (const PendingAdditionalImage& additional : image.additionalImages) {
+            if (!additional.skipped.empty()) {
+                ++additionalCommitted;
+                continue;
+            }
+            std::filesystem::rename(additional.temporaryImage, additional.image);
+            ++additionalCommitted;
+            paths.additionalImages.push_back(additional.image);
+        }
         std::filesystem::rename(temporary.metadata, paths.metadata);
         }
         catch (...) {
@@ -462,6 +581,12 @@ namespace Iridium {
             std::filesystem::remove(temporary.metadata, ignored);
             if (imageCommitted) {
                 std::filesystem::remove(paths.image, ignored);
+            }
+            for (size_t index = 0; index < image.additionalImages.size(); ++index) {
+                const PendingAdditionalImage& additional = image.additionalImages[index];
+                if (!additional.skipped.empty()) continue;
+                std::filesystem::remove(index < additionalCommitted
+                    ? additional.image : additional.temporaryImage, ignored);
             }
             throw;
         }

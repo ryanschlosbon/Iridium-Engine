@@ -1,5 +1,7 @@
 #include "renderer/color/AcesOutputLut.h"
 
+#include <glm/gtc/packing.hpp>
+
 #include <array>
 #include <algorithm>
 #include <bit>
@@ -85,10 +87,16 @@ AcesOutputLut loadAcesOutputLut(const std::filesystem::path& path) {
     return result;
 }
 
+float AcesOutputLut::logRange() const noexcept {
+    const float offset = std::exp2(minimumLog2);
+    return std::log2(std::exp2(maximumLog2) + offset) - minimumLog2;
+}
+
 std::array<float, 3> sampleAcesOutputLutEncoded(const AcesOutputLut& lut,
     std::array<float, 3> sceneAcesCg) noexcept {
-    if (lut.size < 2 || lut.rgba32f.size() !=
-        static_cast<size_t>(lut.size) * lut.size * lut.size * 4u ||
+    const bool half = lut.halfPrecision();
+    if (lut.size < 2 || (half ? lut.rgba16f.size() : lut.rgba32f.size()) !=
+        lut.nodeCount() * 4u || (half && !lut.rgba32f.empty()) ||
         !(lut.minimumLog2 < lut.maximumLog2)) {
         return {};
     }
@@ -97,8 +105,7 @@ std::array<float, 3> sampleAcesOutputLutEncoded(const AcesOutputLut& lut,
     std::array<uint32_t, 3> upper{};
     std::array<float, 3> fraction{};
     const float offset = std::exp2(lut.minimumLog2);
-    const float logRange = std::log2(std::exp2(lut.maximumLog2) + offset) -
-        lut.minimumLog2;
+    const float logRange = lut.logRange();
     for (size_t channel = 0; channel < 3; ++channel) {
         float value = sceneAcesCg[channel];
         if (std::isnan(value) || value < 0.0f) value = 0.0f;
@@ -112,9 +119,14 @@ std::array<float, 3> sampleAcesOutputLutEncoded(const AcesOutputLut& lut,
         fraction[channel] = coordinate - static_cast<float>(lower[channel]);
     }
 
-    const auto texel = [&lut](uint32_t x, uint32_t y, uint32_t z) {
-        const size_t index = (static_cast<size_t>(y) * lut.size * lut.size +
-            static_cast<size_t>(z) * lut.size + x) * 4u;
+    const uint32_t columns = lut.tileColumns();
+    const auto texel = [&lut, columns](uint32_t x, uint32_t y, uint32_t z) {
+        const size_t index =
+            AcesOutputLut::texelIndex(lut.size, columns, x, y, z) * 4u;
+        if (lut.halfPrecision())
+            return std::array<float, 3>{ glm::unpackHalf1x16(lut.rgba16f[index]),
+                glm::unpackHalf1x16(lut.rgba16f[index + 1u]),
+                glm::unpackHalf1x16(lut.rgba16f[index + 2u]) };
         return std::array<float, 3>{ lut.rgba32f[index], lut.rgba32f[index + 1u],
             lut.rgba32f[index + 2u] };
     };

@@ -11,10 +11,12 @@
 // passes them through AppRunPolicy::routing, so production code never reads
 // this struct.
 
+#include "capture/HdrImageWriters.h"
 #include "core/cli/CliOptionRegistry.h"
 #include "core/types/FrameCapture.h"
 #include "material/TransparencyPolicy.h"
 
+#include <array>
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
@@ -69,6 +71,21 @@ namespace Iridium {
         // are benchmark frames, which are application frames: warmup frames
         // count, so measured frame m is benchmark frame warmup + m.
         std::optional<uint64_t> benchmarkHoldFrame;
+        // M9c C7 --benchmark-shutter-samples N,SHUTTER (with a hold frame): the
+        // shutter-accumulation reference. Each frame after the hold poses the held
+        // frame at one of N stratified instants across a shutter of SHUTTER frames
+        // centred on it (the strata permuted so any N consecutive frames cover all
+        // of them once); averaging N captured frames gives the motion-blur ground
+        // truth.
+        uint32_t benchmarkShutterSamples = 0;
+        double benchmarkShutterFrames = 0.0;
+        // M9c C8 --benchmark-aperture-samples N (with a hold frame and a lens): the
+        // aperture-accumulation reference. Each frame after the hold moves the camera
+        // to one of N stratified points of the lens's aperture (the --qualification-lens
+        // shape, its size matching the thin-lens circle of confusion) and shears the
+        // projection so the focus plane stays fixed (the strata permuted as the shutter
+        // samples); averaging N captured frames gives the depth-of-field ground truth.
+        uint32_t benchmarkApertureSamples = 0;
 
         // Reference routes.
         bool forceDirectGBufferReference = false;
@@ -129,6 +146,11 @@ namespace Iridium {
         std::optional<CaptureFrameRange> captureFrameRange;
         bool requireCaptureSignal = false;
         FrameCapturePoint capturePoint = FrameCapturePoint::SceneLinear;
+        // M9c C2 --capture-format LIST: the files of each capture, unique, in
+        // canonical order (pfm, jxr, png-pq). The PFM is always written and
+        // stays the hashed image; jxr and png-pq are HDR screenshots written
+        // beside it for final-output captures of an HDR transport.
+        std::vector<CaptureImageFormat> captureImageFormats{ CaptureImageFormat::Pfm };
         std::filesystem::path captureDirectory;
         std::filesystem::path cpuProfileOutput;
         std::string cacheState = "unspecified";
@@ -152,6 +174,30 @@ namespace Iridium {
         // M9.5: read back the adapted exposure and histogram summary of every
         // frame (auto-exposure only) and print them at the end of the run.
         bool exposureTrace = false;
+        // M9c C1d: give the free camera these true camera settings (f-number,
+        // shutter seconds, ISO, exposure influence) with physical exposure on.
+        std::optional<std::array<float, 4>> physicalCamera;
+        // M9c C8: give the free camera this lens (f-number, focus distance in metres,
+        // aperture blades, blade curvature, blade rotation in degrees) with its true
+        // settings driving depth of field (and nothing else, unless
+        // --qualification-physical-camera is also given; the lens's f-number wins).
+        std::optional<std::array<float, 5>> lens;
+        // M9c C9 --qualification-vignette STRENGTH: the free camera's true settings
+        // drive the natural vignette at this strength (0..1; its f-number from
+        // --qualification-lens or --qualification-physical-camera, else 2.8). Without it
+        // evidence cameras never vignette.
+        std::optional<float> naturalVignette;
+        // M9c C8 --capture-accumulate: a --capture-frames range is averaged (scene-linear
+        // float captures) into one image, written for the range's last frame, instead of
+        // one image per frame (accumulation references without per-frame files).
+        bool captureAccumulate = false;
+        // M9c C5b: a global post-process volume carrying this grade (JSON with the
+        // project file's "grading" fields), so a benchmark exercises the per-pixel
+        // volume grade.
+        std::optional<std::filesystem::path> volumeGradeFile;
+        // M9c C3: the editor's File > Save Screenshot at this measured frame
+        // (the product path; files in out/screenshots/).
+        std::optional<uint64_t> outputScreenshotFrame;
         // M7.10.D: report a fabricated VK_ERROR_DEVICE_LOST through the
         // device-loss diagnostics at backend frame N (0-based beginFrame
         // count) without losing the device; the run continues. The report's

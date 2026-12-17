@@ -80,6 +80,11 @@ private:
         Iridium::EditorComponentDrawContext& context);
     void drawBakedLightingSetComponent(
         Iridium::EditorComponentDrawContext& context);
+    // M9c C1e (InspectorCameraDrawer.cpp).
+    void drawCameraComponent(
+        Iridium::EditorComponentDrawContext& context);
+    // M9c C5d (InspectorGradingDrawer.cpp): the look presets above Post: Grading.
+    void drawGradingLook(Iridium::EditorComponentDrawContext& context);
     static void drawRelationshipComponent(
         const RelationshipComponent& relationship);
     void resetEditActivity() noexcept;

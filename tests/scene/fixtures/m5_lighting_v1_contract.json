@@ -47,5 +47,37 @@
     "cookKey": "8c5863cf7ef68a694b00c1677671e107558315cb3dc5078a8b12e8525e0d29b6",
     "artifactSha256": "8023225908880e422bd6bfe07bcdc7b56c3d853cc93c1951d5f6e4c7f7b536ff",
     "artifactBytes": 2196
+  },
+  "m9c_c1Supersession": {
+    "contract": "M9c-C1-camera-and-post-process-components",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "9a067cca672de41c94de756906e2828add416d1fbe91519d479d9003a99cd970",
+    "cookKey": "82e90ac2f2e6a594c07a8870d815876e62ffaf21ff7468fa139081fe91b98070",
+    "artifactSha256": "6e5075351c4771e2af987746821349edb0876a41b69aaf045e775227af7535d5",
+    "artifactBytes": 2716
+  },
+  "m9c_c5bSupersession": {
+    "contract": "M9c-C5b-post-grading-component",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "2ff3ee5676d9c32731713b91db188c45afc76fd6cd76a738652819851be1124d",
+    "cookKey": "944efe722569a313a2cd90cc62dd7d7973becb5ba91e26e881e197e9a171adfb",
+    "artifactSha256": "13742208bb32bb525850870d5b4b03478e269b102b9361bd87e48d96110ec3e1",
+    "artifactBytes": 2844
+  },
+  "m9c_c5dSupersession": {
+    "contract": "M9c-C5c-C5d-grading-luts-and-perceptual-fields",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "6b200d1c9f36a9dc6d9780f5207efcfdf61be6ed56f6d6ff8c303770bd0a6312",
+    "cookKey": "5bb159c7f1615f965433eb36b006a9e5e39a6d6c42e08e415fd4201f31fc90ff",
+    "artifactSha256": "a7473dfd3751cc0e03331c8e547fcf77171dc852f5a0ce825ff0d35282c84dab",
+    "artifactBytes": 2844
+  },
+  "m9c_c9Supersession": {
+    "contract": "M9c-C9-post-lens-component",
+    "canonicalSha256": "27361a36120b21c3fa170cb13660eb2f2fdd2a705cfb442b9311d57cf4028a36",
+    "runtimeComponentManifestSha256": "76f9dac2d7dae46ee8ba346b41e41987140e20a9cd012c40dcf88f9d103d76c5",
+    "cookKey": "d2141ce83fd6625f4155a33c11d1f12a4e96a92170c99d102edaaa75f841544a",
+    "artifactSha256": "186dcfda39fc76c6d0b539b905da7413500d555e331c852de31d993322ac5d83",
+    "artifactBytes": 2972
   }
 }

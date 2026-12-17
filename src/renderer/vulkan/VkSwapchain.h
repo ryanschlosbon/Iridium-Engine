@@ -23,7 +23,9 @@ class VkSwapchain {
 		const std::vector<VkImageView>& getImageViews() const { return swapChainImageViews; }
 		const std::vector<VkImage>& getImages() const { return swapChainImages; }
 		uint32_t getImageCount() const { return static_cast<uint32_t>(swapChainImages.size()); }
-        void setHdrMetadata(float peakNits) const;
+        // M9c C4: HDR10 static metadata (HDR10 transport only); see
+        // makeHdr10Metadata.
+        void setHdrMetadata(float peakNits, float blackNits) const;
 		const Iridium::VulkanOutputTransportSelection& getOutputTransportSelection() const {
 			return outputTransportSelection;
 		}

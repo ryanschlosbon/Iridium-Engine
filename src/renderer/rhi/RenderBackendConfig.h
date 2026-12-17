@@ -142,6 +142,151 @@ namespace Iridium {
         friend bool operator==(const BloomSettings&, const BloomSettings&) = default;
     };
 
+    // M9c C7: motion blur (off by default, M9c goal 6). The blur half-length is the
+    // surface's screen motion over the shutter interval: velocity x shutter / 2, where
+    // the shutter is the physical camera's (shutter time / frame time, when its true
+    // settings drive motion blur) or shutterAngleDegrees / 360 otherwise (a
+    // frame-rate-independent look), times strength.
+    // M9c C7c: Full is the C7b reconstruction everywhere; Optimized takes a fast path
+    // where the neighbourhood moves as one and sets the tap count by blur length.
+    enum class MotionBlurQuality : uint8_t { Full, Optimized };
+
+    struct MotionBlurSettings {
+        bool enabled = false;
+        float strength = 1.0f;               // 0..2
+        float shutterAngleDegrees = 180.0f;  // 0..360 (180: the film standard)
+        // The longest blur half-length in pixels at the render extent; also the tile
+        // size of the reconstruction (graph-shaping). 8..128.
+        uint32_t maxRadiusPixels = 32u;
+        uint32_t samples = 16u;              // gather taps per pixel, 4..64
+        // M9c C7b (D-C7a): run before the TAA resolve (graph-shaping; only with TAA).
+        // TAA then integrates the blur's sampling noise, which varies per frame there.
+        bool beforeTemporalAa = false;
+        // Gate 3 (owner, 2026-12-16): Optimized is the default; Full for stills and capture.
+        MotionBlurQuality quality = MotionBlurQuality::Optimized;
+
+        friend bool operator==(const MotionBlurSettings&, const MotionBlurSettings&) = default;
+    };
+
+    // M9c C7: this frame's physical shutter, when the active camera's true settings
+    // drive motion blur (inactive: the project shutter angle applies).
+    struct PhysicalMotionBlurInputs {
+        bool active = false;
+        float shutterSeconds = 1.0f / 60.0f;
+        float strength = 1.0f;   // the camera's motion-blur strength
+    };
+
+    // M9c C8: depth of field (off by default, M9c goal 6). The circle of confusion comes
+    // from the view camera's true settings (thin lens: aperture, focal length from the
+    // projection, focus distance) when they drive depth of field; without them there is
+    // no blur. The project strength scales it on top of the camera's.
+    // M9c C8c: Full gathers every pixel at full resolution; Optimized gathers strongly
+    // defocused pixels (radius at least DepthOfFieldHalfResolutionRadius) at half
+    // resolution and upsamples them by circle of confusion, keeping sharp and lightly
+    // blurred pixels (and sharp surfaces under foreground bleed) at full resolution.
+    enum class DepthOfFieldQuality : uint8_t { Full, Optimized };
+
+    struct DepthOfFieldSettings {
+        bool enabled = false;
+        float strength = 1.0f;              // 0..2, scales the circle of confusion
+        // The largest blur radius in pixels at the render extent (clamp); also the tile
+        // size of the gather (graph-shaping). 8..128.
+        uint32_t maxRadiusPixels = 32u;
+        // Gather rings: 1 + 4 R (R + 1) taps over the neighbourhood's largest circle of
+        // confusion. 2..16.
+        uint32_t rings = 8u;
+        // M9c C8b (D-C8a, measured): run on the scene colour before the TAA resolve
+        // (graph-shaping; only with TAA). The tap pattern then varies per pixel and frame
+        // for TAA to integrate, sub-pixel highlights reach the gather before TAA can lose
+        // their energy, and the resolve keeps still defocused history (taa_resolve
+        // defocus variant). After TAA remains an option.
+        bool beforeTemporalAa = true;
+        // M9c C8c (graph-shaping: Optimized adds the half-resolution gather).
+        // Gate 3 (owner, 2026-12-16): Optimized is the default; Full for stills and capture.
+        DepthOfFieldQuality quality = DepthOfFieldQuality::Optimized;
+
+        friend bool operator==(const DepthOfFieldSettings&, const DepthOfFieldSettings&) = default;
+    };
+
+    // M9c C8: this frame's lens, when the active camera's true settings drive depth of
+    // field (inactive: no depth of field).
+    struct PhysicalDepthOfFieldInputs {
+        bool active = false;
+        float fNumber = 2.8f;
+        float focusDistanceMeters = 10.0f;
+        float sensorHeightMm = 24.0f;
+        int32_t apertureBlades = 7;        // fewer than 3: a circular aperture
+        float bladeCurvature = 0.0f;       // 0 straight blades, 1 circular
+        float bladeRotationDegrees = 0.0f;
+        float strength = 1.0f;             // the camera's depth-of-field strength
+    };
+
+    // M9c C9: lens effects in the output transform (all off by default; each has its
+    // own switch and strength). They run in a variant of the output shader that is
+    // used only while one is active, so the default output is unchanged.
+    // - Stylistic vignette: exp2(-intensity * r^falloff), r = 1 at the frame corner;
+    //   roundness 1 is circular, 0 follows the frame's aspect. (The natural vignette
+    //   follows the camera's true settings: PhysicalLensInputs.)
+    // - Lateral chromatic aberration: `samples` taps across the visible spectrum, each
+    //   sampling the scene magnified about the centre by its wavelength; the spectral
+    //   weights are normalised per channel, so neutral colours stay neutral. Strength
+    //   1 moves the spectrum's ends by 0.6% of the half-diagonal at the corner.
+    // - Film grain: scene-referred, after exposure and before the grade and operator;
+    //   a log-exposure perturbation with a standard deviation of intensity * 0.5 stops
+    //   (mean exposure preserved), fading toward the highlights by `response`
+    //   (sigma / (1 + response * luminance / 0.18)), deterministic per frame. Size is
+    //   the grain cell in pixels at 1080 lines (it scales with the output height);
+    //   colour blends monochrome (0) to independent channels (1).
+    // - Lens flare (C9b; graph-shaping: post.lens-flare, which needs the bloom chain and
+    //   declares it when bloom is off): ghosts, i.e. images of the scene reflected
+    //   between lens surfaces, mirrored through the optical centre at fixed
+    //   magnifications, each spread over the aperture's shape; plus a diffraction
+    //   starburst along the normals of the aperture's blades (N spikes for even N, 2N
+    //   for odd). Both carry a fixed share of the light above the threshold (exposed
+    //   units, as bloom's; 0 takes all light, the lens's veiling glare), scaled by
+    //   intensity and starburst. The aperture is the camera's when its true settings
+    //   are on, else these blades and rotation.
+    struct LensEffectsSettings {
+        bool vignette = false;
+        float vignetteIntensity = 1.0f;      // stops at the corner, 0..4
+        float vignetteFalloff = 2.5f;        // 0.5..8
+        float vignetteRoundness = 1.0f;      // 0..1
+        bool chromaticAberration = false;
+        float chromaticAberrationStrength = 0.5f;   // 0..2
+        uint32_t chromaticAberrationSamples = 5u;   // 3..16
+        bool filmGrain = false;
+        float grainIntensity = 0.3f;         // 0..1
+        float grainSize = 1.0f;              // 0.5..8
+        float grainColour = 0.25f;           // 0..1
+        float grainResponse = 0.5f;          // 0..2
+        bool flare = false;
+        float flareIntensity = 1.0f;         // 0..4
+        float flareThreshold = 2.0f;         // exposed units, 0..64 (0: all light)
+        uint32_t flareGhosts = 6u;           // 0..8
+        float flareGhostSize = 1.0f;         // 0.25..4
+        float flareStarburst = 1.0f;         // 0..4 (0: none)
+        float flareStarburstLength = 1.0f;   // 0.25..4
+        int32_t flareBlades = 7;             // 0..16 (fewer than 3: round, no spikes)
+        float flareBladeRotationDegrees = 0.0f;
+
+        friend bool operator==(const LensEffectsSettings&, const LensEffectsSettings&) = default;
+    };
+
+    // M9c C9: this frame's natural vignette, when the active camera's true settings
+    // drive it (inactive: none). cos^4 of the field angle times the optical (cat's-eye)
+    // vignetting of the aperture, raised to the camera's strength.
+    struct PhysicalLensInputs {
+        bool vignette = false;
+        float vignetteStrength = 1.0f;
+        float fNumber = 2.8f;
+        // M9c C9b: the camera's aperture shape for the flare (when its true settings
+        // are on, whatever it drives).
+        bool aperture = false;
+        int32_t apertureBlades = 7;
+        float bladeCurvature = 0.0f;
+        float bladeRotationDegrees = 0.0f;
+    };
+
     struct RenderBackendConfig {
         bool enableValidation = false;
         // Adds Khronos synchronization validation when enableValidation is set.
@@ -176,6 +321,12 @@ namespace Iridium {
         AutoExposureSettings autoExposure{};
         // M9.4: off until admission; enabled adds post.bloom.
         BloomSettings bloom{};
+        // M9c C7: off by default; enabled adds post.motion-blur.
+        MotionBlurSettings motionBlur{};
+        // M9c C8: off by default; enabled adds post.depth-of-field.
+        DepthOfFieldSettings depthOfField{};
+        // M9c C9: off by default.
+        LensEffectsSettings lensEffects{};
         // M7-AF: anisotropic filtering level of material textures (1 = off,
         // the M7R route; powers of two up to 16, clamped to the device).
         uint32_t textureAnisotropy = 1;

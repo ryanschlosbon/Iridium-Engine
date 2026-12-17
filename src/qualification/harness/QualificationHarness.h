@@ -140,6 +140,7 @@ namespace Iridium {
         void constructBenchmarkComposition(AppStartupContext& context);
         void constructGeneratedLights(AppStartupContext& context);
         void constructProbeValidationEntities(AppStartupContext& context);
+        void constructVolumeGradeEntity(AppStartupContext& context);   // M9c C5b
         void allocateResidencyChurnProbe(AppStartupContext& context);
 
         // Frames (FrameValidators.cpp, BenchmarkScene.cpp).
@@ -187,6 +188,12 @@ namespace Iridium {
             const ApplicationConfig& config, uint64_t measuredFrameIndex) const;
         void setCaptureFrame(CaptureArtifactMetadata& metadata,
             uint64_t captureId) const;
+        // The display fields (profile, transfer, paper white, peak) of the
+        // effective output transport; they also define how the M9c C2 HDR
+        // screenshot files are converted.
+        void setCaptureDisplay(CaptureArtifactMetadata& metadata,
+            const ApplicationConfig& config,
+            Color::OutputTransport effectiveOutputTransport) const;
         void exportCpuProfile(const AppShutdownContext& context,
             const SystemProfile& systemProfile,
             const std::vector<CaptureArtifactPaths>& captureArtifacts) const;
@@ -194,8 +201,10 @@ namespace Iridium {
         // Capture sequences (M9 G6c): write every completed readback's image
         // now (pixels are not retained); sidecars are committed at Finalize.
         void streamCompletedCaptures(const ApplicationConfig& config,
-            bool waitForPending);
+            const IRenderBackend& backend, bool waitForPending);
         void verifyCaptureSequence() const;
+        // M9c C8: adds a capture to the --capture-accumulate sum.
+        void accumulateCapture(const FrameCapture& capture);
         void discardStreamedCaptures() noexcept;
 
         const QualificationOptions options_;
@@ -258,6 +267,10 @@ namespace Iridium {
         std::vector<CaptureFrameRecord> captureFrames_;
         // --capture-frames: images written, sidecars pending, capture order.
         std::vector<PendingCaptureImage> streamedCaptures_;
+        // M9c C8 --capture-accumulate: the running sum of the range's captures (RGBA),
+        // written as one averaged image at the range's last frame.
+        std::vector<double> accumulatedPixels_;
+        uint64_t accumulatedCaptures_ = 0;
     };
 
 } // namespace Iridium

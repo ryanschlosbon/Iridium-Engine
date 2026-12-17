@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
 #include <optional>
+#include "app/OutputLutSettings.h"
+#include "renderer/color/ColorGrade.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
@@ -83,6 +87,16 @@ namespace Iridium {
         // M9.4: bloom (--bloom off|on) and its settings (--bloom-settings). On
         // since M9.7 (owner decision: subtle, 4% scatter, no threshold).
         BloomSettings bloom{ .enabled = true };
+        // M9c C7: motion blur (--motion-blur off|on and its settings; project
+        // setting motion_blur). Off by default (M9c goal 6).
+        MotionBlurSettings motionBlur{};
+        // M9c C8: depth of field (--depth-of-field off|on and its settings; project
+        // setting depth_of_field). Off by default (M9c goal 6); it blurs only through
+        // a camera whose true settings drive depth of field.
+        DepthOfFieldSettings depthOfField{};
+        // M9c C9: lens effects (--lens-* options; project setting lens_effects). All off
+        // by default; the natural vignette follows the camera's true settings.
+        LensEffectsSettings lensEffects{};
         // M7-AF: material texture anisotropic filtering (--texture-anisotropy
         // 1|2|4|8|16; project setting texture_filtering.anisotropy). 16x is
         // the product default; measurement tools pin 1 (the M7R route).
@@ -99,10 +113,35 @@ namespace Iridium {
         ProjectShadowSettings shadowSettings{};
         ProjectReflectionProbeSettings reflectionProbeSettings{};
         double manualExposureEv = 0.0;
-        OutputTransformOperator outputOperator = OutputTransformOperator::Aces2;
+        // M9c owner gate 2 (2026-12-15): Iridium Neutral, gamut focus 1, is the
+        // default; ACES 2 stays for interchange. The measurement route pins ACES 2.
+        OutputTransformOperator outputOperator = OutputTransformOperator::IridiumNeutral;
 		Color::OutputTransport outputTransport = Color::OutputTransport::SdrSrgb;
         double paperWhiteNits = 203.0;
         double peakNits = 1000.0;
+        // M9c C3: the output LUT (pinned Academy or engine-generated for the
+        // display) and where the HDR peak comes from.
+        // Owner gate 1 (2026-12-14): the default is ACES 2 fitted to the display,
+        // peak from Windows (the display's colour profile), the gamut edge smoothed.
+        // The measurement route pins pinned / setting (Get-M7RRouteArgs).
+        OutputLutMode outputLutMode = OutputLutMode::Generated;
+        DisplayPeakSource peakSource = DisplayPeakSource::WindowsProfile;
+        bool aces2AcademyExactGamutEdge = false;
+        // M9c C4: Iridium Neutral's controls (used when outputOperator selects it).
+        NeutralOperatorSettings neutral{};
+        // M9c C5: the project's scene-referred grade (folded into the output table).
+        Color::ColorGrade grade{};
+        // M9c C5c: look LUTs read straight from .cube files that grade files name
+        // ("lut_file": --grade-file, --qualification-volume-grade), keyed by a GUID
+        // derived from the file's bytes. Catalog LUTs load by GUID instead; these serve
+        // deterministic runs, which have no catalog.
+        std::map<AssetGuid, std::shared_ptr<const Color::ColorLut>> fileColorLuts;
+        // M9c C5e: fold a settled volume / camera grade into the output table (no
+        // per-pixel cost once settled); off keeps per-pixel evaluation throughout.
+        bool volumeGradeFold = true;
+        // M9c C6: final-output dither (on by default; the measurement routes pin it
+        // off so byte-exact fixtures stay exact).
+        OutputDitherSettings outputDither{};
         uint32_t windowWidth = 1280;
         uint32_t windowHeight = 720;
         uint64_t warmupFrameCount = 0;

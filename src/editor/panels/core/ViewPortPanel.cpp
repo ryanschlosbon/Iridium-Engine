@@ -1,4 +1,7 @@
+#include "scene/components/PhysicalCamera.h"
 #include "ViewportPanel.h"
+#include "ViewportGizmoDraw.h"
+#include "ViewportSceneGizmos.h"
 #include "imgui.h"
 #include "vendor/imguizmo/ImGuizmo.h"
 
@@ -34,6 +37,8 @@
 
 namespace {
 
+    using namespace Iridium::EditorGizmo;
+
     template<typename Snapshot>
     [[nodiscard]] bool sameTransform(
         const Snapshot& lhs, const Snapshot& rhs) {
@@ -42,70 +47,6 @@ namespace {
             glm::all(glm::equal(lhs.scale, rhs.scale));
     }
 
-    struct ViewportProjection {
-        glm::mat4 viewProjection{ 1.0f };
-        ImVec2 minimum{};
-        ImVec2 size{};
-
-        [[nodiscard]] bool project(glm::vec3 world, ImVec2& screen) const {
-            const glm::vec4 clip = viewProjection * glm::vec4(world, 1.0f);
-            if (!std::isfinite(clip.w) || clip.w <= 0.0001f) return false;
-            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-            if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) ||
-                !std::isfinite(ndc.z) || std::abs(ndc.x) > 32.0f ||
-                std::abs(ndc.y) > 32.0f) {
-                return false;
-            }
-            // Iridium's Vulkan projection already contains the framebuffer Y
-            // orientation. Do not apply the OpenGL/ImGuizmo correction here.
-            screen = {
-                minimum.x + (ndc.x * 0.5f + 0.5f) * size.x,
-                minimum.y + (ndc.y * 0.5f + 0.5f) * size.y,
-            };
-            return true;
-        }
-
-        [[nodiscard]] bool projectSegment(glm::vec3 worldA,
-            glm::vec3 worldB, ImVec2& screenA, ImVec2& screenB) const {
-            const glm::vec4 clipA = viewProjection * glm::vec4(worldA, 1.0f);
-            const glm::vec4 clipB = viewProjection * glm::vec4(worldB, 1.0f);
-            float minimumT = 0.0f;
-            float maximumT = 1.0f;
-            constexpr std::array<glm::vec4, 6> ClipPlanes{{
-                { 1.0f, 0.0f, 0.0f, 1.0f },
-                { -1.0f, 0.0f, 0.0f, 1.0f },
-                { 0.0f, 1.0f, 0.0f, 1.0f },
-                { 0.0f, -1.0f, 0.0f, 1.0f },
-                { 0.0f, 0.0f, 1.0f, 0.0f },
-                { 0.0f, 0.0f, -1.0f, 1.0f },
-            }};
-            for (const glm::vec4& plane : ClipPlanes) {
-                const float first = glm::dot(clipA, plane);
-                const float second = glm::dot(clipB, plane);
-                if (first < 0.0f && second < 0.0f) return false;
-                if ((first < 0.0f) != (second < 0.0f)) {
-                    const float crossing = first / (first - second);
-                    if (first < 0.0f) minimumT = (std::max)(minimumT, crossing);
-                    else maximumT = (std::min)(maximumT, crossing);
-                    if (minimumT > maximumT) return false;
-                }
-            }
-            const glm::vec4 clippedA = glm::mix(clipA, clipB, minimumT);
-            const glm::vec4 clippedB = glm::mix(clipA, clipB, maximumT);
-            if (clippedA.w <= 1.0e-5f || clippedB.w <= 1.0e-5f) return false;
-            const glm::vec2 ndcA = glm::vec2(clippedA) / clippedA.w;
-            const glm::vec2 ndcB = glm::vec2(clippedB) / clippedB.w;
-            screenA = {
-                minimum.x + (ndcA.x * 0.5f + 0.5f) * size.x,
-                minimum.y + (ndcA.y * 0.5f + 0.5f) * size.y,
-            };
-            screenB = {
-                minimum.x + (ndcB.x * 0.5f + 0.5f) * size.x,
-                minimum.y + (ndcB.y * 0.5f + 0.5f) * size.y,
-            };
-            return true;
-        }
-    };
 
     struct WorldGridPlane {
         glm::vec3 origin{};
@@ -169,53 +110,8 @@ namespace {
         };
     }
 
-    void drawWorldLine(ImDrawList& drawList,
-        const ViewportProjection& projection, glm::vec3 first,
-        glm::vec3 second, ImU32 color, float thickness = 1.5f) {
-        ImVec2 a{}, b{};
-        if (projection.projectSegment(first, second, a, b)) {
-            drawList.AddLine(a, b, color, thickness);
-        }
-    }
 
-    void drawWorldRing(ImDrawList& drawList,
-        const ViewportProjection& projection, glm::vec3 center,
-        glm::vec3 axisA, glm::vec3 axisB, ImU32 color,
-        float thickness = 1.5f) {
-        constexpr uint32_t Segments = 48;
-        glm::vec3 previous = center + axisA;
-        for (uint32_t segment = 1; segment <= Segments; ++segment) {
-            const float angle = 2.0f * std::numbers::pi_v<float> *
-                static_cast<float>(segment) / static_cast<float>(Segments);
-            const glm::vec3 current = center + axisA * std::cos(angle) +
-                axisB * std::sin(angle);
-            drawWorldLine(drawList, projection, previous, current, color,
-                thickness);
-            previous = current;
-        }
-    }
 
-    void drawWorldBox(ImDrawList& drawList,
-        const ViewportProjection& projection, glm::vec3 center,
-        glm::vec3 axisX, glm::vec3 axisY, glm::vec3 axisZ,
-        glm::vec3 extents, ImU32 color, float thickness = 1.5f) {
-        std::array<glm::vec3, 8> corners{};
-        for (uint32_t corner = 0; corner < corners.size(); ++corner) {
-            corners[corner] = center +
-                axisX * extents.x * ((corner & 1u) ? 1.0f : -1.0f) +
-                axisY * extents.y * ((corner & 2u) ? 1.0f : -1.0f) +
-                axisZ * extents.z * ((corner & 4u) ? 1.0f : -1.0f);
-        }
-        constexpr std::array<std::array<uint32_t, 2>, 12> Edges{{
-            {{0, 1}}, {{2, 3}}, {{4, 5}}, {{6, 7}},
-            {{0, 2}}, {{1, 3}}, {{4, 6}}, {{5, 7}},
-            {{0, 4}}, {{1, 5}}, {{2, 6}}, {{3, 7}},
-        }};
-        for (const auto edge : Edges) {
-            drawWorldLine(drawList, projection, corners[edge[0]],
-                corners[edge[1]], color, thickness);
-        }
-    }
 
     void drawDirectionArrow(ImDrawList& drawList,
         const ViewportProjection& projection, glm::vec3 origin,
@@ -631,6 +527,110 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
             Iridium::renderDebugViewDescription(debugView).data());
     }
 
+    // M9c C1b: which camera the scene view renders through.
+    ImGui::SameLine();
+    ImGui::Text("  |  Camera:");
+    ImGui::SameLine();
+    const char* cameraItems[] = { "Editor camera", "Active scene camera" };
+    int cameraSource = viewThroughSceneCamera ? 1 : 0;
+    ImGui::SetNextItemWidth(160);
+    if (ImGui::Combo("##viewCamera", &cameraSource, cameraItems,
+            IM_ARRAYSIZE(cameraItems))) {
+        viewThroughSceneCamera = cameraSource == 1;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip(
+            "Editor camera: the free fly camera (right mouse button + WASD).\n"
+            "Active scene camera: the view of the enabled Camera component with the\n"
+            "highest priority, including its lens and its own post-process settings.\n"
+            "Falls back to the editor camera when the scene has none.");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Lens...")) ImGui::OpenPopup("##editorCameraLens");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("The editor camera's true camera settings (aperture, shutter,\n"
+            "ISO). Off by default; scene cameras have their own in the Inspector.");
+    }
+    if (ImGui::BeginPopup("##editorCameraLens")) {
+        Iridium::CameraComponent& lens = editorCameraLens;
+        ImGui::TextUnformatted("Editor camera");
+        ImGui::Separator();
+        ImGui::Checkbox("Use camera settings", &lens.physicalEnabled);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Aperture, shutter and ISO behave like a real camera's.\n"
+                "Off: the project exposure (and later effects) are unaffected.");
+        }
+        ImGui::BeginDisabled(!lens.physicalEnabled);
+        ImGui::SetNextItemWidth(160);
+        ImGui::DragFloat("Aperture (f/)", &lens.apertureFNumber, 0.05f, 0.5f, 128.0f,
+            "f/%.1f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        float shutterDenominator = 1.0f / lens.shutterSeconds;
+        ImGui::SetNextItemWidth(160);
+        if (ImGui::DragFloat("Shutter (1/s)", &shutterDenominator, 1.0f, 1.0f / 60.0f,
+                1000000.0f, "1/%.0f", ImGuiSliderFlags_Logarithmic |
+                ImGuiSliderFlags_AlwaysClamp))
+            lens.shutterSeconds = 1.0f / shutterDenominator;
+        ImGui::SetNextItemWidth(160);
+        ImGui::DragFloat("ISO", &lens.iso, 10.0f, 1.0f, 10000000.0f, "%.0f",
+            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Drive exposure", &lens.driveExposure);
+        ImGui::BeginDisabled(!lens.driveExposure);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Exposure influence", &lens.exposureInfluence, 0.0f, 1.0f);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("0: the project exposure (Auto or Manual).\n"
+                "1: exactly the camera's exposure. Between: a blend in stops.");
+        }
+        ImGui::EndDisabled();
+        ImGui::Text("EV100 %.2f", Iridium::PhysicalCamera::ev100(lens));
+        // M9c C8: depth of field (with Project Settings > Post "Depth of field" on).
+        ImGui::Separator();
+        ImGui::Checkbox("Drive depth of field", &lens.driveDepthOfField);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Blur from the aperture and focus distance, when depth of\n"
+                "field is on in Project Settings > Post.");
+        }
+        ImGui::BeginDisabled(!lens.driveDepthOfField);
+        ImGui::SetNextItemWidth(160);
+        ImGui::DragFloat("Focus distance (m)", &lens.focusDistanceMeters, 0.01f, 0.05f,
+            100000.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderInt("Aperture blades", &lens.apertureBlades, 0, 16,
+            lens.apertureBlades < 3 ? "Circular" : "%d");
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Blade curvature", &lens.bladeCurvature, 0.0f, 1.0f);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Blade rotation", &lens.bladeRotationDegrees, 0.0f, 360.0f,
+            "%.0f deg");
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Depth of field strength", &lens.depthOfFieldStrength, 0.0f, 2.0f);
+        ImGui::EndDisabled();
+        // M9c C9: the natural lens vignette (cos^4 plus the aperture's optical vignetting).
+        ImGui::Separator();
+        ImGui::Checkbox("Drive vignette", &lens.driveVignette);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The lens's natural darkening toward the corners, from the\n"
+                "field of view and the aperture (wider apertures vignette more).");
+        }
+        ImGui::BeginDisabled(!lens.driveVignette);
+        ImGui::SetNextItemWidth(160);
+        ImGui::SliderFloat("Vignette strength", &lens.vignetteStrength, 0.0f, 1.0f);
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::EndPopup();
+    }
+    // M9c C3: the displayed output as a screenshot (File > Save Screenshot).
+    ImGui::SameLine();
+    if (ImGui::Button("Screenshot")) screenshotRequested = true;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+        ImGui::SetTooltip("%s\n%s", hdrOutput
+                ? "Save HDR screenshot (F9): this view as displayed, with the live\n"
+                  "exposure, paper white and peak (JPEG XR + PQ PNG + JSON sidecar)."
+                : "Save screenshot (F9): this view as displayed (sRGB PNG + JSON sidecar).",
+            screenshotStatus.empty() ? "Saved to out/screenshots/."
+                : screenshotStatus.c_str());
+    }
+
     ImGui::Dummy(ImVec2(0.0f, 5.0f));
 
     // ========================================================
@@ -780,6 +780,18 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
         if (gizmoEditActive_ && (!selectedEntity ||
                 *selectedEntity != gizmoEntity_ || !selectedTransform)) {
             commitGizmoEdit(registry, transactionService);
+        }
+        {
+            // M9c C1e: camera and post-process volume gizmos.
+            const Iridium::SceneGizmoContext gizmos{
+                .registry = registry, .view = view, .projection = proj,
+                .imageMinimum = screenPos, .imageSize = imageSize,
+                .renderAspect = sceneAspect, .activeCamera = activeSceneCamera,
+                .viewedCamera = viewedSceneCamera,
+                .selected = selectedEntity ? *selectedEntity : Entity{},
+            };
+            Iridium::drawCameraGizmos(gizmos);
+            Iridium::drawSelectedVolumeGizmo(gizmos);
         }
         if (selectedTransform) {
             if (selectedEntity) {

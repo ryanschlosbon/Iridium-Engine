@@ -20,7 +20,7 @@
 #   iridium_vulkan_imgui  renderer/vulkan_imgui (IEditorRenderBridge)      -> vulkan, imgui, glfw
 #   iridium_render_extraction extraction/* (M7R R5a.3)                     -> lighting, transparency, scene, assets, rhi, profiling (no imgui, editor or glfw)
 #   iridium_editor        editor/**                                        -> scene, assets, rhi, platform, profiling, imgui
-#   iridium_app           app/* except main.cpp (runtime/editor/renderer CLI) -> everything above except capture, benchmarks
+#   iridium_app           app/* except main.cpp (runtime/editor/renderer CLI) -> everything above except benchmarks (capture: screenshot writers)
 #   IridiumEngine         app/main.cpp                                     -> app, allocation profile, shaders (+ qualification when ON)
 #   iridium_qualification qualification/** (IRIDIUM_QUALIFICATION=ON only)   -> app, vulkan, transparency, capture, benchmarks
 #                         harness, Vulkan extension, result types and the qualification CLI flags

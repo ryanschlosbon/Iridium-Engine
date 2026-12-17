@@ -21,8 +21,11 @@
 #include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "core/EngineLog.h"
+#include "core/ProjectAssetRoots.h"
 #include "editor/EditorHost.h"
 #include "extraction/RenderExtractor.h"
+#include "platform/DisplayCapabilities.h"
+#include "scene/Components.h"
 #include "core/tasks/TaskSystem.h"
 #include "profiling/CpuAllocationProfile.h"
 #include "profiling/CpuProfiler.h"
@@ -43,7 +46,11 @@ namespace Iridium {
           control_(context.control),
           extractor_(context.extractor),
           assets_(context.assets),
-          editorHost_(context.editor) {}
+          editorHost_(context.editor),
+          outputLuts_(std::make_unique<OutputLutService>(context.tasks)),
+          foldedLuts_(std::make_unique<OutputLutService>(context.tasks)),
+          screenshots_(context.tasks,
+              ProjectAssetRoots::current().projectRoot() / "out" / "screenshots") {}
 
     void FrameOrchestrator::installWindowCallbacks(GLFWwindow* window) {
         this->window = window;
@@ -66,23 +73,120 @@ namespace Iridium {
         editorHost_.setTemporalAntiAliasingTuning(
             config_.taaTuning.value_or(TemporalAntiAliasingTuning{}));
         editorHost_.setBloomStatus(config_.bloom, {});
+        editorHost_.setMotionBlurStatus(config_.motionBlur, {});   // M9c C7
+        editorHost_.setDepthOfFieldStatus(config_.depthOfField, {});   // M9c C8
+        editorHost_.setLensEffectsStatus(config_.lensEffects, {});   // M9c C9
         editorHost_.setTextureAnisotropyStatus(config_.textureAnisotropy,
             renderRuntimeInfo_.textureAnisotropy, {});
         editorHost_.setExposureStatus(config_.exposureMode,
             config_.autoExposureSettings.value_or(AutoExposureSettings{}), {});
         editorHost_.setEditorPreferences(config_.editorPreferences);
+        editorHost_.setOutputLutSettings(config_.outputLutMode, config_.peakSource,
+            config_.aces2AcademyExactGamutEdge);   // M9c C3
+        editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral,
+            config_.grade);   // C4, C5
+        editorHost_.setOutputDitherSettings(config_.outputDither);   // C6
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
+        refreshDisplayCapabilities();
+        refreshColorLuts();   // M9c C5c: a grade file's LUT is in the first table
         replaceOutputTransformLut(
             renderRuntimeInfo_.effectiveOutputTransportMode);
     }
 
     void FrameOrchestrator::releaseOutputTransformLut() {
+        if (renderBackend && foldedTable_.isValid()) {
+            renderBackend->freeTexture(foldedTable_);
+            foldedTable_ = {};
+        }
+        volumeGradeFolded_ = false;
         if (renderBackend && outputTransformLut.isValid()) {
             renderBackend->freeTexture(outputTransformLut);
             outputTransformLut = {};
         }
+        if (renderBackend && (volumeGradeTexture_.isValid() || volumeLutTexture_.isValid())) {
+            renderBackend->setOutputVolumeGrade({}, {});
+            if (volumeGradeTexture_.isValid()) renderBackend->freeTexture(volumeGradeTexture_);
+            if (volumeLutTexture_.isValid()) renderBackend->freeTexture(volumeLutTexture_);
+            volumeGradeTexture_ = {};
+            volumeLutTexture_ = {};
+            volumeGrade_ = {};
+            volumeGradeLut_.reset();
+        }
+    }
+
+    void FrameOrchestrator::refreshColorLuts() {
+        const bool arrived = colorLuts_.update(assets_.colorLutPreparation());
+        const bool due = lutLookupCountdown_ == 0;
+        lutLookupCountdown_ = due ? 240u : lutLookupCountdown_ - 1u;
+        const auto resolve = [&](AssetGuid guid, AssetGuid& last,
+            std::shared_ptr<const Color::ColorLut>& held) {
+            const bool missing = !guid.isNil() && !held;
+            if (guid == last && !arrived && !(due && missing)) return;
+            last = guid;
+            held = colorLuts_.find(guid, config_.fileColorLuts, assets_.catalog(),
+                assets_.colorLutPreparation());
+        };
+        resolve(config_.grade.lut, projectLutGuid_, projectLut_);
+        resolve(resolvedVolumeGrade_.lut, volumeLutGuid_, volumeLut_);
+    }
+
+    void FrameOrchestrator::updateVolumeGrade(const Color::ColorGrade& volumeGrade,
+        const std::shared_ptr<const Color::ColorLut>& lut) {
+        // Steady frames compare and return; a change uploads the parameters (512
+        // bytes), and a new look LUT its atlas (once per LUT).
+        const std::shared_ptr<const Color::ColorLut> useLut =
+            volumeGrade.lut.isNil() ? nullptr : lut;
+        if (!renderBackend || (volumeGrade == volumeGrade_ && useLut == volumeGradeLut_)) return;
+        volumeGrade_ = volumeGrade;
+        TextureHandle lutReplacement = volumeLutTexture_;
+        if (useLut != volumeGradeLut_) {
+            lutReplacement = {};
+            if (useLut && useLut->valid()) {
+                // The ColorLut atlas: texel (r + size * b, g), RGBA32F.
+                const uint32_t n = useLut->size;
+                std::vector<float> texels(static_cast<size_t>(n) * n * n * 4);
+                for (uint32_t b = 0; b < n; ++b)
+                    for (uint32_t g = 0; g < n; ++g)
+                        for (uint32_t r = 0; r < n; ++r) {
+                            const glm::vec3& v = useLut->node(r, g, b);
+                            float* t = &texels[((static_cast<size_t>(g) * n * n) + r + n * b) * 4];
+                            t[0] = v.x; t[1] = v.y; t[2] = v.z; t[3] = 0.0f;
+                        }
+                lutReplacement = renderBackend->allocateTexture(TextureDesc{
+                    .width = n * n, .height = n, .format = TextureFormat::RGBA32_SFloat,
+                    .usageClass = TextureUsageClass::Sampled2D,
+                    .sampler = { .minFilter = FilterMode::Nearest,
+                        .magFilter = FilterMode::Nearest,
+                        .addressU = SamplerAddressMode::ClampToEdge,
+                        .addressV = SamplerAddressMode::ClampToEdge } },
+                    std::as_bytes(std::span(texels)));
+            }
+        }
+        volumeGradeLut_ = useLut;
+        TextureHandle replacement{};
+        if (!volumeGrade.isIdentity()) {
+            const Color::GradeShaderParameters parameters =
+                Color::ColorGradeFunction(volumeGrade, useLut).shaderParameters();
+            replacement = renderBackend->allocateTexture(TextureDesc{
+                .width = Color::GradeShaderParameters::TexelCount, .height = 1,
+                .format = TextureFormat::RGBA32_SFloat,
+                .usageClass = TextureUsageClass::Sampled2D,
+                .sampler = { .minFilter = FilterMode::Nearest,
+                    .magFilter = FilterMode::Nearest,
+                    .addressU = SamplerAddressMode::ClampToEdge,
+                    .addressV = SamplerAddressMode::ClampToEdge } },
+                std::as_bytes(std::span(parameters.texels)));
+        }
+        // No drain: frames in flight keep the previous parameters until their slot
+        // rebinds; the deletion queue destroys them after their last frame.
+        renderBackend->setOutputVolumeGrade(replacement, lutReplacement);
+        if (volumeGradeTexture_.isValid()) renderBackend->freeTexture(volumeGradeTexture_);
+        if (volumeLutTexture_.isValid() && volumeLutTexture_ != lutReplacement)
+            renderBackend->freeTexture(volumeLutTexture_);
+        volumeGradeTexture_ = replacement;
+        volumeLutTexture_ = lutReplacement;
     }
 
 
@@ -232,6 +336,11 @@ namespace Iridium {
             }
         }
 
+        // M9c C3: a screenshot still being written finishes before shutdown.
+        if (!screenshots_.idle())
+            if (const auto result = screenshots_.finish(*renderBackend))
+                reportScreenshot(*result);
+
         if (measurementStarted) {
             measurementWallNanoseconds_ = static_cast<uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -263,8 +372,27 @@ namespace Iridium {
         }
     }
 
+    void FrameOrchestrator::requestScreenshot() {
+        std::string diagnostic;
+        if (!screenshots_.request(diagnostic))
+            reportScreenshot({ .succeeded = false, .message = diagnostic });
+    }
+
+    void FrameOrchestrator::reportScreenshot(const OutputScreenshotResult& result) {
+        if (result.succeeded) engineLog_.info("editor.screenshot", result.message);
+        else engineLog_.warning("editor.screenshot", result.message);
+        editorHost_.setScreenshotStatus(result.message);
+        std::string files;
+        for (const std::filesystem::path& file : result.files)
+            files += (files.empty() ? "\"" : ",\"") + file.generic_string() + "\"";
+        std::cout << "IRIDIUM_SCREENSHOT {\"succeeded\":"
+            << (result.succeeded ? "true" : "false") << ",\"files\":[" << files
+            << "]}\n" << result.message << std::endl;
+    }
+
     void FrameOrchestrator::applyEditorFrameRequests(
         const EditorFrameRequests& requests) {
+        if (requests.saveScreenshot) requestScreenshot();
         if (requests.output) {
             const EditorOutputSettings& outputSettings = *requests.output;
             if (outputSettings.transport != config_.outputTransport) {
@@ -280,6 +408,12 @@ namespace Iridium {
             }
             if (outputSettings.bloom != config_.bloom)
                 pendingBloom_ = outputSettings.bloom;
+            if (outputSettings.motionBlur != config_.motionBlur)   // M9c C7
+                pendingMotionBlur_ = outputSettings.motionBlur;
+            if (outputSettings.depthOfField != config_.depthOfField)   // M9c C8
+                pendingDepthOfField_ = outputSettings.depthOfField;
+            if (outputSettings.lensEffects != config_.lensEffects)   // M9c C9
+                pendingLensEffects_ = outputSettings.lensEffects;
             if (outputSettings.textureAnisotropy != config_.textureAnisotropy)
                 pendingTextureAnisotropy_ = outputSettings.textureAnisotropy;
             if (outputSettings.exposureMode != config_.exposureMode ||
@@ -290,6 +424,17 @@ namespace Iridium {
             config_.manualExposureEv = outputSettings.manualExposureEv;
             config_.paperWhiteNits = outputSettings.paperWhiteNits;
             config_.peakNits = outputSettings.peakNits;
+            config_.outputLutMode = outputSettings.outputLutMode;   // M9c C3
+            config_.peakSource = outputSettings.peakSource;
+            config_.aces2AcademyExactGamutEdge = outputSettings.aces2AcademyExactGamutEdge;
+            // M9c C4: ACES 2 <-> Iridium Neutral is a table rebake (both sample the
+            // LUT); the shader-only operators stay a launch-time choice.
+            if (Color::bakesToOutputLut(config_.outputOperator) &&
+                Color::bakesToOutputLut(outputSettings.outputOperator))
+                config_.outputOperator = outputSettings.outputOperator;
+            config_.neutral = outputSettings.neutral;
+            config_.grade = Color::sanitised(outputSettings.grade);   // M9c C5
+            config_.outputDither = outputSettings.dither;   // M9c C6
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -416,30 +561,61 @@ namespace Iridium {
         const EditorViewState preBuildView =
             editorHost_.viewState(aspect, renderExtent_, measuredFrameCount_);
         // --- 2. GET CAMERA DATA ---
-        extractor_.beginView(preBuildView, {
+        // M9c C1b: the free camera, or the active scene camera when the viewport
+        // views through it (falling back to the free camera when there is none).
+        RenderCamera renderCamera{
             .position = camera_.position,
             .front = camera_.front,
             .up = camera_.up,
             .verticalFovDegrees = camera_.verticalFovDegrees,
             .nearPlane = camera_.nearPlane,
             .farPlane = camera_.farPlane,
-        }, aspect);
+            .lensShift = camera_.lensShift,
+        };
+        Entity viewCamera{};
+        const Entity active = selectActiveCamera(sceneWorld_);
+        if (preBuildView.viewThroughSceneCamera) {
+            const auto* transforms = registry.findPool<TransformComponent>();
+            if (!active.isNull() && transforms && transforms->has(active) &&
+                renderCameraFromEntity(registry.getComponent<CameraComponent>(active),
+                    transforms->get(active).worldMatrix, renderCamera))
+                viewCamera = active;
+        }
+        // A change of view source cuts view history (TAA must not blend two views).
+        if (viewCamera != lastViewCamera_) {
+            lastViewCamera_ = viewCamera;
+            ++viewSourceRevision_;
+        }
+        extractor_.beginView(preBuildView, renderCamera, aspect);
 
         EditorFrameRequests editorRequests = editorHost_.build({
             .registry = &registry,
-            .cameraPosition = camera_.position,
-            .cameraFront = camera_.front,
-            .cameraUp = camera_.up,
-            .verticalFovDegrees = camera_.verticalFovDegrees,
-            .nearPlane = camera_.nearPlane,
-            .farPlane = camera_.farPlane,
+            .cameraPosition = renderCamera.position,
+            .cameraFront = renderCamera.front,
+            .cameraUp = renderCamera.up,
+            .verticalFovDegrees = renderCamera.verticalFovDegrees,
+            .nearPlane = renderCamera.nearPlane,
+            .farPlane = renderCamera.farPlane,
             .aspect = aspect,
             .renderExtent = renderExtent_,
             .measuredFrameCount = measuredFrameCount_,
             .fullscreenScenePresentation = policy_.fullscreenScenePresentation,
             .colorValidationOverlay = policy_.colorValidationOverlay,
+            .activeSceneCamera = active,
+            .viewedSceneCamera = viewCamera,
         });
         applyEditorFrameRequests(editorRequests);
+        // M9c C3: a queued screenshot reads back a frame of the scene view.
+        if (frameRequests_.outputScreenshot) requestScreenshot();
+        if (!screenshots_.idle())
+            screenshots_.onFrameOpen(*renderBackend, renderView == 0, {
+                .outputOperator = config_.outputOperator,
+                .exposureMode = config_.exposureMode,
+                .manualExposureEv = config_.manualExposureEv,
+                .antiAliasing = config_.antiAliasing,
+                .bloom = config_.bloom.enabled,
+                .applicationFrameIndex = applicationFrameIndex,
+            });
         // The editor state after this frame's build: what extraction reads.
         const EditorViewState& view = editorRequests.view;
         extractor_.finalizeView(view, {
@@ -447,10 +623,14 @@ namespace Iridium {
             .sceneEnvironmentSettings = assets_.sceneEnvironmentSettings(),
             .manualExposureEv = config_.manualExposureEv,
             .paperWhiteNits = config_.paperWhiteNits,
-            .peakNits = config_.peakNits,
+            .peakNits = effectivePeakNits(),
+            .blackNits = displayCapabilities_ ? displayCapabilities_->minLuminanceNits : 0.0f,
+            // M9c C6: keyed by the application frame (deterministic, never wall time).
+            .ditherStrength = config_.outputDither.effectiveStrength(),
+            .ditherFrame = static_cast<uint32_t>(applicationFrameIndex),
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
-                assets_.sceneOpenRevision(),
+                assets_.sceneOpenRevision() + viewSourceRevision_,
             .temporalJitter = config_.temporalJitter.value_or(
                 config_.antiAliasing == AntiAliasingMode::Taa),
             .temporalJitterSequenceLength = config_.temporalJitterSequenceLength,
@@ -459,6 +639,20 @@ namespace Iridium {
             // of wall time, so captures are reproducible.
             .timeSeconds = policy_.deterministicContent
                 ? static_cast<double>(applicationFrameIndex) / 60.0 : glfwGetTime(),
+            .postOverrides = postResolver_.resolve(sceneWorld_, renderCamera.position,
+                viewCamera),
+            .physicalExposure = physicalExposureOf(viewCamera.isNull()
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
+            .physicalMotionBlur = physicalMotionBlurOf(viewCamera.isNull()
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
+            .physicalDepthOfField = physicalDepthOfFieldOf(viewCamera.isNull()
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
+            .physicalLens = physicalLensOf(viewCamera.isNull()   // M9c C9
+                ? frameRequests_.freeCameraLens.value_or(view.editorCameraLens)
+                : registry.getComponent<CameraComponent>(viewCamera)),
         });
         if (!frameRequests_.suppressGridOverlay && !view.assetPreviewActive) {
             extractor_.setGridOverlay(editorHost_.viewportGridOverlay(
@@ -477,6 +671,10 @@ namespace Iridium {
         frame.renderFrame = &renderFrame;
 
 
+        // M9c C5b: this frame's resolved volume / camera grade, published at the frame
+        // boundary (with the LUT) so its upload completes before a frame reads it.
+        resolvedVolumeGrade_ = renderFrame.post.volumeGrade();
+
         // Shadows, probe captures, G-buffer, lighting, forward and
         // transparency, output and UI. The observer's scene-linear and
         // output submit points are reported from the stage boundaries.
@@ -491,6 +689,9 @@ namespace Iridium {
             return;
         }
         if (dualViews) editorHost_.viewRendered(renderView);
+        if (!screenshots_.idle())
+            if (const auto result = screenshots_.poll(*renderBackend))
+                reportScreenshot(*result);
         if (observer_) {
             const uint64_t switchesBefore = outputTransportSwitchCount_;
             frame.outputTransportPending = pendingOutputTransport_.has_value();
@@ -498,6 +699,13 @@ namespace Iridium {
             if (outputTransportSwitchCount_ != switchesBefore) return;
         }
         flushProjectSettings(false);
+        // M9c C3: a changed LUT mode or peak starts a bake; a finished bake is
+        // published here, between frames.
+        refreshDisplayCapabilitiesIfDue();
+        refreshColorLuts();   // M9c C5c
+        requestOutputLut();
+        publishOutputLut();
+        updateVolumeGradeFolding();   // M9c C5e (and the per-pixel grade)
         if (pendingOutputTransport_) {
             const Color::OutputTransport requested = *pendingOutputTransport_;
             pendingOutputTransport_.reset();
@@ -513,6 +721,21 @@ namespace Iridium {
             const BloomSettings requested = *pendingBloom_;
             pendingBloom_.reset();
             if (switchBloom(requested)) return;
+        }
+        if (pendingMotionBlur_) {   // M9c C7
+            const MotionBlurSettings requested = *pendingMotionBlur_;
+            pendingMotionBlur_.reset();
+            if (switchMotionBlur(requested)) return;
+        }
+        if (pendingDepthOfField_) {   // M9c C8
+            const DepthOfFieldSettings requested = *pendingDepthOfField_;
+            pendingDepthOfField_.reset();
+            if (switchDepthOfField(requested)) return;
+        }
+        if (pendingLensEffects_) {   // M9c C9
+            const LensEffectsSettings requested = *pendingLensEffects_;
+            pendingLensEffects_.reset();
+            if (switchLensEffects(requested)) return;
         }
         if (pendingTextureAnisotropy_) {
             const uint32_t requested = *pendingTextureAnisotropy_;
@@ -678,6 +901,7 @@ namespace Iridium {
             renderBackend->recreateSwapchain(window);
             renderExtent_ = renderBackend->getRenderExtent();
             renderRuntimeInfo_ = renderBackend->getRuntimeInfo();
+            refreshDisplayCapabilities();   // the window may be on another monitor
             if (renderRuntimeInfo_.effectiveOutputTransportMode !=
                     outputTransformLutTransport_) {
                 replaceOutputTransformLut(
@@ -687,6 +911,64 @@ namespace Iridium {
         }
     }
 
+    float FrameOrchestrator::effectivePeakNits() const {
+        // M9c C3: the chosen report when plausible (some monitors report 0 or
+        // 10,000), otherwise the setting.
+        const auto plausible = [](float nits) { return nits >= 100.0f && nits <= 10000.0f; };
+        if (displayCapabilities_) {
+            if (config_.peakSource == DisplayPeakSource::WindowsProfile &&
+                plausible(displayCapabilities_->maxLuminanceNits))
+                return displayCapabilities_->maxLuminanceNits;
+            if (config_.peakSource == DisplayPeakSource::MonitorEdid &&
+                displayCapabilities_->edidHdrMetadata &&
+                plausible(displayCapabilities_->edidMaxLuminanceNits))
+                return displayCapabilities_->edidMaxLuminanceNits;
+        }
+        return static_cast<float>(config_.peakNits);
+    }
+
+    void FrameOrchestrator::refreshDisplayCapabilities() {
+        lastDisplayQuery_ = std::chrono::steady_clock::now();
+        displayCapabilities_ = Platform::queryDisplayCapabilities(window);
+        char text[384];
+        if (displayCapabilities_) {
+            const auto& d = *displayCapabilities_;
+            char edid[96] = "no EDID HDR metadata";
+            if (d.edidHdrMetadata)
+                std::snprintf(edid, sizeof(edid), "EDID %.0f nits, frame avg %.0f, min %.5f",
+                    d.edidMaxLuminanceNits, d.edidMaxFrameAverageNits, d.edidMinLuminanceNits);
+            std::snprintf(text, sizeof(text),
+                "Display: %s on %s, HDR %s, %u bits. Windows %.0f nits, full frame %.0f, "
+                "min %.4f; %s",
+                d.monitorName.empty() ? "monitor" : d.monitorName.c_str(),
+                d.deviceName.c_str(), d.hdrColorSpaceActive ? "on" : "off", d.bitsPerColor,
+                d.maxLuminanceNits, d.maxFullFrameLuminanceNits, d.minLuminanceNits, edid);
+        }
+        else {
+            std::snprintf(text, sizeof(text),
+                "Display: capabilities unavailable (peak from the setting)");
+        }
+        // Reported only when it changes (the editor re-queries periodically).
+        if (displayStatus_ != text) {
+            displayStatus_ = text;
+            std::printf("%s\n", text);
+            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_,
+                displayCapabilities_ ? displayCapabilities_->maxLuminanceNits : 0.0f,
+                displayCapabilities_ && displayCapabilities_->edidHdrMetadata
+                    ? displayCapabilities_->edidMaxLuminanceNits : 0.0f);
+        }
+    }
+
+    void FrameOrchestrator::refreshDisplayCapabilitiesIfDue() {
+        // M9c C3: a monitor HDR-mode change (True Black 400 / Peak 1000) changes the
+        // reported peak without recreating the swapchain. Interactive runs using the
+        // display's peak re-query every two seconds; measurement runs never do.
+        if (policy_.deterministicContent || config_.peakSource == DisplayPeakSource::Setting)
+            return;
+        if (std::chrono::steady_clock::now() - lastDisplayQuery_ >= std::chrono::seconds(2))
+            refreshDisplayCapabilities();
+    }
+
     void FrameOrchestrator::replaceOutputTransformLut(
         Color::OutputTransport effectiveTransport) {
         if (!renderBackend) return;
@@ -694,42 +976,174 @@ namespace Iridium {
             throw std::logic_error(
                 "The backend returned an unresolved automatic output transport.");
         }
-        const bool hdrTransport = effectiveTransport !=
-            Color::OutputTransport::SdrSrgb;
-        const bool currentHdrTransport = outputTransformLutTransport_ !=
-            Color::OutputTransport::SdrSrgb;
-        // scRGB and HDR10 intentionally share the same P3-D65 1000-nit ACES
-        // transform; only their post-LUT encoding/composition differs.
-        if (outputTransformLut.isValid() &&
-            currentHdrTransport == hdrTransport) {
-            outputTransformLutTransport_ = effectiveTransport;
-            return;
+        outputTransformLutTransport_ = effectiveTransport;
+        requestOutputLut();
+        // A LUT of the right class is needed before the next frame: an SDR table
+        // encodes sRGB codes and an HDR one PQ, so a frame must never pair one with
+        // the other transport. Wait for the bake here (startup or a transport-class
+        // change, both already a swapchain rebuild; never a steady frame). A peak
+        // change within a class keeps the old table until the new one is ready.
+        const bool hdr = effectiveTransport != Color::OutputTransport::SdrSrgb;
+        const auto& published = outputLuts_->published();
+        if (!outputTransformLut.isValid() || !published || published->hdr != hdr)
+            outputLuts_->waitForPending();
+        publishOutputLut();
+    }
+
+    void FrameOrchestrator::requestOutputLut() {
+        outputLuts_->request(baseOutputLutRequest());
+    }
+
+    OutputLutRequest FrameOrchestrator::baseOutputLutRequest() const {
+        // scRGB and HDR10 share one PQ Rec.2100 LUT; only their post-LUT
+        // encoding/composition differs.
+        // M9c C4: ACES 2 and Iridium Neutral bake the table; the shader-only
+        // operators (legacy fitted, identity) keep an ACES 2 table bound, unused.
+        return OutputLutRequest{
+            .mode = config_.outputLutMode,
+            .hdr = outputTransformLutTransport_ != Color::OutputTransport::SdrSrgb,
+            .peakNits = effectivePeakNits(),
+            .limitingPrimaries = Color::Aces2Gamut::P3D65,
+            .academyExactGamutEdge = config_.aces2AcademyExactGamutEdge,
+            .outputOperator = Color::bakesToOutputLut(config_.outputOperator)
+                ? config_.outputOperator : Color::OutputOperator::Aces2,
+            .referenceWhiteNits = config_.neutral.referenceWhiteNits,
+            .gamutCompressionStart = config_.neutral.gamutCompressionStart,
+            .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
+            .grade = config_.grade,
+            .gradeLut = config_.grade.lut == projectLutGuid_ ? projectLut_ : nullptr,
+        };
+    }
+
+    void FrameOrchestrator::unfoldVolumeGrade(bool rebindBase) {
+        if (!volumeGradeFolded_) return;
+        volumeGradeFolded_ = false;
+        if (rebindBase && outputTransformLut.isValid())
+            renderBackend->setOutputTransformLut(outputTransformLut, baseLutShape_);
+        // No drain: frames in flight keep the folded table until the deletion queue.
+        if (foldedTable_.isValid()) renderBackend->freeTexture(foldedTable_);
+        foldedTable_ = {};
+        foldedLut_.reset();
+        // The per-pixel grade resumes at this same boundary.
+        updateVolumeGrade(resolvedVolumeGrade_, volumeLut_);
+    }
+
+    void FrameOrchestrator::updateVolumeGradeFolding() {
+        if (!renderBackend) return;
+        const Color::ColorGrade& grade = resolvedVolumeGrade_;
+        const std::shared_ptr<const Color::ColorLut> lut = grade.lut.isNil() ? nullptr : volumeLut_;
+        if (grade == settleGrade_ && lut == settleLut_) {
+            if (settledFrames_ < VolumeGradeSettleFrames) ++settledFrames_;
         }
-        const Color::AcesOutputLut outputLut = Color::loadAcesOutputLut(
-            std::filesystem::path(PROJECT_ROOT_DIR) / "assets" / "color" /
-            (hdrTransport ? "aces2_p3d65_1000nit_rec2100_pq_128.irlt" :
-                "aces2_rec709_100nit_srgb_128.irlt"));
+        else {
+            settleGrade_ = grade;
+            settleLut_ = lut;
+            settledFrames_ = 0;
+        }
+        if (volumeGradeFolded_ && !(grade == foldedGrade_ && lut == foldedLut_))
+            unfoldVolumeGrade(true);
+        // Foldable: a grade whose LUT (if any) has loaded, over a published table.
+        const bool foldable = config_.volumeGradeFold && !grade.isIdentity() &&
+            (grade.lut.isNil() || lut) && outputTransformLut.isValid();
+        if (!volumeGradeFolded_ && foldable && settledFrames_ >= VolumeGradeSettleFrames) {
+            OutputLutRequest folded = baseOutputLutRequest();
+            folded.volumeGrade = grade;
+            folded.volumeGradeLut = lut;
+            foldedLuts_->request(folded);   // an equal pending request does nothing
+        }
+        if (std::optional<Color::AcesOutputLut> table = foldedLuts_->takeReady()) {
+            const auto& baked = foldedLuts_->published();
+            OutputLutRequest base = baked ? *baked : OutputLutRequest{};
+            base.volumeGrade = {};
+            base.volumeGradeLut.reset();
+            // Fold only a table of this grade over the current base (else: stale).
+            if (!volumeGradeFolded_ && foldable && baked && baked->volumeGrade == grade &&
+                baked->volumeGradeLut == lut && base == baseOutputLutRequest()) {
+                const TextureHandle replacement = renderBackend->allocateTexture(TextureDesc{
+                    .width = table->width(), .height = table->height(),
+                    .format = table->halfPrecision() ? TextureFormat::RGBA16_SFloat
+                        : TextureFormat::RGBA32_SFloat,
+                    .usageClass = TextureUsageClass::Sampled2D,
+                    .sampler = { .minFilter = FilterMode::Nearest,
+                        .magFilter = FilterMode::Nearest,
+                        .addressU = SamplerAddressMode::ClampToEdge,
+                        .addressV = SamplerAddressMode::ClampToEdge } },
+                    table->halfPrecision() ? std::as_bytes(std::span(table->rgba16f))
+                        : std::as_bytes(std::span(table->rgba32f)));
+                renderBackend->setOutputTransformLut(replacement,
+                    { .size = table->size, .logRange = table->logRange() });
+                foldedTable_ = replacement;
+                volumeGradeFolded_ = true;
+                foldedGrade_ = grade;
+                foldedLut_ = lut;
+                // The table now holds the grade: the per-pixel grade turns off.
+                updateVolumeGrade(Color::ColorGrade{}, nullptr);
+                std::printf("Volume grade folded into the output table (baked in %.1f ms)\n",
+                    foldedLuts_->lastBakeMilliseconds());
+            }
+        }
+        if (!volumeGradeFolded_) updateVolumeGrade(grade, lut);
+    }
+
+    void FrameOrchestrator::publishOutputLut() {
+        std::optional<Color::AcesOutputLut> outputLut = outputLuts_->takeReady();
+        if (!outputLut) return;
+        if (outputLut->minimumLog2 != -10.0f)
+            throw std::runtime_error("output LUT shaper must start at 2^-10");
+        // The 2D tile atlas, uploaded as stored (AcesOutputLut::texelIndex).
         const TextureDesc outputLutDesc{
-            .width = outputLut.width(),
-            .height = outputLut.height(),
-            .format = TextureFormat::RGBA32_SFloat,
+            .width = outputLut->width(),
+            .height = outputLut->height(),
+            .format = outputLut->halfPrecision() ? TextureFormat::RGBA16_SFloat
+                : TextureFormat::RGBA32_SFloat,
             .usageClass = TextureUsageClass::Sampled2D,
             .sampler = {
                 .minFilter = FilterMode::Nearest,
                 .magFilter = FilterMode::Nearest,
                 .addressU = SamplerAddressMode::ClampToEdge,
                 .addressV = SamplerAddressMode::ClampToEdge,
-                .addressW = SamplerAddressMode::ClampToEdge,
             },
         };
-        const TextureHandle replacement = renderBackend->allocateTexture(
-            outputLutDesc, std::as_bytes(std::span(outputLut.rgba32f)));
-        renderBackend->setOutputTransformLut(replacement);
-        if (outputTransformLut.isValid()) {
-            renderBackend->freeTexture(outputTransformLut);
-        }
+        const TextureHandle replacement = renderBackend->allocateTexture(outputLutDesc,
+            outputLut->halfPrecision() ? std::as_bytes(std::span(outputLut->rgba16f))
+                : std::as_bytes(std::span(outputLut->rgba32f)));
+        // No frame drain (M9c C3): frames in flight keep the old LUT, which the
+        // deletion queue destroys after its last frame.
+        // M9c C5e: a new base table makes a folded table stale: unfold (the per-pixel
+        // grade resumes now) and fold again once the new base's folded bake is ready.
+        unfoldVolumeGrade(false);
+        baseLutShape_ = { .size = outputLut->size, .logRange = outputLut->logRange() };
+        renderBackend->setOutputTransformLut(replacement, baseLutShape_);
+        if (outputTransformLut.isValid()) renderBackend->freeTexture(outputTransformLut);
         outputTransformLut = replacement;
-        outputTransformLutTransport_ = effectiveTransport;
+        if (const auto& published = outputLuts_->published()) {
+            char text[224];
+            const auto operatorLabel = [](Color::OutputOperator op) {
+                switch (op) {
+                case Color::OutputOperator::IridiumNeutral: return "Iridium Neutral";
+                case Color::OutputOperator::AgX: return "AgX";
+                case Color::OutputOperator::KhronosPbrNeutral: return "Khronos PBR Neutral";
+                default: return "engine ACES 2";
+                }
+            };
+            if (published->generates())
+                std::snprintf(text, sizeof(text),
+                    "Output LUT: %s %s, peak %.0f nits, %u^3 %s, shaper top 2^%.2f, baked in %.1f ms",
+                    operatorLabel(published->outputOperator),
+                    published->hdr ? "HDR (P3-D65 limited, Rec.2100 PQ)" : "SDR (Rec.709, 100 nits)",
+                    published->hdr ? published->peakNits : 100.0f, outputLut->size,
+                    outputLut->halfPrecision() ? "RGBA16F" : "RGBA32F", outputLut->maximumLog2,
+                    outputLuts_->lastBakeMilliseconds());
+            else
+                std::snprintf(text, sizeof(text), "Output LUT: pinned Academy ACES 2 %s",
+                    published->hdr ? "P3-D65 1000-nit PQ" : "Rec.709 100-nit sRGB");
+            outputLutStatus_ = text;
+            std::printf("%s\n", text);
+            editorHost_.setOutputLutStatus(displayStatus_, outputLutStatus_,
+                displayCapabilities_ ? displayCapabilities_->maxLuminanceNits : 0.0f,
+                displayCapabilities_ && displayCapabilities_->edidHdrMetadata
+                    ? displayCapabilities_->edidMaxLuminanceNits : 0.0f);
+        }
     }
 
     void FrameOrchestrator::publishOutputTransportStatus() {
@@ -787,6 +1201,44 @@ namespace Iridium {
         else
             std::cerr << "Bloom switch failed: " << diagnostic << '\n';
         editorHost_.setBloomStatus(config_.bloom, std::move(diagnostic));
+        return topology;
+    }
+
+    bool FrameOrchestrator::switchMotionBlur(const MotionBlurSettings& requested) {
+        const bool topology = requested.enabled != config_.motionBlur.enabled ||
+            (requested.enabled && requested.maxRadiusPixels != config_.motionBlur.maxRadiusPixels);
+        std::string diagnostic;
+        if (renderBackend->setMotionBlur(requested, diagnostic))
+            config_.motionBlur = requested;
+        else
+            std::cerr << "Motion blur switch failed: " << diagnostic << '\n';
+        editorHost_.setMotionBlurStatus(config_.motionBlur, std::move(diagnostic));
+        return topology;
+    }
+
+    bool FrameOrchestrator::switchLensEffects(const LensEffectsSettings& requested) {
+        // C9b: turning the flare on or off changes the graph.
+        const bool topology = requested.flare != config_.lensEffects.flare;
+        std::string diagnostic;
+        if (renderBackend->setLensEffects(requested, diagnostic))
+            config_.lensEffects = requested;
+        else
+            std::cerr << "Lens effects switch failed: " << diagnostic << '\n';
+        editorHost_.setLensEffectsStatus(config_.lensEffects, std::move(diagnostic));
+        return topology;
+    }
+
+    bool FrameOrchestrator::switchDepthOfField(const DepthOfFieldSettings& requested) {
+        const bool topology = requested.enabled != config_.depthOfField.enabled ||
+            (requested.enabled &&
+                (requested.maxRadiusPixels != config_.depthOfField.maxRadiusPixels ||
+                    requested.beforeTemporalAa != config_.depthOfField.beforeTemporalAa));
+        std::string diagnostic;
+        if (renderBackend->setDepthOfField(requested, diagnostic))
+            config_.depthOfField = requested;
+        else
+            std::cerr << "Depth of field switch failed: " << diagnostic << '\n';
+        editorHost_.setDepthOfFieldStatus(config_.depthOfField, std::move(diagnostic));
         return topology;
     }
 

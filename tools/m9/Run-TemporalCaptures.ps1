@@ -43,6 +43,9 @@ param(
     [int] $HoldFrame = -1,
     [int] $Samples = 64,
     [int] $Settle = 0,
+    # Reference mode (M9c C8): the engine averages the frames itself (--capture-accumulate) and
+    # writes one image, so no per-frame PFMs reach the disk (large sample counts at 4K).
+    [switch] $Accumulate,
     [string] $MetricsExe = 'out/build/x64-release/bin/IridiumTemporalMetrics.exe',
     # Where the frozen-set manifests and cooked artifacts (out/m7r/ddc) come from. Default: the main
     # checkout (parent of the git common directory), so a worktree uses the main checkout's data
@@ -116,6 +119,12 @@ function Get-Fixtures {
     $all = @($M9TemporalSet | ForEach-Object { $_ + @{ Set = 'm9' } })
     if ($IncludeFrozen) { $all += @($M7RFrozenSet | ForEach-Object { $_ + @{ Set = 'm7r' } }) }
     if ($Only.Count -gt 0) {
+        # M9c C7b: the motion-blur fixtures are selectable by name only.
+        $all += @($M9cMotionSet | ForEach-Object { $_ + @{ Set = 'm9' } })
+        # M9c C8b: the M7C owner cases (the gate scene) too, by name.
+        $known = @($all | ForEach-Object { $_.Key })
+        $all += @($M7COwnerCases | Where-Object { $known -notcontains $_.Key } |
+            ForEach-Object { $_ + @{ Set = 'm7r' } })
         foreach ($key in $Only) { if (-not ($all | Where-Object { $_.Key -eq $key })) { throw "Unknown fixture key: $key" } }
         $all = @($all | Where-Object { $Only -contains $_.Key })
     }
@@ -138,12 +147,13 @@ function Get-FixtureWarmup($fixture) {
 function Get-FixtureArguments($fixture) {
     $data = Get-FixtureDataRoot $fixture
     if ($fixture.Set -eq 'm9') {
-        $artifact = Join-Path $data (Get-M9ModelArtifact $data $fixture.Model)
+        $models = @('--cooked-model-artifact', (Join-Path $data (Get-M9ModelArtifact $data $fixture.Model)))
     } else {
-        $artifact = Join-Path $data (Get-M7RModelArtifact $data $fixture.Model)
+        # One model or several (Models: the gate's cars), matched by asset identity.
+        $models = @(Get-M7RModelArtifactArgs $data $fixture)
     }
-    $arguments = @('--benchmark', $fixture.Id, '--benchmark-manifest', (Join-Path $data $fixture.Manifest),
-        '--cooked-model-artifact', $artifact)
+    $arguments = @('--benchmark', $fixture.Id, '--benchmark-manifest', (Join-Path $data $fixture.Manifest)) +
+        $models
     if ($fixture.Environment) {
         $arguments += @('--cooked-environment-artifact', (Join-Path $RepoDataRoot (Get-M7RModelArtifact $RepoDataRoot $fixture.Environment)))
     }
@@ -208,6 +218,7 @@ try {
             $fixtureRange = ConvertTo-FrameRange "$($firstMeasured):$($firstMeasured + $Samples - 1)"
             $engineExtra = @('--benchmark-hold-frame', "$HoldFrame", '--temporal-jitter', 'on',
                 '--temporal-jitter-sequence', "$Samples")
+            if ($Accumulate) { $engineExtra += '--capture-accumulate' }
         } else {
             $fixtureRange = $range
             $engineExtra = @()
@@ -227,9 +238,11 @@ try {
                 $(if ($Validation) { '--validation' } else { '--no-validation' })
             ) + $cacheArgs + $engineExtra + $ExtraArgs
             $result = Invoke-MeasuredEngine $exePath $arguments $log $root
-            $validationLines = @(Select-String -Path $log -Pattern '^\[Validation\]:' -ErrorAction SilentlyContinue).Count
+            # The validation layer writes to stderr (M9c C9b: counted there too; stdout alone missed it).
+            $validationLines = @(Select-String -Path @($log, "$log.err") -Pattern '^\[Validation\]:' -ErrorAction SilentlyContinue).Count
             $records = @(Get-CaptureRecords $captureDir)
             $expected = @($fixtureRange.frames)
+            if ($Reference -and $Accumulate) { $expected = @($fixtureRange.last) }
             $complete = $result.exit -eq 0 -and $records.Count -eq $expected.Count -and
                 -not (Compare-Object @($records | ForEach-Object { $_.measuredFrame }) $expected -SyncWindow 0)
             $run = [ordered]@{
@@ -238,7 +251,17 @@ try {
                 peakWorkingSetBytes = $result.peakWorkingSetBytes; peakPrivateBytes = $result.peakPrivateBytes
                 validationMessages = $validationLines; complete = $complete; captures = $records
             }
-            if ($Reference -and $complete) {
+            if ($Reference -and $Accumulate -and $complete) {
+                # One averaged image, named for the range's last frame: it is the reference.
+                $image = $records[0].image
+                $stem = [IO.Path]::GetFileNameWithoutExtension($image) -replace '__mf\d+$', ''
+                $referencePath = Join-Path $fixtureDir "$($stem)__hold$($HoldFrame)__ref$($Samples).pfm"
+                Move-Item -LiteralPath (Join-Path $captureDir $image) -Destination $referencePath
+                $run.reference = [ordered]@{ path = $referencePath
+                    sha256 = (Get-FileHash $referencePath -Algorithm SHA256).Hash.ToLowerInvariant()
+                    samples = $Samples; accumulated = 'engine' }
+            }
+            elseif ($Reference -and $complete) {
                 $images = @($records | ForEach-Object { $_.image })
                 $stem = [IO.Path]::GetFileNameWithoutExtension($images[0]) -replace '__mf\d+$', ''
                 $referencePath = Join-Path $fixtureDir "$($stem)__hold$($HoldFrame)__ref$($Samples).pfm"

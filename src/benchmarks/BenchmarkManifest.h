@@ -115,8 +115,9 @@ namespace Iridium {
         glm::vec3 rotationAxis{ 0.0f, 1.0f, 0.0f };
         float rotationDegreesPerFrame = 0.0f;
         std::vector<BenchmarkTranslationKeyframe> keyframes;
-        // Zero: not periodic. Otherwise the motion is evaluated at
-        // frame % periodFrames (Linear and Keyframes only).
+        // Zero: not periodic. Otherwise the translation is evaluated at
+        // frame % periodFrames (Linear, Keyframes, and a rolling Rotation's
+        // travel; the spin itself is never periodic).
         uint64_t periodFrames = 0;
     };
 
@@ -256,21 +257,27 @@ namespace Iridium {
     // every single-model fixture.
     [[nodiscard]] std::vector<std::filesystem::path> benchmarkFixtureSourceAssets(
         const BenchmarkFixture& fixture);
+    // M9c C7: `timeOffset` (frames, may be fractional or negative) evaluates the
+    // motion at frameIndex + timeOffset: the shutter-accumulation reference poses a
+    // held frame at sub-frame instants. 0 is the integer path, unchanged. Cuts,
+    // teleports, steps and visibility stay integer.
     [[nodiscard]] BenchmarkCameraPose evaluateBenchmarkCamera(
-        const BenchmarkFixture& fixture, uint64_t frameIndex) noexcept;
+        const BenchmarkFixture& fixture, uint64_t frameIndex,
+        double timeOffset = 0.0) noexcept;
     // 0 before any cut. A legacy single cut gives 1 from its frame on; a path
     // gives the ordinal of the latest cut reached (counting periodic repeats).
     [[nodiscard]] uint64_t evaluateBenchmarkViewHistoryResetRevision(
         const BenchmarkFixture& fixture, uint64_t frameIndex) noexcept;
     // Deterministic in the benchmark frame index only.
     [[nodiscard]] BenchmarkEntityPose evaluateBenchmarkCompositionEntity(
-        const BenchmarkCompositionEntity& entity, uint64_t frameIndex) noexcept;
+        const BenchmarkCompositionEntity& entity, uint64_t frameIndex,
+        double timeOffset = 0.0) noexcept;
     [[nodiscard]] float evaluateBenchmarkInstanceYOffset(
         const BenchmarkSceneFactory& factory, uint64_t frameIndex,
-        size_t instanceIndex) noexcept;
+        size_t instanceIndex, double timeOffset = 0.0) noexcept;
     [[nodiscard]] glm::vec3 evaluateBenchmarkInstanceOffset(
         const BenchmarkSceneFactory& factory, uint64_t frameIndex,
-        size_t instanceIndex) noexcept;
+        size_t instanceIndex, double timeOffset = 0.0) noexcept;
     [[nodiscard]] uint64_t benchmarkInstanceCount(glm::uvec3 grid) noexcept;
 
 } // namespace Iridium

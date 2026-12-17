@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app/OutputLutSettings.h"
+#include "renderer/color/ColorGrade.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ShadowTypes.h"
@@ -22,11 +24,38 @@ struct EditorOutputSettings {
     float manualExposureEv = 0.0f;
     float paperWhiteNits = 203.0f;
     float peakNits = 1000.0f;
+    // M9c C3: the output LUT (Academy-pinned or engine ACES 2 fitted to the
+    // display) and the peak source, plus what the engine reports back.
+    Iridium::OutputLutMode outputLutMode = Iridium::OutputLutMode::Generated;
+    Iridium::DisplayPeakSource peakSource = Iridium::DisplayPeakSource::WindowsProfile;
+    bool aces2AcademyExactGamutEdge = false;
+    // M9c C4: the output operator and Iridium Neutral's controls. ACES 2 <-> Neutral
+    // switches live; legacy/identity are launch-time (CLI) diagnostics.
+    Iridium::Color::OutputOperator outputOperator =
+        Iridium::Color::OutputOperator::IridiumNeutral;
+    Iridium::NeutralOperatorSettings neutral{};
+    // M9c C5: the project grade.
+    Iridium::Color::ColorGrade grade{};
+    // M9c C6: final-output dither.
+    Iridium::OutputDitherSettings dither{};
+    std::string displayStatus;      // the monitor's reported capabilities
+    std::string outputLutStatus;    // the LUT in use
+    float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)
+    float edidPeakNits = 0.0f;      // the monitor's EDID (0: none)
     // M9.2c: the active mode, and why the last switch failed (if it did).
     Iridium::AntiAliasingMode antiAliasing = Iridium::AntiAliasingMode::None;
     std::string antiAliasingDiagnostic;
     // M9.4: the active bloom settings, and why the last switch failed.
     Iridium::BloomSettings bloom{};
+    // M9c C7: the active motion blur settings, and why the last switch failed.
+    Iridium::MotionBlurSettings motionBlur{};
+    std::string motionBlurDiagnostic;
+    // M9c C8: the active depth-of-field settings, and why the last switch failed.
+    Iridium::DepthOfFieldSettings depthOfField{};
+    std::string depthOfFieldDiagnostic;
+    // M9c C9: the active lens effects, and why the last switch failed.
+    Iridium::LensEffectsSettings lensEffects{};
+    std::string lensEffectsDiagnostic;
     std::string bloomDiagnostic;
     // M7-AF: requested and applied material texture anisotropy (1 = off),
     // and why the last switch failed or was clamped.
@@ -63,6 +92,8 @@ struct EditorUIState {
     bool preferencesChanged = false;
     // Session-only renderer quality override; zero preserves authored policy.
     int layeredInterfaceOverride = 0;
+    // M9c C3: File > Save Screenshot this frame.
+    bool screenshotRequested = false;
 
     // We will use this one to test the architecture right now
     bool showDemoWindow = false;

@@ -4,7 +4,10 @@
 add_library(iridium_scene STATIC
         SceneIdentityMap.cpp
         SceneWorld.cpp
+        runtime/CameraComponentFields.cpp
+        runtime/ComponentFieldTable.cpp
         runtime/ComponentIdentity.cpp
+        runtime/PostProcessComponentFields.cpp
         runtime/CookedComponentIO.cpp
         runtime/CookedScene.cpp
         runtime/CoreComponentRegistry.cpp
@@ -25,6 +28,7 @@ iridium_target_pch(iridium_scene ENGINE)
 # load transactions and the cooked-scene compiler (editor and tools only).
 add_library(iridium_scene_authoring STATIC
         authoring/AtomicSourceSceneFile.cpp
+        authoring/ComponentFieldJson.cpp
         authoring/CookedSceneCompiler.cpp
         authoring/CoreComponentCodecs.cpp
         authoring/CoreSceneComponentAdapters.cpp

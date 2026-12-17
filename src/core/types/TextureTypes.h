@@ -26,7 +26,10 @@ namespace Iridium {
     };
     enum class TextureUsageClass : uint8_t { Sampled2D, Environment };
     enum class TextureViewColorSpace : uint8_t { Linear, sRGB };
-    enum class TextureTopology : uint8_t { Texture2D, Texture2DArray, Cube };
+    // Texture3D (M9c C3, the output LUT): one layer, one level, uncompressed;
+    // its slices are `depth`. 3D textures are not published to the indexed
+    // material texture table (its shaders sample 2D).
+    enum class TextureTopology : uint8_t { Texture2D, Texture2DArray, Cube, Texture3D };
 
     // Where a sampler's anisotropic filtering level comes from.
     //   Fixed: `maxAnisotropy` (1 = off; clamped to the device limit).
@@ -90,6 +93,7 @@ namespace Iridium {
         uint32_t mipLevels = 1;
         uint32_t arrayLayers = 1;
         TextureTopology topology = TextureTopology::Texture2D;
+        uint32_t depth = 1;   // Texture3D slices; 1 otherwise
         SamplerDesc sampler;
     };
 
@@ -156,7 +160,7 @@ namespace Iridium {
             width = width > 1 ? width / 2 : 1;
             height = height > 1 ? height / 2 : 1;
         }
-        return total * desc.arrayLayers;
+        return total * desc.arrayLayers * desc.depth;
     }
 
     // Bytes of levels [firstLevel, firstLevel + levelCount) of one layer, in the
@@ -178,9 +182,13 @@ namespace Iridium {
 
     constexpr bool validTextureTopology(const TextureDesc& desc) noexcept {
         if (desc.width == 0 || desc.height == 0 || desc.mipLevels == 0 ||
-            desc.arrayLayers == 0) {
+            desc.arrayLayers == 0 || desc.depth == 0) {
             return false;
         }
+        if (desc.topology == TextureTopology::Texture3D)
+            return desc.arrayLayers == 1 && desc.mipLevels == 1 &&
+                !isBlockCompressed(desc.format);
+        if (desc.depth != 1) return false;
         switch (desc.topology) {
         case TextureTopology::Texture2D:
             return desc.arrayLayers == 1;
@@ -188,6 +196,8 @@ namespace Iridium {
             return true;
         case TextureTopology::Cube:
             return desc.width == desc.height && desc.arrayLayers == 6;
+        case TextureTopology::Texture3D:
+            break;
         }
         return false;
     }

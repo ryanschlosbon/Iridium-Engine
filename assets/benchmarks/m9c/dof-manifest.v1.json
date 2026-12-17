@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "generator": "Iridium Engine M9c C8b deterministic depth-of-field fixture generator v1",
+  "fixtures": [
+    {
+      "id": "m9c_dof_lab_v1",
+      "revision": 1,
+      "required": true,
+      "source_asset": "dof_lab.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.02,
+          0.022,
+          0.026
+        ]
+      },
+      "camera": {
+        "id": "m9c_dof_lab_camera_v1",
+        "position": [
+          0.0,
+          1.3,
+          8.0
+        ],
+        "target": [
+          0.0,
+          1.2,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 40.0,
+        "near": 0.05,
+        "far": 120.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "ground",
+            "node": 0
+          },
+          {
+            "id": "wall",
+            "node": 1,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                -12.0
+              ]
+            }
+          },
+          {
+            "id": "highlights",
+            "node": 2,
+            "transform": {
+              "translation": [
+                0.0,
+                0.0,
+                -7.0
+              ]
+            }
+          },
+          {
+            "id": "grille",
+            "node": 3,
+            "transform": {
+              "translation": [
+                -2.2,
+                0.0,
+                -1.0
+              ]
+            }
+          },
+          {
+            "id": "wires",
+            "node": 4,
+            "transform": {
+              "translation": [
+                -2.2,
+                -1.9,
+                -1.0
+              ]
+            }
+          },
+          {
+            "id": "car",
+            "node": 5,
+            "transform": {
+              "translation": [
+                1.5,
+                0.0,
+                2.0
+              ]
+            }
+          },
+          {
+            "id": "pole",
+            "node": 6,
+            "transform": {
+              "translation": [
+                -0.1,
+                0.0,
+                6.8
+              ]
+            }
+          }
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            160.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 3000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "ultra",
+          "priority": 1
+        }
+      ],
+      "output_label": "m9c_dof_lab_v1",
+      "warmup_frames": 120,
+      "measured_frames": 600,
+      "content_files": [
+        {
+          "path": "dof_lab.gltf",
+          "sha256": "ffa52f25bd9c0e1ff17c36b150ebc35d24ca676cf450efdb401fc0499aa3f005"
+        },
+        {
+          "path": "dof_lab.gltf.iridium.meta",
+          "sha256": "7fcabf1f71a5593a66851e1689cd0c9b8cf9aa4471653c3fca6a26c3ba41306d"
+        }
+      ],
+      "expected_behavior": [
+        "A still view down -z: a thin pole and rail 1.2 m away cross the car body's left edge (6 m); a grille and fine wires at 9 m; a grid of tiny 64/512/4096-nit highlights at 15 m before a dark wall at 20 m.",
+        "Focused on the car, the pole and rail blur over the car's sharp edge and stay see-through at their own edges; the highlights become aperture-shaped discs of the same total energy.",
+        "Focused on the pole, everything behind blurs; the pole stays crisp with no halo of background over it. Focused on the highlights, they stay points and the near pole blurs heavily over the scene."
+      ],
+      "unavailable_capabilities": []
+    }
+  ]
+}

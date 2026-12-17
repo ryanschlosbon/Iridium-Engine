@@ -1,34 +1,47 @@
 # Iridium Engine Project Context
 
-## Current direction (2026-12-14, read first)
+## Current direction (2026-12-17, read first)
 
 Claude Code took over from Codex on 2026-10-02.
 
 - **M7 is accepted** (M7.9–M7.12 completed and accepted 2026-12-14, branch `m7-completion`, PR #12; completion report in
   `docs/milestones/M7-completion.md`; hand-off `docs/milestones/M7-to-M9c-handoff.md`).
   **M7.8 Virtual Shadow Maps is carried** to its post-M8 resumption.
+- **M9c is accepted** (2026-12-17, branch `m9c-camera-post`; completion report in
+  `docs/milestones/M9c-camera-and-post.md`; hand-off `docs/milestones/M9c-to-M9d-handoff.md`).
+  Physical camera and post-process volumes; engine-owned ACES 2 fitted to the display and
+  **Iridium Neutral as the default output operator** (ADR-0018 Amendment 1); scene-referred
+  grading; dither; motion blur, depth of field and lens effects, all off by default, with
+  Optimized as the default quality and their own budget lines (`FRAME_BUDGET.md`). Every
+  visual effect has a switch and a strength; true camera settings are off by default.
 - **The opaque default is the indexed visibility path** (`--opaque-path auto`; packed
   deferred `gbuffer` is the fallback; ADR-0006 "M7.11 outcome"). Opaque, shadow and
   probe commands compact on the GPU; transparent work is frustum-culled; edits recook
   only dependent products; oversized models publish progressively.
 - **Product defaults** stay native TAA, GPU auto-exposure and subtle bloom (M9), plus
   16x anisotropic filtering of material textures (M7-AF, 2026-12-14; Project Settings >
-  Textures, `--texture-anisotropy`, changeable between frames). Measurement tools pin
-  `--anti-aliasing none --exposure manual --bloom off --texture-anisotropy 1` through
-  `Get-M7REngineBaseArgs`.
+  Textures, `--texture-anisotropy`, changeable between frames), and since M9c Iridium
+  Neutral with a generated table at the display's peak. Measurement tools pin
+  `--anti-aliasing none --exposure manual --bloom off --texture-anisotropy 1`, the Academy
+  ACES 2 SDR table, dither off and every M9c effect off through `Get-M7REngineBaseArgs`;
+  viewing runs must not use those pins (`tools/m9c/Run-EyeCheck.ps1`).
 - **Timing protocol:** hidden-window presentation costs about 2.2 ms a frame on the
-  reference machine, so timing uses a visible borderless window on the second monitor
-  (`-WindowMonitor 'Generic PnP'`). Ask the owner before covering a screen.
+  reference machine, so timing uses a visible borderless window. The AW3225QF OLED is the
+  only display now (`-WindowMonitor 0`); ask the owner before covering it. Admissions
+  default to 3 processes per side, 300 + 2,000 frames, one route per effect (owner,
+  2026-12-16: the minimum that stays accurate); 5 × 10,000 only when a delta is within
+  noise or contested. Estimate run time before starting.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **Next:** M9c camera and post-process stack (Ready; lead prompt
-  `docs/milestones/M9c-task-lead-prompt.md`), then M9d colour fidelity, M8, resumed
-  M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule).
-  ADR-0018 (HDR-referenced colour) is **accepted** (2026-12-14): HDR is the colour
-  reference; its core colour work is in M9c and the rest, with the spectral light and
-  material items, in M9d. Motion blur and depth of field are off by default.
-- **Watch:** `VulkanVertexBackend.cpp` is 1,974 of its 2,500-line cap.
+- **Next:** M9d colour fidelity (Ready; entry hand-off
+  `docs/milestones/M9c-to-M9d-handoff.md`, lead prompt to be written), then M8, resumed
+  M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule). ADR-0018
+  (HDR-referenced colour): HDR is the colour reference; M9d takes calibration and
+  surround, perceived brightness, input accuracy and the spectral light and material
+  items.
+- **Watch:** files nearest the 2,500-line cap: `RenderExtractor.cpp` 2,445,
+  `AssetBrowserPanel.cpp` 2,425, `InspectorPanel.cpp` 2,375.
 - Evidence tiers, the 6.94 ms budget, the M7R CPU baseline, the M9 admission and the M7
   completion outcome are in `docs/performance/FRAME_BUDGET.md`.
 - Third-party content is never committed; it lives in the local asset library

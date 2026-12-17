@@ -24,7 +24,8 @@ namespace {
         const Iridium::RuntimeComponentCallbacks value{
             resolve, validateRuntime, encode, decode,
         };
-        return { value, value, value, value, value, value, value, value };
+        return { value, value, value, value, value, value, value, value, value, value, value, value,
+            value, value };
     }
 
     Iridium::CoreSourceComponentCallbacks sourceCallbacks() {
@@ -32,7 +33,8 @@ namespace {
             serialize, deserialize, validateSource,
         };
         auto callbacks = Iridium::CoreSourceComponentCallbacks{
-            value, value, value, value, value, value, value, value
+            value, value, value, value, value, value, value, value, value,
+            value, value, value, value, value
         };
         callbacks.light.currentSourceVersion = 2;
         return callbacks;
@@ -46,16 +48,21 @@ namespace {
             runtime.registry, sourceCallbacks());
         CHECK(source);
 
-        constexpr std::array<std::string_view, 8> ids{
-            "iridium.component.baked_lighting_set", "iridium.component.light",
+        constexpr std::array<std::string_view, 14> ids{
+            "iridium.component.baked_lighting_set", "iridium.component.camera",
+            "iridium.component.light",
             "iridium.component.mesh",
-            "iridium.component.name", "iridium.component.reflection_probe",
+            "iridium.component.name", "iridium.component.post_bloom",
+            "iridium.component.post_exposure", "iridium.component.post_grading",
+            "iridium.component.post_lens",
+            "iridium.component.post_process_volume",
+            "iridium.component.reflection_probe",
             "iridium.component.relationship", "iridium.component.sky",
             "iridium.component.transform",
         };
-        constexpr std::array<std::string_view, 8> sections{
-            "BLS1", "LGT1", "MSH1", "NAM1", "RFP1", "REL1", "SKY1",
-            "TRN1",
+        constexpr std::array<std::string_view, 14> sections{
+            "BLS1", "CAM1", "LGT1", "MSH1", "NAM1", "PBL1", "PEX1", "PGR1", "PLN1", "PPV1", "RFP1",
+            "REL1", "SKY1", "TRN1",
         };
         CHECK(runtime.registry.descriptors().size() == ids.size());
         for (size_t index = 0; index < ids.size(); ++index) {
@@ -66,7 +73,7 @@ namespace {
                 (ids[index] == "iridium.component.light" ||
                  ids[index] == "iridium.component.mesh" ? 2u : 1u));
         }
-        CHECK(source.registry.codecs().size() == 8);
+        CHECK(source.registry.codecs().size() == 14);
         CHECK(source.registry.codecs()[0].componentId.value() ==
             "iridium.component.name");
         CHECK(source.registry.codecs()[4].componentId.value() ==

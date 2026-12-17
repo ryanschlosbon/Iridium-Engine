@@ -13,6 +13,11 @@
 //    Linear: move at most speed EV/s. Invalid history adapts instantly.
 // 5. The output multiplier maps the adapted luminance to middle grey (0.18),
 //    times 2^compensation (the manual EV).
+// 6. M9c C1d: with a physical camera driving exposure, the luminance mapped to
+//    middle grey blends (in log2) from the adapted one toward the camera's
+//    (its EV100 from aperture, shutter and ISO) by the influence. Only the
+//    output multiplier changes: the adapted state keeps adapting, so lowering
+//    the influence later is seamless.
 //
 // Everything after the reduction runs on one invocation in a fixed order, so
 // the result is a deterministic function of the histogram and the inputs.
@@ -40,6 +45,7 @@ layout(push_constant) uniform ExposureAdaptPush {
     vec4 limits;       // x low percentile, y high percentile, z minimum EV100, w maximum EV100
     vec4 adaptation;   // x up EV/s, y down EV/s, z delta seconds, w compensation EV
     uvec4 control;     // x rows, y previous state valid, z 1 = linear adaptation
+    vec4 physical;     // x physical camera log2 luminance, y influence (0: none)
 } push;
 
 const uint BinCount = 128u;
@@ -118,8 +124,11 @@ void main() {
         adapted = previous + step;
     }
     float adaptedLuminance = adapted - push.range.z;
+    float exposedLuminance = adaptedLuminance;
+    if (push.physical.y > 0.0)
+        exposedLuminance = mix(adaptedLuminance, push.physical.x, push.physical.y);
     currentState = vec4(adaptedLuminance,
-        exp2(log2(MiddleGrey) - adaptedLuminance + push.adaptation.w), adapted, 1.0);
+        exp2(log2(MiddleGrey) - exposedLuminance + push.adaptation.w), adapted, 1.0);
     meteringLuminance = vec4(metered, target, lowLuminance, highLuminance);
     meteringCounts = uvec4(totalCount, bins[0], bins[BinCount - 1u], push.control.x);
     meteringAdaptation = vec4(push.adaptation.z, previousValid ? 1.0 : 0.0,

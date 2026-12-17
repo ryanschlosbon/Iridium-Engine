@@ -19,11 +19,17 @@
 #include <string>
 #include <vector>
 
+#include "app/ColorLutLibrary.h"
 #include "app/ApplicationConfig.h"
 #include "app/FrameObserver.h"
 #include "app/FrameRatePacer.h"
+#include "app/OutputLutService.h"
+#include "platform/DisplayCapabilities.h"
+#include "app/OutputScreenshots.h"
 #include "editor/EditorFrameRequests.h"
 #include "editor/ViewportRenderExtent.h"
+#include "extraction/PostProcessResolve.h"
+#include "extraction/ViewCameraResolve.h"
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/IRenderBackend.h"
 #include "renderer/rhi/RenderBackendRuntimeInfo.h"
@@ -121,11 +127,34 @@ namespace Iridium {
         void processInput(GLFWwindow* window);
         void recreateSwapchain();
         void replaceOutputTransformLut(Color::OutputTransport effectiveTransport);
+        // M9c C3: the output LUT service (pinned or generated for the display).
+        void requestOutputLut();
+        void publishOutputLut();
+        [[nodiscard]] OutputLutRequest baseOutputLutRequest() const;
+        // M9c C5b: the volume / camera grade parameters for this frame's resolved grade
+        // (C5c: and its look LUT atlas).
+        void updateVolumeGrade(const Color::ColorGrade& volumeGrade,
+            const std::shared_ptr<const Color::ColorLut>& lut);
+        // M9c C5c: the project and volume grades' look LUTs (loads, arrivals).
+        void refreshColorLuts();
+        // M9c C5e: settled-grade folding. A volume / camera grade unchanged for
+        // VolumeGradeSettleFrames frames is baked into a second output table
+        // (op(G_project(G_volume(x)))); once ready, that table is bound and the
+        // per-pixel grade turns off at the same frame boundary. The base table stays
+        // resident, so a changing grade unfolds at once (rebind, per-pixel back on).
+        void updateVolumeGradeFolding();
+        void unfoldVolumeGrade(bool rebindBase);
+        void refreshDisplayCapabilities();
+        void refreshDisplayCapabilitiesIfDue();
+        [[nodiscard]] float effectivePeakNits() const;
         void publishOutputTransportStatus();
         // M9.2c: between frames, from an editor request.
         void switchAntiAliasing(AntiAliasingMode requested);
         // M9.4: between frames; true when the graph was rebuilt.
         bool switchBloom(const BloomSettings& requested);
+        bool switchMotionBlur(const MotionBlurSettings& requested);   // M9c C7
+        bool switchDepthOfField(const DepthOfFieldSettings& requested);   // M9c C8
+        bool switchLensEffects(const LensEffectsSettings& requested);   // M9c C9
         // M7-AF: between frames; never changes the graph.
         void switchTextureAnisotropy(uint32_t requested);
         // Applies an editor exposure request; returns whether the graph changed.
@@ -133,6 +162,10 @@ namespace Iridium {
 
         // IRenderFrameStageObserver
         void onRenderFrameStage(RenderFrameStage stage) override;
+
+        // M9c C3: File > Save Screenshot (and AppFrameRequests::outputScreenshot).
+        void requestScreenshot();
+        void reportScreenshot(const OutputScreenshotResult& result);
 
         ApplicationConfig& config_;
         CpuProfiler& cpuProfiler_;
@@ -154,16 +187,54 @@ namespace Iridium {
         // Per-frame requests an observer may make; reset before PreSceneUpdate.
         AppFrameRequests frameRequests_{};
         TransformSystem transformSystem;
+        // M9c C1c: post-process volumes, resolved once per scene view.
+        PostProcessResolver postResolver_;
+        // M9c C1b: the camera entity the scene view renders through (null: the
+        // free camera), and a revision advanced whenever it changes.
+        Entity lastViewCamera_{};
+        uint64_t viewSourceRevision_ = 0;
         std::vector<Entity> changedTransformEntities_;
         uint64_t changedTransformsThisFrame_ = 0;
 
         // --- OUTPUT ---
-        TextureHandle outputTransformLut; // Pinned application-owned ACES 2 LUT.
+        TextureHandle outputTransformLut; // The application-owned output LUT.
+        std::unique_ptr<OutputLutService> outputLuts_;
+        TextureHandle volumeGradeTexture_;   // M9c C5b (none: no volume grade)
+        Color::ColorGrade volumeGrade_{};    // the grade it holds
+        Color::ColorGrade resolvedVolumeGrade_{};   // the last frame's resolve
+        // M9c C5c: look LUTs. Lookups run when a grade's LUT changes, when a load
+        // finishes, and about every two seconds while a named LUT is missing.
+        ColorLutLibrary colorLuts_;
+        AssetGuid projectLutGuid_{};
+        AssetGuid volumeLutGuid_{};
+        std::shared_ptr<const Color::ColorLut> projectLut_;
+        std::shared_ptr<const Color::ColorLut> volumeLut_;
+        std::shared_ptr<const Color::ColorLut> volumeGradeLut_;   // the uploaded one
+        TextureHandle volumeLutTexture_{};
+        uint32_t lutLookupCountdown_ = 0;
+        // M9c C5e: settled-grade folding (state above updateVolumeGradeFolding).
+        static constexpr uint32_t VolumeGradeSettleFrames = 30;
+        std::unique_ptr<OutputLutService> foldedLuts_;
+        TextureHandle foldedTable_{};             // bound while folded
+        bool volumeGradeFolded_ = false;
+        Color::ColorGrade foldedGrade_{};
+        std::shared_ptr<const Color::ColorLut> foldedLut_;
+        Color::ColorGrade settleGrade_{};
+        std::shared_ptr<const Color::ColorLut> settleLut_;
+        uint32_t settledFrames_ = 0;
+        OutputLutShape baseLutShape_{};           // the base table's shape (rebind)
+        std::optional<Platform::DisplayCapabilities> displayCapabilities_;
+        std::chrono::steady_clock::time_point lastDisplayQuery_{};
+        std::string displayStatus_;
+        std::string outputLutStatus_;
         Color::OutputTransport outputTransformLutTransport_ =
             Color::OutputTransport::SdrSrgb;
         std::optional<Color::OutputTransport> pendingOutputTransport_;
         std::optional<AntiAliasingMode> pendingAntiAliasing_;
         std::optional<BloomSettings> pendingBloom_;
+        std::optional<MotionBlurSettings> pendingMotionBlur_;   // M9c C7
+        std::optional<DepthOfFieldSettings> pendingDepthOfField_;   // M9c C8
+        std::optional<LensEffectsSettings> pendingLensEffects_;   // M9c C9
         std::optional<uint32_t> pendingTextureAnisotropy_;
         std::optional<std::chrono::steady_clock::time_point> settingsChangedAt_;
         std::optional<std::chrono::steady_clock::time_point> preferencesChangedAt_;
@@ -177,6 +248,9 @@ namespace Iridium {
         RenderExtent renderExtent_{};
         ViewportRenderExtentPolicy viewportExtentPolicy_;
         std::string viewportExtentDiagnostic_;
+
+        // M9c C3: screenshots of the displayed output.
+        OutputScreenshots screenshots_;
 
         // --- MEASUREMENT ---
         float deltaTime = 0.0f;

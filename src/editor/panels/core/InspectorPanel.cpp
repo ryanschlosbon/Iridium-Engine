@@ -15,6 +15,7 @@
 #include "editor/Reflection.h"
 #include "renderer/rhi/Mesh.h"
 #include "scene/Components.h"
+#include "scene/runtime/CoreComponentIds.h"
 #include "scene/lighting/LightPhotometry.h"
 
 #include <algorithm>
@@ -165,6 +166,10 @@ InspectorPanel::InspectorPanel(
     callbacks.bakedLightingSet =
         [this](Iridium::EditorComponentDrawContext& context) {
             drawBakedLightingSetComponent(context);
+        };
+    callbacks.camera =
+        [this](Iridium::EditorComponentDrawContext& context) {
+            drawCameraComponent(context);
         };
     auto drawers = Iridium::createCoreEditorComponentDrawerRegistry(
         componentRegistry_, std::move(callbacks));
@@ -2226,6 +2231,8 @@ void InspectorPanel::OnImGuiRender(
                     drawer->draw(context);
                 }
                 else {
+                    if (descriptor.id.value() == Iridium::CorePostGradingComponentId)
+                        drawGradingLook(context);   // M9c C5d
                     (void)Iridium::drawGenericEditorProperties(
                         descriptor, component, {
                             .registry = &registry,

@@ -9,6 +9,10 @@
 #include "app/cli/ApplicationCliOptions.h"
 #include "app/cli/CliValueParsers.h"
 
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -28,6 +32,31 @@ namespace Iridium {
                 throw std::invalid_argument(std::string(option) + " requires " + range);
             }
             return static_cast<uint32_t>(count);
+        }
+
+        constexpr const char* kCaptureFormatMessage =
+            "--capture-format requires a comma-separated list of pfm, jxr, png-pq";
+        constexpr const char* kCaptureFormatHdrMessage =
+            "--capture-format jxr and png-pq require a capture request with "
+            "--capture-point final-output and --output-transport scrgb, hdr10, or auto";
+
+        // "pfm,jxr,png-pq": unique, canonical order, the PFM always included.
+        std::vector<CaptureImageFormat> parseCaptureFormats(std::string_view text) {
+            std::array<bool, 3> selected{ true, false, false };
+            while (true) {
+                const size_t comma = text.find(',');
+                const std::optional<CaptureImageFormat> format =
+                    parseCaptureImageFormat(text.substr(0, comma));
+                if (!format) throw std::invalid_argument(kCaptureFormatMessage);
+                selected[static_cast<size_t>(*format)] = true;
+                if (comma == std::string_view::npos) break;
+                text.remove_prefix(comma + 1);
+            }
+            std::vector<CaptureImageFormat> formats;
+            for (size_t index = 0; index < selected.size(); ++index) {
+                if (selected[index]) formats.push_back(static_cast<CaptureImageFormat>(index));
+            }
+            return formats;
         }
 
         constexpr const char* kCaptureFramesMessage =
@@ -216,6 +245,44 @@ namespace Iridium {
             [&q](std::string_view value) {
                 q.benchmarkHoldFrame = parseUnsigned(value, "--benchmark-hold-frame");
             });
+        addValueOption(registry, owner, "--benchmark-shutter-samples", "N,SHUTTER",
+            "With --benchmark-hold-frame: pose the held frame at N stratified sub-frame "
+            "instants across a SHUTTER-frame shutter centred on it, one per frame "
+            "(motion-blur ground truth)",
+            "--benchmark-shutter-samples requires N,SHUTTER",
+            [&q](std::string_view value) {
+                const size_t comma = value.find(',');
+                if (comma == std::string_view::npos)
+                    throw std::invalid_argument("--benchmark-shutter-samples requires N,SHUTTER");
+                const uint64_t samples = parseUnsigned(value.substr(0, comma),
+                    "--benchmark-shutter-samples");
+                double shutter = 0.0;
+                const std::string_view text = value.substr(comma + 1);
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(),
+                    shutter);
+                if (samples < 1 || samples > 4096 || error != std::errc{} ||
+                    end != text.data() + text.size() || !std::isfinite(shutter) ||
+                    shutter < 0.0 || shutter > 4.0)
+                    throw std::invalid_argument("--benchmark-shutter-samples requires N in "
+                        "[1, 4096] and SHUTTER in [0, 4] frames");
+                q.benchmarkShutterSamples = static_cast<uint32_t>(samples);
+                q.benchmarkShutterFrames = shutter;
+            });
+        addValueOption(registry, owner, "--benchmark-aperture-samples", "N",
+            "With --benchmark-hold-frame and --qualification-lens: move the camera over N "
+            "stratified points of the lens aperture, one per frame, keeping the focus plane "
+            "fixed (depth-of-field ground truth)",
+            "--benchmark-aperture-samples requires N in [1, 4096]",
+            [&q](std::string_view value) {
+                const uint64_t samples = parseUnsigned(value, "--benchmark-aperture-samples");
+                if (samples < 1 || samples > 4096)
+                    throw std::invalid_argument(
+                        "--benchmark-aperture-samples requires N in [1, 4096]");
+                q.benchmarkApertureSamples = static_cast<uint32_t>(samples);
+            });
+        addSwitch(registry, owner, "--capture-accumulate",
+            "Average a --capture-frames range of scene-linear captures into one image (accumulation references)",
+            [&q] { q.captureAccumulate = true; });
         addValueOption(registry, owner, "--capture-directory", "PATH",
             "Write a stable .tga/.json capture pair under PATH",
             "--capture-directory requires a path",
@@ -241,6 +308,14 @@ namespace Iridium {
                     throw std::invalid_argument(
                         "--capture-point requires scene, scene-resolved, final-sdr, or final-output");
                 }
+            });
+        addValueOption(registry, owner, "--capture-format", "LIST",
+            "Capture files, comma-separated: pfm (always written; the hashed image), "
+            "jxr (JPEG XR scRGB) and png-pq (16-bit PNG, BT.2100 PQ) HDR screenshots "
+            "of final-output HDR captures (M9c)",
+            "--capture-format requires a format list",
+            [&q](std::string_view value) {
+                q.captureImageFormats = parseCaptureFormats(value);
             });
         addSwitch(registry, owner, "--require-capture-signal",
             "Reject constant/nonfinite RGB captures (fixture sanity gate)",
@@ -309,6 +384,78 @@ namespace Iridium {
         addSwitch(registry, owner, "--qualification-probe-finalize-drain",
             "Publish each reflection-probe capture at the frame after it is recorded (waits for the GPU when one is pending)",
             [&q] { q.probeFinalizeDrain = true; });
+        addValueOption(registry, owner, "--qualification-physical-camera",
+            "FNUMBER,SHUTTER_S,ISO,INFLUENCE",
+            "Evidence runs: the free camera uses these true camera settings with physical exposure on (M9c)",
+            "--qualification-physical-camera requires four comma-separated numbers",
+            [&q](std::string_view value) {
+                std::array<float, 4> v{};
+                for (size_t index = 0; index < v.size(); ++index) {
+                    const size_t comma = value.find(',');
+                    if ((comma == std::string_view::npos) != (index + 1 == v.size()))
+                        throw std::invalid_argument(
+                            "--qualification-physical-camera requires four comma-separated numbers");
+                    const std::string_view part = value.substr(0, comma);
+                    const auto [end, error] = std::from_chars(part.data(),
+                        part.data() + part.size(), v[index]);
+                    if (error != std::errc{} || end != part.data() + part.size() ||
+                        !std::isfinite(v[index]))
+                        throw std::invalid_argument(
+                            "--qualification-physical-camera requires four comma-separated numbers");
+                    if (comma != std::string_view::npos) value.remove_prefix(comma + 1);
+                }
+                q.physicalCamera = v;
+            });
+        addValueOption(registry, owner, "--qualification-lens",
+            "FNUMBER,FOCUS_M,BLADES,CURVATURE,ROTATION_DEG",
+            "Evidence runs: the free camera uses this lens with its true settings driving depth of field (M9c)",
+            "--qualification-lens requires five comma-separated numbers",
+            [&q](std::string_view value) {
+                constexpr const char* message =
+                    "--qualification-lens requires five comma-separated numbers";
+                std::array<float, 5> v{};
+                for (size_t index = 0; index < v.size(); ++index) {
+                    const size_t comma = value.find(',');
+                    if ((comma == std::string_view::npos) != (index + 1 == v.size()))
+                        throw std::invalid_argument(message);
+                    const std::string_view part = value.substr(0, comma);
+                    const auto [end, error] = std::from_chars(part.data(),
+                        part.data() + part.size(), v[index]);
+                    if (error != std::errc{} || end != part.data() + part.size() ||
+                        !std::isfinite(v[index]))
+                        throw std::invalid_argument(message);
+                    if (comma != std::string_view::npos) value.remove_prefix(comma + 1);
+                }
+                if (v[0] < 0.7f || v[0] > 64.0f || v[1] <= 0.0f || v[2] < 0.0f ||
+                    v[2] > 16.0f || v[2] != std::floor(v[2]) || v[3] < 0.0f || v[3] > 1.0f)
+                    throw std::invalid_argument("--qualification-lens requires an f-number in "
+                        "[0.7, 64], a positive focus distance, 0-16 blades and curvature in [0, 1]");
+                q.lens = v;
+            });
+        addValueOption(registry, owner, "--qualification-vignette", "STRENGTH",
+            "Evidence runs: the free camera's true settings drive the natural lens vignette at this strength, 0-1 (M9c)",
+            "--qualification-vignette requires a strength in [0, 1]",
+            [&q](std::string_view value) {
+                float strength = 0.0f;
+                const auto [end, error] = std::from_chars(value.data(),
+                    value.data() + value.size(), strength);
+                if (error != std::errc{} || end != value.data() + value.size() ||
+                    !(strength >= 0.0f && strength <= 1.0f))
+                    throw std::invalid_argument(
+                        "--qualification-vignette requires a strength in [0, 1]");
+                q.naturalVignette = strength;
+            });
+        addValueOption(registry, owner, "--qualification-volume-grade", "PATH",
+            "A global post-process volume with this grade (the project file's \"grading\" fields; M9c)",
+            "--qualification-volume-grade requires a path",
+            [&q](std::string_view value) { q.volumeGradeFile = std::filesystem::path(value); });
+        addValueOption(registry, owner, "--qualification-output-screenshot", "FRAME",
+            "Evidence runs: the editor's Save Screenshot command at measured frame FRAME (files in out/screenshots/; M9c)",
+            "--qualification-output-screenshot requires a frame index",
+            [&q](std::string_view value) {
+                q.outputScreenshotFrame = parseUnsigned(value,
+                    "--qualification-output-screenshot");
+            });
         addSwitch(registry, owner, "--qualification-exposure-trace",
             "Read back each frame's adapted exposure and histogram summary (auto-exposure); print IRIDIUM_EXPOSURE lines",
             [&q] { q.exposureTrace = true; });
@@ -397,6 +544,23 @@ namespace Iridium {
                     "--capture-point final-sdr requires --output-transport sdr");
             }
         }, AppCli::kValidateFinalSdrCapture);
+        // M9c C2: HDR screenshot files need an HDR final-output capture. A run
+        // whose transport resolves to SDR at run time (auto, or HDR
+        // unavailable) records each requested file as skipped in the sidecar.
+        registry.addValidator(ownerName, [&q, &c] {
+            const bool hdrFiles = std::ranges::any_of(q.captureImageFormats,
+                [](CaptureImageFormat format) { return format != CaptureImageFormat::Pfm; });
+            if (!hdrFiles) return;
+            if (!capturesFrames(q) || q.capturePoint != FrameCapturePoint::FinalOutput ||
+                c.outputTransport == Color::OutputTransport::SdrSrgb) {
+                throw std::invalid_argument(kCaptureFormatHdrMessage);
+            }
+            if (std::ranges::find(q.captureImageFormats, CaptureImageFormat::JpegXrScRgb) !=
+                    q.captureImageFormats.end() && !jpegXrSupported()) {
+                throw std::invalid_argument(
+                    "--capture-format jxr requires Windows (Windows Imaging Component)");
+            }
+        }, AppCli::kValidateFinalSdrCapture + 5);
         registry.addValidator(ownerName, [&q] {
             if (q.validateLightTableScale != 0 && q.clusterStressLightCount != 0) {
                 throw std::invalid_argument(
@@ -415,6 +579,17 @@ namespace Iridium {
             if (q.benchmarkHoldFrame && q.benchmarkId.empty()) {
                 throw std::invalid_argument(
                     "--benchmark-hold-frame requires --benchmark");
+            }
+            if (q.benchmarkShutterSamples != 0 && !q.benchmarkHoldFrame) {   // M9c C7
+                throw std::invalid_argument(
+                    "--benchmark-shutter-samples requires --benchmark-hold-frame");
+            }
+            if (q.benchmarkApertureSamples != 0 && (!q.benchmarkHoldFrame || !q.lens)) {
+                throw std::invalid_argument("--benchmark-aperture-samples requires "
+                    "--benchmark-hold-frame and --qualification-lens");   // M9c C8
+            }
+            if (q.captureAccumulate && !q.captureFrameRange) {   // M9c C8
+                throw std::invalid_argument("--capture-accumulate requires --capture-frames");
             }
             if (!q.benchmarkModelArtifacts.empty() && q.benchmarkId.empty()) {
                 throw std::invalid_argument(

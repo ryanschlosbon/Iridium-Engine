@@ -21,6 +21,12 @@ namespace Iridium {
         SourceComponentCallbacks sky;
         SourceComponentCallbacks reflectionProbe;
         SourceComponentCallbacks bakedLightingSet;
+        SourceComponentCallbacks camera;
+        SourceComponentCallbacks postProcessVolume;
+        SourceComponentCallbacks postExposure;
+        SourceComponentCallbacks postBloom;
+        SourceComponentCallbacks postGrading;   // M9c C5b
+        SourceComponentCallbacks postLens;      // M9c C9
     };
 
     struct CoreSourceRegistryResult {

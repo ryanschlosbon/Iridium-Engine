@@ -37,9 +37,13 @@
 #include "VulkanOutputFeature.h"
 #include "VulkanExposureFeature.h"
 #include "VulkanBloomFeature.h"
+#include "VulkanMotionBlurFeature.h"
+#include "VulkanDepthOfFieldFeature.h"
+#include "VulkanLensFlareFeature.h"
 #include "VulkanTemporalAntiAliasingFeature.h"
 #include "VulkanWeightedOitFeature.h"
 #include "VulkanHookPasses.h"
+#include "VulkanScreenshotFeature.h"
 #include "VulkanShadowFeature.h"
 #include "VulkanLocalShadowFeature.h"
 #include "VulkanReflectionProbeFeature.h"
@@ -119,6 +123,8 @@ namespace Iridium {
         VulkanWeightedOitFeature oit_;
         // R3c.4: validation readback, scene-color and final capture hooks.
         VulkanHookPasses hooks_;
+        // M9c C3: product screenshots (a final-capture-hook reader).
+        VulkanScreenshotFeature screenshot_;
         FrameTopologyPreparation frameTopologyPrewarm_{};
 
         // G-Buffer Raw Images
@@ -145,6 +151,9 @@ namespace Iridium {
         VulkanTemporalAntiAliasingFeature taa_;   // M9.2
         VulkanExposureFeature exposure_;   // M9.5
         VulkanBloomFeature bloom_;   // M9.4
+        VulkanMotionBlurFeature motionBlur_;   // M9c C7
+        VulkanDepthOfFieldFeature depthOfField_;   // M9c C8
+        VulkanLensFlareFeature lensFlare_;   // M9c C9b
 
         // R3c.10: the UI pass (clear, the editor bridge's contribution,
         // present). The editor bridge (renderer/vulkan_imgui) is an attached
@@ -230,7 +239,17 @@ namespace Iridium {
 			Color::OutputTransport::SdrSrgb;
 		VkFormat outputTargetFormat_ = VulkanSdrOutputFormat;
         float paperWhiteNits_ = 203.0f;
+        float ditherStrength_ = 0.0f;   // M9c C6
+        uint32_t ditherFrame_ = 0;
+        // M9c C9: the project's lens effects and this frame's (volumes applied, with
+        // the camera's natural vignette and the field of view).
+        LensEffectsSettings lensEffects_{};
+        LensEffectsSettings frameLensEffects_{};
+        PhysicalLensInputs framePhysicalLens_{};
+        float frameTanHalfFovX_ = 1.0f;
+        float frameTanHalfFovY_ = 1.0f;
         float peakNits_ = 1000.0f;
+        float blackNits_ = 0.0f;   // M9c C4: HDR10 mastering minimum
         bool selectionOutlineActive_ = false;
 
 
@@ -247,10 +266,11 @@ namespace Iridium {
         void collectIndirectViewValidations(uint32_t frameIndex);
 
         // Feature owners in registration (and graph) order.
-        [[nodiscard]] std::array<IVulkanFeature*, 15> features() noexcept {
+        [[nodiscard]] std::array<IVulkanFeature*, 19> features() noexcept {
             return { &shadows_, &localShadows_, &probes_, &opaque_,
                 &clusterLighting_, &lighting_, &forward_, &layered_, &taa_, &exposure_,
-                &bloom_, &output_, &oit_, &hooks_, &ui_ };
+                &depthOfField_, &motionBlur_, &bloom_, &lensFlare_, &output_, &oit_, &hooks_, &ui_,
+                &screenshot_ };
         }
         // Between frames, after every slot retired (resize, transport and
         // topology changes): release and recreate the graph, the frame
@@ -377,6 +397,12 @@ namespace Iridium {
             uint32_t level, std::string& diagnostic) override;
         [[nodiscard]] bool setBloom(
             const BloomSettings& settings, std::string& diagnostic) override;
+        [[nodiscard]] bool setMotionBlur(
+            const MotionBlurSettings& settings, std::string& diagnostic) override;
+        [[nodiscard]] bool setDepthOfField(
+            const DepthOfFieldSettings& settings, std::string& diagnostic) override;
+        [[nodiscard]] bool setLensEffects(
+            const LensEffectsSettings& settings, std::string& diagnostic) override;
         [[nodiscard]] RenderBackendCapabilities getCapabilities() const override;
         [[nodiscard]] RenderBackendRuntimeInfo getRuntimeInfo() const override;
         [[nodiscard]] FrameTopologyPreparation prepareFrameTopology(
@@ -411,6 +437,17 @@ namespace Iridium {
                 const ShadowCasterSubmission& shadowCasters,
                 const DirectionalShadowCascadePlan& plan) override;
         FrameStatus endFrame() override;
+        // M9c C3: VulkanScreenshotFeature.
+        [[nodiscard]] bool requestOutputScreenshot(uint64_t requestId,
+            std::string& diagnostic) override {
+            return screenshot_.request(requestId, diagnostic);
+        }
+        [[nodiscard]] std::optional<OutputScreenshotImage> takeOutputScreenshot() override {
+            return screenshot_.take();
+        }
+        void releaseOutputScreenshot(uint64_t requestId) override {
+            screenshot_.release(requestId);
+        }
 
         // Resource Allocation
         GeometryHandle allocateGeometry(const GeometryDesc& desc,
@@ -460,7 +497,9 @@ namespace Iridium {
         }
         void setEnvironmentLightingSettings(
             const EnvironmentLightingSettings& settings) override;
-        void setOutputTransformLut(TextureHandle lutHandle) override;
+        void setOutputTransformLut(TextureHandle lutHandle,
+            const OutputLutShape& shape) override;
+        void setOutputVolumeGrade(TextureHandle parameters, TextureHandle lut) override;
     };
 
 } // namespace Iridium

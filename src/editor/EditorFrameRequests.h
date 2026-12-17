@@ -29,6 +29,8 @@ namespace Iridium {
         EditorViewState view;
         // The editor-requested scene extent, applied after endFrame.
         RenderExtent requestedSceneExtent{};
+        // M9c C3: File > Save Screenshot or the viewport's Screenshot button.
+        bool saveScreenshot = false;
     };
 
 } // namespace Iridium

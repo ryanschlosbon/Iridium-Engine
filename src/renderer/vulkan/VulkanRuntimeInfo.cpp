@@ -208,6 +208,15 @@ namespace Iridium {
         case OutputTransformOperator::Aces2:
             info.outputMode = "scene_linear_acescg_to_aces2_rec709_srgb_sdr";
             break;
+        case OutputTransformOperator::IridiumNeutral:
+            info.outputMode = "scene_linear_acescg_to_iridium_neutral_rec709_srgb_sdr";
+            break;
+        case OutputTransformOperator::AgX:
+            info.outputMode = "scene_linear_acescg_to_agx_rec709_srgb_sdr";
+            break;
+        case OutputTransformOperator::KhronosPbrNeutral:
+            info.outputMode = "scene_linear_acescg_to_khronos_pbr_neutral_rec709_srgb_sdr";
+            break;
         case OutputTransformOperator::AcesFittedLegacy:
             info.outputMode = "scene_linear_acescg_to_aces_fitted_legacy_srgb_sdr";
             break;

@@ -1019,7 +1019,9 @@ without justification; and a written M7R-to-M9 handoff.
 
 ### M9d - Colour fidelity
 
-Status: `Proposed` (owner decision 2026-12-14: immediately after M9c, before M8)
+Status: `Ready` (2026-12-17, after M9c's acceptance; owner decision 2026-12-14: immediately
+after M9c, before M8). Entry hand-off `docs/milestones/M9c-to-M9d-handoff.md`; a lead prompt
+is written by the director before work starts.
 
 Dependencies: M9c colour-evaluation set, HDR screenshots, operator interface and
 grading; ADR-0018 (accepted); ADR-0001 shared BSDF; ADR-0007 photometric lights.
@@ -1168,8 +1170,12 @@ Dependencies: M9 (accepted). Consumer: the M11 RT tier.
 
 ### M9c - Camera and post-process stack
 
-Status: `Ready` (2026-12-14). Lead prompt `docs/milestones/M9c-task-lead-prompt.md`;
-execution plan to be written by the lead as `docs/milestones/M9c-camera-and-post.md`.
+Status: `Accepted` (2026-12-17, branch `m9c-camera-post`). Execution plan, decision log and
+completion report `docs/milestones/M9c-camera-and-post.md`; exit hand-off
+`docs/milestones/M9c-to-M9d-handoff.md`. Owner gates: 1 (display-fitted ACES 2), 2 (Iridium
+Neutral, gamut focus 1, the default operator), 3 (Optimized motion blur and depth of field by
+default; budget lines in `FRAME_BUDGET.md`), 4 (eye check on the reference display). Lead prompt
+`docs/milestones/M9c-task-lead-prompt.md`.
 Entry hand-off `docs/milestones/M7-to-M9c-handoff.md`. ADR-0018 (accepted 2026-12-14)
 refines deliverable 2.
 
@@ -1221,7 +1227,8 @@ Acceptance gate: volumes blend deterministically and round-trip through scene
 serialization; grading is scene-referred, authored and judged in HDR and verified in
 SDR; the display-parameterised ACES 2 matches the Academy oracles within tolerance; motion
 blur and DoF pass five-process feature admission with matched 4K timing and image
-evidence; and the TAA-off frozen set stays byte-identical with every effect disabled.
+evidence (as met: motion blur five processes per side; depth of field and lens effects three per
+side, 2,000 frames, under the owner's trimmed protocol of 2026-12-16); and the TAA-off frozen set stays byte-identical with every effect disabled.
 
 ### M10 - Non-ray-traced GI production paths
 
@@ -1456,7 +1463,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack -> M9d colour fidelity -> M8 -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity -> M8 -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14

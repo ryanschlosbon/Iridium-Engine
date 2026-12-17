@@ -4,11 +4,13 @@
 // contract; keep it.
 
 #include "qualification/harness/QualificationHarness.h"
+#include "scene/runtime/PostProcessComponentFields.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <array>
 #include <bit>
+#include <numeric>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -23,10 +25,14 @@
 #include "assets/cooker/CookTypes.h"
 #include "assets/cooker/CookedArtifact.h"
 #include "assets/environment/EnvironmentConvolution.h"
+#include "qualification/harness/ApertureSampling.h"
 #include "qualification/harness/BenchmarkModelMatching.h"
+#include "scene/components/CameraComponent.h"
 #include "renderer/rhi/Mesh.h"
 #include "scene/SceneWorld.h"
+#include "app/ProjectSettingsFile.h"
 #include "scene/components/LightComponent.h"
+#include "scene/components/PostProcessComponents.h"
 #include "scene/components/MeshComponent.h"
 #include "scene/components/NameComponent.h"
 #include "scene/components/ReflectionProbeComponent.h"
@@ -730,6 +736,27 @@ namespace Iridium {
         }
     }
 
+    void QualificationHarness::constructVolumeGradeEntity(AppStartupContext& context) {
+        if (!options_.volumeGradeFile) return;
+        Color::ColorGrade grade{};
+        std::string diagnostic;
+        std::shared_ptr<const Color::ColorLut> lut;   // M9c C5c: "lut_file"
+        if (!loadColorGradeFile(*options_.volumeGradeFile, grade, diagnostic, &lut))
+            throw std::invalid_argument("--qualification-volume-grade: " + diagnostic);
+        if (lut) context.config.fileColorLuts[grade.lut] = std::move(lut);
+        SceneWorld& sceneWorld = context.scene;
+        Registry& registry = sceneWorld.registry();
+        const Entity entity = sceneWorld.createEntity(
+            SceneEntityUuid::fromUuidV7Fields(1'775'000'420'000ull,
+                std::array<uint8_t, 10>{ 0x49, 0x52, 0x49, 0x44, 0x49,
+                    0x55, 0x4d, 0x47, 0x52, 0x44 }));
+        registry.addComponent<NameComponent>(entity, "Volume Grade Validation");
+        registry.addComponent<TransformComponent>(entity);
+        registry.addComponent<RelationshipComponent>(entity);
+        registry.addComponent<PostProcessVolumeComponent>(entity);   // Global, weight 1
+        setPostGradingFromGrade(registry.addComponent<PostGradingComponent>(entity), grade);
+    }
+
     void QualificationHarness::constructProbeValidationEntities(
         AppStartupContext& context) {
         if (!options_.validateReflectionProbes) return;
@@ -821,6 +848,19 @@ namespace Iridium {
         const uint64_t frameIndex = benchmarkStateFrameIndex(options_,
             context.applicationFrameIndex);
         const bool held = frameIndex != context.applicationFrameIndex;
+        // M9c C7: the shutter reference poses a held frame at sub-frame instants:
+        // frame k after the hold takes stratum (k x P) mod N of N, P coprime to N, so
+        // any N consecutive frames cover every stratum once.
+        double timeOffset = 0.0;
+        if (held && options_.benchmarkShutterSamples != 0u) {
+            const uint64_t samples = options_.benchmarkShutterSamples;
+            const uint64_t k = context.applicationFrameIndex - frameIndex;
+            uint64_t step = 37u;
+            while (std::gcd(step, samples) != 1u) step += 2u;
+            const uint64_t stratum = (k * step) % samples;
+            timeOffset = ((static_cast<double>(stratum) + 0.5) /
+                static_cast<double>(samples) - 0.5) * options_.benchmarkShutterFrames;
+        }
         Registry& registry = context.scene.registry();
         const BenchmarkSceneFactory& factory = benchmark_->sceneFactory;
         if (factory.kind == BenchmarkSceneFactoryKind::Composition) {
@@ -836,7 +876,7 @@ namespace Iridium {
                     !transforms->has(instance.entity)) continue;
                 const BenchmarkEntityPose pose =
                     evaluateBenchmarkCompositionEntity(entities[index],
-                        frameIndex);
+                        frameIndex, timeOffset);
                 // A held pose does not move, so it is never a teleport again.
                 instance.teleportedThisFrame = pose.teleported && !held;
                 applyCompositionPose(transforms->get(instance.entity), pose);
@@ -851,7 +891,7 @@ namespace Iridium {
                     TransformComponent& transform = transforms->get(instance.entity);
                     const glm::vec3 position = instance.basePosition +
                         evaluateBenchmarkInstanceOffset(factory, frameIndex,
-                            index);
+                            index, timeOffset);
                     if (transform.position.x != position.x ||
                         transform.position.y != position.y ||
                         transform.position.z != position.z) {
@@ -878,9 +918,36 @@ namespace Iridium {
         }
 
         const BenchmarkCameraPose camera = evaluateBenchmarkCamera(
-            *benchmark_, frameIndex);
+            *benchmark_, frameIndex, timeOffset);
         context.camera.position = camera.position;
         context.camera.front = glm::normalize(camera.target - camera.position);
+        context.camera.lensShift = glm::vec2(0.0f);
+        // M9c C8: the aperture reference moves the held camera to stratum (k x P) mod N
+        // of N aperture points (P coprime to N, as the shutter strata) and shifts the
+        // lens back by offset / focus, so the focus plane projects where it did. The
+        // aperture radius is A s / (2 (s - f)), A = f / N: a point at depth z then sweeps
+        // A f |z - s| / (z (s - f)) on the sensor, the gather's thin-lens circle of
+        // confusion (the focal length from the field of view on the default sensor).
+        if (held && options_.benchmarkApertureSamples != 0u && options_.lens) {
+            const uint64_t samples = options_.benchmarkApertureSamples;
+            const uint64_t k = context.applicationFrameIndex - frameIndex;
+            uint64_t step = 37u;
+            while (std::gcd(step, samples) != 1u) step += 2u;
+            const std::array<float, 5>& lens = *options_.lens;
+            const glm::vec2 unit = ApertureSampling::point(
+                static_cast<uint32_t>((k * step) % samples), static_cast<uint32_t>(samples),
+                static_cast<int32_t>(lens[2]), lens[3], glm::radians(lens[4]));
+            const float sensor = CameraComponent{}.sensorHeightMm * 1.0e-3f;
+            const float focal = 0.5f * sensor /
+                std::tan(0.5f * glm::radians(context.camera.verticalFovDegrees));
+            const float focus = (std::max)(lens[1], focal * 1.001f + 1.0e-4f);
+            const glm::vec2 offset = unit * (0.5f * (focal / lens[0]) * focus / (focus - focal));
+            const glm::vec3 front = glm::normalize(context.camera.front);
+            const glm::vec3 right = glm::normalize(glm::cross(front, context.camera.up));
+            const glm::vec3 up = glm::cross(right, front);
+            context.camera.position += right * offset.x + up * offset.y;
+            context.camera.lensShift = offset / focus;
+        }
         context.requests.viewHistoryResetRevision =
             evaluateBenchmarkViewHistoryResetRevision(*benchmark_, frameIndex);
     }
