@@ -551,7 +551,7 @@ namespace Iridium::AppCli {
 
         // M9c C7c.
         addValueOption(registry, owner, "--motion-blur-quality", "full|optimized",
-            "Motion blur reconstruction: full everywhere, or optimized (a plain average where the neighbourhood moves as one; taps by blur length)",
+            "Motion blur reconstruction: optimized (default; a plain average where the neighbourhood moves as one, taps by blur length) or full everywhere",
             "--motion-blur-quality requires full or optimized",
             [&c](std::string_view value) {
                 if (value == "full") c.motionBlur.quality = MotionBlurQuality::Full;
@@ -608,7 +608,7 @@ namespace Iridium::AppCli {
 
         // M9c C8c.
         addValueOption(registry, owner, "--depth-of-field-quality", "full|optimized",
-            "Depth of field gather: full resolution everywhere, or optimized (strongly defocused pixels gathered at half resolution and upsampled by circle of confusion)",
+            "Depth of field gather: optimized (default; strongly defocused pixels gathered at half resolution and upsampled by circle of confusion) or full resolution everywhere",
             "--depth-of-field-quality requires full or optimized",
             [&c](std::string_view value) {
                 if (value == "full") c.depthOfField.quality = DepthOfFieldQuality::Full;

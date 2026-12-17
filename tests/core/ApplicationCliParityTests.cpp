@@ -703,8 +703,9 @@ namespace {
                 "--motion-blur-settings requires four comma-separated numbers",
                 { { "1,180,4,16", "--motion-blur-settings requires four comma-separated numbers" },
                   { "1,180,32", "--motion-blur-settings requires four comma-separated numbers" } } },
-            { "--motion-blur-quality", G, "optimized", {}, [](C& c) {
-                    c.motionBlur.quality = MotionBlurQuality::Optimized; },
+            // Optimized by default since gate 3, so the row selects full.
+            { "--motion-blur-quality", G, "full", {}, [](C& c) {
+                    c.motionBlur.quality = MotionBlurQuality::Full; },
                 "--motion-blur-quality requires full or optimized",
                 { { "fast", "--motion-blur-quality requires full or optimized" } } },
             { "--motion-blur-order", G, "before-taa", {}, [](C& c) {
@@ -728,8 +729,9 @@ namespace {
                     c.depthOfField.beforeTemporalAa = false; },
                 "--depth-of-field-order requires after-taa or before-taa",
                 { { "before", "--depth-of-field-order requires after-taa or before-taa" } } },
-            { "--depth-of-field-quality", G, "optimized", {}, [](C& c) {
-                    c.depthOfField.quality = DepthOfFieldQuality::Optimized; },
+            // Optimized by default since gate 3, so the row selects full.
+            { "--depth-of-field-quality", G, "full", {}, [](C& c) {
+                    c.depthOfField.quality = DepthOfFieldQuality::Full; },
                 "--depth-of-field-quality requires full or optimized",
                 { { "fast", "--depth-of-field-quality requires full or optimized" } } },
             // M9c C9: off by default, so the rows select on.

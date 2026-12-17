@@ -55,12 +55,12 @@ namespace {
         authored.motionBlur.shutterAngleDegrees = 270.0f;
         authored.motionBlur.maxRadiusPixels = 48u;
         authored.motionBlur.samples = 24u;
-        authored.motionBlur.quality = MotionBlurQuality::Optimized;
+        authored.motionBlur.quality = MotionBlurQuality::Full;    // not the default (gate 3)
         authored.depthOfField.enabled = true;            // M9c C8
         authored.depthOfField.strength = 1.5f;
         authored.depthOfField.maxRadiusPixels = 64u;
         authored.depthOfField.rings = 12u;
-        authored.depthOfField.quality = DepthOfFieldQuality::Optimized;   // C8c
+        authored.depthOfField.quality = DepthOfFieldQuality::Full;   // C8c; not the default (gate 3)
         authored.lensEffects.vignette = true;            // M9c C9
         authored.lensEffects.vignetteIntensity = 1.5f;
         authored.lensEffects.chromaticAberration = true;

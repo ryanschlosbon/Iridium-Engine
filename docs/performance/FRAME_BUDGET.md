@@ -192,6 +192,25 @@ reported separately (never folded into the post row) and is not hidden by spendi
 the scheduling margin. Grading is expected to fold into the output LUT and must fit
 the existing post row (ADR-0018 decision 5).
 
+**Optional camera and lens effect lines (M9c gate 3, owner-approved 2026-12-16).**
+Measured at native 4K in visible-window admissions (GPU frame B − A, A = TAA; trimmed
+protocol, 3 processes per side). Optimized is the default quality for motion blur and
+depth of field; Full stays selectable for stills and capture and has no budget line.
+
+| Line | Budget | Measured (Optimized unless noted) | Full, for reference |
+|---|---:|---|---|
+| Motion blur | 0.60 ms | +0.22 (TF-pan), +0.52 (MB-car), +0.61 (MB-strafe) | +0.55 to +0.97 |
+| Depth of field, typical (f/4) | 0.75 ms | +0.73 (DOF-lab, focus 6 m) | +1.66 |
+| Depth of field, worst case (f/1.4, whole background 24–28 px) | 2.60 ms | +2.57 (DOF-lab, focus 1.2 m) | +14.81 |
+| Lens: vignette, chromatic aberration, grain | 0.15 ms | +0.14 (T-F1-all; in the output pass) | — |
+| Lens flare | 0.65 ms | +0.62 (DOF-lab, C9b defaults) | — |
+
+All are off by default. A scene that turns one on reports it on its own line, outside
+the 6.94 ms table and its scheduling margin. A wide-aperture shot therefore spends
+over a third of the frame budget again on depth of field; that is the owner's
+accepted price of the effect, not headroom for other work. Evidence:
+`out/m9/timing/m9c-c7d-mb-opt`, `m9c-c8d-dof-*`, `m9c-c9-lens-*`.
+
 CPU work must not limit the 144 FPS target. Provisional targets on the reference
 CPU: no more than 3.0 ms of serial main-thread simulation plus render preparation
 and submission per frame, with additional work parallelized across worker threads;

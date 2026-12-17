@@ -162,7 +162,8 @@ namespace Iridium {
         // M9c C7b (D-C7a): run before the TAA resolve (graph-shaping; only with TAA).
         // TAA then integrates the blur's sampling noise, which varies per frame there.
         bool beforeTemporalAa = false;
-        MotionBlurQuality quality = MotionBlurQuality::Full;
+        // Gate 3 (owner, 2026-12-16): Optimized is the default; Full for stills and capture.
+        MotionBlurQuality quality = MotionBlurQuality::Optimized;
 
         friend bool operator==(const MotionBlurSettings&, const MotionBlurSettings&) = default;
     };
@@ -201,7 +202,8 @@ namespace Iridium {
         // defocus variant). After TAA remains an option.
         bool beforeTemporalAa = true;
         // M9c C8c (graph-shaping: Optimized adds the half-resolution gather).
-        DepthOfFieldQuality quality = DepthOfFieldQuality::Full;
+        // Gate 3 (owner, 2026-12-16): Optimized is the default; Full for stills and capture.
+        DepthOfFieldQuality quality = DepthOfFieldQuality::Optimized;
 
         friend bool operator==(const DepthOfFieldSettings&, const DepthOfFieldSettings&) = default;
     };
