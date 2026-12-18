@@ -148,6 +148,7 @@ namespace Iridium {
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,
             std::string diagnostic);
         void setEditorPreferences(const EditorPreferences& preferences);
+        void setDisplayCalibrationStatus(DisplayCalibrationStatus status);   // M9d D2c
         void setDebugView(RenderDebugView view);
         // M9c C3: the last screenshot's outcome (viewport button tooltip).
         void setScreenshotStatus(std::string status);

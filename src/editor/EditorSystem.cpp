@@ -5,6 +5,7 @@
 #include "panels/core/ViewPortPanel.h"
 #include "panels/menus/MenuBarPanel.h"
 #include <utility>
+#include "panels/windows/DisplayCalibrationPanel.h"
 #include "panels/windows/PreferencesPanel.h"
 #include "panels/windows/ProjectSettingsPanel.h"
 #include "panels/windows/ProfilerPanel.h"
@@ -160,6 +161,25 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
     panels.push_back(std::make_unique<PreferencesPanel>(
         &uiState.showPreferences, &uiState.preferences,
         &uiState.preferencesChanged));
+    auto displayCalibration = std::make_unique<DisplayCalibrationPanel>(
+        &uiState.displayCalibration);   // M9d D2c
+    displayCalibrationPanel_ = displayCalibration.get();
+    panels.push_back(std::move(displayCalibration));
+}
+
+void EditorSystem::setDisplayCalibrationStatus(Iridium::DisplayCalibrationStatus status) {
+    uiState.displayCalibration.status = std::move(status);
+}
+
+bool EditorSystem::consumeDisplayCalibration(Iridium::DisplayCalibration& calibration) {
+    if (!uiState.displayCalibration.changed) return false;
+    uiState.displayCalibration.changed = false;
+    calibration = uiState.displayCalibration.status.calibration;
+    return true;
+}
+
+void EditorSystem::drawDisplayCalibrationScreen() {
+    if (displayCalibrationPanel_ != nullptr) displayCalibrationPanel_->drawScreen();
 }
 
 bool EditorSystem::consumePreferences(Iridium::EditorPreferences& preferences) {

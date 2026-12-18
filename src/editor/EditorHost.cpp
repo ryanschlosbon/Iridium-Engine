@@ -104,6 +104,10 @@ namespace Iridium {
         editor_->setPreferences(preferences);
     }
 
+    void EditorHost::setDisplayCalibrationStatus(DisplayCalibrationStatus status) {
+        editor_->setDisplayCalibrationStatus(std::move(status));
+    }
+
     void EditorHost::setBloomStatus(const BloomSettings& active, std::string diagnostic) {
         editor_->setBloomStatus(active, std::move(diagnostic));
     }
@@ -420,7 +424,10 @@ namespace Iridium {
         const float aspect = inputs.aspect;
         editor.getViewportPanel().activeSceneCamera = inputs.activeSceneCamera;
         editor.getViewportPanel().viewedSceneCamera = inputs.viewedSceneCamera;
-        if (!inputs.fullscreenScenePresentation) {
+        // M9d D2c: the calibration screen takes the whole window, like the benchmark
+        // presentation, so only the output and a small control box are lit.
+        const bool calibrating = editor.displayCalibrationSession().open;
+        if (!inputs.fullscreenScenePresentation && !calibrating) {
             glm::mat4 sceneProjection = glm::perspective(glm::radians(inputs.verticalFovDegrees), aspect, inputs.nearPlane, inputs.farPlane);
             sceneProjection[1][1] *= -1.0f;
             editor.update(*inputs.registry, assets_.manager, glm::lookAt(inputs.cameraPosition, inputs.cameraPosition + inputs.cameraFront, inputs.cameraUp), sceneProjection,
@@ -461,9 +468,28 @@ namespace Iridium {
             if (inputs.colorValidationOverlay) {
                 editor.drawColorValidationOverlay();
             }
+            if (calibrating) {
+                editor.drawDisplayCalibrationScreen();
+                // Render at the window's size while the output fills it.
+                const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+                requests.requestedSceneExtent = {
+                    static_cast<uint32_t>((std::max)(viewport->Size.x * scale.x, 1.0f)),
+                    static_cast<uint32_t>((std::max)(viewport->Size.y * scale.y, 1.0f)) };
+            }
             // No asset preview without dual views: nothing is resolved.
             requests.view = viewState(aspect, inputs.renderExtent,
                 inputs.measuredFrameCount);
+        }
+        // M9d D2c: calibration edits, and what the calibration screen needs drawn.
+        DisplayCalibration displayCalibration;
+        if (editor.consumeDisplayCalibration(displayCalibration))
+            requests.displayCalibration = std::move(displayCalibration);
+        const DisplayCalibrationSession& session = editor.displayCalibrationSession();
+        if (session.open) {
+            requests.calibrationPattern = calibrationPattern(session);
+            if (calibrationShowsScene(session))
+                requests.calibrationPreview = calibratedProfile(session,
+                    editor.displayCalibrationReportedPeakNits());
         }
         return requests;
     }

@@ -3,6 +3,7 @@
 add_library(iridium_editor STATIC
         CameraGizmoGeometry.cpp
         CoreEditorComponentRegistry.cpp
+        DisplayCalibrationSession.cpp
         EditorAssetDocumentService.cpp
         EditorAssetSettingsTransactionService.cpp
         EditorComponentDrawerRegistry.cpp
@@ -39,6 +40,7 @@ add_library(iridium_editor STATIC
         panels/windows/AssetSettingsControls.cpp
         panels/windows/AssetViewerPanel.cpp
         panels/windows/ConsolePanel.cpp
+        panels/windows/DisplayCalibrationPanel.cpp
         panels/windows/MaterialDiagnosticsPanel.cpp
         panels/windows/PreferencesPanel.cpp
         panels/windows/ProfilerPanel.cpp

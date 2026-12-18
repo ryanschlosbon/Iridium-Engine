@@ -107,6 +107,18 @@ public:
     // Edit > Preferences: the edited preferences, once per edit.
     [[nodiscard]] bool consumePreferences(Iridium::EditorPreferences& preferences);
     void setPreferences(const Iridium::EditorPreferences& preferences);
+    // M9d D2c: Edit > Display Calibration. The application's report replaces the
+    // window's copy; an edited calibration is handed back once per edit.
+    void setDisplayCalibrationStatus(Iridium::DisplayCalibrationStatus status);
+    [[nodiscard]] bool consumeDisplayCalibration(Iridium::DisplayCalibration& calibration);
+    // The calibration screen: its session, and its controls (drawn instead of the
+    // editor UI while the session is open).
+    [[nodiscard]] const Iridium::DisplayCalibrationSession& displayCalibrationSession()
+        const noexcept { return uiState.displayCalibration.session; }
+    [[nodiscard]] float displayCalibrationReportedPeakNits() const noexcept {
+        return uiState.displayCalibration.status.reportedPeakNits;
+    }
+    void drawDisplayCalibrationScreen();
     [[nodiscard]] int layeredInterfaceOverride() const noexcept { return uiState.layeredInterfaceOverride; }
     // M9c C3: the output LUT settings (startup) and status (each publication).
     void setOutputLutSettings(Iridium::OutputLutMode mode, Iridium::DisplayPeakSource source,
@@ -157,4 +169,5 @@ private:
 
     // The list of active editor panels
     std::vector<std::unique_ptr<EditorPanel>> panels;
+    class DisplayCalibrationPanel* displayCalibrationPanel_ = nullptr;   // owned by panels
 };

@@ -241,6 +241,13 @@ namespace {
         field("displayAdaptation.surroundModel",
             exact(enumValue(c.displayAdaptation.surroundModel)));
         field("displayFullFrameNits", exact(c.displayFullFrameNits));   // M9d D2b
+        {
+            const DisplayCalibrationPattern& p = c.displayTestPattern;   // M9d D2c
+            flag("displayTestPattern.active", p.active);
+            field("displayTestPattern.levels", exact(p.backgroundNits) + "/" +
+                exact(p.patchNits) + "/" + exact(p.symbolNits) + "/" +
+                exact(p.patchAreaFraction));
+        }
         field("displayProfile", c.displayProfile);
         field("displayCalibrationFile", c.displayCalibrationFile.generic_string());
         field("displayCalibration.displays", exact(c.displayCalibration.displays.size()));
@@ -611,6 +618,14 @@ namespace {
                 "--display-full-frame-nits requires a value",
                 { { "-1", "--display-full-frame-nits requires a finite value in "
                           "[0.000000, 10000.000000]" } } },
+            { "--display-test-pattern", G, "0,460,10000,0.1", {}, [](C& c) {
+                c.displayTestPattern = { .active = true, .backgroundNits = 0.0f,
+                    .patchNits = 460.0f, .symbolNits = 10000.0f, .patchAreaFraction = 0.1f }; },
+                "--display-test-pattern requires BG,PATCH,PLUS,AREA",
+                { { "0,460,10000", "--display-test-pattern requires BG,PATCH,PLUS,AREA" },
+                  { "0,460,10000,0.1,5", "--display-test-pattern requires BG,PATCH,PLUS,AREA" },
+                  { "0,460,10000,2", "--display-test-pattern requires a finite value in "
+                          "[0.000000, 1.000000]" } } },
             { "--display-profile", G, "Peak 1000", {}, [](C& c) {
                 c.displayProfile = "Peak 1000"; },
                 "--display-profile requires a profile name or none",
@@ -1146,8 +1161,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 153);
-        CHECK(registry.options().size() == 153);
+        CHECK(table.size() == 154);
+        CHECK(registry.options().size() == 154);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1272,7 +1287,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 72);
+        CHECK(ownerCounts[G] == 73);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1324,7 +1339,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 153);
+        CHECK(optionLines(usage).size() == 154);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1343,7 +1358,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 91);
+        CHECK(registry.options().size() == 92);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

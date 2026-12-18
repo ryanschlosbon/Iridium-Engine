@@ -8,6 +8,7 @@
 #include "renderer/rhi/ReflectionProbeSettings.h"
 #include "renderer/rhi/TextureFilteringSettings.h"
 #include "assets/AssetBrowserModel.h"
+#include "editor/DisplayCalibrationSession.h"
 #include "editor/EditorPreferences.h"
 
 #include <array>
@@ -71,6 +72,17 @@ struct EditorOutputSettings {
     bool changed = false;
 };
 
+// M9d D2c: Edit > Display Calibration. `status` is what the application last
+// reported; the window edits `status.calibration` in place and sets `changed`, and
+// the application adopts and saves it.
+struct EditorDisplayCalibration {
+    Iridium::DisplayCalibrationStatus status;
+    bool changed = false;
+    bool showWindow = false;
+    // The calibration screen (full window while open).
+    Iridium::DisplayCalibrationSession session;
+};
+
 struct EditorUIState {
     // We can add as many booleans here as we want in the future!
     bool showProjectSettings = false;
@@ -90,6 +102,8 @@ struct EditorUIState {
     // Edit > Preferences (per machine); `preferencesChanged` marks an edit.
     Iridium::EditorPreferences preferences;
     bool preferencesChanged = false;
+    // M9d D2c: per-machine display calibration.
+    EditorDisplayCalibration displayCalibration;
     // Session-only renderer quality override; zero preserves authored policy.
     int layeredInterfaceOverride = 0;
     // M9c C3: File > Save Screenshot this frame.

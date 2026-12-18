@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "app/AssetIntegration.h"
+#include "app/DisplayCalibrationFile.h"
 #include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "core/EngineLog.h"
@@ -461,6 +462,20 @@ namespace Iridium {
             renderBackend->configureReflectionProbeCaptures(
                 probeSettings);
         }
+        // M9d D2c: an edited calibration is adopted at once and saved when it settles;
+        // the calibration screen's draft previews while its scene steps are open.
+        const bool previewChanged = requests.calibrationPreview != displayPreviewProfile_;
+        if (requests.displayCalibration || previewChanged) {
+            if (requests.displayCalibration) {
+                config_.displayCalibration = std::move(*requests.displayCalibration);
+                if (!config_.displayCalibrationPath.empty())
+                    calibrationChangedAt_ = std::chrono::steady_clock::now();
+            }
+            displayPreviewProfile_ = requests.calibrationPreview;
+            resolveDisplaySettings();
+        }
+        calibrationPattern_ = requests.calibrationPattern.active ? requests.calibrationPattern
+            : config_.displayTestPattern;
         if (requests.preferences && !config_.editorPreferencesPath.empty() &&
             *requests.preferences != config_.editorPreferences) {
             config_.editorPreferences = *requests.preferences;
@@ -481,6 +496,15 @@ namespace Iridium {
             if (!saveEditorPreferences(config_.editorPreferencesPath,
                     config_.editorPreferences, diagnostic))
                 std::cerr << "Editor preferences not saved: " << diagnostic << '\n';
+        }
+        if (calibrationChangedAt_ && (force ||
+                std::chrono::steady_clock::now() - *calibrationChangedAt_ >=
+                    std::chrono::milliseconds(500))) {
+            calibrationChangedAt_.reset();
+            std::string diagnostic;
+            if (!saveDisplayCalibration(config_.displayCalibrationPath,
+                    config_.displayCalibration, diagnostic))
+                std::cerr << "Display calibration not saved: " << diagnostic << '\n';
         }
         // At shutdown an interactive project without the file gets one, so the
         // project's settings are always on disk (and can be committed).
@@ -632,6 +656,7 @@ namespace Iridium {
                 : displayCapabilities_ ? displayCapabilities_->minLuminanceNits : 0.0f,
             // M9c C6: keyed by the application frame (deterministic, never wall time).
             .ditherStrength = config_.outputDither.effectiveStrength(),
+            .calibrationPattern = calibrationPattern_,   // M9d D2c
             .ditherFrame = static_cast<uint32_t>(applicationFrameIndex),
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
@@ -957,9 +982,31 @@ namespace Iridium {
                 displayCapabilities_->displayId, displayCapabilities_->maxLuminanceNits,
                 config_.displayProfile);
         }
-        resolvedDisplay_ = resolveDisplay(inputs, selected.profile);
+        // The calibration screen's draft previews in place of the chosen profile.
+        resolvedDisplay_ = resolveDisplay(inputs,
+            displayPreviewProfile_ ? &*displayPreviewProfile_ : selected.profile);
         activeDisplayProfile_ = selected.profile ? selected.profile->name : std::string();
         activeDisplayProfileChoice_ = selected.choice;
+        publishDisplayCalibrationStatus();
+    }
+
+    void FrameOrchestrator::publishDisplayCalibrationStatus() {
+        DisplayCalibrationStatus status;
+        status.calibration = config_.displayCalibration;
+        if (displayCapabilities_) {
+            status.displayId = displayCapabilities_->displayId;
+            status.displayName = displayCapabilities_->monitorName;
+            status.reportedPeakNits = displayCapabilities_->maxLuminanceNits;
+            status.reportedFullFrameNits = displayCapabilities_->maxFullFrameLuminanceNits;
+        }
+        status.projectReferenceWhiteNits = config_.neutral.referenceWhiteNits;
+        status.activeProfile = activeDisplayProfile_;
+        status.activeChoice = activeDisplayProfileChoice_;
+        status.resolved = resolvedDisplay_;
+        status.writable = !config_.displayCalibrationPath.empty();
+        status.hdrOutput = renderRuntimeInfo_.effectiveOutputTransportMode !=
+            Color::OutputTransport::SdrSrgb;
+        editorHost_.setDisplayCalibrationStatus(std::move(status));
     }
 
     void FrameOrchestrator::refreshDisplayCapabilities() {

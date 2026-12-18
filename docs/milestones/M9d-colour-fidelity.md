@@ -212,6 +212,27 @@ CLI flags  ──┘                         (peak, min, full frame, reference w
   reference white, full frame and surround. Patterns must reach the screen in absolute nits
   without the operator, so the output pass uses a separate shader variant while the screen
   is open. `output.display` keeps one writer and the normal shader is unchanged.
+- **How the screen works (D2c).**
+  - *Patterns.* A separate shader, `display_calibration.frag`, is drawn by the output pass
+    in place of the transform while a pattern is active. It takes four numbers: background,
+    patch and plus-sign levels in nits, and the patch's share of the screen. It uses the
+    output pass's existing pipeline layout and no descriptors, so `output.frag` and its
+    SPIR-V are untouched. The HDR10 encode pass lifts its peak clamp to 10,000 nits while
+    a pattern is active, so levels above the assumed peak reach the screen.
+  - *Method.* Every level step shows a field at the level under test with a plus sign at a
+    fixed reference level inside it. The user moves the level until the plus can no longer
+    be told from the field. Peak: a 10% patch on black with the plus at 10,000 nits. Full
+    frame: the same with the whole screen lit. Black: a black screen with only the plus
+    lit. Reference white: a white patch on an 18% grey page.
+  - *Room and review.* The last two steps show the scene itself with the draft profile
+    applied as a live preview, where the room, its strength and the method are chosen.
+  - *Editor.* `Edit > Display Calibration` lists the display's profiles, chooses which one
+    applies, edits values by hand, and shows each value in use with its source. While the
+    screen is open the editor presents the output full window and draws only a small, dim
+    control box. The step logic is in `editor/DisplayCalibrationSession` (no ImGui, tested).
+  - *Without the editor.* `--display-test-pattern BG,PATCH,PLUS,AREA` draws one pattern for
+    a whole run; the captures below use it.
+  - *SDR.* With HDR off only the black-level step is meaningful, and the screen says so.
 - **OLED behaviour.** Peak is set on a small window (about 10% of the screen) on black;
   full frame uses a full-screen patch; the controls are dim and small so they do not change
   the panel's brightness limit.
@@ -517,6 +538,27 @@ perceived brightness off.
     code in D2b).
   - Not yet built: the editor window for profiles, which comes with the calibration screen
     in D2c.
+
+- **2026-12-17, D2c (calibration screen). Gate 1 is ready for the owner.**
+  - Added `display_calibration.frag` and `DisplayCalibrationPattern` (RHI), drawn by the
+    output pass in place of the transform while active; `editor/DisplayCalibrationSession`
+    (steps, patterns, resulting profile); the `Edit > Display Calibration` window and the
+    full-window calibration screen; `--display-test-pattern`; and
+    `IridiumDisplayAdaptationEval`.
+  - The calibration screen's draft previews live on the scene steps: the frame loop
+    resolves the display with the draft in place of the chosen profile, and the table
+    rebakes in the background as usual (no drain).
+  - Edited calibration is adopted at once and saved 500 ms after the last edit, like the
+    editor preferences.
+  - Evidence: see `docs/milestones/M9d-gate1-report.md`. Pattern values are exact in SDR,
+    HDR10 and scRGB captures; the frozen set is unchanged on both opaque paths with
+    synchronisation validation on (0 messages on 48 captures); 147 of 147 tests pass on
+    Release and Debug.
+  - Not covered by automation: the editor window and step controls (no test clicks them),
+    and the HDR10 encode pass's lifted clamp (captures are taken before it). Both are part
+    of the owner's check.
+  - `IridiumColorEval` was not extended per surround. The focused evaluation tool gives
+    the per-surround numbers at 100, 460 and 1,000 nits instead.
 
 ## Completion report
 

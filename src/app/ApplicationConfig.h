@@ -14,6 +14,7 @@
 #include "renderer/color/DisplayAdaptation.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
+#include "renderer/rhi/DisplayCalibrationPattern.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
 #include "renderer/rhi/OpaquePath.h"
@@ -149,6 +150,9 @@ namespace Iridium {
         std::filesystem::path displayCalibrationPath;
         // The file --display-calibration-file loaded, if any.
         std::filesystem::path displayCalibrationFile;
+        // M9d D2c: --display-test-pattern draws a calibration pattern in place of
+        // the output transform for the whole run (inactive by default).
+        DisplayCalibrationPattern displayTestPattern{};
         // M9c C5: the project's scene-referred grade (folded into the output table).
         Color::ColorGrade grade{};
         // M9c C5c: look LUTs read straight from .cube files that grade files name

@@ -95,6 +95,7 @@ namespace Iridium {
         double peakNits = 1000.0;
         double blackNits = 0.0;   // M9c C4: display black level (HDR10 metadata)
         float ditherStrength = 0.0f;   // M9c C6 (0: off)
+        DisplayCalibrationPattern calibrationPattern{};   // M9d D2c (inactive: none)
         uint32_t ditherFrame = 0;
         // Camera history reset revision for the scene view (observer request).
         std::optional<uint64_t> viewHistoryResetRevision;

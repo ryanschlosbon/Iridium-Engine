@@ -156,6 +156,8 @@ namespace Iridium {
         // existing sources). Called when the display, the settings or the
         // calibration change, never per frame.
         void resolveDisplaySettings();
+        // M9d D2c: tells the editor about the display and the calibration in use.
+        void publishDisplayCalibrationStatus();
         void publishOutputTransportStatus();
         // M9.2c: between frames, from an editor request.
         void switchAntiAliasing(AntiAliasingMode requested);
@@ -236,6 +238,12 @@ namespace Iridium {
         ResolvedDisplay resolvedDisplay_{};
         std::string activeDisplayProfile_;   // empty: none
         DisplayProfileChoice activeDisplayProfileChoice_ = DisplayProfileChoice::None;
+        // M9d D2c: the calibration screen's draft, applied as a preview while set,
+        // and the test pattern it (or --display-test-pattern) asks for this frame.
+        std::optional<DisplayProfile> displayPreviewProfile_;
+        DisplayCalibrationPattern calibrationPattern_{};
+        // An edited calibration waiting to be saved (debounced like preferences).
+        std::optional<std::chrono::steady_clock::time_point> calibrationChangedAt_;
         std::chrono::steady_clock::time_point lastDisplayQuery_{};
         std::string displayStatus_;
         std::string outputLutStatus_;

@@ -233,6 +233,13 @@ namespace Iridium {
         VulkanRenderingOverrides rendering{};
         rendering.renderArea = { { 0, 0 }, extent };
         context.beginRendering(rendering);
+        if (self.staged_.calibrationPattern.active) {
+            // M9d D2c: the pattern alone, in absolute nits; nothing of the scene.
+            self.outputPass_.recordCalibration(context.commandBuffer, extent,
+                static_cast<uint32_t>(self.staged_.transport), self.staged_.paperWhiteNits,
+                self.staged_.calibrationPattern);
+        }
+        else
         self.outputPass_.record(context.commandBuffer, frameIndex, extent,
             self.manualExposureEv_,
             // M9c C4: every baked operator samples the LUT exactly as ACES 2 (shader
@@ -268,7 +275,11 @@ namespace Iridium {
         context.beginRendering(rendering);
         self.hdrEncodePass_.record(context.commandBuffer, context.frame.frameIndex,
             self.stagedSwapchainExtent_, self.staged_.paperWhiteNits,
-            self.staged_.peakNits, self.staged_.ditherStrength, self.staged_.ditherFrame);
+            // M9d D2c: a calibration pattern must reach the screen unclamped, so the
+            // real peak can be found above the one the output is built for.
+            self.staged_.calibrationPattern.active ? DisplayCalibrationPattern::MaximumNits
+                : self.staged_.peakNits,
+            self.staged_.ditherStrength, self.staged_.ditherFrame);
         context.endRendering();
         if (shared.telemetry.collecting()) {
             shared.telemetry.recordPipelineBind(pipelineIdentity(

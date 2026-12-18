@@ -999,7 +999,7 @@ namespace Iridium {
             .debugView = debugView,
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
                 static_cast<float>(inputs.peakNits), static_cast<float>(inputs.blackNits),
-                inputs.ditherStrength, inputs.ditherFrame },
+                inputs.ditherStrength, inputs.ditherFrame, inputs.calibrationPattern },
             .post = postOverrides,
             .physicalExposure = assetPreviewActive ? PhysicalExposureInputs{}
                 : inputs.physicalExposure,

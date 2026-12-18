@@ -489,6 +489,8 @@ void MenuBarPanel::OnImGuiRender(Registry& registry, Iridium::AssetManager* asse
             }
             ImGui::Separator();
             ImGui::MenuItem("Preferences...", nullptr, &uiState->showPreferences);
+            ImGui::MenuItem("Display Calibration...", nullptr,
+                &uiState->displayCalibration.showWindow);   // M9d D2c
             ImGui::EndMenu();
         }
 

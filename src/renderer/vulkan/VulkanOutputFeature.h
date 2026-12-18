@@ -47,6 +47,8 @@ namespace Iridium {
             float tanHalfFovY = 1.0f;
             // M9c C9b: composite the lens flare (binding 9; read only when declared).
             bool lensFlare = false;
+            // M9d D2c: a calibration pattern replaces the transform while active.
+            DisplayCalibrationPattern calibrationPattern{};
         };
 
         VulkanOutputFeature() = default;

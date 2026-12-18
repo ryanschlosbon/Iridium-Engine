@@ -326,6 +326,29 @@ namespace Iridium::AppCli {
                     parseFiniteRange(value, "--display-full-frame-nits", 0.0, 10000.0));
                 c.displayCommandLine.fullFrame = true;
             });
+        addValueOption(registry, owner, "--display-test-pattern", "BG,PATCH,PLUS,AREA",
+            "Show a neutral test pattern in absolute nits instead of the scene: background, "
+            "centred patch and plus-sign levels, and the patch's share of the screen (0-1)",
+            "--display-test-pattern requires BG,PATCH,PLUS,AREA",
+            [&c](std::string_view value) {
+                std::array<float, 4> numbers{};
+                size_t begin = 0;
+                for (size_t index = 0; index < numbers.size(); ++index) {
+                    const size_t comma = value.find(',', begin);
+                    const bool last = index + 1 == numbers.size();
+                    if ((comma == std::string_view::npos) != last)
+                        throw std::invalid_argument(
+                            "--display-test-pattern requires BG,PATCH,PLUS,AREA");
+                    const std::string_view part = value.substr(begin,
+                        last ? std::string_view::npos : comma - begin);
+                    numbers[index] = static_cast<float>(parseFiniteRange(part,
+                        "--display-test-pattern", 0.0, index == 3 ? 1.0 : 10000.0));
+                    begin = comma + 1;
+                }
+                c.displayTestPattern = { .active = true, .backgroundNits = numbers[0],
+                    .patchNits = numbers[1], .symbolNits = numbers[2],
+                    .patchAreaFraction = numbers[3] };
+            });
         addValueOption(registry, owner, "--display-profile", "NAME",
             "Calibration profile for this display: a profile name, or none (default: "
             "the saved choice, else the profile matching the reported peak)",

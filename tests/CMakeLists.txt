@@ -763,6 +763,7 @@ set_tests_properties(CookSceneCliTests PROPERTIES LABELS process)
 # --- editor --------------------------------------------------------------------------
 foreach(_editor_test IN ITEMS
         CameraGizmoGeometryTests
+        DisplayCalibrationSessionTests
         EditorAssetDocumentServiceTests
         EditorAssetSettingsTransactionServiceTests
         EditorComponentRegistryTests

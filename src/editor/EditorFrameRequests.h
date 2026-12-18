@@ -31,6 +31,13 @@ namespace Iridium {
         RenderExtent requestedSceneExtent{};
         // M9c C3: File > Save Screenshot or the viewport's Screenshot button.
         bool saveScreenshot = false;
+        // M9d D2c: Edit > Display Calibration (per machine), when edited this frame.
+        std::optional<DisplayCalibration> displayCalibration;
+        // While the calibration screen is open: the test pattern to draw in place of
+        // the output transform (inactive on the steps that show the scene), and on
+        // those steps the draft profile to apply as a preview.
+        DisplayCalibrationPattern calibrationPattern{};
+        std::optional<DisplayProfile> calibrationPreview;
     };
 
 } // namespace Iridium

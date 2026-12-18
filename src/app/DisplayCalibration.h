@@ -138,7 +138,19 @@ namespace Iridium {
         CommandLine,
     };
 
-    [[nodiscard]] std::string_view displayValueSourceName(DisplayValueSource source) noexcept;
+    // Inline, so the editor can use it without linking the application.
+    [[nodiscard]] constexpr std::string_view displayValueSourceName(
+        DisplayValueSource source) noexcept {
+        switch (source) {
+        case DisplayValueSource::Default: return "default";
+        case DisplayValueSource::Project: return "project";
+        case DisplayValueSource::Windows: return "Windows";
+        case DisplayValueSource::Edid: return "EDID";
+        case DisplayValueSource::Calibration: return "calibration";
+        case DisplayValueSource::CommandLine: return "command line";
+        }
+        return "default";
+    }
 
     // Which display values the command line gave. Each one wins over the profile.
     struct DisplayCommandLine {
@@ -195,5 +207,24 @@ namespace Iridium {
     // and no command-line values the result is `inputs` unchanged.
     [[nodiscard]] ResolvedDisplay resolveDisplay(const DisplayInputs& inputs,
         const DisplayProfile* profile) noexcept;
+
+    // What the application tells the editor about the display the window is on and
+    // the calibration in use (M9d D2c).
+    struct DisplayCalibrationStatus {
+        DisplayCalibration calibration;
+        std::string displayId;      // empty: the display could not be identified
+        std::string displayName;
+        float reportedPeakNits = 0.0f;        // Windows
+        float reportedFullFrameNits = 0.0f;   // Windows
+        float projectReferenceWhiteNits = 203.0f;
+        std::string activeProfile;            // empty: none
+        DisplayProfileChoice activeChoice = DisplayProfileChoice::None;
+        ResolvedDisplay resolved;
+        // False when edits cannot be saved: the calibration came from
+        // --display-calibration-file, the default file could not be read, or this
+        // is a run that keeps no per-machine files.
+        bool writable = false;
+        bool hdrOutput = false;
+    };
 
 } // namespace Iridium

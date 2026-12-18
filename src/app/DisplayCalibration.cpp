@@ -63,18 +63,6 @@ namespace Iridium {
         return { match, match ? DisplayProfileChoice::Automatic : DisplayProfileChoice::None };
     }
 
-    std::string_view displayValueSourceName(DisplayValueSource source) noexcept {
-        switch (source) {
-        case DisplayValueSource::Default: return "default";
-        case DisplayValueSource::Project: return "project";
-        case DisplayValueSource::Windows: return "Windows";
-        case DisplayValueSource::Edid: return "EDID";
-        case DisplayValueSource::Calibration: return "calibration";
-        case DisplayValueSource::CommandLine: return "command line";
-        }
-        return "default";
-    }
-
     ResolvedDisplay resolveDisplay(const DisplayInputs& inputs,
         const DisplayProfile* profile) noexcept {
         ResolvedDisplay resolved;
