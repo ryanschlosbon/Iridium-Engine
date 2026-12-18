@@ -15,3 +15,8 @@ assets/scenes/** text eol=lf
 tests/**/fixtures/** text eol=lf
 docs/** text eol=lf
 *.md text eol=lf
+
+# M9d D1: the CIE dataset files are kept byte-exact, because the generator checks
+# their published SHA-256.
+src/renderer/color/cie/*.csv -text
+src/renderer/color/cie/*.cpp text eol=lf

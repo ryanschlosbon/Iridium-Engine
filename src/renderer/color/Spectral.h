@@ -1,0 +1,218 @@
+#pragma once
+
+// Spectral foundation (M9d D1, ADR-0018 decision 7 and Amendment 2).
+//
+// The one place where a physical spectrum becomes an engine colour. The renderer
+// stays RGB (ACEScg); the few inputs that depend continuously on wavelength
+// (blackbody emitters, thin-film interference, dispersion) are integrated here and
+// projected to ACEScg once.
+//
+// Pure, deterministic, double precision, no allocation. Nothing here runs per pixel:
+// callers evaluate it when a value changes, or in tests and bakes. The CIE tables
+// sit under renderer/color/cie/ with their own licence (CC BY-SA 4.0).
+//
+// Conventions:
+//   - Wavelengths are in nanometres, in air, as tabulated by the CIE.
+//   - A spectrum is any callable `double(double wavelengthNm)`.
+//   - Integrals are the CIE summation: samples at `firstNm + i * stepNm`, each
+//     weighted by `stepNm`. At the default 1 nm step every sample is a table row.
+//   - XYZ belongs to the observer that produced it. CIE 1931 is the default, and is
+//     the observer every RGB colour space (ACEScg, sRGB, Rec.2020) is defined by.
+
+#include "renderer/color/ColorScience.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace Iridium::Color {
+
+    // ------------------------------------------------------------ observers
+
+    enum class StandardObserver : uint8_t {
+        // CIE 1931 2 degree colour-matching functions, 360 nm to 830 nm.
+        Cie1931TwoDegree,
+        // CIE 2015 cone-fundamental-based 2 degree functions (CIE 170-2:2015),
+        // 390 nm to 830 nm. A better model of the eye, but no RGB colour space is
+        // defined by it: see observerToCie1931Matrix.
+        Cie2015TwoDegree,
+    };
+
+    inline constexpr StandardObserver DefaultObserver = StandardObserver::Cie1931TwoDegree;
+
+    struct ObserverTable {
+        // Wavelength of the first row; rows are 1 nm apart.
+        int firstNm = 0;
+        // (x-bar, y-bar, z-bar) per row.
+        std::span<const double[3]> samples;
+
+        [[nodiscard]] int lastNm() const noexcept {
+            return firstNm + static_cast<int>(samples.size()) - 1;
+        }
+    };
+
+    [[nodiscard]] const ObserverTable& observerTable(StandardObserver observer) noexcept;
+
+    // (x-bar, y-bar, z-bar) at a wavelength: the table row at whole nanometres, linear
+    // interpolation between rows, zero outside the table.
+    [[nodiscard]] Vec3 colorMatching(StandardObserver observer,
+        double wavelengthNm) noexcept;
+
+    // ------------------------------------------------------------ Planck
+
+    namespace Physics {
+        // Exact SI values (2019 redefinition).
+        inline constexpr double PlanckConstant = 6.62607015e-34;    // J s
+        inline constexpr double SpeedOfLight = 299792458.0;         // m / s
+        inline constexpr double BoltzmannConstant = 1.380649e-23;   // J / K
+        // c1L = 2 h c^2, the first radiation constant for spectral radiance (W m^2 / sr).
+        inline constexpr double FirstRadiationConstantForRadiance =
+            2.0 * PlanckConstant * SpeedOfLight * SpeedOfLight;
+        // c2 = h c / k = 1.438776877...e-2 m K.
+        inline constexpr double SecondRadiationConstant =
+            PlanckConstant * SpeedOfLight / BoltzmannConstant;
+        // Km, lumens per watt at the peak of the photopic curve V(lambda). The SI
+        // fixes 683 lm/W at 540 THz, which is 555.016 nm, just off the peak.
+        inline constexpr double MaximumLuminousEfficacy = 683.002;
+    } // namespace Physics
+
+    // Blackbody spectral radiance in W / (sr m^2 nm). Zero for a wavelength or
+    // temperature that is not positive and finite.
+    [[nodiscard]] double planckSpectralRadiance(double wavelengthNm,
+        double kelvin) noexcept;
+
+    // Ready-made spectra.
+    struct EqualEnergySpectrum {
+        [[nodiscard]] double operator()(double) const noexcept { return 1.0; }
+    };
+    struct BlackbodySpectrum {
+        double kelvin = 6500.0;
+        [[nodiscard]] double operator()(double wavelengthNm) const noexcept {
+            return planckSpectralRadiance(wavelengthNm, kelvin);
+        }
+    };
+
+    // ------------------------------------------------------------ integration
+
+    struct SpectralRange {
+        double firstNm = 360.0;
+        double lastNm = 830.0;
+        double stepNm = 1.0;
+    };
+
+    // Number of samples in a range (0 for an empty or invalid one).
+    [[nodiscard]] std::size_t spectralSampleCount(const SpectralRange& range) noexcept;
+
+    // XYZ of a spectrum under an observer: sum of spectrum * colour matching * step.
+    // The result has the spectrum's units times nanometres; Y is not normalised.
+    template <typename Spectrum>
+    [[nodiscard]] Vec3 integrateSpectrumToXyz(Spectrum&& spectrum,
+        StandardObserver observer = DefaultObserver, SpectralRange range = {}) {
+        Vec3 sum{};
+        const std::size_t count = spectralSampleCount(range);
+        for (std::size_t i = 0; i < count; ++i) {
+            const double wavelength = range.firstNm + static_cast<double>(i) * range.stepNm;
+            const double power = spectrum(wavelength);
+            const Vec3 matching = colorMatching(observer, wavelength);
+            sum[0] += power * matching[0];
+            sum[1] += power * matching[1];
+            sum[2] += power * matching[2];
+        }
+        return { sum[0] * range.stepNm, sum[1] * range.stepNm, sum[2] * range.stepNm };
+    }
+
+    // ------------------------------------------------------------ projection
+
+    // XYZ of the equal-energy spectrum under an observer, scaled to Y = 1.
+    [[nodiscard]] Vec3 equalEnergyWhiteXyz(StandardObserver observer) noexcept;
+
+    // XYZ under `observer` to CIE 1931 XYZ. The identity for CIE 1931.
+    //
+    // For another observer this is an alignment, not an exact conversion (none
+    // exists): a Bradford scaling that puts the observer's reference white on its
+    // CIE 1931 chromaticity. After it, the CIE 1931 matrices of the colour spaces
+    // apply. The reference white is the equal-energy spectrum.
+    [[nodiscard]] Mat3 observerToCie1931Matrix(StandardObserver observer) noexcept;
+
+    // XYZ to ACEScg, adapting `sourceWhiteXyz` to the ACES white with Bradford, so the
+    // source white becomes RGB (1, 1, 1) times its luminance.
+    [[nodiscard]] Mat3 xyzToAcesCgMatrix(const Vec3& sourceWhiteXyz) noexcept;
+
+    // Luminance of an ACEScg colour (the Y row of the AP1 primary matrix).
+    [[nodiscard]] double acesCgLuminance(const Vec3& acesCg) noexcept;
+
+    // Light convention: XYZ of emitted light under `observer` to ACEScg, adapting D65
+    // to the ACES white. This is the adaptation of the engine's Rec.709 matrix, so
+    // light with D65's chromaticity is RGB white, and a light authored in Rec.709 and
+    // the same light given as a spectrum agree.
+    [[nodiscard]] Mat3 lightXyzToAcesCgMatrix(StandardObserver observer) noexcept;
+    [[nodiscard]] Vec3 lightXyzToAcesCg(const Vec3& xyz,
+        StandardObserver observer = DefaultObserver) noexcept;
+
+    // Light of a spectrum in ACEScg, in the spectrum's units times nanometres.
+    template <typename Spectrum>
+    [[nodiscard]] Vec3 integrateSpectrumToAcesCg(Spectrum&& spectrum,
+        StandardObserver observer = DefaultObserver, SpectralRange range = {}) {
+        return lightXyzToAcesCg(
+            integrateSpectrumToXyz(static_cast<Spectrum&&>(spectrum), observer, range),
+            observer);
+    }
+
+    // ACEScg of light of a single wavelength with unit radiant power per nanometre.
+    // Components can be negative: most of the spectral locus lies outside AP1.
+    [[nodiscard]] Vec3 wavelengthToAcesCg(double wavelengthNm,
+        StandardObserver observer = DefaultObserver) noexcept;
+
+    // ------------------------------------------------------------ blackbody
+
+    // Chromaticity of a blackbody under an observer (CIE 1931 xy for the default
+    // observer). Returns D65 for a temperature that is not positive and finite.
+    [[nodiscard]] Xy blackbodyChromaticity(double kelvin,
+        StandardObserver observer = DefaultObserver) noexcept;
+
+    // Colour of a blackbody in ACEScg, scaled to luminance 1 so it can tint a light
+    // without changing its photometric intensity. Returns white for a temperature
+    // that is not positive and finite. Components are not clamped. They are positive
+    // from 1,000 K to 40,000 K under both observers (tested).
+    [[nodiscard]] Vec3 blackbodyAcesCg(double kelvin,
+        StandardObserver observer = DefaultObserver) noexcept;
+
+    // Luminance of a blackbody surface in cd/m^2 (nits). Photometric units are
+    // defined by V(lambda), the y-bar of CIE 1931, whichever observer gives colour.
+    [[nodiscard]] double blackbodyLuminanceNits(double kelvin) noexcept;
+
+    // ------------------------------------------------------------ surface factors
+
+    // Reflected or transmitted XYZ (relative to an illuminant white of the same
+    // observer, both with white Y = 1) to ACEScg. The illuminant white becomes RGB
+    // white, so a factor of 1 at every wavelength is RGB (1, 1, 1).
+    [[nodiscard]] Vec3 surfaceXyzToAcesCg(const Vec3& xyz,
+        const Vec3& illuminantWhiteXyz) noexcept;
+
+    // CPU reference integrator for a reflectance or transmittance spectrum: the RGB
+    // factor a surface with that spectrum has under `illuminant`. This is the
+    // reference the thin-film and dispersion approximations are measured against.
+    template <typename Factor, typename Illuminant>
+    [[nodiscard]] Vec3 integrateFactorToAcesCg(Factor&& factor, Illuminant&& illuminant,
+        StandardObserver observer = DefaultObserver, SpectralRange range = {}) {
+        Vec3 white{};
+        Vec3 surface{};
+        const std::size_t count = spectralSampleCount(range);
+        for (std::size_t i = 0; i < count; ++i) {
+            const double wavelength = range.firstNm + static_cast<double>(i) * range.stepNm;
+            const double power = illuminant(wavelength);
+            const double value = factor(wavelength);
+            const Vec3 matching = colorMatching(observer, wavelength);
+            for (std::size_t c = 0; c < 3; ++c) {
+                white[c] += power * matching[c];
+                surface[c] += power * value * matching[c];
+            }
+        }
+        if (!(white[1] > 0.0)) return {};
+        const double scale = 1.0 / white[1];
+        return surfaceXyzToAcesCg(
+            { surface[0] * scale, surface[1] * scale, surface[2] * scale },
+            { white[0] * scale, 1.0, white[2] * scale });
+    }
+
+} // namespace Iridium::Color

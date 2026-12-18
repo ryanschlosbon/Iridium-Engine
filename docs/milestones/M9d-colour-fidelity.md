@@ -3,8 +3,8 @@
 ## Header
 
 - **Milestone:** M9d — Colour fidelity
-- **Status:** **Proposed; waiting for owner approval.** D0 (audit and baseline) done. No
-  engine code has changed.
+- **Status:** **Approved by the owner 2026-12-17; in progress.** D0 (audit and baseline) and
+  D1 (spectral foundation) done.
 - **Lead:** one Claude Code lead session (`docs/milestones/M9d-task-lead-prompt.md`)
 - **Branch / PR:** `m9d-colour-fidelity` from `main` (`730ad4e`, PR #15 merged); one PR into
   `main`. The work happens in the worktree `C:/ir-m9d`; the owner's checkout is not touched.
@@ -119,15 +119,28 @@ the M9d-to-M8 hand-off.
 
 New `src/renderer/color/Spectral.{h,cpp}`: pure, double precision, backend-neutral.
 
-- **Colour-matching functions:** CIE 1931 2°, 360–830 nm at 1 nm, as a generated table in its
-  own file (source: owner decision 1).
+- **Observers (owner decision 1):** two CIE tables at 1 nm, each a generated source in
+  `src/renderer/color/cie/` next to the unmodified CIE file.
+  - **CIE 1931 2°** (360–830 nm) is the default. ACEScg, sRGB, Rec.2020 and HDR10 are all
+    defined by it, so it is the only observer with an exact route into the engine's colour
+    space.
+  - **CIE 2015 2°** (CIE 170-2:2015, cone-fundamental-based, 390–830 nm) is a second,
+    switchable observer. It models the eye better, but no colour space is defined by it and
+    no exact conversion to CIE 1931 exists. Its XYZ is aligned to CIE 1931 at a reference
+    white with a Bradford scaling, after which the CIE 1931 matrices apply. This is an
+    approximation, and the code and ADR say so.
+  - The owner picks the default by eye at gate 3, from the measured difference on blackbody
+    lights, thin film and dispersion.
 - **Planck:** spectral radiance from the exact SI constants (second radiation constant
-  1.438776877e-2 m·K).
-- **Projection:** spectrum → XYZ → ACEScg. The default path adapts D65 to the ACES white with
+  1.438776877e-2 m·K). Luminance in nits always uses V(λ), the ȳ of CIE 1931, because
+  photometric units are defined by it.
+- **Projection:** spectrum → XYZ → ACEScg. The light path adapts D65 to the ACES white with
   Bradford, the same adaptation as the engine's Rec.709 matrix. A light with D65's
-  chromaticity therefore equals an RGB (1,1,1) light.
+  chromaticity therefore equals an RGB (1,1,1) light. Blackbody colour is scaled to
+  luminance 1, so it tints a light without changing its photometric intensity.
 - **Reference integrator:** a CPU function that integrates any reflectance or transmittance
-  over the visible range, used by the thin-film and dispersion tests.
+  under an illuminant, used by the thin-film and dispersion tests. The illuminant's white
+  becomes RGB white.
 - **Runtime cost:** none per frame. Blackbody colour is computed when a value changes.
 
 The contract is recorded as ADR-0018 Amendment 2.
@@ -319,6 +332,10 @@ Files that need care:
 
 ## Owner decisions requested with this plan
 
+**Answered 2026-12-17.** 1: the CIE datasets, **carrying both observers** (CIE 1931 as the
+default, CIE 2015 switchable, default chosen at gate 3). 2: as recommended. 3: yes, fix it
+in D3. The table below is the request as it was made.
+
 | # | Question | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | Which colour-matching table? | **The CIE's own dataset** (1 nm, DOI 10.25039/CIE.DS.xvudnb9b). It is the measured table describing how the average eye responds to each wavelength, and all spectral colour depends on it. Licence: **CC BY-SA 4.0**, which needs attribution and keeps that licence on the table itself. It goes in its own data file with a notice. Benefit: the authoritative reference, with no approximation error. Approval includes downloading the CSV (a few tens of KB) from cie.co.at | A published curve fit: no data licence, but an approximation, which weakens every "spectral reference" claim |
@@ -341,6 +358,54 @@ perceived brightness off.
   - Release tests: 143 of 143 pass in the worktree. Debug was not built in D0.
   - The worktree sits at a short path because long worktree paths break the cook tests
     (Windows path limit).
+
+- **2026-12-17, owner approval and decisions.**
+  - The plan is approved.
+  - Decision 1. The owner asked for the newer CIE standard in place of CIE 1931. The newer
+    2° observer is CIE 2015 (CIE 170-2:2015). A straight swap was not recommended: every RGB
+    colour space and the display's calibration are defined by CIE 1931, and no exact
+    conversion between the two observers exists. The owner chose to **carry both**: CIE 1931
+    as the default route into ACEScg, CIE 2015 as a switchable observer, with the default
+    picked by eye at gate 3. The owner approved downloading `CIE_xyz_1931_2deg.csv` and
+    `CIE_cfb_stv_2deg.csv` from files.cie.co.at (both CC BY-SA 4.0).
+  - Decision 2: embedded profiles in glTF images are ignored by default, reported in the
+    editor, with a per-image "From file" choice. Standalone textures use theirs.
+  - Decision 3: the glass attenuation colour is fixed in D3; F4-ord2 and F4-cine8 get new
+    baselines.
+- **2026-12-17, D1 (spectral foundation).**
+  - Added `src/renderer/color/Spectral.{h,cpp}`, the two CIE tables under
+    `src/renderer/color/cie/` (the unmodified CSV files, generated sources and a README),
+    `tools/color/GenerateCieTables.py`, `tests/renderer/SpectralTests.cpp`, ADR-0018
+    Amendment 2 and a `THIRD_PARTY_NOTICES.md` entry.
+  - Both CSV files match the SHA-256 that CIE publishes in each dataset's metadata. The
+    generator checks this and copies every number as text.
+  - Evidence (the new test, Debug and Release):
+    - CIE illuminant A: x 0.44757, y 0.40744 against the published 0.44758, 0.40745.
+    - Planckian chromaticities at nine temperatures from 1,000 K to 10,000 K agree with the
+      four-decimal tabulation within 1.5e-4, and with Krystek's fit within 5e-4 from 1,000 K
+      to 15,000 K. A separate Python integration of the CSV gives the same values.
+    - Equal-energy white: (0.33331, 0.33329) for CIE 1931 and (1/3, 1/3) for CIE 2015.
+    - Step size, 1 nm against 0.1 nm: chromaticity differs by at most 2e-6 (CIE 1931) and
+      1.7e-5 (CIE 2015, whose table starts abruptly at 390 nm); a smooth reflectance band
+      differs by 2.5e-5. All far below a visible difference.
+    - D65 maps to RGB (1,1,1) within 1e-12, and Rec.709 primaries given as XYZ land on the
+      frozen Rec.709 → ACEScg matrix within 1e-6.
+    - Blackbody colour stays inside AP1 from 1,000 K to 40,000 K under both observers.
+    - Blackbody luminance at 2,042 K is 598,592 nits against the 600,000 of the old candela
+      definition.
+  - Observer difference on blackbody chromaticity, before alignment: about 0.005 in x at
+    3,000 K, under 0.001 near 6,500 K, about 0.004 at 15,000 K. Warm lights come out
+    slightly redder and cool lights slightly bluer under CIE 2015.
+  - **Open:** the CIE 2015 observer is aligned at the equal-energy white. Aligning it at D65
+    instead, so that standard daylight is exactly RGB white under both observers, needs the
+    CIE D65 spectrum (`CIE_std_illum_D65.csv`, CC BY-SA 4.0). The owner has been asked.
+  - Tests: 144 of 144 pass on Debug and Release (143 before, plus `SpectralTests`). One
+    Debug run under `-j 8` failed `TaskSystemTests` (a FIFO-order check at line 208); it
+    passed 30 of 30 alone and on the full rerun. It is a timing flake unrelated to this
+    slice, noted for the hand-off.
+  - Frozen set against `m9c-c10-vis` and `m9c-c10-gb`: 0 failures on both opaque paths
+    (F4-woit within its `woit-order` class, as in D0), with 0 validation messages. No
+    runtime code calls the new functions yet, so no image changes.
 
 ## Completion report
 

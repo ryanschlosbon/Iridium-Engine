@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-14), including the scheduling and spectral
   decisions below. Amended 2026-12-15 (owner gate 2): see "Amendment 1" at the end.
+  Amended 2026-12-17 (M9d D1, spectral foundation): see "Amendment 2".
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -308,3 +309,43 @@ Neutral on the decision 4 evaluation set and on HDR captures. The owner chose
   - Reference white stays an Iridium Neutral input: 203 nits by default (BT.2408),
     capped at the peak, so SDR uses 100.
 
+## Amendment 2: The spectral foundation and its observers (owner, 2026-12-17)
+
+Decision 7 approved spectral evaluation for blackbody emitters, thin-film interference,
+dispersion and the sky, each projected to ACEScg once. This amendment fixes how that
+projection is done, so that every spectral feature uses the same one
+(`src/renderer/color/Spectral.h`, M9d D1).
+
+- **One foundation.** Colour-matching tables, Planck's law, the spectrum to ACEScg
+  projection and the CPU reference integrator live in one place. No feature carries its
+  own tables or its own projection. Nothing in it runs per pixel.
+- **The default observer is CIE 1931 2°.** ACEScg, sRGB, Rec.709, Rec.2020, the HDR10
+  signal and display calibration are all defined in CIE 1931 coordinates. It is
+  therefore the only observer with an exact route into the engine's colour space and
+  out to the display.
+- **CIE 2015 2° is a second, switchable observer** (CIE 170-2:2015, cone-fundamental
+  based). The owner asked for the newer standard because it models the eye better,
+  which matters most on narrow-primary displays such as QD-OLED.
+  - No RGB colour space is defined by it, and no exact conversion to CIE 1931 exists.
+  - Its XYZ is therefore aligned to CIE 1931 at a reference white with a Bradford
+    scaling, and the CIE 1931 matrices are applied after that. This is an
+    approximation and is documented as one.
+  - The reference white is the equal-energy spectrum. Using CIE D65 instead is an open
+    owner question in the M9d plan; it changes the alignment white and nothing else.
+  - Which observer is the default is decided by the owner at M9d gate 3, from the
+    measured and visible difference on blackbody lights, thin film and dispersion. Until
+    then CIE 1931 is the default.
+- **Light convention.** Emitted light adapts D65 to the ACES white with Bradford, the
+  adaptation already inside the engine's Rec.709 to ACEScg matrix. Light with D65's
+  chromaticity is RGB (1, 1, 1), and a light given as Rec.709 RGB and the same light
+  given as a spectrum agree.
+- **Surface convention.** A reflectance or transmittance spectrum is integrated under
+  an illuminant, and that illuminant's white becomes RGB white. A factor of 1 at every
+  wavelength is RGB (1, 1, 1).
+- **Photometry does not follow the observer.** Luminance in cd/m² is defined by V(λ),
+  the ȳ of CIE 1931, with 683.002 lm/W at its peak. ADR-0007's photometric units are
+  unchanged whichever observer gives the colour.
+- **Data.** Both tables are the CIE's own 1 nm datasets, kept unmodified with their
+  generated sources under `src/renderer/color/cie/`, under CC BY-SA 4.0 (see
+  `THIRD_PARTY_NOTICES.md`). The generator checks each file against the SHA-256 the
+  CIE publishes. Owner approval: 2026-12-17.

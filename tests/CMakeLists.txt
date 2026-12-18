@@ -307,6 +307,11 @@ iridium_add_test(ColorScienceTests
         SOURCES renderer/ColorScienceTests.cpp
         LIBS iridium_color)
 
+# M9d D1: spectral foundation (CIE observer tables, Planck, spectrum to ACEScg).
+iridium_add_test(SpectralTests
+        SOURCES renderer/SpectralTests.cpp
+        LIBS iridium_color)
+
 # M9c C3 (L-precision): pinned colour-evaluation regressions of the engine ACES 2 and
 # its output LUT (neutral axis, grey placement, ramps, JMh helpers, LUT precision
 # gate). The LUT helpers come from tools/color/LutPrecision.h; with the

@@ -72,10 +72,34 @@ output operator, M9c C4): written from the reference function in KhronosGroup/
 ToneMapping `PBR_Neutral/pbrNeutral.glsl` (Apache-2.0, as the repository states).
 Owner approval: 2026-12-15.
 
+## CIE colorimetric datasets
+
+Used in `src/renderer/color/cie/` (the spectral foundation, M9d D1, ADR-0018 Amendment
+2). The two CSV files there are the unmodified datasets, and the two generated `.cpp`
+files are the same values reformatted as C++ arrays
+(`tools/color/GenerateCieTables.py`). Owner approval: 2026-12-17.
+
+- CIE 2019, Colour-matching functions of CIE 1931 standard colorimetric observer,
+  International Commission on Illumination (CIE), Vienna, AT,
+  DOI: [10.25039/CIE.DS.xvudnb9b](https://doi.org/10.25039/CIE.DS.xvudnb9b).
+  File `CIE_xyz_1931_2deg.csv`.
+- CIE 2015, CIE cone-fundamental-based spectral tristimulus values for 2° field size,
+  International Commission on Illumination (CIE), Vienna, AT,
+  DOI: [10.25039/CIE.DS.548rw69q](https://doi.org/10.25039/CIE.DS.548rw69q).
+  File `CIE_cfb_stv_2deg.csv`.
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The four data files
+named above stay under that licence. Changes: none to the CSV files; the generated
+sources reformat the values without changing them.
+
 ## To complete before packaging (M14)
 
 - Khronos ToneMapping (Apache-2.0): include its licence text (the repository's
   `LICENSE.md`, not yet retrieved) and any NOTICE with the PBR Neutral entry above.
+
+- CIE datasets (CC BY-SA 4.0): confirm with the owner how the tables are shipped in a
+  binary distribution, since the licence's share-alike term applies to the tables.
 
 - bc7e (`bc7enc_rdo`, Apache-2.0) used by the texture cooker: its licence text and
   NOTICE (M7.9.2c).
