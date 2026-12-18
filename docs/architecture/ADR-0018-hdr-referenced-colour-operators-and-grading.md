@@ -327,11 +327,12 @@ projection is done, so that every spectral feature uses the same one
   based). The owner asked for the newer standard because it models the eye better,
   which matters most on narrow-primary displays such as QD-OLED.
   - No RGB colour space is defined by it, and no exact conversion to CIE 1931 exists.
-  - Its XYZ is therefore aligned to CIE 1931 at a reference white with a Bradford
-    scaling, and the CIE 1931 matrices are applied after that. This is an
-    approximation and is documented as one.
-  - The reference white is the equal-energy spectrum. Using CIE D65 instead is an open
-    owner question in the M9d plan; it changes the alignment white and nothing else.
+  - Its XYZ is therefore aligned to CIE 1931 with a Bradford scaling, and the CIE 1931
+    matrices are applied after that. This is an approximation and is documented as
+    one.
+  - The alignment white is the CIE D65 spectrum: the scaling puts D65 as CIE 2015 sees
+    it on D65 as CIE 1931 sees it. Daylight is therefore the same colour under both
+    observers, and they differ only on other spectra.
   - Which observer is the default is decided by the owner at M9d gate 3, from the
     measured and visible difference on blackbody lights, thin film and dispersion. Until
     then CIE 1931 is the default.
@@ -345,7 +346,8 @@ projection is done, so that every spectral feature uses the same one
 - **Photometry does not follow the observer.** Luminance in cd/m² is defined by V(λ),
   the ȳ of CIE 1931, with 683.002 lm/W at its peak. ADR-0007's photometric units are
   unchanged whichever observer gives the colour.
-- **Data.** Both tables are the CIE's own 1 nm datasets, kept unmodified with their
-  generated sources under `src/renderer/color/cie/`, under CC BY-SA 4.0 (see
-  `THIRD_PARTY_NOTICES.md`). The generator checks each file against the SHA-256 the
-  CIE publishes. Owner approval: 2026-12-17.
+- **Data.** The two observer tables and the D65 spectrum are the CIE's own 1 nm
+  datasets, kept unmodified with their generated sources under
+  `src/renderer/color/cie/`, under CC BY-SA 4.0 (see `THIRD_PARTY_NOTICES.md`). The
+  generator checks each file against the SHA-256 the CIE publishes. Owner approval:
+  2026-12-17.

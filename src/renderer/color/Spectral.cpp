@@ -20,8 +20,8 @@ namespace Iridium::Color {
 
         [[nodiscard]] Mat3 buildObserverToCie1931(StandardObserver observer) noexcept {
             if (observer == StandardObserver::Cie1931TwoDegree) return identityMatrix();
-            return chromaticAdaptationMatrix(equalEnergyWhiteXyz(observer),
-                equalEnergyWhiteXyz(StandardObserver::Cie1931TwoDegree),
+            return chromaticAdaptationMatrix(d65SpectrumWhiteXyz(observer),
+                d65SpectrumWhiteXyz(StandardObserver::Cie1931TwoDegree),
                 AdaptationMethod::Bradford);
         }
 
@@ -68,6 +68,18 @@ namespace Iridium::Color {
         return Physics::FirstRadiationConstantForRadiance / (metres5 * denominator) * 1.0e-9;
     }
 
+    double standardIlluminantD65(double wavelengthNm) noexcept {
+        const double position =
+            wavelengthNm - static_cast<double>(Cie::kStandardIlluminantD65FirstNm);
+        const double last = static_cast<double>(Cie::kStandardIlluminantD65Count - 1);
+        if (!(position >= 0.0) || position > last) return 0.0;
+        const std::size_t index = static_cast<std::size_t>(position);
+        const double fraction = position - static_cast<double>(index);
+        const double low = Cie::kStandardIlluminantD65[index];
+        if (fraction == 0.0) return low;
+        return low + (Cie::kStandardIlluminantD65[index + 1] - low) * fraction;
+    }
+
     std::size_t spectralSampleCount(const SpectralRange& range) noexcept {
         if (!(range.stepNm > 0.0) || !(range.lastNm >= range.firstNm) ||
             !std::isfinite(range.stepNm) || !std::isfinite(range.firstNm) ||
@@ -85,6 +97,16 @@ namespace Iridium::Color {
             scaledToUnitY(integrateSpectrumToXyz(EqualEnergySpectrum{},
                 StandardObserver::Cie1931TwoDegree)),
             scaledToUnitY(integrateSpectrumToXyz(EqualEnergySpectrum{},
+                StandardObserver::Cie2015TwoDegree)),
+        };
+        return whites[observer == StandardObserver::Cie2015TwoDegree ? 1 : 0];
+    }
+
+    Vec3 d65SpectrumWhiteXyz(StandardObserver observer) noexcept {
+        static const Vec3 whites[] = {
+            scaledToUnitY(integrateSpectrumToXyz(D65Spectrum{},
+                StandardObserver::Cie1931TwoDegree)),
+            scaledToUnitY(integrateSpectrumToXyz(D65Spectrum{},
                 StandardObserver::Cie2015TwoDegree)),
         };
         return whites[observer == StandardObserver::Cie2015TwoDegree ? 1 : 0];

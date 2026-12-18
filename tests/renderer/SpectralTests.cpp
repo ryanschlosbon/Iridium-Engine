@@ -14,7 +14,11 @@
 //     at the freezing point of platinum (2,042 K on the scale of the time), and the
 //     683 lm/W of the present definition was chosen for continuity with it.
 //   - Wien's displacement law: the radiance peak is at 2,897.77 um K / T.
-//   - Column sums of the two CIE tables, computed from the published CSV files.
+//   - CIE standard illuminant D65: 100 at 560 nm; its CIE 1931 chromaticity is
+//     x = 0.31272, y = 0.32903 (CIE 15). The CIE metadata gives 93.2372 at 419 nm and
+//     a column sum of 40852.204 as validation values.
+//   - Column sums of the two CIE observer tables, computed from the published CSV
+//     files.
 
 #include "renderer/color/ColorGrade.h"
 #include "renderer/color/ColorScience.h"
@@ -92,6 +96,31 @@ namespace {
                 CHECK(row[0] >= 0.0 && row[1] >= 0.0 && row[2] >= 0.0);
             }
         }
+        return true;
+    }
+
+    bool testD65Spectrum() {
+        CHECK(standardIlluminantD65(560.0) == 100.0);
+        CHECK(standardIlluminantD65(419.0) == 93.2372);
+        CHECK(standardIlluminantD65(300.0) == 0.0341);
+        CHECK(standardIlluminantD65(830.0) == 60.3125);
+        CHECK(standardIlluminantD65(299.9) == 0.0);
+        CHECK(standardIlluminantD65(830.1) == 0.0);
+        CHECK(standardIlluminantD65(std::numeric_limits<double>::quiet_NaN()) == 0.0);
+        CHECK(near(standardIlluminantD65(300.5), 0.5 * (0.0341 + 0.36014), 1.0e-15));
+        double sum = 0.0;
+        for (int nm = 300; nm <= 830; ++nm) sum += standardIlluminantD65(nm);
+        CHECK(near(sum, 40852.204, 1.0e-6));
+
+        // The spectrum's chromaticity under CIE 1931, and how close the four-decimal
+        // D65 of the colour spaces is to it.
+        const Vec3 white = d65SpectrumWhiteXyz(StandardObserver::Cie1931TwoDegree);
+        const double total = white[0] + white[1] + white[2];
+        CHECK(white[1] == 1.0);
+        CHECK(near(white[0] / total, 0.31272, 1.0e-5));
+        CHECK(near(white[1] / total, 0.32903, 1.0e-5));
+        CHECK(near(white[0] / total, Whites::D65.x, 5.0e-5));
+        CHECK(near(white[1] / total, Whites::D65.y, 5.0e-5));
         return true;
     }
 
@@ -258,18 +287,30 @@ namespace {
         for (size_t row = 0; row < 3; ++row) {
             CHECK(alignment1931.rows[row] == identity.rows[row]);
         }
-        // CIE 2015: the reference white lands on its CIE 1931 coordinates, and the
-        // alignment stays a small correction.
+        // CIE 2015: the D65 spectrum lands where CIE 1931 sees it, and the alignment
+        // stays a small correction.
         const StandardObserver cie2015 = StandardObserver::Cie2015TwoDegree;
         const Mat3 alignment2015 = observerToCie1931Matrix(cie2015);
-        CHECK(nearVec(multiply(alignment2015, equalEnergyWhiteXyz(cie2015)),
-            equalEnergyWhiteXyz(cie1931), 1.0e-12));
+        CHECK(nearVec(multiply(alignment2015, d65SpectrumWhiteXyz(cie2015)),
+            d65SpectrumWhiteXyz(cie1931), 1.0e-12));
         for (size_t row = 0; row < 3; ++row) {
             for (size_t column = 0; column < 3; ++column) {
                 CHECK(near(alignment2015.rows[row][column], row == column ? 1.0 : 0.0,
-                    1.0e-3));
+                    0.02));
             }
         }
+        // Daylight is the same colour under both observers, and is RGB white to the
+        // rounding of the four-decimal D65 (about 2e-4).
+        const auto unitLuminance = [](const Vec3& rgb) {
+            const double luminance = acesCgLuminance(rgb);
+            return Vec3{ rgb[0] / luminance, rgb[1] / luminance, rgb[2] / luminance };
+        };
+        const Vec3 daylight1931 = unitLuminance(integrateSpectrumToAcesCg(D65Spectrum{},
+            cie1931));
+        const Vec3 daylight2015 = unitLuminance(integrateSpectrumToAcesCg(D65Spectrum{},
+            cie2015));
+        CHECK(nearVec(daylight2015, daylight1931, 1.0e-12));
+        CHECK(nearVec(daylight1931, { 1.0, 1.0, 1.0 }, 3.0e-4));
         // Spectrum to ACEScg is the XYZ integral followed by the light matrix.
         for (const StandardObserver observer : Observers) {
             const BlackbodySpectrum spectrum{ 4000.0 };
@@ -306,11 +347,16 @@ namespace {
         CHECK(blackbodyAcesCg(0.0) == white);
         CHECK(blackbodyAcesCg(std::numeric_limits<double>::quiet_NaN()) == white);
 
-        // The two observers agree closely but not exactly on a broadband spectrum.
+        // The two observers agree closely but not exactly on a broadband spectrum:
+        // within 0.07 per channel from 1,000 K to 40,000 K, about 0.02 at 3,000 K.
+        for (double kelvin = 1000.0; kelvin <= 40000.0; kelvin *= 1.25) {
+            CHECK(nearVec(blackbodyAcesCg(kelvin, StandardObserver::Cie1931TwoDegree),
+                blackbodyAcesCg(kelvin, StandardObserver::Cie2015TwoDegree), 0.07));
+        }
         const Vec3 a = blackbodyAcesCg(3000.0, StandardObserver::Cie1931TwoDegree);
         const Vec3 b = blackbodyAcesCg(3000.0, StandardObserver::Cie2015TwoDegree);
-        CHECK(nearVec(a, b, 0.1));
-        CHECK(!(a == b));
+        CHECK(near(b[0] - a[0], 0.0203, 5.0e-4));
+        CHECK(near(b[2] - a[2], -0.0114, 5.0e-4));
         return true;
     }
 
@@ -369,6 +415,8 @@ namespace {
                 observer), { 1.0, 1.0, 1.0 }, 1.0e-12));
             CHECK(nearVec(integrateFactorToAcesCg(grey, BlackbodySpectrum{ 6500.0 },
                 observer), { 0.18, 0.18, 0.18 }, 1.0e-12));
+            CHECK(nearVec(integrateFactorToAcesCg(one, D65Spectrum{}, observer),
+                { 1.0, 1.0, 1.0 }, 1.0e-12));
 
             // Linear in the factor.
             const Vec3 a = integrateFactorToAcesCg(grey, EqualEnergySpectrum{}, observer);
@@ -400,6 +448,7 @@ int main() {
     struct Test { const char* name; bool (*run)(); };
     constexpr Test tests[] = {
         { "CIE tables", testTables },
+        { "CIE illuminant D65", testD65Spectrum },
         { "colour matching lookup", testColorMatching },
         { "sample count", testSampleCount },
         { "Planck's law", testPlanck },

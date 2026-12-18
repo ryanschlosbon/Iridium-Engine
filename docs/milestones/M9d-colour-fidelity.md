@@ -126,9 +126,10 @@ New `src/renderer/color/Spectral.{h,cpp}`: pure, double precision, backend-neutr
     space.
   - **CIE 2015 2°** (CIE 170-2:2015, cone-fundamental-based, 390–830 nm) is a second,
     switchable observer. It models the eye better, but no colour space is defined by it and
-    no exact conversion to CIE 1931 exists. Its XYZ is aligned to CIE 1931 at a reference
-    white with a Bradford scaling, after which the CIE 1931 matrices apply. This is an
-    approximation, and the code and ADR say so.
+    no exact conversion to CIE 1931 exists. Its XYZ is aligned to CIE 1931 with a Bradford
+    scaling that makes the CIE D65 spectrum the same colour under both observers, after
+    which the CIE 1931 matrices apply. This is an approximation, and the code and ADR say
+    so.
   - The owner picks the default by eye at gate 3, from the measured difference on blackbody
     lights, thin film and dispersion.
 - **Planck:** spectral radiance from the exact SI constants (second radiation constant
@@ -396,9 +397,8 @@ perceived brightness off.
   - Observer difference on blackbody chromaticity, before alignment: about 0.005 in x at
     3,000 K, under 0.001 near 6,500 K, about 0.004 at 15,000 K. Warm lights come out
     slightly redder and cool lights slightly bluer under CIE 2015.
-  - **Open:** the CIE 2015 observer is aligned at the equal-energy white. Aligning it at D65
-    instead, so that standard daylight is exactly RGB white under both observers, needs the
-    CIE D65 spectrum (`CIE_std_illum_D65.csv`, CC BY-SA 4.0). The owner has been asked.
+  - As first committed (`1b2f85c`), the CIE 2015 observer was aligned at the equal-energy
+    white, with the D65 alignment an open owner question.
   - Tests: 144 of 144 pass on Debug and Release (143 before, plus `SpectralTests`). One
     Debug run under `-j 8` failed `TaskSystemTests` (a FIFO-order check at line 208); it
     passed 30 of 30 alone and on the full rerun. It is a timing flake unrelated to this
@@ -407,6 +407,31 @@ perceived brightness off.
     (F4-woit within its `woit-order` class, as in D0). Validation layers were not
     enabled for this run; D1 adds no GPU code. No runtime code calls the new functions yet,
     so no image changes.
+
+- **2026-12-17, D1 follow-up (D65 alignment).**
+  - The owner approved downloading `CIE_std_illum_D65.csv` (CIE standard illuminant D65,
+    CC BY-SA 4.0, DOI 10.25039/CIE.DS.hjfjmt59). It matches CIE's published SHA-256.
+  - The CIE 2015 observer is now aligned at D65: daylight is the same colour under both
+    observers (tested to 1e-12), and is RGB white to the rounding of the four-decimal D65
+    that the colour spaces quote (within 3e-4).
+  - D65 chromaticity from the spectrum: (0.31273, 0.32902) under CIE 1931, against the
+    published (0.31272, 0.32903); (0.31345, 0.33080) under CIE 2015 before alignment.
+  - Blackbody colour in ACEScg at luminance 1, CIE 2015 minus CIE 1931, after alignment:
+
+    | Kelvin | Red | Green | Blue |
+    |---:|---:|---:|---:|
+    | 2,000 | +0.017 | −0.006 | −0.011 |
+    | 3,000 | +0.020 | −0.007 | −0.011 |
+    | 5,000 | +0.007 | −0.003 | +0.002 |
+    | 6,500 | −0.001 | −0.001 | +0.013 |
+    | 10,000 | −0.013 | +0.003 | +0.030 |
+    | 15,000 | −0.022 | +0.005 | +0.042 |
+
+    Warm lights are about 1.5% redder and cool lights 2–3% bluer under CIE 2015. The
+    difference on thin film and dispersion is measured in D5 and D6.
+  - The D65 spectrum is also available as the illuminant for the thin-film and dispersion
+    references.
+  - Tests: 144 of 144 on Debug and Release.
 
 ## Completion report
 

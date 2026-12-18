@@ -54,6 +54,20 @@ TABLES = [
         "first_nm": 390,
         "last_nm": 830,
     },
+    {
+        "csv": "CIE_std_illum_D65.csv",
+        "sha256": "e76f210bffff3d552ef7113025da5f325d5dfec200dd4b878b1a2f3a507032cb",
+        "output": "CieStandardIlluminantD65.cpp",
+        "symbol": "kStandardIlluminantD65",
+        "title": "CIE standard illuminant D65, relative spectral power distribution "
+                 "(ISO/CIE 11664-2:2022, Table B.1)",
+        "citation": "CIE 2019, CIE standard illuminant D65, International Commission "
+                    "on Illumination (CIE), Vienna, AT",
+        "doi": "10.25039/CIE.DS.hjfjmt59",
+        "columns": 1,
+        "first_nm": 300,
+        "last_nm": 830,
+    },
 ]
 
 
@@ -104,14 +118,17 @@ def render(table: dict) -> str:
         f"    static_assert({symbol}Count == {expected});",
         f"    static_assert({symbol}FirstNm == {table['first_nm']});",
         "",
-        f"    const double {symbol}[{symbol}Count][{columns}] = {{",
+        f"    const double {symbol}[{symbol}Count]"
+        + (f"[{columns}]" if columns > 1 else "") + " = {",
     ]
     for index, row in enumerate(rows):
         wavelength = int(row[0])
         if wavelength != table["first_nm"] + index or len(row) != columns + 1:
             raise SystemExit(f"{table['csv']}: unexpected row {index + 1}: {row}")
         values = ", ".join(literal(value) for value in row[1:])
-        lines.append(f"        {{ {values} }}, // {wavelength} nm")
+        if columns > 1:
+            values = "{ " + values + " }"
+        lines.append(f"        {values}, // {wavelength} nm")
     lines += ["    };", "", "} // namespace Iridium::Color::Cie", ""]
     return "\n".join(lines)
 

@@ -81,7 +81,17 @@ namespace Iridium::Color {
     [[nodiscard]] double planckSpectralRadiance(double wavelengthNm,
         double kelvin) noexcept;
 
+    // CIE standard illuminant D65 (average daylight), relative spectral power with 100
+    // at 560 nm: the table row at whole nanometres, linear interpolation between rows
+    // (as the CIE specifies), zero outside 300 nm to 830 nm.
+    [[nodiscard]] double standardIlluminantD65(double wavelengthNm) noexcept;
+
     // Ready-made spectra.
+    struct D65Spectrum {
+        [[nodiscard]] double operator()(double wavelengthNm) const noexcept {
+            return standardIlluminantD65(wavelengthNm);
+        }
+    };
     struct EqualEnergySpectrum {
         [[nodiscard]] double operator()(double) const noexcept { return 1.0; }
     };
@@ -126,12 +136,18 @@ namespace Iridium::Color {
     // XYZ of the equal-energy spectrum under an observer, scaled to Y = 1.
     [[nodiscard]] Vec3 equalEnergyWhiteXyz(StandardObserver observer) noexcept;
 
+    // XYZ of the D65 spectrum under an observer, scaled to Y = 1. For CIE 1931 this
+    // is (0.31272, 0.32903) in xy: the spectrum itself, a little more exact than the
+    // four-decimal Whites::D65 that the colour spaces quote.
+    [[nodiscard]] Vec3 d65SpectrumWhiteXyz(StandardObserver observer) noexcept;
+
     // XYZ under `observer` to CIE 1931 XYZ. The identity for CIE 1931.
     //
     // For another observer this is an alignment, not an exact conversion (none
-    // exists): a Bradford scaling that puts the observer's reference white on its
-    // CIE 1931 chromaticity. After it, the CIE 1931 matrices of the colour spaces
-    // apply. The reference white is the equal-energy spectrum.
+    // exists): a Bradford scaling that puts the D65 spectrum as that observer sees it
+    // on the D65 spectrum as CIE 1931 sees it. After it, the CIE 1931 matrices of the
+    // colour spaces apply. Daylight is therefore the same colour under every
+    // observer, and the observers differ only on other spectra.
     [[nodiscard]] Mat3 observerToCie1931Matrix(StandardObserver observer) noexcept;
 
     // XYZ to ACEScg, adapting `sourceWhiteXyz` to the ACES white with Bradford, so the

@@ -75,8 +75,8 @@ Owner approval: 2026-12-15.
 ## CIE colorimetric datasets
 
 Used in `src/renderer/color/cie/` (the spectral foundation, M9d D1, ADR-0018 Amendment
-2). The two CSV files there are the unmodified datasets, and the two generated `.cpp`
-files are the same values reformatted as C++ arrays
+2). The three CSV files there are the unmodified datasets, and the three generated
+`.cpp` files are the same values reformatted as C++ arrays
 (`tools/color/GenerateCieTables.py`). Owner approval: 2026-12-17.
 
 - CIE 2019, Colour-matching functions of CIE 1931 standard colorimetric observer,
@@ -87,9 +87,13 @@ files are the same values reformatted as C++ arrays
   International Commission on Illumination (CIE), Vienna, AT,
   DOI: [10.25039/CIE.DS.548rw69q](https://doi.org/10.25039/CIE.DS.548rw69q).
   File `CIE_cfb_stv_2deg.csv`.
+- CIE 2019, CIE standard illuminant D65, International Commission on Illumination
+  (CIE), Vienna, AT,
+  DOI: [10.25039/CIE.DS.hjfjmt59](https://doi.org/10.25039/CIE.DS.hjfjmt59).
+  File `CIE_std_illum_D65.csv`.
 
 Licence: Creative Commons Attribution-ShareAlike 4.0 International
-([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The four data files
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The six data files
 named above stay under that licence. Changes: none to the CSV files; the generated
 sources reformat the values without changing them.
 

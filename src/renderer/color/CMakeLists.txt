@@ -14,6 +14,7 @@ add_library(iridium_color STATIC
         Spectral.cpp
         cie/CieXyz1931TwoDegree.cpp
         cie/CieCfb2015TwoDegree.cpp
+        cie/CieStandardIlluminantD65.cpp
 )
 target_link_libraries(iridium_color PUBLIC iridium_core)
 iridium_target_pch(iridium_color ENGINE)
