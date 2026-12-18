@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <mutex>
 #include <new>
 #include <string>
 #include <thread>
@@ -57,16 +58,25 @@ namespace {
         return true;
     }
 
-    // Records the order in which tasks start.
+    // Records the order in which tasks start. `next` counts published entries:
+    // a reader that sees next == n may read ids[0, n) while tasks still record.
+    // record() therefore stores the id before it publishes the count (claiming
+    // the slot first would let a reader see the count and an empty slot), and
+    // the lock makes store-then-publish one step for concurrent recorders.
     struct OrderLog {
         std::atomic<uint32_t> next{ 0 };
         std::array<std::atomic<int>, 64> ids{};
         void record(int id) {
-            const uint32_t slot = next.fetch_add(1);
+            std::lock_guard lock(mutex_);
+            const uint32_t slot = next.load();
             if (slot < ids.size()) {
                 ids[slot].store(id);
             }
+            next.store(slot + 1);
         }
+
+    private:
+        std::mutex mutex_;
     };
 
     // Starts, records, then holds its thread until released.
@@ -200,10 +210,16 @@ namespace {
             CHECK((frameThreads.load() & (uint64_t{ 1 } << thread)) == 0);
         }
 
-        // Releasing one slot admits exactly the oldest pending task (FIFO).
+        // Releasing one slot admits exactly the oldest pending task (FIFO). The
+        // gate admits before the released task reads as complete, so the gate
+        // counts are exact once wait() returns; the admitted task is the only
+        // one in flight, so the next log entry is its id.
         for (int released = 0; released < 4; ++released) {
             tasks[static_cast<size_t>(released)]->release = true;
             system.wait(*tasks[static_cast<size_t>(released)]);
+            statistics = system.takeStatistics();
+            CHECK(statistics.backgroundActiveSlots == 2);
+            CHECK(statistics.backgroundPendingCount == static_cast<uint32_t>(3 - released));
             CHECK(waitUntil([&] { return log.next.load() == static_cast<uint32_t>(released) + 3; }));
             CHECK(log.ids[static_cast<size_t>(released) + 2].load() == released + 2);
         }
