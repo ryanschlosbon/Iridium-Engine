@@ -387,6 +387,16 @@ namespace Iridium {
             if (binding.reconstructNormalZ) {
                 reconstructNormalZMask |= 1u << semantic;
             }
+            // M9d D3: only the inputs whose shader code can take ACEScg texels. The
+            // importer stores other colour inputs in Rec.709.
+            if (binding.acesCgColor) {
+                if (operation.semantic == SourceTextureSemantic::BaseColor)
+                    packed.featureFlags |= MaterialFeaturePackedBaseColorAcesCg;
+                else if (operation.semantic == SourceTextureSemantic::Emissive)
+                    packed.featureFlags |= MaterialFeaturePackedEmissiveAcesCg;
+                else if (operation.semantic == SourceTextureSemantic::Diffuse)
+                    packed.featureFlags |= MaterialFeaturePackedDiffuseAcesCg;
+            }
             PackedGpuTextureUse& use = packed.textureUses[semantic];
             use.semantic = static_cast<uint8_t>(semantic);
             const uint32_t texCoord = operation.transform.texCoordOverride.value_or(operation.texCoord);

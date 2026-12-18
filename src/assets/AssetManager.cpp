@@ -1218,6 +1218,8 @@ namespace Iridium {
         binding.reconstructNormalZ =
             view.manifest.semantic == TextureSemantic::Normal &&
             view.manifest.storageFormat == TextureFormat::BC5_UNorm;
+        binding.acesCgColor =   // M9d D3
+            view.manifest.colorGamut == TextureColorGamut::AcesCg;
         try {
             sharedTexturesByView_.emplace(view.viewKey, texture);
             sharedTextures_.emplace(texture, SharedTexture{

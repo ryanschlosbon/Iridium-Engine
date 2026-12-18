@@ -193,6 +193,32 @@ namespace {
             packTransparencyPolicyWord(compiled->transparency));
         CHECK(first.material->transparencyPriority == -9);
         CHECK(first.material->thinSheetThicknessMeters == 0.03125f);
+
+        // M9d D3: a base colour texture stored in ACEScg sets its packed bit, and
+        // only that input's bit. An ACEScg texture on an input whose shader cannot
+        // take it (occlusion here) sets nothing.
+        MaterialTextureBinding wide = replacement;
+        wide.acesCgColor = true;
+        CHECK(instance.setTextureBinding(SourceTextureSemantic::BaseColor, wide) ==
+            MaterialOverrideStatus::Applied);
+        const MaterialPackResult widePack = packMaterialInstance(instance,
+            { generations, samplerGenerations });
+        CHECK(widePack.succeeded());
+        CHECK(widePack.material->featureFlags ==
+            (compiled->featureFlags | MaterialFeaturePackedNormalReconstructZ |
+                MaterialFeaturePackedBaseColorAcesCg));
+        CHECK(instance.setTextureBinding(SourceTextureSemantic::BaseColor, replacement) ==
+            MaterialOverrideStatus::Applied);
+        MaterialTextureBinding wideOcclusion{ TextureHandle::fromParts(7, 6),
+            SamplerHandle::fromParts(6, 5) };
+        wideOcclusion.acesCgColor = true;
+        CHECK(instance.setTextureBinding(SourceTextureSemantic::Occlusion, wideOcclusion) ==
+            MaterialOverrideStatus::Applied);
+        const MaterialPackResult plainPack = packMaterialInstance(instance,
+            { generations, samplerGenerations });
+        CHECK(plainPack.succeeded());
+        CHECK(plainPack.material->featureFlags ==
+            (compiled->featureFlags | MaterialFeaturePackedNormalReconstructZ));
         CHECK(first.material->textureUses[0].samplerIndex == 4);
         CHECK(first.material->textureUses[0].texCoord == 1);
 

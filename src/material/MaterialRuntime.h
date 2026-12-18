@@ -42,6 +42,9 @@ namespace Iridium {
         TextureHandle texture;
         SamplerHandle sampler;
         bool reconstructNormalZ = false;
+        // M9d D3: the texture's colour texels are stored in ACEScg (a wide-gamut
+        // source), so the material must not apply its Rec.709 matrix to them.
+        bool acesCgColor = false;
 
         constexpr bool operator==(const MaterialTextureBinding&) const noexcept = default;
     };

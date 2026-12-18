@@ -258,6 +258,31 @@ CLI flags  ──┘                         (peak, min, full frame, reference w
   opaque paths and in forward materials. D3 states the limits with their source.
 - **Attenuation colour (K5):** converted like every other authored colour, if the owner
   agrees (decision 3).
+- **As built (D3a–c).**
+  - *Where the "already ACEScg" fact lives.* In the cooked texture's manifest
+    (`color_gamut: acescg`, written only then). The runtime puts it on the material's
+    texture binding and sets a packed feature bit per input when the material is packed
+    (bits 20–22: base colour, emissive, specular-glossiness diffuse), the same route as the
+    packed-normal bit. Compiled materials and their hashes are untouched.
+  - *Which inputs.* Base colour, emissive and specular-glossiness diffuse are stored in
+    ACEScg. Other colour inputs of a tagged image (specular colour, sheen colour, diffuse
+    transmission colour) are stored in Rec.709: their primaries are converted correctly and
+    colours outside Rec.709 are clipped.
+  - *Factors.* With the bit set the shader computes `texel × toACEScg(factor)`, where it
+    computed `toACEScg(texel × factor)` before. These agree exactly for a white factor (the
+    usual case) and differ slightly for a strongly coloured factor on a wide-gamut texture.
+  - *Tone curves.* A source is read with the sRGB curve, linear, or a pure gamma (Adobe
+    RGB's 2.2). A sampled curve in an ICC profile is read as the sRGB curve, with a note.
+  - *Custom gamuts.* An ICC matrix profile that matches no named gamut is carried as its
+    matrix (colorants relative to D50), so Adobe RGB and similar convert exactly.
+  - *glTF setting.* `texture_color_spaces` in the model's import settings maps an image GUID
+    to `srgb` (default), `display-p3`, `rec2020`, `acescg` or `from-file`. Default entries
+    are dropped on normalisation, so models without an override keep their cook keys. An
+    image that declares a wide gamut while being read as sRGB raises one Info diagnostic.
+  - *Standalone textures.* The cook accepts the same `color_gamut` setting. Detecting it
+    automatically at import and the editor controls are the next part of D3.
+  - *Not read:* TIFF profiles, PNG `cHRM`/`gAMA`, table-based (LUT) ICC profiles, and HDR
+    transfers (PQ, HLG), which an 8-bit colour texture cannot hold.
 
 ### Blackbody (D4)
 
@@ -559,6 +584,49 @@ perceived brightness off.
     of the owner's check.
   - `IridiumColorEval` was not extended per surround. The focused evaluation tool gives
     the per-surround numbers at 100, 460 and 1,000 nits instead.
+
+- **2026-12-18, owner gate 1: passed.**
+  - The calibration screen works on the AW3225QF in both HDR modes.
+  - The appearance-model method (the stronger one) is the default room method. It already
+    is in code (`SurroundModel::AppearanceModel`). BT.2390 stays selectable per profile.
+  - The defaults stand: no profile until the user calibrates, dim room, no black lift.
+
+- **2026-12-18, D3a (glass attenuation colour, K5).**
+  - `complex_material_body.glsl` converts the attenuation colour to ACEScg before the
+    absorption is derived from it.
+  - Frozen set: only F4-ord2 and F4-cine8 change, scene and final, identically on both
+    opaque paths; everything else is byte-identical or within its class. The change is
+    small: 0.5% and 1.1% of pixels, at most 4 and 6 code values, mostly a little more red
+    (the bluish tint is less saturated in ACEScg).
+  - New frozen hashes (both paths): F4-ord2 scene `6722bb3d…`, final `1face782…`; F4-cine8
+    scene `e0d2699d…`, final `ed004b2b…`. The new baselines are written at the end of D3.
+- **2026-12-18, D3b–c (wide-gamut textures, embedded tags, per-image setting).**
+  - Added `TextureColorGamut` (settings, matrices, texel conversion), `TextureSourceColor`
+    (PNG `cICP`, `iCCP`, `sRGB`; JPEG ICC; an in-repo ICC matrix-profile reader),
+    `GltfImageColorSpace` (the per-image setting), the manifest field, the binding flag,
+    the packed bits and the shader switch in the standard, complex and probe-capture
+    shaders. No new library: PNG profile data is inflated with the vendored stb decoder.
+  - Untagged textures are byte-identical: the frozen set matches the D3a captures on both
+    opaque paths with synchronisation validation on, and the untagged fixture cook keeps
+    its cook key.
+  - End to end (`tools/m9d/Run-GamutEvaluation.ps1`, fixture
+    `assets/benchmarks/m9d/gamut_charts.gltf`, validation on, 0 messages), twelve patches
+    per chart, error against the colour each code value means in its own gamut, in ΔE ITP
+    with scene 1.0 at 203 nits. The numbers are the same on both opaque paths and for the
+    emissive, lit (base-color view) and unlit rows:
+
+    | Texture gamut | Read as sRGB (before): mean / max | Tag honoured (after): mean / max |
+    |---|---:|---:|
+    | Display P3 | 21.2 / 41.8 | 0.55 / 1.50 |
+    | Rec.2020 | 50.7 / 88.0 | 0.41 / 1.03 |
+    | ACEScg | 57.6 / 93.4 | 0.01 / 0.02 |
+
+  - The remaining error after conversion is BC7 precision: converted texels are no longer
+    whole 8-bit codes, and the worst patch (P3 magenta) is off by 0.0057 in one channel.
+    The ACEScg chart needs no conversion and is exact. The fixture cooks at iteration
+    quality.
+  - Tests: 148 of 148 on Release and Debug (new: `TextureColorGamutTests`; additions to
+    `MaterialRuntimeTests`).
 
 ## Completion report
 

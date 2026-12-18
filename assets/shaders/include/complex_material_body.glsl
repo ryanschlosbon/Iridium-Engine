@@ -586,8 +586,12 @@ void main() {
 #endif
 
     vec4 baseSample = materialSampleOrOne(material, 0u);
-    vec3 baseColor = linearSrgbToAcesCg(
-        baseSample.rgb * material.baseColorFactor.rgb * fragColor.rgb);
+    // M9d D3: ACEScg texels (a wide-gamut texture) skip the Rec.709 matrix.
+    vec3 baseColor = packedMaterialBaseColorIsAcesCg(material)
+        ? baseSample.rgb * linearSrgbToAcesCg(
+            material.baseColorFactor.rgb * fragColor.rgb)
+        : linearSrgbToAcesCg(
+            baseSample.rgb * material.baseColorFactor.rgb * fragColor.rgb);
     float alpha = clamp(baseSample.a * material.baseColorFactor.a *
         fragColor.a, 0.0, 1.0);
     if (material.alphaMode == 1u && alpha < material.surfaceParameters.y) discard;
@@ -611,8 +615,11 @@ void main() {
     if (material.workflow == 1u) {
         vec4 diffuseSample = materialSampleOrOne(material, 5u);
         vec4 specGlossSample = materialSampleOrOne(material, 6u);
-        baseColor = linearSrgbToAcesCg(diffuseSample.rgb *
-            material.diffuseFactor.rgb * fragColor.rgb);
+        baseColor = packedMaterialDiffuseIsAcesCg(material)
+            ? diffuseSample.rgb * linearSrgbToAcesCg(
+                material.diffuseFactor.rgb * fragColor.rgb)
+            : linearSrgbToAcesCg(diffuseSample.rgb *
+                material.diffuseFactor.rgb * fragColor.rgb);
         vec3 specular = linearSrgbToAcesCg(specGlossSample.rgb *
             material.specularGlossinessFactorGloss.rgb);
         baseColor *= 1.0 - max(specular.r, max(specular.g, specular.b));
@@ -651,9 +658,12 @@ void main() {
             material.surfaceParameters.x) : 1.0;
     vec3 emissive = material.emissiveFactorStrength.rgb *
         material.emissiveFactorStrength.a;
+    vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, 4u))
-        emissive *= sampleMaterialTexture(material, 4u).rgb;
-    emissive = linearSrgbToAcesCg(emissive);
+        emissiveTexel = sampleMaterialTexture(material, 4u).rgb;
+    emissive = packedMaterialEmissiveIsAcesCg(material)
+        ? linearSrgbToAcesCg(emissive) * emissiveTexel
+        : linearSrgbToAcesCg(emissive * emissiveTexel);
 
     if (materialDebugView == 18u) {
         uint resolvedClass =
@@ -874,8 +884,10 @@ void main() {
             volumeThickness = lobe.parameters[0] *
                 materialSampleOrOne(material, 18u).g;
             attenuationDistance = lobe.parameters[1];
-            attenuationColor = vec3(lobe.parameters[2], lobe.parameters[3],
-                lobe.parameters[4]);
+            // M9d D3 (K5): authored in Rec.709 like every other colour, so it is
+            // converted before the absorption is derived from it.
+            attenuationColor = linearSrgbToAcesCg(vec3(lobe.parameters[2],
+                lobe.parameters[3], lobe.parameters[4]));
         }
         else if (lobe.type == 7u) {
             diffuseTransmission = lobe.parameters[0] *

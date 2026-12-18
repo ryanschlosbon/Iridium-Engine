@@ -1,4 +1,5 @@
 #include "assets/texture/TextureImporter.h"
+#include "assets/texture/TextureColorGamut.h"
 
 #include "assets/texture/TextureRoughnessVariance.h"
 
@@ -447,7 +448,7 @@ namespace Iridium {
         if (strict && settings.is_object()) {
             static const std::set<std::string> known{
                 "alpha_coverage_threshold", "alpha_mode", "flip_green",
-                "mip_policy", "quality", "reconstruct_normal_z",
+                "color_gamut", "mip_policy", "quality", "reconstruct_normal_z",
                 "roughness_from_normal", "semantic", "view_color_space",
             };
             for (const auto& [key, ignored] : settings.items()) {
@@ -731,6 +732,15 @@ namespace Iridium {
             if (parsed.empty()) {
                 throw std::runtime_error("Texture source has no images.");
             }
+            // M9d D3: a tagged colour texture moves to its storage gamut before any
+            // filtering, so mips are filtered in the gamut they are stored in.
+            if (!canonical.settings->gamut.isDefault()) {
+                for (FloatRgbaImage& image : parsed) {
+                    cancelled();
+                    convertTextureGamut(image, canonical.settings->gamut,
+                        canonical.settings->viewColorSpace == TextureViewColorSpace::sRGB);
+                }
+            }
             std::vector<FloatRgbaImage> mips;
             const TextureRoughnessVarianceSettings& variance =
                 canonical.settings->roughnessVariance;
@@ -805,6 +815,7 @@ namespace Iridium {
                     ? kBc7eCodecId : kDirectXTexCodecId,
                 .codecVersion = kTextureCodecVersion,
             };
+            prepared.manifest.colorGamut = canonical.settings->gamut.storage;
             uint64_t payloadSize = 0;
             for (const FloatRgbaImage& mip : mips) {
                 cancelled();

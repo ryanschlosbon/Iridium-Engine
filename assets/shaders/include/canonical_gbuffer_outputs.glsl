@@ -29,7 +29,7 @@ void canonicalWriteGBuffer(CanonicalSurface surface, PackedMaterial material,
     outNormalF90 = vec4(surface.normal, surface.f90);
 #endif
     outDiffuseAo = vec4(surface.diffuse, surface.ao);
-    outEmissive = vec4(linearSrgbToAcesCg(surface.emissive), 0.0);
+    outEmissive = vec4(surface.emissive, 0.0);   // already ACEScg (M9d D3)
     outF0Roughness = vec4(surface.f0, clamp(surface.roughness, 0.0, 1.0));
     uint packedFlags = (materialIndex & 0x000fffffu) |
         ((material.featureFlags & 0x000003ffu) << 20u) |

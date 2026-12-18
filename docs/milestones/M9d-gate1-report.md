@@ -1,6 +1,7 @@
 # M9d Gate 1: Calibration Screen and Surround
 
-- **Status:** ready for the owner's check on the reference display (2026-12-17)
+- **Status:** **passed** (owner, 2026-12-18). The screen works in both HDR modes; the
+  appearance-model method is the default room method; the defaults stand.
 - **Plan:** `docs/milestones/M9d-colour-fidelity.md` (slices D2a, D2b, D2c)
 - **Display:** Dell AW3225QF, in HDR 400 True Black and in HDR Peak 1000
 

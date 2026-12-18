@@ -18,7 +18,7 @@ struct CanonicalSurface {
     float f90;
     vec3 diffuse;
     float ao;
-    vec3 emissive;      // linear sRGB; written as ACEScg
+    vec3 emissive;      // ACEScg
     vec3 f0;
     float roughness;
 };
@@ -43,8 +43,11 @@ CanonicalSurface canonicalEvaluateSurface(PackedMaterial material, vec4 vertexCo
     float alpha = canonicalSurfaceAlpha(material, baseSample, vertexColor);
     if (canonicalSurfaceClipped(material, alpha)) discard;
 #endif
-    vec3 baseColor = linearSrgbToAcesCg(baseSample.rgb *
-        material.baseColorFactor.rgb * vertexColor.rgb);
+    vec3 baseColor = packedMaterialBaseColorIsAcesCg(material)
+        ? baseSample.rgb * linearSrgbToAcesCg(
+            material.baseColorFactor.rgb * vertexColor.rgb)
+        : linearSrgbToAcesCg(baseSample.rgb *
+            material.baseColorFactor.rgb * vertexColor.rgb);
 
     vec4 mrSample = sampleOrOne(
         material, MATERIAL_TEXTURE_METALLIC_ROUGHNESS);
@@ -67,8 +70,11 @@ CanonicalSurface canonicalEvaluateSurface(PackedMaterial material, vec4 vertexCo
     if (material.workflow == 1u) {
         vec4 diffuseSample = sampleOrOne(material, 5u);
         vec4 specGlossSample = sampleOrOne(material, 6u);
-        diffuse = linearSrgbToAcesCg(diffuseSample.rgb *
-            material.diffuseFactor.rgb * vertexColor.rgb);
+        diffuse = packedMaterialDiffuseIsAcesCg(material)
+            ? diffuseSample.rgb * linearSrgbToAcesCg(
+                material.diffuseFactor.rgb * vertexColor.rgb)
+            : linearSrgbToAcesCg(diffuseSample.rgb *
+                material.diffuseFactor.rgb * vertexColor.rgb);
         f0 = linearSrgbToAcesCg(specGlossSample.rgb *
             material.specularGlossinessFactorGloss.rgb);
         f90 = 1.0;
@@ -100,11 +106,17 @@ CanonicalSurface canonicalEvaluateSurface(PackedMaterial material, vec4 vertexCo
             packedMaterialScalar(material, MATERIAL_TEXTURE_OCCLUSION));
     }
 
+    // The factor is Rec.709. A texel of 1 (no texture) multiplies exactly, so the
+    // default branch is the conversion every material has always had.
     vec3 emissive = material.emissiveFactorStrength.rgb *
         material.emissiveFactorStrength.a;
+    vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_EMISSIVE))
-        emissive *= sampleMaterialTexture(
+        emissiveTexel = sampleMaterialTexture(
             material, MATERIAL_TEXTURE_EMISSIVE).rgb;
+    emissive = packedMaterialEmissiveIsAcesCg(material)
+        ? linearSrgbToAcesCg(emissive) * emissiveTexel
+        : linearSrgbToAcesCg(emissive * emissiveTexel);
 
     CanonicalSurface surface;
     surface.normal = frame.normal;

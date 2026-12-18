@@ -74,6 +74,13 @@ namespace Iridium {
         // Applied only while publishing a classified cooked product; source
         // material identity remains independent of the selected execution mode.
         MaterialFeatureClassifiedTransparencyExecution = 1u << 19u,
+        // M9d D3, applied only when packing, from the bound textures (like bit 18):
+        // the base colour, emissive or specular-glossiness diffuse texture is stored
+        // in ACEScg. The shader then skips its Rec.709 matrix for that texture and
+        // converts the factor that multiplies it instead.
+        MaterialFeaturePackedBaseColorAcesCg = 1u << 20u,
+        MaterialFeaturePackedEmissiveAcesCg = 1u << 21u,
+        MaterialFeaturePackedDiffuseAcesCg = 1u << 22u,
     };
 
     struct MaterialCompileDiagnostic {

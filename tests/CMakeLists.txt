@@ -688,6 +688,7 @@ foreach(_asset_test IN ITEMS
         ModelProductTests
         SourceChangeTrackerTests
         SourceFileWatcherTests
+        TextureColorGamutTests
         TextureProductTests)
     iridium_add_test(${_asset_test}
             SOURCES assets/${_asset_test}.cpp

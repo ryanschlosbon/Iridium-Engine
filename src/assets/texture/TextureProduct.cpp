@@ -75,6 +75,26 @@ namespace Iridium {
         }
     }
 
+    std::string_view textureColorGamutName(TextureColorGamut gamut) noexcept {
+        switch (gamut) {
+        case TextureColorGamut::Rec709: return "rec709";
+        case TextureColorGamut::DisplayP3: return "display-p3";
+        case TextureColorGamut::Rec2020: return "rec2020";
+        case TextureColorGamut::AcesCg: return "acescg";
+        case TextureColorGamut::Custom: return "custom";
+        }
+        return "rec709";
+    }
+
+    std::optional<TextureColorGamut> parseTextureColorGamut(std::string_view name) noexcept {
+        for (const TextureColorGamut gamut : { TextureColorGamut::Rec709,
+                TextureColorGamut::DisplayP3, TextureColorGamut::Rec2020,
+                TextureColorGamut::AcesCg, TextureColorGamut::Custom }) {
+            if (textureColorGamutName(gamut) == name) return gamut;
+        }
+        return std::nullopt;
+    }
+
     TextureSettingsResult canonicalizeTextureSettings(const nlohmann::json& source) {
         TextureSettingsResult result;
         if (!source.is_object()) {
@@ -222,6 +242,69 @@ namespace Iridium {
             }
         }
 
+        // M9d D3: the colour gamut of a colour texture. Absent means Rec.709 in and
+        // out, which is every texture cooked before the tag existed.
+        TextureGamutSettings& gamut = settings.gamut;
+        if (const auto found = source.find("color_gamut"); found != source.end()) {
+            const std::string field = "/color_gamut";
+            if (!found->is_object()) {
+                error(result.diagnostics, "TEXTURE_SETTINGS_FIELD_TYPE", field,
+                    "Expected an object.");
+            } else {
+                const auto name = [&](const char* key, TextureColorGamut& destination) {
+                    const auto value = found->find(key);
+                    if (value == found->end()) return;
+                    const std::optional<TextureColorGamut> parsed = value->is_string()
+                        ? parseTextureColorGamut(value->get<std::string>()) : std::nullopt;
+                    if (!parsed) {
+                        error(result.diagnostics, "TEXTURE_SETTINGS_ENUM",
+                            field + "/" + key, "Unsupported value.");
+                        return;
+                    }
+                    destination = *parsed;
+                };
+                name("source", gamut.source);
+                name("storage", gamut.storage);
+                if (gamut.storage != TextureColorGamut::Rec709 &&
+                    gamut.storage != TextureColorGamut::AcesCg) {
+                    error(result.diagnostics, "TEXTURE_COLOR_GAMUT_STORAGE",
+                        field + "/storage", "Texels are stored as rec709 or acescg.");
+                }
+                const auto matrix = found->find("source_to_xyz_d50");
+                if (gamut.source == TextureColorGamut::Custom) {
+                    bool valid = matrix != found->end() && matrix->is_array() &&
+                        matrix->size() == 9;
+                    for (size_t i = 0; valid && i < 9; ++i) {
+                        valid = (*matrix)[i].is_number();
+                        if (valid) {
+                            gamut.sourceToXyzD50[i] = (*matrix)[i].get<float>();
+                            valid = std::isfinite(gamut.sourceToXyzD50[i]);
+                        }
+                    }
+                    if (!valid) {
+                        error(result.diagnostics, "TEXTURE_COLOR_GAMUT_MATRIX",
+                            field + "/source_to_xyz_d50",
+                            "A custom gamut needs nine finite numbers.");
+                    }
+                } else if (matrix != found->end()) {
+                    error(result.diagnostics, "TEXTURE_COLOR_GAMUT_MATRIX",
+                        field + "/source_to_xyz_d50", "Only a custom gamut takes a matrix.");
+                }
+                if (const auto value = found->find("source_gamma"); value != found->end()) {
+                    gamut.sourceGamma = value->is_number() ? value->get<float>() : -1.0f;
+                    if (!std::isfinite(gamut.sourceGamma) || gamut.sourceGamma < 0.1f ||
+                        gamut.sourceGamma > 10.0f) {
+                        error(result.diagnostics, "TEXTURE_COLOR_GAMUT_GAMMA",
+                            field + "/source_gamma", "A source gamma is between 0.1 and 10.");
+                    }
+                }
+                if (!gamut.isDefault() && settings.semantic != TextureSemantic::Color) {
+                    error(result.diagnostics, "TEXTURE_COLOR_GAMUT_SEMANTIC", field,
+                        "Only colour textures have a colour gamut.");
+                }
+            }
+        }
+
         if (settings.semantic != TextureSemantic::Color &&
             settings.semantic != TextureSemantic::HdrColor &&
             settings.viewColorSpace == TextureViewColorSpace::sRGB) {
@@ -266,6 +349,17 @@ namespace Iridium {
                 block["normal_source_sha256"] = variance.normalSourceSha256;
             }
             canonical["roughness_from_normal"] = std::move(block);
+        }
+        // Likewise: only a texture with a gamut tag gets a new cook key.
+        if (!gamut.isDefault()) {
+            Json block = {
+                { "source", textureColorGamutName(gamut.source) },
+                { "storage", textureColorGamutName(gamut.storage) },
+            };
+            if (gamut.source == TextureColorGamut::Custom)
+                block["source_to_xyz_d50"] = gamut.sourceToXyzD50;
+            if (gamut.sourceGamma != 0.0f) block["source_gamma"] = gamut.sourceGamma;
+            canonical["color_gamut"] = std::move(block);
         }
         const std::string text = canonical.dump();
         result.canonicalBytes.assign(
@@ -317,6 +411,10 @@ namespace Iridium {
             { "view_color_space", colorSpaceName(manifest.viewColorSpace) },
             { "width", manifest.width },
         };
+        // M9d D3: absent means Rec.709, so earlier products read back unchanged and
+        // products without a tag keep their bytes.
+        if (manifest.colorGamut != TextureColorGamut::Rec709)
+            root["color_gamut"] = textureColorGamutName(manifest.colorGamut);
         for (const CookedTextureMip& mip : manifest.mips) {
             root["mips"].push_back({
                 { "byte_offset", mip.byteOffset },
@@ -379,6 +477,14 @@ namespace Iridium {
             result.quality = *quality;
             result.alphaMode = *alpha;
             result.viewColorSpace = *colorSpace;
+            if (const auto gamut = root.find("color_gamut"); gamut != root.end()) {
+                const std::optional<TextureColorGamut> parsed = gamut->is_string()
+                    ? parseTextureColorGamut(gamut->get<std::string>()) : std::nullopt;
+                if (!parsed || (*parsed != TextureColorGamut::Rec709 &&
+                        *parsed != TextureColorGamut::AcesCg))
+                    throw std::runtime_error("manifest contains an unknown colour gamut");
+                result.colorGamut = *parsed;
+            }
             for (const Json& mip : root.at("mips")) {
                 result.mips.push_back({
                     .width = mip.at("width").get<uint32_t>(),
