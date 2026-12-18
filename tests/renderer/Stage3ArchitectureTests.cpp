@@ -1621,6 +1621,13 @@ namespace {
         CHECK(static_cast<uint32_t>(RenderDebugView::ShadowTexelDensity) == 26u);
         CHECK(renderDebugViewName(RenderDebugView::ShadowTexelDensity) ==
             "shadow-texel-density");
+        // M9d D3: the albedo check view.
+        CHECK(parseRenderDebugView("albedo-check") == RenderDebugView::AlbedoPlausibility);
+        CHECK(parseRenderDebugView("pbr-validate") == RenderDebugView::AlbedoPlausibility);
+        CHECK(static_cast<uint32_t>(RenderDebugView::AlbedoPlausibility) == 27u);
+        CHECK(renderDebugViewName(RenderDebugView::AlbedoPlausibility) == "albedo-check");
+        CHECK(renderDebugViewDescription(RenderDebugView::AlbedoPlausibility).find(
+            "240 sRGB") != std::string_view::npos);
         return true;
     }
 

@@ -3,6 +3,7 @@
 #include "include/material_normal.glsl"
 #include "include/material_complex.glsl"
 #include "include/transparency_transport.glsl"
+#include "include/albedo_plausibility.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoord0;
@@ -744,6 +745,9 @@ void main() {
                 float((hash >> 8u) & 255u),
                 float((hash >> 16u) & 255u)) / 255.0, 1.0), false);
         }
+        else if (materialDebugView == 27u)   // M9d D3: albedo check
+            iridiumWriteMaterialOutput(vec4(
+                iridiumAlbedoPlausibilityFromMaterial(baseColor, metallic), 1.0), false);
         else iridiumWriteMaterialOutput(
             vec4(vec3(gl_FragCoord.z), 1.0), false);
         return;

@@ -34,6 +34,7 @@ namespace Iridium {
         MotionVectors = 24,   // M9.1
         ShadowPenumbra = 25,
         ShadowTexelDensity = 26,
+        AlbedoPlausibility = 27,   // M9d D3
     };
 
     [[nodiscard]] constexpr std::string_view renderDebugViewName(RenderDebugView view) noexcept {
@@ -65,6 +66,7 @@ namespace Iridium {
         case RenderDebugView::MotionVectors: return "motion-vectors";
         case RenderDebugView::ShadowPenumbra: return "shadow-penumbra";
         case RenderDebugView::ShadowTexelDensity: return "shadow-texel-density";
+        case RenderDebugView::AlbedoPlausibility: return "albedo-check";
         }
         return "unknown";
     }
@@ -113,6 +115,8 @@ namespace Iridium {
             return RenderDebugView::ShadowPenumbra;
         if (name == "shadow-texel-density" || name == "shadow-texels")
             return RenderDebugView::ShadowTexelDensity;
+        if (name == "albedo-check" || name == "albedo-plausibility" || name == "pbr-validate")
+            return RenderDebugView::AlbedoPlausibility;
         return std::nullopt;
     }
 
@@ -173,6 +177,8 @@ namespace Iridium {
             return "contact-hardening penumbra radius of the shadowed light giving the most direct light at each pixel (directional, spot or point; deferred surfaces, forward surfaces show dark gray), in the texels its filter works in (directional primary cascade, spot atlas, point cube face): blue <=1, cyan <=2 (up to 2 the smooth B-spline filter, blending into the stochastic disk from 1.5), green <=4, yellow <=8, orange <=16, red <=32, magenta above, white where the maximum radius clamps; near-black means the blocker search found nothing, gray means contact hardening is off";
         case RenderDebugView::ShadowTexelDensity:
             return "checkerboard of the shadow texels of the shadowed light giving the most direct light at each pixel (directional primary cascade, spot atlas, point cube face; deferred and forward surfaces), tinted by the screen pixels one texel spans along its most stretched axis: blue <=1, cyan <=2, green <=4, yellow <=8, orange <=16, red <=32, magenta above; black where no shadowed light reaches the surface";
+        case RenderDebugView::AlbedoPlausibility:
+            return "surface colours no real material has: grey is in range; blue a non-metal darker than 30 sRGB, dim cyan darker than the strict 50 sRGB only, red brighter than 240 sRGB; orange a metal reflecting less than 180 sRGB (check: raw metal reflects more, dirty metal may not)";
         }
         return "unknown debug-view semantics";
     }

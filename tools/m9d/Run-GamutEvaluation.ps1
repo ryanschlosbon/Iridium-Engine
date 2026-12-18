@@ -7,6 +7,7 @@
 # at native 4K with the pinned measurement route:
 #   normal        the emissive and unlit rows show their colour
 #   base-color    the debug view shows the lit row's base colour
+#   albedo-check  the albedo check view (tagged cook only), scored against its CPU rule
 # and scores every patch against the manifest (tools/m9d/Evaluate-Gamut.py).
 # Writes out/m9d/gamut/<Label>/ (captures, logs, summary.md, summary.json). A label
 # is never overwritten.
@@ -50,10 +51,12 @@ try {
 
     $baseArgs = @(Get-M7REngineBaseArgs $exePath 'off')
     $runs = @()
+    $albedoRuns = @()
     $failures = 0
     foreach ($variant in 'tagged', 'untagged') {
         foreach ($path in 'visibility', 'gbuffer') {
-            foreach ($view in 'normal', 'base-color') {
+            foreach ($view in 'normal', 'base-color', 'albedo-check') {
+                if ($view -eq 'albedo-check' -and $variant -ne 'tagged') { continue }
                 $name = "$variant-$path-$view"
                 $captureDir = Join-Path $outDir $name
                 New-Item -ItemType Directory -Force $captureDir | Out-Null
@@ -68,7 +71,7 @@ try {
                     $(if ($Validation) { '--validation' } else { '--no-validation' })
                 ) + $baseArgs + @('--anti-aliasing', 'none', '--bloom', 'off', '--exposure', 'manual',
                     '--exposure-ev', '0', '--opaque-path', $path)
-                if ($view -eq 'base-color') { $arguments += @('--debug-view', 'base-color') }
+                if ($view -ne 'normal') { $arguments += @('--debug-view', $view) }
                 $exit = Invoke-M7REngine $exePath $arguments $log
                 $validationLines = @(Select-String -Path $log -Pattern '^\[Validation\]' -ErrorAction SilentlyContinue).Count
                 $image = Get-ChildItem $captureDir -Filter '*.pfm' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -76,7 +79,8 @@ try {
                 if (-not $ok) { $failures++ }
                 Write-Host ("{0,-28} {1} exit={2} validation={3}" -f $name, $(if ($ok) { 'ok' } else { 'FAILED' }), $exit, $validationLines)
                 $rows = if ($view -eq 'normal') { 'emissive,unlit' } else { 'albedo' }
-                if ($image) { $runs += "$name=${rows}:$($image.FullName)" }
+                if ($image -and $view -eq 'albedo-check') { $albedoRuns += "${name}:$($image.FullName)" }
+                elseif ($image) { $runs += "$name=${rows}:$($image.FullName)" }
             }
         }
     }
@@ -85,6 +89,7 @@ try {
     $evaluator = Join-Path $root 'tools/m9d/Evaluate-Gamut.py'
     $runArgs = @()
     foreach ($run in $runs) { $runArgs += @('--run', $run) }
+    foreach ($run in $albedoRuns) { $runArgs += @('--albedo-check', $run) }
     python -I $evaluator --manifest $manifestPath @runArgs --out (Join-Path $outDir 'summary.md') --json (Join-Path $outDir 'summary.json') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Evaluation failed.' }
     [ordered]@{ label = $Label; commit = (git rev-parse HEAD).Trim(); executable = $exePath

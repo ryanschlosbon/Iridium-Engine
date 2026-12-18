@@ -266,6 +266,11 @@ iridium_add_test(MaterialRuntimeTests
         SOURCES material/MaterialRuntimeTests.cpp
         LIBS iridium_material)
 
+# M9d D3: the albedo check debug view's limits and classification (CPU twin).
+iridium_add_test(AlbedoPlausibilityTests
+        SOURCES material/AlbedoPlausibilityTests.cpp
+        LIBS iridium_material iridium_color)
+
 iridium_add_test(MaterialTextureCompatibilityTests
         SOURCES material/MaterialTextureCompatibilityTests.cpp
         LIBS iridium_material)

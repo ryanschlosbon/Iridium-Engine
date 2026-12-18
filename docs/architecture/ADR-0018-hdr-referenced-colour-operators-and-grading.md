@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-14), including the scheduling and spectral
   decisions below. Amended 2026-12-15 (owner gate 2): see "Amendment 1" at the end.
   Amended 2026-12-17 (M9d D1, spectral foundation): see "Amendment 2".
+  Amended 2026-12-18 (M9d D2 and D3): see "Amendment 3".
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -351,3 +352,49 @@ projection is done, so that every spectral feature uses the same one
   `src/renderer/color/cie/`, under CC BY-SA 4.0 (see `THIRD_PARTY_NOTICES.md`). The
   generator checks each file against the SHA-256 the CIE publishes. Owner approval:
   2026-12-17.
+
+## Amendment 3: Display calibration and input accuracy as built (owner, 2026-12-18)
+
+Decision 7 approved a calibration screen with a surround setting, and texture colour
+spaces "tagged and honoured at import". M9d built both (D2 and D3). This amendment
+records the rules that came out of the owner's decisions on the way.
+
+**Display calibration and surround (decision 2 and decision 7).**
+
+- Calibration belongs to one screen in one room. It is stored per machine and per
+  display (`display.calibration.json`, not in git, keyed by an identity read from the
+  EDID), never in the project file and never in a volume. It reaches the image only
+  as output-operator display parameters and as part of the output table's key.
+- A display holds named profiles, because a monitor does not report its HDR mode:
+  the owner's reports the same peak in True Black 400 and in Peak 1000. A profile is
+  chosen by the command line, then by the user's saved pick, then automatically when
+  it is the only one made at the peak Windows reports.
+- Per value the order is: command line, calibration profile, then the existing
+  sources (Windows, EDID, project). The measurement route pins the identity.
+- The display parameters are peak, black level, reference white, a full-screen
+  limit that caps the reference white, and the surround. Iridium Neutral and the
+  engine's ACES 2 apply black level and surround; AgX, Khronos PBR Neutral and the
+  pinned Academy tables do not.
+- The default surround is dim (the reference: no change). The default method for a
+  dark or bright room is the appearance model's surround constants (owner, gate 1);
+  the gentler ITU-R BT.2390 rule stays selectable per profile.
+- The HDR10 frame-average field stays "unknown". It describes the content, which
+  depends on the scene, not the panel.
+
+**Input accuracy (decision 7).**
+
+- "Honoured at import" is refined for glTF. glTF 2.0 says colour information embedded
+  in an image must be ignored, so a glTF image is read as sRGB by default. The model's
+  import settings can set a colour space per image, including "from file", and an
+  ignored wide gamut is reported at import (owner decision, 2026-12-17).
+- A wide-gamut base colour, emissive or specular-glossiness diffuse texture is
+  converted to ACEScg when it is cooked and stored that way; the material reads it
+  without the Rec.709 matrix. Other colour inputs are converted to Rec.709. An
+  untagged texture is cooked and rendered exactly as before, with the same cook key.
+- The tags are Display P3, Rec.2020, ACEScg, or a matrix taken from an ICC profile.
+  HDR transfer functions are out of scope: colour textures are 8-bit.
+- The albedo check view flags base colours outside the ranges of the Substance PBR
+  Guide: darker than 30 sRGB (50 strict) or brighter than 240 sRGB for a non-metal,
+  and under 180 sRGB for a metal's reflectance, tested on luminance.
+- The glass attenuation colour is converted to ACEScg like every other authored
+  colour. It was not before; two frozen fixtures changed and were re-baselined.

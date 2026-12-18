@@ -46,6 +46,7 @@ add_library(iridium_editor STATIC
         panels/windows/ProfilerPanel.cpp
         panels/windows/ProjectSettingsPanel.cpp
         panels/windows/SpecularAntialiasingEditor.cpp
+        panels/windows/TextureColorSpaceEditor.cpp
         panels/windows/TransparencyPolicyEditor.cpp
 )
 target_link_libraries(iridium_editor PUBLIC

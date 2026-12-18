@@ -1,6 +1,7 @@
 #include "editor/panels/windows/AssetImportSettingsEditor.h"
 #include "editor/panels/windows/AssetSettingsControls.h"
 #include "editor/panels/windows/SpecularAntialiasingEditor.h"
+#include "editor/panels/windows/TextureColorSpaceEditor.h"
 #include "editor/panels/windows/TransparencyPolicyEditor.h"
 #include "editor/MaterialParameterEditor.h"
 
@@ -187,6 +188,9 @@ namespace AssetImportSettingsEditor {
                 ImGui::TextDisabled(
                     "The disabled settings are required by the M3 geometry contract.");
             }
+            // M9d D3: an image of the model: the colour space it is read in.
+            if (TextureColorSpaceEditor::isTarget(record.assetType))
+                changed |= TextureColorSpaceEditor::draw(settings, record);
             if (TransparencyPolicyEditor::isTarget(record.assetType)) {
                 ImGui::TextWrapped(record.assetType == "iridium.material"
                     ? "Material transport defaults are inherited by primitives unless a primitive has its own policy override."
@@ -274,6 +278,7 @@ namespace AssetImportSettingsEditor {
                 "Texture view", settings,
                 "view_color_space",
                 colorLabels, colorValues);
+            changed |= TextureColorSpaceEditor::drawStandalone(settings);   // M9d D3
             changed |= jsonBoolControl(
                 "Flip normal green",
                 settings,

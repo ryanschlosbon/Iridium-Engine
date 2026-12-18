@@ -154,6 +154,54 @@ def evaluate(manifest, runs):
     return results
 
 
+# The albedo check view (src/material/AlbedoPlausibility.h; the limits are sRGB 30, 50,
+# 240 and 180 decoded to linear).
+ALBEDO_DARK, ALBEDO_DARK_STRICT, ALBEDO_BRIGHT = 0.012983, 0.031896, 0.871367
+ACESCG_LUMINANCE = (0.2722287168, 0.6740817658, 0.0536895174)
+
+
+def albedo_check_color(base_color):
+    """The view's colour for a non-metal with this ACEScg base colour, and its class."""
+    luminance = sum(w * c for w, c in zip(ACESCG_LUMINANCE, base_color))
+    if luminance < ALBEDO_DARK:
+        return [0.0, 0.1, 1.0], "too dark"
+    if luminance < ALBEDO_DARK_STRICT:
+        return [0.0, 0.25, 0.3], "darker than strict"
+    if luminance > ALBEDO_BRIGHT:
+        return [1.0, 0.0, 0.0], "too bright"
+    return [luminance] * 3, "in range"
+
+
+def evaluate_albedo_check(manifest, runs):
+    """Every patch of an albedo-check capture against the CPU rule. The emissive row's
+    base colour is black; the other rows' is the patch's truth colour."""
+    charts = manifest["fixtures"][0]["gamut_evaluation"]["charts"]
+    results = []
+    for label, path in runs:
+        image = Pfm(path)
+        worst, classes = 0.0, {}
+        for chart in charts:
+            for patch in chart["patches"]:
+                base = [0.0, 0.0, 0.0] if chart["row"] == "emissive" else patch["truth_acescg"]
+                expected, name = albedo_check_color(base)
+                measured = image.mean(patch["rect_px"], 24)
+                error = max(abs(measured[c] - expected[c]) for c in range(3))
+                worst = max(worst, error)
+                classes[name] = classes.get(name, 0) + 1
+        results.append({"run": label, "patches": sum(classes.values()),
+                        "largest_error": worst, "classes": classes})
+    return results
+
+
+def albedo_markdown(results):
+    lines = ["| Run | Patches | Largest difference from the CPU rule | Classes shown |",
+             "|---|---:|---:|---|"]
+    for r in results:
+        classes = ", ".join(f"{count} {name}" for name, count in sorted(r["classes"].items()))
+        lines.append(f"| {r['run']} | {r['patches']} | {r['largest_error']:.4f} | {classes} |")
+    return "\n".join(lines) + "\n"
+
+
 def markdown(results):
     lines = [
         "| Run | Row | Texture gamut | Mean dE ITP to truth | Max dE ITP to truth | "
@@ -173,6 +221,8 @@ def main():
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--run", action="append", default=[],
                         help="LABEL=ROW[,ROW...]:CAPTURE.pfm")
+    parser.add_argument("--albedo-check", action="append", default=[],
+                        help="LABEL:CAPTURE.pfm of the albedo-check debug view")
     parser.add_argument("--out")
     parser.add_argument("--json")
     arguments = parser.parse_args()
@@ -185,12 +235,16 @@ def main():
         manifest = json.load(handle)
     results = evaluate(manifest, runs)
     text = markdown(results)
+    albedo = evaluate_albedo_check(manifest,
+                                   [spec.split(":", 1) for spec in arguments.albedo_check])
+    if albedo:
+        text += "\n" + albedo_markdown(albedo)
     if arguments.out:
         with open(arguments.out, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
     if arguments.json:
         with open(arguments.json, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump(results, handle, indent=1)
+            json.dump({"gamut": results, "albedo_check": albedo}, handle, indent=1)
             handle.write("\n")
     sys.stdout.write(text)
     return 0

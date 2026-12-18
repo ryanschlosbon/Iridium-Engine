@@ -628,6 +628,32 @@ perceived brightness off.
   - Tests: 148 of 148 on Release and Debug (new: `TextureColorGamutTests`; additions to
     `MaterialRuntimeTests`).
 
+- **2026-12-18, D3 completed (albedo check view, editor controls, new baselines).**
+  - *Albedo check* (`RenderDebugView::AlbedoPlausibility`, 27, `--debug-view albedo-check`):
+    `include/albedo_plausibility.glsl` with the CPU twin `material/AlbedoPlausibility.h`.
+    Limits from the Substance PBR Guide, part 2, as linear luminance: a non-metal darker
+    than 30 sRGB (blue; dim cyan between 30 and the strict 50) or brighter than 240 sRGB
+    (red); a metal reflecting less than 180 sRGB (orange). In range shows the luminance as
+    grey. The deferred pass has no metalness, so it treats a normal-incidence reflectance
+    above 0.2 as metal; forward materials use their metalness.
+  - GPU against the CPU rule on the gamut fixture (108 patches, both opaque paths,
+    validation on): largest difference 0.0024; all four non-metal classes appear. The metal
+    class is covered by the CPU test only: the fixture has no metal.
+  - *Editor.* Selecting an image of a model in the asset browser shows "Texture colour
+    space" (sRGB, From file, Display P3, Rec.2020, ACEScg), stored under the model's
+    `texture_color_spaces`. A standalone colour texture gets a "Colour gamut" choice. The
+    albedo check is in both view-mode lists. No automated test clicks these controls.
+  - *Standalone textures: a deviation from owner decision 2.* The decision said standalone
+    textures use their embedded profile automatically. As built they are tagged by hand,
+    and a tagged one is converted to Rec.709 (clipped), not stored in ACEScg. Reasons: an
+    automatic default would change what existing standalone textures cook to without
+    changing their cook key, leaving stale cache entries; and only textures inside models
+    reach the material path that reads ACEScg. Raised with the owner.
+  - *Baselines.* `out/m7r/captures/m9d-d3-vis` and `m9d-d3-gb` (in the M9d worktree) are
+    the frozen TAA-off baselines from here on. They equal `m9c-c10-*` except F4-ord2 and
+    F4-cine8 (D3a). They move to the main checkout at the hand-off.
+  - ADR-0018 Amendment 3 records the display-calibration and input-accuracy rules.
+
 ## Completion report
 
 To be written at D8.
