@@ -404,8 +404,9 @@ perceived brightness off.
     passed 30 of 30 alone and on the full rerun. It is a timing flake unrelated to this
     slice, noted for the hand-off.
   - Frozen set against `m9c-c10-vis` and `m9c-c10-gb`: 0 failures on both opaque paths
-    (F4-woit within its `woit-order` class, as in D0), with 0 validation messages. No
-    runtime code calls the new functions yet, so no image changes.
+    (F4-woit within its `woit-order` class, as in D0). Validation layers were not
+    enabled for this run; D1 adds no GPU code. No runtime code calls the new functions yet,
+    so no image changes.
 
 ## Completion report
 
