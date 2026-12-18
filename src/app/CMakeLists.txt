@@ -7,6 +7,8 @@ add_library(iridium_app STATIC
         ApplicationConfig.cpp
         AssetIntegration.cpp
         ColorLutLibrary.cpp
+        DisplayCalibration.cpp
+        DisplayCalibrationFile.cpp
         EditorPreferencesFile.cpp
         FrameOrchestrator.cpp
         OutputLutService.cpp

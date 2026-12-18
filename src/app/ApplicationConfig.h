@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <optional>
+#include "app/DisplayCalibration.h"
 #include "app/OutputLutSettings.h"
 #include "renderer/color/ColorGrade.h"
 #include "renderer/color/DisplayAdaptation.h"
@@ -135,6 +136,19 @@ namespace Iridium {
         // per-machine calibration file, never from the project file or a volume.
         // The default is the identity; the measurement route pins it.
         Color::DisplayAdaptationSettings displayAdaptation{};
+        // M9d D2b: --display-full-frame-nits (0: no cap on the reference white).
+        float displayFullFrameNits = 0.0f;
+        // Which display values the command line gave: each wins over the profile.
+        DisplayCommandLine displayCommandLine{};
+        // --display-profile: empty (choose automatically), "none", or a profile name.
+        std::string displayProfile;
+        // The machine's calibration. Interactive runs load display.calibration.json;
+        // measurement runs load nothing unless --display-calibration-file names a file.
+        DisplayCalibration displayCalibration{};
+        // Where calibration edits are saved (empty: never, e.g. a file given by flag).
+        std::filesystem::path displayCalibrationPath;
+        // The file --display-calibration-file loaded, if any.
+        std::filesystem::path displayCalibrationFile;
         // M9c C5: the project's scene-referred grade (folded into the output table).
         Color::ColorGrade grade{};
         // M9c C5c: look LUTs read straight from .cube files that grade files name

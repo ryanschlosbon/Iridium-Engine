@@ -190,10 +190,24 @@ CLI flags  ──┘                         (peak, min, full frame, reference w
     black level.
   - The identity is never built: the operators run their old code path.
 - **Storage.** `display.calibration.json` beside `editor.preferences.json`: gitignored,
-  versioned, written atomically. It is keyed by a display id made from a hash of the EDID
-  manufacturer, product and serial. Each display has **named profiles** (K10), for example
+  versioned, written atomically. It is keyed by a display id made from the EDID
+  manufacturer and product code plus a hash of the serial (`DEL-A246-1a2b3c4d`); the serial
+  itself is not stored. Each display has **named profiles** (K10), for example
   "True Black 400" and "Peak 1000". A profile stores the peak Windows reported when it was
-  made, and is selected automatically when exactly one profile matches.
+  made.
+- **Which profile applies (D2b).** In order: `--display-profile NAME` (or `none`); the
+  profile the user picked by hand, saved with the display; otherwise the only profile whose
+  stored reported peak is within 2% of today's. Two matching profiles are ambiguous and
+  select nothing. The active profile and how it was chosen are always printed and shown.
+- **Which runs read the file (D2b).** Interactive runs read `display.calibration.json`.
+  Benchmark and capture runs read nothing unless `--display-calibration-file PATH` names a
+  file, which is then read-only. Viewing runs built on benchmark fixtures (the eye-check
+  scripts) therefore pass that flag.
+- **Full frame (D2b).** The cap comes only from a profile or `--display-full-frame-nits`,
+  never from what Windows reports, so an uncalibrated machine is unchanged. It applies to
+  the operators that take a reference white (Iridium Neutral, AgX, PBR Neutral); ACES 2 has
+  none. HDR10 `MaxFALL` stays 0 ("unknown"): CTA-861.3 defines it as the content's frame
+  average, which depends on the scene, not on the panel.
 - **Calibration screen.** A full-screen editor mode that steps through peak, black level,
   reference white, full frame and surround. Patterns must reach the screen in absolute nits
   without the operator, so the output pass uses a separate shader variant while the screen
@@ -479,6 +493,30 @@ perceived brightness off.
     scene images are byte-identical, so only the output transform is affected.
   - Still to do in D2: the evaluation-set runs per surround, the per-machine calibration
     file with display identity (D2b), the full-frame cap, and the calibration screen (D2c).
+
+- **2026-12-17, D2b (per-machine calibration file).**
+  - Added `src/app/DisplayCalibration.{h,cpp}` (profiles, selection, per-value resolution)
+    and `DisplayCalibrationFile.{h,cpp}` (`display.calibration.json`, schema 1, atomic
+    write, gitignored). The EDID parser now gives a display identity
+    (`DisplayCapabilities::displayId`).
+  - `FrameOrchestrator` resolves the display once per change (display, settings or
+    calibration), never per frame, and builds the LUT request from the result: peak,
+    reference white capped at the full-frame level, black level and surround.
+  - New options: `--display-profile`, `--display-full-frame-nits`,
+    `--display-calibration-file`. `--peak-nits`, `--reference-white-nits` and the D2a
+    options now record that the command line gave them, so they win over a profile.
+  - Deviation from the plan: the full-frame level does not set HDR10 `MaxFALL` (see "Full
+    frame" above).
+  - Evidence (`DisplayCalibrationTests`, `DisplayCapabilitiesTests`,
+    `ApplicationCliParityTests`): selection order and the ambiguous case; each command-line
+    value wins on its own; the measurement route's pins give the identity even under a
+    bright-room profile; the cap; clamping; file round trip; malformed files and newer
+    schemas are reported and never overwritten.
+  - Tests: 146 of 146 on Release and Debug. Frozen set against `m9c-c10-vis` and
+    `m9c-c10-gb`: 0 failures on both opaque paths (validation layers not enabled; no GPU
+    code in D2b).
+  - Not yet built: the editor window for profiles, which comes with the calibration screen
+    in D2c.
 
 ## Completion report
 

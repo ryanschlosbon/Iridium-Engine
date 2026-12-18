@@ -134,6 +134,11 @@ if(TARGET iridium_qualification)
             SOURCES core/EditorPreferencesTests.cpp
             LIBS iridium_qualification)
 
+    # M9d D2: per-machine display calibration (selection, precedence, file).
+    iridium_add_test(DisplayCalibrationTests
+            SOURCES core/DisplayCalibrationTests.cpp
+            LIBS iridium_qualification)
+
     # R2.4 CLI contract: per-flag table written from the 6b000ad parser.
     iridium_add_test(ApplicationCliParityTests
             SOURCES core/ApplicationCliParityTests.cpp

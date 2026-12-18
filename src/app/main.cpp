@@ -1,5 +1,6 @@
 #include "app/Application.h"
 #include "app/ApplicationConfig.h"
+#include "app/DisplayCalibrationFile.h"
 #include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "app/cli/ApplicationCliOptions.h"
@@ -72,6 +73,18 @@ int main(int argc, char** argv) {
             if (!Iridium::loadEditorPreferences(preferencesPath, persisted.editorPreferences, diagnostic))
                 std::cerr << diagnostic << '\n';
             persisted.editorPreferencesPath = preferencesPath;
+            // M9d D2b: per-machine display calibration, unless the command line
+            // named a file (which is then read-only). A file that cannot be read is
+            // reported and left alone: edits are not saved over it.
+            if (persisted.displayCalibrationFile.empty()) {
+                const std::filesystem::path calibrationPath =
+                    Iridium::defaultDisplayCalibrationPath();
+                if (Iridium::loadDisplayCalibration(calibrationPath,
+                        persisted.displayCalibration, diagnostic))
+                    persisted.displayCalibrationPath = calibrationPath;
+                else
+                    std::cerr << diagnostic << '\n';
+            }
             config = std::move(persisted);
 #if IRIDIUM_QUALIFICATION
             qualification = std::move(reparsed);

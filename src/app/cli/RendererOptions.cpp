@@ -2,12 +2,14 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/cli/CliValueParsers.h"
+#include "app/DisplayCalibrationFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "renderer/color/OutputOperator.h"
 
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -304,6 +306,7 @@ namespace Iridium::AppCli {
             [&c](std::string_view value) {
                 c.neutral.referenceWhiteNits = static_cast<float>(
                     parseLuminance(value, "--reference-white-nits", 80.0, 1000.0));
+                c.displayCommandLine.referenceWhite = true;
             });
         addValueOption(registry, owner, "--display-black-nits", "NITS",
             "Darkest level the display shows, counting room light on the screen "
@@ -312,6 +315,40 @@ namespace Iridium::AppCli {
             [&c](std::string_view value) {
                 c.displayAdaptation.minimumNits = static_cast<float>(
                     parseFiniteRange(value, "--display-black-nits", 0.0, 20.0));
+                c.displayCommandLine.black = true;
+            });
+        addValueOption(registry, owner, "--display-full-frame-nits", "NITS",
+            "Brightest full white frame the display holds without dimming; caps the "
+            "reference white (default 0: no cap)",
+            "--display-full-frame-nits requires a value",
+            [&c](std::string_view value) {
+                c.displayFullFrameNits = static_cast<float>(
+                    parseFiniteRange(value, "--display-full-frame-nits", 0.0, 10000.0));
+                c.displayCommandLine.fullFrame = true;
+            });
+        addValueOption(registry, owner, "--display-profile", "NAME",
+            "Calibration profile for this display: a profile name, or none (default: "
+            "the saved choice, else the profile matching the reported peak)",
+            "--display-profile requires a profile name or none",
+            [&c](std::string_view value) {
+                if (value.empty())
+                    throw std::invalid_argument("--display-profile requires a profile name or none");
+                c.displayProfile = std::string(value);
+            });
+        addValueOption(registry, owner, "--display-calibration-file", "PATH",
+            "Read display calibration from this file (read-only). Interactive runs "
+            "otherwise use display.calibration.json; benchmark and capture runs use none",
+            "--display-calibration-file requires a path",
+            [&c](std::string_view value) {
+                std::string diagnostic;
+                const std::filesystem::path path(value);
+                std::error_code error;
+                if (!std::filesystem::exists(path, error))
+                    throw std::invalid_argument("Cannot open display calibration file " +
+                        std::string(value));
+                if (!loadDisplayCalibration(path, c.displayCalibration, diagnostic))
+                    throw std::invalid_argument(diagnostic);
+                c.displayCalibrationFile = path;
             });
         addValueOption(registry, owner, "--surround", "ROOM",
             "Room the display is viewed in: dark, dim (default: the reference, no change) or bright",
@@ -322,6 +359,7 @@ namespace Iridium::AppCli {
                 else if (value == "bright")
                     c.displayAdaptation.surround = Color::Surround::Bright;
                 else throw std::invalid_argument("--surround requires dark, dim, or bright");
+                c.displayCommandLine.surround = true;
             });
         addValueOption(registry, owner, "--surround-strength", "FRACTION",
             "How much of the surround change is applied, 0 to 1 (default 1)",
@@ -329,6 +367,7 @@ namespace Iridium::AppCli {
             [&c](std::string_view value) {
                 c.displayAdaptation.surroundStrength = static_cast<float>(
                     parseFiniteRange(value, "--surround-strength", 0.0, 1.0));
+                c.displayCommandLine.surroundStrength = true;
             });
         addValueOption(registry, owner, "--surround-model", "MODEL",
             "appearance (default: the appearance model's surround constants) or bt2390 "
@@ -341,6 +380,7 @@ namespace Iridium::AppCli {
                     c.displayAdaptation.surroundModel = Color::SurroundModel::Bt2390;
                 else throw std::invalid_argument(
                     "--surround-model requires appearance or bt2390");
+                c.displayCommandLine.surroundModel = true;
             });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
@@ -374,6 +414,7 @@ namespace Iridium::AppCli {
             "--peak-nits requires a value",
             [&c](std::string_view value) {
                 c.peakNits = parseLuminance(value, "--peak-nits", 100.0, 10000.0);
+                c.displayCommandLine.peak = true;
             });
         addValueOption(registry, owner, "--debug-view", "NAME",
             "final, base-color, normal, roughness, metallic, emissive, depth, ao, f0, f90, "

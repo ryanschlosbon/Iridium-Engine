@@ -43,6 +43,10 @@ assets/shaders/*.spv
 /editor.preferences.json
 /editor.preferences.json.tmp
 
+# Per-machine display calibration (M9d): one screen and one room, never a project's.
+/display.calibration.json
+/display.calibration.json.tmp
+
 # Common third-party content formats anywhere outside the allowlist above
 *.hdr
 *.exr

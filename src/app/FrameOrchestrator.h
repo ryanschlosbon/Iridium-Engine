@@ -146,7 +146,16 @@ namespace Iridium {
         void unfoldVolumeGrade(bool rebindBase);
         void refreshDisplayCapabilities();
         void refreshDisplayCapabilitiesIfDue();
+        // The peak the output is built for (resolvedDisplay_: the calibration
+        // profile's when one applies, else the "Peak from" choice).
         [[nodiscard]] float effectivePeakNits() const;
+        // M9d D2b: the peak from the "Peak from" choice alone, and its source.
+        [[nodiscard]] float basePeakNits(DisplayValueSource& source) const;
+        // Chooses the calibration profile for the display the window is on and
+        // resolves every display value (command line, then profile, then the
+        // existing sources). Called when the display, the settings or the
+        // calibration change, never per frame.
+        void resolveDisplaySettings();
         void publishOutputTransportStatus();
         // M9.2c: between frames, from an editor request.
         void switchAntiAliasing(AntiAliasingMode requested);
@@ -224,6 +233,9 @@ namespace Iridium {
         uint32_t settledFrames_ = 0;
         OutputLutShape baseLutShape_{};           // the base table's shape (rebind)
         std::optional<Platform::DisplayCapabilities> displayCapabilities_;
+        ResolvedDisplay resolvedDisplay_{};
+        std::string activeDisplayProfile_;   // empty: none
+        DisplayProfileChoice activeDisplayProfileChoice_ = DisplayProfileChoice::None;
         std::chrono::steady_clock::time_point lastDisplayQuery_{};
         std::string displayStatus_;
         std::string outputLutStatus_;
