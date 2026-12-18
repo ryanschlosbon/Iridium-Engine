@@ -25,7 +25,8 @@ namespace TextureColorSpaceEditor {
             { "ACEScg", "acescg" },
         };
         constexpr Choice StandaloneChoices[] = {
-            { "sRGB / Rec.709 (default)", "rec709" },
+            { "From file (default)", "from-file" },
+            { "sRGB / Rec.709", "rec709" },
             { "Display P3", "display-p3" },
             { "Rec.2020", "rec2020" },
             { "ACEScg", "acescg" },
@@ -93,7 +94,9 @@ namespace TextureColorSpaceEditor {
 
     bool drawStandalone(nlohmann::json& settings) {
         if (settings.value("semantic", std::string("color")) != "color") return false;
-        std::string value = "rec709";
+        // No setting: the file's own colour information decides. Turned off: sRGB.
+        std::string value = settings.value("use_embedded_color", true) ? "from-file"
+            : "rec709";
         if (const auto gamut = settings.find("color_gamut");
             gamut != settings.end() && gamut->is_object())
             value = gamut->value("source", std::string("rec709"));
@@ -104,13 +107,16 @@ namespace TextureColorSpaceEditor {
         }
         const bool changed = combo("Colour gamut", StandaloneChoices, value);
         itemTooltip(
-            "The gamut this texture's colour is authored in. Anything but sRGB is converted "
-            "to Rec.709 when the texture is cooked, so its colours are read correctly; colours "
-            "Rec.709 cannot hold are clipped. Wide-gamut storage is available for textures "
-            "inside models.");
+            "The gamut this texture's colour is authored in. \"From file\" uses what the "
+            "image declares (a PNG cICP or ICC chunk, or a JPEG ICC profile) and sRGB when it "
+            "declares nothing. A wider gamut than sRGB is kept: the texture is stored in "
+            "ACEScg.");
         if (changed) {
-            if (value == "rec709") settings.erase("color_gamut");
-            else settings["color_gamut"] = { { "source", value }, { "storage", "rec709" } };
+            settings.erase("color_gamut");
+            settings.erase("use_embedded_color");
+            if (value == "rec709") settings["use_embedded_color"] = false;
+            else if (value != "from-file")
+                settings["color_gamut"] = { { "source", value }, { "storage", "acescg" } };
         }
         return changed;
     }

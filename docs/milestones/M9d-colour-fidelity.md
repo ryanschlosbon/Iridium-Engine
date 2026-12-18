@@ -279,8 +279,9 @@ CLI flags  ──┘                         (peak, min, full frame, reference w
     to `srgb` (default), `display-p3`, `rec2020`, `acescg` or `from-file`. Default entries
     are dropped on normalisation, so models without an override keep their cook keys. An
     image that declares a wide gamut while being read as sRGB raises one Info diagnostic.
-  - *Standalone textures.* The cook accepts the same `color_gamut` setting. Detecting it
-    automatically at import and the editor controls are the next part of D3.
+  - *Standalone textures (D3e).* A standalone colour texture uses the gamut its file
+    declares, automatically, and is stored in ACEScg. `use_embedded_color: false` turns
+    that off; an explicit `color_gamut` wins over the file.
   - *Not read:* TIFF profiles, PNG `cHRM`/`gAMA`, table-based (LUT) ICC profiles, and HDR
     transfers (PQ, HLG), which an 8-bit colour texture cannot hold.
 
@@ -643,16 +644,50 @@ perceived brightness off.
     space" (sRGB, From file, Display P3, Rec.2020, ACEScg), stored under the model's
     `texture_color_spaces`. A standalone colour texture gets a "Colour gamut" choice. The
     albedo check is in both view-mode lists. No automated test clicks these controls.
-  - *Standalone textures: a deviation from owner decision 2.* The decision said standalone
-    textures use their embedded profile automatically. As built they are tagged by hand,
-    and a tagged one is converted to Rec.709 (clipped), not stored in ACEScg. Reasons: an
-    automatic default would change what existing standalone textures cook to without
-    changing their cook key, leaving stale cache entries; and only textures inside models
-    reach the material path that reads ACEScg. Raised with the owner.
+  - *Standalone textures: a deviation from owner decision 2, closed in D3e.* The decision
+    said standalone textures use their embedded profile automatically. At this commit they
+    were tagged by hand and converted to Rec.709 (clipped). Raised with the owner, who
+    asked for automatic detection and wide storage; see the D3e entry.
   - *Baselines.* `out/m7r/captures/m9d-d3-vis` and `m9d-d3-gb` (in the M9d worktree) are
     the frozen TAA-off baselines from here on. They equal `m9c-c10-*` except F4-ord2 and
     F4-cine8 (D3a). They move to the main checkout at the hand-off.
   - ADR-0018 Amendment 3 records the display-calibration and input-accuracy rules.
+
+- **2026-12-18, D3e (standalone textures; owner: "build both").**
+  - The owner chose automatic detection with wide storage for standalone textures, which
+    closes the deviation noted above.
+  - `TextureImporter::parse` reads the file's colour information for a standalone colour
+    texture with no gamut setting. When the file declares a wider gamut it converts the
+    decoded images to ACEScg, marks the parsed document, and emits one extra pinned
+    identity (`iridium.texture.embedded-color`). The cooked manifest then says ACEScg.
+    Images inside models never take this path: the model's settings decide for them.
+  - *Cache keys.* Declaring the identity re-parses every standalone texture once; only a
+    texture whose embedded gamut was used gets a new cook key. Checked with the cook tool
+    against a pre-M9d build (the main checkout's Release binary of 2026-12-16):
+
+    | Texture | Pre-M9d key | M9d key | M9d tool on the pre-M9d cache |
+    |---|---|---|---|
+    | No colour tag | `014d9ef1…` | `014d9ef1…` (same) | cache hit, not recooked |
+    | Display P3 `cICP` | `acc637ec…` | `53703cae…` (new) | recooked, no stale reuse |
+
+    The model fixture's two cook keys are unchanged.
+  - *Who reads standalone textures.* Traced: no runtime path assigns a standalone texture
+    to a material today (`MaterialInstance::setTextureBinding` has no caller outside tests),
+    and the thumbnail generator is the only reader of cooked standalone textures. The flag
+    is in the texture manifest, so a future binding path picks it up the same way models do
+    (noted on `MaterialTextureBinding`).
+  - *Thumbnails.* A texture stored in ACEScg is converted back to sRGB for its thumbnail.
+    Before this, the wide model textures added in D3b showed desaturated thumbnails.
+  - *Editor.* A standalone colour texture's "Colour gamut" is From file (default), sRGB,
+    Display P3, Rec.2020 or ACEScg.
+  - Evidence (`StandaloneTextureColorTests`, through the real importer and thumbnail
+    code): an untagged PNG cooks as before; the same PNG with a Display P3 tag is stored in
+    ACEScg, reports it, and its thumbnail shows the colour an sRGB display would; turning
+    detection off gives the untagged bytes; tagging by hand gives the same bytes as the
+    file's tag.
+  - Tests: 150 of 150 on Release and Debug. Frozen set against `m9d-d3-vis` and
+    `m9d-d3-gb`: 0 failures on both opaque paths (22 of 24 byte-identical each, F4-woit
+    within its class). Validation layers were not enabled; D3e adds no GPU code.
 
 ## Completion report
 

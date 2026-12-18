@@ -165,6 +165,7 @@ namespace Iridium {
         };
         parseBool("flip_green", settings.flipGreen);
         parseBool("reconstruct_normal_z", settings.reconstructNormalZ);
+        parseBool("use_embedded_color", settings.useEmbeddedColor);
 
         if (const auto found = source.find("alpha_coverage_threshold");
             found != source.end()) {
@@ -350,6 +351,8 @@ namespace Iridium {
             }
             canonical["roughness_from_normal"] = std::move(block);
         }
+        // Present only when turned off, so every other texture keeps its cook key.
+        if (!settings.useEmbeddedColor) canonical["use_embedded_color"] = false;
         // Likewise: only a texture with a gamut tag gets a new cook key.
         if (!gamut.isDefault()) {
             Json block = {

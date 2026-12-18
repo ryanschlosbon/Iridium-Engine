@@ -391,6 +391,12 @@ records the rules that came out of the owner's decisions on the way.
   converted to ACEScg when it is cooked and stored that way; the material reads it
   without the Rec.709 matrix. Other colour inputs are converted to Rec.709. An
   untagged texture is cooked and rendered exactly as before, with the same cook key.
+- A standalone colour texture is not bound by glTF's rule: it uses the gamut its own
+  file declares, automatically, and is stored in ACEScg when that is wider than sRGB.
+  It can be told to ignore the file, or given a gamut by hand. Only a texture whose
+  embedded gamut is used gets a new cook key.
+- Anything that shows a wide texture outside the material path converts it back for
+  the display it draws on (asset thumbnails are sRGB).
 - The tags are Display P3, Rec.2020, ACEScg, or a matrix taken from an ICC profile.
   HDR transfer functions are out of scope: colour textures are 8-bit.
 - The albedo check view flags base colours outside the ranges of the Substance PBR

@@ -693,6 +693,7 @@ foreach(_asset_test IN ITEMS
         ModelProductTests
         SourceChangeTrackerTests
         SourceFileWatcherTests
+        StandaloneTextureColorTests
         TextureColorGamutTests
         TextureProductTests)
     iridium_add_test(${_asset_test}

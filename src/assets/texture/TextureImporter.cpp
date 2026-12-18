@@ -1,5 +1,6 @@
 #include "assets/texture/TextureImporter.h"
 #include "assets/texture/TextureColorGamut.h"
+#include "assets/texture/TextureSourceColor.h"
 
 #include "assets/texture/TextureRoughnessVariance.h"
 
@@ -89,8 +90,11 @@ namespace Iridium {
 
         // M7.9.2d: the float arrays are copied in bulk; the bytes are the
         // little-endian floats the per-value writer produced.
+        // M9d D3e: the parsed document's flags word (zero before D3e).
+        constexpr uint32_t ParsedTextureFlagAcesCg = 1u << 0u;
+
         std::vector<std::byte> serializeParsedImages(
-            std::span<const FloatRgbaImage> images) {
+            std::span<const FloatRgbaImage> images, uint32_t flags = 0) {
             uint64_t floatCount = 0;
             for (const FloatRgbaImage& image : images) {
                 floatCount += image.rgba.size();
@@ -105,7 +109,7 @@ namespace Iridium {
             appendU32(bytes, ParsedTextureMagic);
             appendU32(bytes, ParsedTextureSchema);
             appendU32(bytes, static_cast<uint32_t>(images.size()));
-            appendU32(bytes, 0);
+            appendU32(bytes, flags);
             for (const FloatRgbaImage& image : images) {
                 appendU32(bytes, image.width);
                 appendU32(bytes, image.height);
@@ -117,7 +121,7 @@ namespace Iridium {
         }
 
         std::vector<FloatRgbaImage> deserializeParsedImages(
-            std::span<const std::byte> bytes) {
+            std::span<const std::byte> bytes, uint32_t* flags = nullptr) {
             size_t cursor = 0;
             if (readU32(bytes, cursor) != ParsedTextureMagic ||
                 readU32(bytes, cursor) != ParsedTextureSchema) {
@@ -125,7 +129,8 @@ namespace Iridium {
                     "parsed texture document has an unsupported header");
             }
             const uint32_t imageCount = readU32(bytes, cursor);
-            (void)readU32(bytes, cursor);
+            const uint32_t documentFlags = readU32(bytes, cursor);
+            if (flags) *flags = documentFlags;
             if (imageCount == 0 || imageCount > 32) {
                 throw std::runtime_error(
                     "parsed texture document has an invalid mip count");
@@ -416,6 +421,7 @@ namespace Iridium {
             .pinnedTools = {
                 { kDirectXTexCodecId, kDirectXTexCodecContentHash },
                 { kBc7eCodecId, kBc7eCodecContentHash },
+                { kTextureEmbeddedColorToolId, kTextureEmbeddedColorContentHash },
             },
         };
         return value;
@@ -449,7 +455,8 @@ namespace Iridium {
             static const std::set<std::string> known{
                 "alpha_coverage_threshold", "alpha_mode", "flip_green",
                 "color_gamut", "mip_policy", "quality", "reconstruct_normal_z",
-                "roughness_from_normal", "semantic", "view_color_space",
+                "roughness_from_normal", "semantic", "use_embedded_color",
+                "view_color_space",
             };
             for (const auto& [key, ignored] : settings.items()) {
                 (void)ignored;
@@ -563,7 +570,51 @@ namespace Iridium {
         result.diagnostics = std::move(decoded.diagnostics);
         if (hasCookErrors(result.diagnostics)) return result;
         try {
-            result.documentBytes = serializeParsedImages(decoded.images);
+            // M9d D3e: a standalone colour texture with no gamut setting uses the
+            // gamut its file declares. The images are converted to ACEScg here, the
+            // document says so, and the extra pinned identity gives exactly these
+            // textures a new CookKey.
+            uint32_t flags = 0;
+            const TextureSettingsResult canonical =
+                canonicalizeTextureSettings(settings.values);
+            if (canonical.valid() && canonical.settings->useEmbeddedColor &&
+                canonical.settings->gamut.isDefault() &&
+                canonical.settings->semantic == TextureSemantic::Color &&
+                canonical.settings->viewColorSpace == TextureViewColorSpace::sRGB) {
+                const TextureSourceColorInfo info = probeTextureSourceColor(input.bytes);
+                const bool wide = info.usable && !info.gamut.isDefault();
+                if (wide) {
+                    TextureGamutSettings gamut = info.gamut;
+                    gamut.storage = TextureColorGamut::AcesCg;
+                    for (FloatRgbaImage& image : decoded.images)
+                        convertTextureGamut(image, gamut, true);
+                    flags |= ParsedTextureFlagAcesCg;
+                    result.dependencies.push_back({
+                        .type = AssetDependencyType::Tool,
+                        .location = kTextureEmbeddedColorToolId,
+                        .contentHash = kTextureEmbeddedColorContentHash,
+                    });
+                    result.diagnostics.push_back({
+                        .severity = CookDiagnosticSeverity::Info,
+                        .code = "TEXTURE_EMBEDDED_COLOR_USED",
+                        .field = input.relativePath.generic_string(),
+                        .message = "The texture declares " + info.description +
+                            " and is stored in ACEScg." +
+                            (info.note.empty() ? std::string() : " " + info.note),
+                    });
+                }
+                else if (info.origin != TextureSourceColorInfo::Origin::None &&
+                    !info.usable) {
+                    result.diagnostics.push_back({
+                        .severity = CookDiagnosticSeverity::Warning,
+                        .code = "TEXTURE_EMBEDDED_COLOR_UNUSABLE",
+                        .field = input.relativePath.generic_string(),
+                        .message = info.description + " cannot be used (" + info.note +
+                            "); the texture is read as sRGB.",
+                    });
+                }
+            }
+            result.documentBytes = serializeParsedImages(decoded.images, flags);
             result.dependencies.push_back({
                 .type = AssetDependencyType::Tool,
                 .location = kDirectXTexCodecId,
@@ -687,11 +738,12 @@ namespace Iridium {
         const NormalizedImportSettings& settings,
         std::stop_token stopToken) {
         std::vector<FloatRgbaImage> images;
+        uint32_t documentFlags = 0;
         try {
             if (stopToken.stop_requested()) {
                 throw std::runtime_error("Texture cook was cancelled.");
             }
-            images = deserializeParsedImages(source.documentBytes);
+            images = deserializeParsedImages(source.documentBytes, &documentFlags);
         } catch (const std::exception& exception) {
             PreparedTextureEncode prepared;
             const TextureSettingsResult canonical =
@@ -704,14 +756,17 @@ namespace Iridium {
                 exception.what());
             return prepared;
         }
-        return prepareTextureEncode(std::move(images), settings, stopToken);
+        return prepareTextureEncode(std::move(images), settings, stopToken, nullptr,
+            (documentFlags & ParsedTextureFlagAcesCg) != 0 ? TextureColorGamut::AcesCg
+                : TextureColorGamut::Rec709);
     }
 
     PreparedTextureEncode prepareTextureEncode(
         std::vector<FloatRgbaImage>&& parsed,
         const NormalizedImportSettings& settings,
         std::stop_token stopToken,
-        const FloatRgbaImage* pairedNormal) {
+        const FloatRgbaImage* pairedNormal,
+        TextureColorGamut imagesGamut) {
         PreparedTextureEncode prepared;
         const TextureSettingsResult canonical =
             canonicalizeTextureSettings(settings.values);
@@ -815,7 +870,8 @@ namespace Iridium {
                     ? kBc7eCodecId : kDirectXTexCodecId,
                 .codecVersion = kTextureCodecVersion,
             };
-            prepared.manifest.colorGamut = canonical.settings->gamut.storage;
+            prepared.manifest.colorGamut = canonical.settings->gamut.isDefault()
+                ? imagesGamut : canonical.settings->gamut.storage;
             uint64_t payloadSize = 0;
             for (const FloatRgbaImage& mip : mips) {
                 cancelled();

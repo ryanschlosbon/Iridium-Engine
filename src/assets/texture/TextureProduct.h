@@ -123,6 +123,11 @@ namespace Iridium {
         TextureRoughnessVarianceSettings roughnessVariance;
         // M9d D3: colour textures only. The default leaves the cook unchanged.
         TextureGamutSettings gamut;
+        // M9d D3e, standalone textures only: when no gamut is set above, use the one
+        // the file declares (TextureSourceColor.h). False reads the file as sRGB
+        // whatever it declares. Images inside a model never look at this: the
+        // model's import settings decide for them.
+        bool useEmbeddedColor = true;
 
         bool operator==(const TextureImportSettings&) const = default;
     };
