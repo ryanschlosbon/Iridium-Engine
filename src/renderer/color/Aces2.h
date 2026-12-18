@@ -10,6 +10,8 @@
 // were baked with OpenColorIO 2.4.2's built-in (see tools/color/BakeAces2Lut.py).
 // Backend-neutral: no GPU, file, or renderer dependency.
 
+#include "renderer/color/DisplayAdaptation.h"
+
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -74,6 +76,11 @@ namespace Iridium::Color {
         // M to the gamut boundary there instead (continuous). True reproduces the
         // Academy/OCIO behaviour exactly (oracle comparisons, interchange checks).
         bool academyExactGamutEdge = false;
+        // M9d D2 (not part of the Academy transform): black-level lift and surround
+        // contrast, applied to the tone-scaled lightness before chroma and gamut
+        // compression. It pivots on the luminance the tonescale shows scene 1.0 at.
+        // The identity (the default) leaves the transform exactly as the reference.
+        DisplayAdaptationSettings adaptation{};
     };
 
     // Display encodings the pinned LUTs store.

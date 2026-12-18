@@ -307,7 +307,11 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--lens-vignette ') { '--lens-vignette'; 'off' })
             $(if ($usage -match '--lens-chromatic-aberration ') { '--lens-chromatic-aberration'; 'off' })
             $(if ($usage -match '--lens-grain ') { '--lens-grain'; 'off' })
-            $(if ($usage -match '--lens-flare ') { '--lens-flare'; 'off' }))
+            $(if ($usage -match '--lens-flare ') { '--lens-flare'; 'off' })
+            # M9d D2: no black-level lift and the reference (dim) surround, whatever
+            # the machine's calibration says.
+            $(if ($usage -match '--display-black-nits') { '--display-black-nits'; '0' })
+            $(if ($usage -match '--surround ') { '--surround'; 'dim' }))
     }
     return $M7RRouteSupport[$exe]
 }

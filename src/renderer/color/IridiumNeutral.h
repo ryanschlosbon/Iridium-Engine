@@ -22,6 +22,11 @@
 //     line toward the gamut cusp's lightness (focus 1, the ACES 2 geometry), which
 //     keeps more chroma for colours the model rates light, such as AP1-edge blues.
 //
+//   - M9d D2: the display's black level and the room's surround
+//     (OutputOperatorParameters::adaptation, DisplayAdaptation.h) change the toned
+//     lightness after the roll-off and before gamut compression. With the default
+//     (no black level, dim surround) nothing changes.
+//
 // Every stage is monotonic along exposure ramps. Boundary tables
 // (1-degree hue, 128 lightness steps) are built at construction.
 

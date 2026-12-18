@@ -33,6 +33,7 @@ namespace Iridium {
             parameters.referenceWhiteNits = request.referenceWhiteNits;
             parameters.gamutCompressionStart = request.gamutCompressionStart;
             parameters.gamutCompressionFocus = request.gamutCompressionFocus;
+            parameters.adaptation = request.adaptation;
             if (request.hdr) {
                 parameters.peakNits = request.peakNits;
                 parameters.limitingPrimaries = request.limitingPrimaries;
@@ -150,6 +151,10 @@ namespace Iridium {
         if (a.outputOperator == Color::OutputOperator::IridiumNeutral &&
             (a.gamutCompressionStart != b.gamutCompressionStart ||
                 a.gamutCompressionFocus != b.gamutCompressionFocus)) return false;
+        // Settings an operator ignores, or two spellings of the identity, do not
+        // rebake.
+        if (a.appliesAdaptation() != b.appliesAdaptation()) return false;
+        if (a.appliesAdaptation() && !(a.adaptation == b.adaptation)) return false;
         if (!(a.grade == b.grade) || a.gradeLut != b.gradeLut) return false;
         if (!(a.volumeGrade == b.volumeGrade) || a.volumeGradeLut != b.volumeGradeLut)
             return false;

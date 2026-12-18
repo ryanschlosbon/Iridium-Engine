@@ -174,6 +174,21 @@ CLI flags  ──┘                         (peak, min, full frame, reference w
   BT.2390 ambient rule, which is gentler. **Dim is the default and is bit-identical to
   today.** The owner judges the choice at gate 1. AgX, PBR Neutral and the pinned Academy
   tables ignore surround, and the editor says so.
+- **Where it runs (D2a).** `src/renderer/color/DisplayAdaptation.{h,cpp}` changes the
+  tone-mapped achromatic lightness inside Iridium Neutral and ACES 2, after the roll-off and
+  before gamut compression, so hue is untouched and results stay inside the display gamut.
+  - Surround pivots on the luminance scene 1.0 is shown at, which does not move, and fades
+    out linearly (in log lightness) to the peak, which does not move either.
+  - The appearance-model candidate raises lightness J to `c_dim / c_surround` (1.124 dark,
+    0.855 bright) and scales colourfulness by `Nc_dim / Nc_surround`. The BT.2390 candidate
+    raises luminance to `0.98 ^ log2(surround / 5)` (1.069 dark at 0.5 cd/m², 0.922 bright
+    at 80 cd/m²) and leaves colourfulness alone.
+  - The black-level lift is BT.2390-8's `E3 = E2 + b (1 − E2)^4` on the PQ signal
+    normalised to the peak. The report's curves cover black levels up to 0.1 cd/m². Above
+    that the taper power is lowered so shadows keep at least half their slope. The black
+    level is clamped to 2% of the peak. Scene black then shows as a neutral grey at the
+    black level.
+  - The identity is never built: the operators run their old code path.
 - **Storage.** `display.calibration.json` beside `editor.preferences.json`: gitignored,
   versioned, written atomically. It is keyed by a display id made from a hash of the EDID
   manufacturer, product and serial. Each display has **named profiles** (K10), for example
@@ -432,6 +447,38 @@ perceived brightness off.
   - The D65 spectrum is also available as the illuminant for the thin-film and dispersion
     references.
   - Tests: 144 of 144 on Debug and Release.
+
+- **2026-12-17, D2a (display adaptation in the operators).**
+  - Added `DisplayAdaptation.{h,cpp}` and applied it in Iridium Neutral and ACES 2 through
+    `OutputOperatorParameters::adaptation`. It is part of `OutputLutRequest` and its key:
+    identity settings key as absent, operators that ignore it do not rebake, and a
+    non-identity setting generates even on the pinned ACES 2 route.
+  - Settings live in `ApplicationConfig::displayAdaptation`, never in the project file.
+    New options: `--display-black-nits`, `--surround`, `--surround-strength`,
+    `--surround-model`. The measurement route pins `--display-black-nits 0` and
+    `--surround dim`.
+  - Both formulas were read from the ITU reports: the lift in BT.2390-8 section 5.4.1 (later
+    editions move it to BT.2408), the ambient rule in BT.2390-9 section 6.2.
+  - Found while testing: in the SDR rendering Iridium Neutral shows scene 1.0 at 90 nits,
+    not 100, because the knee sits at 80. The surround therefore pivots on where scene 1.0
+    is actually shown, for both operators.
+  - Evidence (`DisplayAdaptationTests`, `OutputLutServiceTests`, at 100, 460 and 1,000
+    nits): white, peak and black fixed under surround; increasing everywhere; hue kept
+    within 1° on test colours; black shows at the black level as a neutral grey; identity
+    settings give bit-identical operator output; AgX and PBR Neutral ignore the settings;
+    a baked table holds the adapted operator's nodes.
+  - Tests: 145 of 145 on Release. On Debug all pass except the `TaskSystemTests` flake
+    noted in D1. It is not caused by M9d: the owner checkout's own Debug binary from
+    2026-12-16 fails the same check 13 times in 60 on this machine today, and Release
+    builds from October fail 1 in 60.
+  - Frozen set against `m9c-c10-vis` and `m9c-c10-gb` with the new route pins: 0 failures
+    on both opaque paths (22 of 24 byte-identical each, F4-woit within its class).
+    Validation layers were not enabled; D2a adds no GPU code.
+  - End to end, Iridium Neutral with `--surround dark --display-black-nits 0.05` against the
+    same run without them: all 12 final images change (at most 9 code values) and all 12
+    scene images are byte-identical, so only the output transform is affected.
+  - Still to do in D2: the evaluation-set runs per surround, the per-machine calibration
+    file with display identity (D2b), the full-frame cap, and the calibration screen (D2c).
 
 ## Completion report
 

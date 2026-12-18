@@ -10,6 +10,7 @@
 #include <optional>
 #include "app/OutputLutSettings.h"
 #include "renderer/color/ColorGrade.h"
+#include "renderer/color/DisplayAdaptation.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
 #include "renderer/rhi/RenderDebugView.h"
@@ -129,6 +130,11 @@ namespace Iridium {
         bool aces2AcademyExactGamutEdge = false;
         // M9c C4: Iridium Neutral's controls (used when outputOperator selects it).
         NeutralOperatorSettings neutral{};
+        // M9d D2: the display's black level and the room's surround. These describe
+        // one machine's screen and room, so they come from the command line or the
+        // per-machine calibration file, never from the project file or a volume.
+        // The default is the identity; the measurement route pins it.
+        Color::DisplayAdaptationSettings displayAdaptation{};
         // M9c C5: the project's scene-referred grade (folded into the output table).
         Color::ColorGrade grade{};
         // M9c C5c: look LUTs read straight from .cube files that grade files name

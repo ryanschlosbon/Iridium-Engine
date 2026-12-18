@@ -1010,6 +1010,7 @@ namespace Iridium {
             .referenceWhiteNits = config_.neutral.referenceWhiteNits,
             .gamutCompressionStart = config_.neutral.gamutCompressionStart,
             .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
+            .adaptation = config_.displayAdaptation,
             .grade = config_.grade,
             .gradeLut = config_.grade.lut == projectLutGuid_ ? projectLut_ : nullptr,
         };

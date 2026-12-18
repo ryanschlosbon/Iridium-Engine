@@ -9,6 +9,7 @@
 // diagnostics) and have no CPU definition here.
 
 #include "renderer/color/Aces2.h"
+#include "renderer/color/DisplayAdaptation.h"
 #include "renderer/color/OutputTransformConfig.h"
 
 #include <memory>
@@ -28,6 +29,11 @@ namespace Iridium::Color {
 
         // ACES 2: see Aces2DisplayParameters::academyExactGamutEdge.
         bool academyExactGamutEdge = false;
+
+        // M9d D2: the display's black level and the room's surround. Iridium Neutral
+        // and ACES 2 apply it; AgX and Khronos PBR Neutral ignore it. The identity
+        // (the default) leaves every operator exactly as it was.
+        DisplayAdaptationSettings adaptation{};
 
         // Iridium Neutral, AgX and Khronos PBR Neutral: the luminance a scene value
         // of 1.0 shows at (diffuse white; AgX: mid grey scales with it), capped at

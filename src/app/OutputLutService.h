@@ -33,6 +33,10 @@ namespace Iridium {
         float referenceWhiteNits = 203.0f;
         float gamutCompressionStart = 0.8f;
         float gamutCompressionFocus = 0.0f;
+        // M9d D2: the display's black level and the room's surround, applied by
+        // Iridium Neutral and ACES 2. Anything but the identity generates (pinned
+        // tables have none).
+        Color::DisplayAdaptationSettings adaptation{};
         // M9c C5: the scene-referred grade folded in before the operator. A
         // non-identity grade always generates (pinned tables are ungraded).
         Color::ColorGrade grade{};
@@ -54,7 +58,14 @@ namespace Iridium {
         [[nodiscard]] bool generates() const noexcept {
             return mode == OutputLutMode::Generated ||
                 outputOperator != Color::OutputOperator::Aces2 || !grade.isIdentity() ||
-                !volumeGrade.isIdentity();
+                !volumeGrade.isIdentity() || appliesAdaptation();
+        }
+
+        // True when the operator will change the image for the adaptation settings.
+        [[nodiscard]] bool appliesAdaptation() const noexcept {
+            return !adaptation.isIdentity() &&
+                (outputOperator == Color::OutputOperator::Aces2 ||
+                    outputOperator == Color::OutputOperator::IridiumNeutral);
         }
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;

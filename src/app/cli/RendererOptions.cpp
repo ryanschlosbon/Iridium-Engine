@@ -305,6 +305,43 @@ namespace Iridium::AppCli {
                 c.neutral.referenceWhiteNits = static_cast<float>(
                     parseLuminance(value, "--reference-white-nits", 80.0, 1000.0));
             });
+        addValueOption(registry, owner, "--display-black-nits", "NITS",
+            "Darkest level the display shows, counting room light on the screen "
+            "(default 0: no black-level lift)",
+            "--display-black-nits requires a value",
+            [&c](std::string_view value) {
+                c.displayAdaptation.minimumNits = static_cast<float>(
+                    parseFiniteRange(value, "--display-black-nits", 0.0, 20.0));
+            });
+        addValueOption(registry, owner, "--surround", "ROOM",
+            "Room the display is viewed in: dark, dim (default: the reference, no change) or bright",
+            "--surround requires dark, dim, or bright",
+            [&c](std::string_view value) {
+                if (value == "dark") c.displayAdaptation.surround = Color::Surround::Dark;
+                else if (value == "dim") c.displayAdaptation.surround = Color::Surround::Dim;
+                else if (value == "bright")
+                    c.displayAdaptation.surround = Color::Surround::Bright;
+                else throw std::invalid_argument("--surround requires dark, dim, or bright");
+            });
+        addValueOption(registry, owner, "--surround-strength", "FRACTION",
+            "How much of the surround change is applied, 0 to 1 (default 1)",
+            "--surround-strength requires a value",
+            [&c](std::string_view value) {
+                c.displayAdaptation.surroundStrength = static_cast<float>(
+                    parseFiniteRange(value, "--surround-strength", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--surround-model", "MODEL",
+            "appearance (default: the appearance model's surround constants) or bt2390 "
+            "(the gentler ITU-R BT.2390 ambient rule)",
+            "--surround-model requires appearance or bt2390",
+            [&c](std::string_view value) {
+                if (value == "appearance")
+                    c.displayAdaptation.surroundModel = Color::SurroundModel::AppearanceModel;
+                else if (value == "bt2390")
+                    c.displayAdaptation.surroundModel = Color::SurroundModel::Bt2390;
+                else throw std::invalid_argument(
+                    "--surround-model requires appearance or bt2390");
+            });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
             "display gamut boundary (default 0.8)",

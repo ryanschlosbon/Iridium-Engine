@@ -307,6 +307,11 @@ iridium_add_test(ColorScienceTests
         SOURCES renderer/ColorScienceTests.cpp
         LIBS iridium_color)
 
+# M9d D2: black-level lift and surround contrast, alone and inside the operators.
+iridium_add_test(DisplayAdaptationTests
+        SOURCES renderer/DisplayAdaptationTests.cpp
+        LIBS iridium_color)
+
 # M9d D1: spectral foundation (CIE observer tables, Planck, spectrum to ACEScg).
 iridium_add_test(SpectralTests
         SOURCES renderer/SpectralTests.cpp

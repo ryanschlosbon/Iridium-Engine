@@ -233,6 +233,12 @@ namespace {
         field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
         field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
+        field("displayAdaptation.minimumNits", exact(c.displayAdaptation.minimumNits));   // M9d D2
+        field("displayAdaptation.surround", exact(enumValue(c.displayAdaptation.surround)));
+        field("displayAdaptation.surroundStrength",
+            exact(c.displayAdaptation.surroundStrength));
+        field("displayAdaptation.surroundModel",
+            exact(enumValue(c.displayAdaptation.surroundModel)));
         {
             const Color::ColorGrade& g = c.grade;   // M9c C5
             field("grade.white", exact(g.temperatureKelvin) + "/" + exact(g.tint));
@@ -559,6 +565,25 @@ namespace {
                 "--neutral-gamut-focus requires a value",
                 { { "2", "--neutral-gamut-focus requires a finite value in "
                           "[0.000000, 1.000000]" } } },
+            // M9d D2.
+            { "--display-black-nits", G, "0.05", {}, [](C& c) {
+                c.displayAdaptation.minimumNits = 0.05f; },
+                "--display-black-nits requires a value",
+                { { "50", "--display-black-nits requires a finite value in "
+                          "[0.000000, 20.000000]" } } },
+            { "--surround", G, "bright", {}, [](C& c) {
+                c.displayAdaptation.surround = Color::Surround::Bright; },
+                "--surround requires dark, dim, or bright",
+                { { "cinema", "--surround requires dark, dim, or bright" } } },
+            { "--surround-strength", G, "0.5", {}, [](C& c) {
+                c.displayAdaptation.surroundStrength = 0.5f; },
+                "--surround-strength requires a value",
+                { { "3", "--surround-strength requires a finite value in "
+                          "[0.000000, 1.000000]" } } },
+            { "--surround-model", G, "bt2390", {}, [](C& c) {
+                c.displayAdaptation.surroundModel = Color::SurroundModel::Bt2390; },
+                "--surround-model requires appearance or bt2390",
+                { { "cam16", "--surround-model requires appearance or bt2390" } } },
             // M9c C3.
             { "--output-lut", G, "pinned", {}, [](C& c) {
                 c.outputLutMode = OutputLutMode::Pinned; },
@@ -1076,8 +1101,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 146);
-        CHECK(registry.options().size() == 146);
+        CHECK(table.size() == 150);
+        CHECK(registry.options().size() == 150);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1202,7 +1227,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 65);
+        CHECK(ownerCounts[G] == 69);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1254,7 +1279,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 146);
+        CHECK(optionLines(usage).size() == 150);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1273,7 +1298,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 84);
+        CHECK(registry.options().size() == 88);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
