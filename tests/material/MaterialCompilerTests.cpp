@@ -310,6 +310,18 @@ namespace {
         CHECK(dielectricLens.succeeded());
         CHECK(!hasDiagnostic(dielectricLens, "MATERIAL_TRANSMISSION_METALLIC_SUPPRESSED"));
         CHECK(metallic.material->contentHash != dielectricLens.material->contentHash);
+
+        // M9d: a lens with transmission and no glTF volume (the Porsche headlight) can
+        // carry dispersion: its optical path is the transparency sheet thickness.
+        lens.extensions.push_back(extension("KHR_materials_dispersion", { { "dispersion", 1.0f } }));
+        const auto dispersive = compileSourceMaterial(lens);
+        CHECK(dispersive.succeeded());
+        CHECK((dispersive.material->featureFlags & MaterialFeatureDispersion) != 0);
+        CHECK(hasDiagnostic(dispersive, "MATERIAL_DISPERSION_WITHOUT_VOLUME"));
+        // Without transmission it is still an error.
+        SourceMaterial opaque = dielectric(glm::vec3(0.5f));
+        opaque.extensions.push_back(extension("KHR_materials_dispersion", { { "dispersion", 1.0f } }));
+        CHECK(!compileSourceMaterial(opaque).succeeded());
         return true;
     }
 

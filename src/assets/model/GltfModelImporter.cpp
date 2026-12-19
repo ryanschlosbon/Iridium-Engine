@@ -807,8 +807,21 @@ namespace Iridium {
                 }
                 const auto effective = compileSourceMaterialDocument(authoredDocument, MaterialCompilePolicy::Strict);
                 if (!effective.succeeded()) {
+                    // A material's own errors are on that material, not on the
+                    // document: report them, or the failed (empty) product would
+                    // carry no error and be stored as if the cook had succeeded.
                     for (const auto& diagnostic : effective.diagnostics)
-                        addError(failed.diagnostics, diagnostic.code, "/material_overrides", diagnostic.message);
+                        if (diagnostic.severity == MaterialCompileSeverity::Error)
+                            addError(failed.diagnostics, diagnostic.code, "/material_overrides", diagnostic.message);
+                    for (size_t index = 0; index < effective.materials.size(); ++index)
+                        for (const auto& diagnostic : effective.materials[index].diagnostics)
+                            if (diagnostic.severity == MaterialCompileSeverity::Error)
+                                addError(failed.diagnostics, diagnostic.code,
+                                    "/material_overrides/materials/" + std::to_string(index),
+                                    diagnostic.message);
+                    if (!hasCookErrors(failed.diagnostics))
+                        addError(failed.diagnostics, "GLTF_MATERIAL_OVERRIDE_INVALID",
+                            "/material_overrides", "The edited materials do not compile.");
                     return failed;
                 }
                 for (auto& raw : parsed.at("materials")) {

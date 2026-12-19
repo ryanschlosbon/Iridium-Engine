@@ -761,13 +761,21 @@ namespace Iridium {
                 if (!transmissionActive) addDiagnostic(result, MaterialCompileSeverity::Error,
                     "MATERIAL_DISPERSION_WITHOUT_TRANSMISSION",
                     "active dispersion requires active KHR_materials_transmission");
-                else if (!volume) addDiagnostic(result, MaterialCompileSeverity::Error,
-                    "MATERIAL_DISPERSION_WITHOUT_VOLUME",
-                    "active dispersion requires KHR_materials_volume");
                 else {
+                    // glTF defines dispersion on top of KHR_materials_volume. Iridium
+                    // does not require it: thin glass gets its optical path from the
+                    // transparency policy's sheet thickness and layered glass from its
+                    // measured chord, so a lens authored without a glTF volume can
+                    // still disperse. With no path at all there is no bending and so
+                    // no fringe.
                     compiled.featureFlags |= MaterialFeatureDispersion;
                     compiled.complexLobes.push_back({ ComplexLobeType::Dispersion,
                         "KHR_materials_dispersion", DispersionLobe{ dispersionFactor } });
+                    if (!volume || thickness == 0.0f)
+                        addDiagnostic(result, MaterialCompileSeverity::Info,
+                            "MATERIAL_DISPERSION_WITHOUT_VOLUME",
+                            "dispersion without KHR_materials_volume uses the transparency "
+                            "policy's sheet thickness as its optical path");
                 }
             }
             else if (dispersion) addDiagnostic(result, MaterialCompileSeverity::Info,
