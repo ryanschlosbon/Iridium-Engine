@@ -19,8 +19,8 @@ namespace Iridium {
     // Pinned: the Academy/OCIO ACES 2 LUTs under assets/color (the measurement route).
     // Generated: a production operator (Color::IOutputOperator: the engine-owned ACES 2
     // or Iridium Neutral) evaluated for the display: its peak and limiting gamut
-    // (ADR-0018 decisions 2 and 3), baked on Background task-system workers off the
-    // frame. A settings change during a bake keeps only the newest request.
+    // (ADR-0018 decisions 2 and 3), baked on task-system workers off the frame, at
+    // Normal priority so it is never stuck behind background asset cooks. A settings change during a bake keeps only the newest request.
     struct OutputLutRequest {
         OutputLutMode mode = OutputLutMode::Pinned;
         bool hdr = false;               // HDR transports share one PQ Rec.2100 LUT

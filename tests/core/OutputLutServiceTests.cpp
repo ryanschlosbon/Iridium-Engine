@@ -8,7 +8,9 @@
 #include <glm/gtc/packing.hpp>
 
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -362,6 +364,48 @@ namespace {
         return true;
     }
 
+    // A bake the frame loop waits for must not queue behind background work: a long
+    // asset cook holding every background slot froze the engine on an HDR switch.
+    bool bakeIsNotBlockedByBackgroundWork() {
+        struct Cook final : Tasks::TaskSet {
+            Cook() : TaskSet(Tasks::TaskPriority::Background, 20'000, 1, "test.cook") {}
+            void execute(Tasks::TaskRange range, uint32_t) override {
+                for (uint32_t i = range.begin; i < range.end; ++i) {
+                    if (stop.load(std::memory_order_relaxed)) return;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    done.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            std::atomic<bool> stop{ false };
+            std::atomic<uint32_t> done{ 0 };
+        };
+        // As in the engine: some workers are kept free of background work. The cook
+        // takes every background slot (two here) for about twenty seconds.
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4,
+            .reservedFrameWorkers = 2 });
+        Cook cook;
+        tasks.submit(cook);
+        while (cook.done.load() < 8) std::this_thread::yield();
+
+        OutputLutService service(tasks);
+        const auto start = std::chrono::steady_clock::now();
+        service.request({ .mode = OutputLutMode::Generated, .hdr = true, .peakNits = 600.0f,
+            .lutSize = 33 });
+        service.waitForPending();
+        const double seconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - start).count();
+        const bool cookStillRunning = !cook.isComplete();
+        const bool baked = service.takeReady().has_value();
+        cook.stop.store(true);
+        tasks.wait(cook);
+        std::cout << "  baked in " << seconds << " s while the cook was "
+            << (cookStillRunning ? "still running" : "finished") << '\n';
+        CHECK(baked);
+        CHECK(cookStillRunning);
+        CHECK(seconds < 10.0);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -373,6 +417,7 @@ int main() {
         std::pair{ "graded bake", gradedBake },
         std::pair{ "folded bake", foldedBake },
         std::pair{ "requests supersede correctly", requestsSupersedeCorrectly },
+        std::pair{ "bake is not blocked by background work", bakeIsNotBlockedByBackgroundWork },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }
