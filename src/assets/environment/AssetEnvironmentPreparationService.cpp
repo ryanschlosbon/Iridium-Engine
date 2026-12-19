@@ -35,6 +35,13 @@ namespace {
             !relative.generic_string().starts_with("..");
     }
 
+    constexpr std::string_view CancelledDiagnostic =
+        "HDRI cook cancelled. It starts again when the HDRI's import settings "
+        "or source file change, or from Retry in the asset activity bar.";
+    // How often request() re-reads file times for a cancelled environment
+    // that a scene keeps asking for.
+    constexpr auto CancelledRecheckInterval = std::chrono::milliseconds(500);
+
     uint64_t residentBytes(const CookedEnvironmentProductData& product) {
         return static_cast<uint64_t>(product.radiance.size()) +
             product.irradiance.size() + product.prefilteredSpecular.size() +
@@ -88,7 +95,18 @@ bool AssetEnvironmentPreparationService::request(
     {
         std::lock_guard lock(mutex_);
         if (shutdown_) throw std::logic_error("Environment preparation is shut down.");
-        if (!pending_.insert(record.guid).second) return false;
+        if (pending_.contains(record.guid)) return false;
+        if (const auto blocked = cancelled_.find(record.guid);
+            blocked != cancelled_.end()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now < blocked->second.nextCheck) return false;
+            if (stampFor(record) == blocked->second.stamp) {
+                blocked->second.nextCheck = now + CancelledRecheckInterval;
+                return false;
+            }
+            cancelled_.erase(blocked);
+        }
+        pending_.insert(record.guid);
         requests_.push_back(record);
         if (log_) log_->info("Asset Cook",
             "Queued HDRI environment preparation: " + record.sourcePath);
@@ -111,11 +129,91 @@ bool AssetEnvironmentPreparationService::pending(AssetGuid assetGuid) const {
     return pending_.contains(assetGuid);
 }
 
+bool AssetEnvironmentPreparationService::cancel(AssetGuid assetGuid) {
+    std::shared_ptr<AssetRequestStop> running;
+    {
+        std::lock_guard lock(mutex_);
+        if (shutdown_ || !pending_.contains(assetGuid)) return false;
+        const auto queued = std::ranges::find_if(requests_,
+            [assetGuid](const AssetCatalogRecord& record) {
+                return record.guid == assetGuid;
+            });
+        if (queued != requests_.end()) {
+            // Not started: finish it here. Its strand item finds the queue
+            // one shorter and prepares the next request, or nothing.
+            const AssetCatalogRecord record = std::move(*queued);
+            requests_.erase(queued);
+            pending_.erase(assetGuid);
+            cancelled_[assetGuid] = CancelledCook{ record, stampFor(record) };
+            results_.push_back(PreparedCatalogEnvironment{
+                .assetGuid = assetGuid,
+                .cancelled = true,
+                .diagnostic = std::string(CancelledDiagnostic),
+            });
+            if (log_) log_->warning("Asset Cook",
+                "HDRI environment preparation cancelled: " + record.sourcePath);
+            return true;
+        }
+        if (const auto active = active_.find(assetGuid); active != active_.end()) {
+            running = active->second;
+        }
+    }
+    if (!running) return false;
+    running->cancel();
+    return true;
+}
+
+bool AssetEnvironmentPreparationService::cancelled(AssetGuid assetGuid) const {
+    std::lock_guard lock(mutex_);
+    return cancelled_.contains(assetGuid);
+}
+
+void AssetEnvironmentPreparationService::resume(AssetGuid assetGuid) {
+    std::lock_guard lock(mutex_);
+    cancelled_.erase(assetGuid);
+}
+
+AssetEnvironmentPreparationService::SourceStamp
+AssetEnvironmentPreparationService::stampFor(
+    const AssetCatalogRecord& record) const {
+    SourceStamp stamp;
+    const AssetRoot* const root = findAssetRoot(roots_, record.assetRoot);
+    if (root == nullptr && !(record.assetRoot.empty() && roots_.size() == 1)) {
+        return stamp;
+    }
+    const std::filesystem::path& base = root ? root->path : roots_.front().path;
+    std::error_code error;
+    stamp.sourceTime = std::filesystem::last_write_time(
+        base / record.sourcePath, error);
+    stamp.sourceSize = std::filesystem::file_size(base / record.sourcePath, error);
+    stamp.metadataTime = std::filesystem::last_write_time(
+        base / record.metadataPath, error);
+    stamp.metadataSize = std::filesystem::file_size(
+        base / record.metadataPath, error);
+    return stamp;
+}
+
+void AssetEnvironmentPreparationService::concludeCancelled(
+    const AssetCatalogRecord& record, const SourceStamp& stamp,
+    PreparedCatalogEnvironment& result) {
+    result.succeeded = false;
+    result.cancelled = true;
+    result.artifact.reset();
+    result.product.reset();
+    result.gpuResidentBytes = 0;
+    result.diagnostic = std::string(CancelledDiagnostic);
+    if (log_) log_->warning("Asset Cook",
+        "HDRI environment preparation cancelled: " + record.sourcePath);
+    std::lock_guard lock(mutex_);
+    if (!shutdown_) cancelled_[record.guid] = CancelledCook{ record, stamp };
+}
+
 void AssetEnvironmentPreparationService::shutdown() noexcept {
     {
         std::lock_guard lock(mutex_);
         if (shutdown_) return;
         shutdown_ = true;
+        alive_->store(false, std::memory_order_release);
         requests_.clear();
         pending_.clear();
     }
@@ -155,12 +253,14 @@ AssetEnvironmentPreparationService::prepareCook(
         std::vector<CookDiagnostic> receiptDiagnostics;
         std::optional<PreparedAssetCook> warm = tryPrepareAssetCookFromReceipt(
             importers_, *cache_, recordRoot, record.sourcePath,
-            *metadata.metadata, target_, "reflection-resolution-v3",
+            *metadata.metadata, target_,
+            std::string(kEditorEnvironmentCookFeatureVersion),
             receiptDiagnostics);
         PreparedAssetCook prepared = warm
             ? std::move(*warm)
             : prepareAssetCook(importers_, recordRoot, record.sourcePath,
-                *metadata.metadata, target_, "reflection-resolution-v3", stopToken);
+                *metadata.metadata, target_,
+                std::string(kEditorEnvironmentCookFeatureVersion), stopToken);
         if (!prepared.valid()) {
             throw std::runtime_error(failureMessage(
                 "Environment cook preparation failed", prepared.diagnostics));
@@ -221,25 +321,42 @@ void AssetEnvironmentPreparationService::finishCook(const CookState& state,
 
 void AssetEnvironmentPreparationService::runNext() {
     AssetCatalogRecord record;
+    // This request's own stop: the service's shutdown, or the user's Cancel.
+    const auto stop = std::make_shared<AssetRequestStop>(stop_.get_token());
     {
         std::lock_guard lock(mutex_);
         if (shutdown_ || requests_.empty()) return;
         record = std::move(requests_.front());
         requests_.pop_front();
+        // In the same step as leaving the queue, so cancel() always finds
+        // a pending request either queued or active.
+        active_[record.guid] = stop;
     }
-    const std::stop_token stopToken = stop_.get_token();
+    const std::stop_token stopToken = stop->token();
+    const SourceStamp stamp = stampFor(record);
     std::shared_ptr<AssetActivityScope> activity = beginAssetActivity(activity_,
         AssetActivityKind::EnvironmentCook, record.sourcePath, "prepare",
         "Reading the environment source");
-    const auto report = [activity, stopToken](const PreparedCatalogEnvironment& done) {
-        if (stopToken.stop_requested()) activity->cancel("Cancelled.");
+    activity->setCancel([stop] { stop->cancel(); },
+        [this, alive = alive_, guid = record.guid] {
+            if (alive->load(std::memory_order_acquire)) resume(guid);
+        });
+    // Reports the outcome; a user cancel wins over whatever the cook
+    // returned (a finished cook stays in the DDC for a later Retry).
+    const auto conclude = [this, activity, stop, stopToken, stamp](
+        const AssetCatalogRecord& source, PreparedCatalogEnvironment& done) {
+        if (stop->cancelled()) {
+            concludeCancelled(source, stamp, done);
+            activity->cancel("Cancelled.");
+        }
+        else if (stopToken.stop_requested()) activity->cancel("Editor shutdown.");
         else if (!done.succeeded) activity->fail(done.diagnostic);
         else activity->succeed();
     };
     PreparedCatalogEnvironment result{ .assetGuid = record.guid };
     std::shared_ptr<CookState> state = prepareCook(record, stopToken, result);
     if (!state) {
-        report(result);
+        conclude(record, result);
         publish(record, std::move(result));
         return;
     }
@@ -248,12 +365,12 @@ void AssetEnvironmentPreparationService::runNext() {
         std::lock_guard lock(mutex_);
         ++cooksInFlight_;
     }
-    const auto finished = [this, state, activity, report](const DdcRequestResult& cooked) {
+    const auto finished = [this, state, activity, conclude](const DdcRequestResult& cooked) {
         PreparedCatalogEnvironment completed{ .assetGuid = state->record.guid };
         activity->stage("validate", cooked.status == DdcRequestStatus::CacheHit
             ? "Loading the cached environment" : "Validating the cooked environment");
         finishCook(*state, cooked, completed);
-        report(completed);
+        conclude(state->record, completed);
         publish(state->record, std::move(completed));
         std::lock_guard lock(mutex_);
         --cooksInFlight_;
@@ -279,6 +396,7 @@ void AssetEnvironmentPreparationService::publish(
     const AssetCatalogRecord& record, PreparedCatalogEnvironment result) {
     std::lock_guard lock(mutex_);
     pending_.erase(record.guid);
+    active_.erase(record.guid);
     if (!shutdown_) results_.push_back(std::move(result));
 }
 

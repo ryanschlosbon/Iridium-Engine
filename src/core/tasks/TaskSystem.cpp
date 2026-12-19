@@ -683,6 +683,19 @@ namespace Iridium::Tasks {
 
     using detail::TaskSystemAccess;
 
+    uint32_t nextBatchSize(uint32_t current, uint32_t minimum,
+        std::chrono::nanoseconds elapsed, std::chrono::nanoseconds target) noexcept {
+        const double wanted = static_cast<double>(
+            std::max<std::chrono::nanoseconds::rep>(target.count(), 1));
+        const double took = static_cast<double>(
+            std::max<std::chrono::nanoseconds::rep>(elapsed.count(), 1));
+        const double scaled = static_cast<double>(std::max(current, 1u)) *
+            std::clamp(wanted / took, 0.25, 4.0);
+        const double bounded = std::clamp(scaled,
+            static_cast<double>(std::max(minimum, 1u)), 4294967295.0);
+        return static_cast<uint32_t>(bounded);
+    }
+
     // --- TaskSet --------------------------------------------------------------------
 
     TaskSet::TaskSet(TaskPriority priority, uint32_t count, uint32_t grain,

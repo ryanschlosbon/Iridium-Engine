@@ -152,12 +152,109 @@ namespace {
         tracker.finish(refresh, AssetActivityState::Succeeded);
     }
 
+    // Cancel and Retry requests reach the owning service's callbacks.
+    void testCancelAndRetry() {
+        AssetActivityTracker tracker;
+        int cookCancels = 0;
+        int previewCancels = 0;
+        int otherCancels = 0;
+        int retries = 0;
+        const uint64_t cook = tracker.begin(AssetActivityKind::EnvironmentCook,
+            "hdri/sky.hdr", "prepare");
+        const uint64_t preview = tracker.begin(AssetActivityKind::Thumbnail,
+            "hdri/sky.hdr", "prepare");
+        const uint64_t other = tracker.begin(AssetActivityKind::Thumbnail,
+            "hdri/other.hdr", "prepare");
+        const uint64_t plain = tracker.begin(AssetActivityKind::Import, "a.gltf", "copy");
+        CHECK(!tracker.snapshot().running[0].cancellable);
+        tracker.setCancel(cook, [&] { ++cookCancels; }, [&] { ++retries; });
+        tracker.setCancel(preview, [&] { ++previewCancels; });
+        tracker.setCancel(other, [&] { ++otherCancels; });
+        tracker.setCancel(9999, [&] { ++otherCancels; });   // unknown id: ignored
+
+        auto snapshot = tracker.snapshot();
+        CHECK(snapshot.running.size() == 4);
+        CHECK(snapshot.running[0].cancellable && !snapshot.running[0].cancelRequested);
+        CHECK(!snapshot.running[3].cancellable);
+
+        // An activity without a callback cannot be cancelled.
+        CHECK(!tracker.requestCancel(plain));
+        CHECK(!tracker.requestCancel(9999));
+        // Cancelling a preview leaves the cook it previews alone.
+        CHECK(tracker.requestCancel(other));
+        CHECK(otherCancels == 1 && cookCancels == 0 && previewCancels == 0);
+        // Cancelling the cook also cancels the preview of the same source.
+        CHECK(tracker.requestCancel(cook));
+        CHECK(cookCancels == 1 && previewCancels == 1 && otherCancels == 1);
+        snapshot = tracker.snapshot();
+        CHECK(snapshot.running[0].cancelRequested && snapshot.running[1].cancelRequested);
+        // A second request does not run the callbacks again.
+        CHECK(!tracker.requestCancel(cook));
+        CHECK(cookCancels == 1 && previewCancels == 1);
+
+        // The service finishes the activities; the cancelled cook can retry.
+        tracker.finish(cook, AssetActivityState::Cancelled, "Cancelled.");
+        tracker.finish(preview, AssetActivityState::Cancelled, "Cancelled.");
+        tracker.finish(other, AssetActivityState::Cancelled, "Cancelled.");
+        tracker.finish(plain, AssetActivityState::Succeeded);
+        CHECK(!tracker.requestCancel(cook));
+        snapshot = tracker.snapshot();
+        int retryable = 0;
+        for (const AssetActivity& activity : snapshot.recent) {
+            CHECK(!activity.cancellable);
+            if (activity.retryable) {
+                ++retryable;
+                CHECK(activity.id == cook);
+            }
+        }
+        CHECK(retryable == 1);
+        CHECK(!tracker.requestRetry(preview));
+        CHECK(tracker.requestRetry(cook));
+        CHECK(retries == 1);
+        CHECK(!tracker.requestRetry(cook));
+        for (const AssetActivity& activity : tracker.snapshot().recent) {
+            CHECK(!activity.retryable);
+        }
+
+        // Only a cancelled activity is retryable, and the retry callback goes
+        // when its result leaves the recent list.
+        AssetActivityTracker shortLived(AssetActivityTracker::Retention{
+            .succeeded = 100ms, .failed = 1000ms, .maximumRecent = 3 });
+        const uint64_t failed = shortLived.begin(AssetActivityKind::EnvironmentCook,
+            "hdri/a.hdr", "prepare");
+        shortLived.setCancel(failed, [] {}, [&] { ++retries; });
+        shortLived.finish(failed, AssetActivityState::Failed, "x");
+        CHECK(!shortLived.snapshot().recent[0].retryable);
+        CHECK(!shortLived.requestRetry(failed));
+        const uint64_t cancelled = shortLived.begin(AssetActivityKind::EnvironmentCook,
+            "hdri/b.hdr", "prepare");
+        shortLived.setCancel(cancelled, [] {}, [&] { ++retries; });
+        shortLived.finish(cancelled, AssetActivityState::Cancelled, "Cancelled.");
+        const auto now = AssetActivity::Clock::now();
+        CHECK(shortLived.snapshot(now).recent[0].retryable);
+        CHECK(shortLived.snapshot(now + 5000ms).recent.empty());
+        CHECK(!shortLived.requestRetry(cancelled));
+        CHECK(retries == 1);
+
+        // A scope forwards the callbacks for its activity.
+        int scopeCancels = 0;
+        {
+            const std::shared_ptr<AssetActivityScope> scope = beginAssetActivity(
+                &tracker, AssetActivityKind::ModelCook, "models/a.gltf", "prepare");
+            scope->setCancel([&] { ++scopeCancels; });
+            CHECK(tracker.requestCancel(scope->id()));
+            scope->cancel("Cancelled.");
+        }
+        CHECK(scopeCancels == 1);
+    }
+
 } // namespace
 
 int main() {
     testModelCookLifecycle();
     testCookObserverAndScopes();
     testRetention();
+    testCancelAndRetry();
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";
         return EXIT_FAILURE;

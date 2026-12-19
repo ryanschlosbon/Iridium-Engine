@@ -17,10 +17,17 @@ namespace {
 
     constexpr float Pi = std::numbers::pi_v<float>;
 
-    // M7R R5b.2 (ADR-0015): a Background parallelFor on the engine task system
+    // M7R R5b.2 (ADR-0015): a Background loop on the engine task system
     // replaces std::execution::par. Every element is computed independently,
-    // so the bytes do not depend on the schedule; without a task system on
-    // this thread (tools, tests) the loop runs serially.
+    // so the bytes do not depend on the schedule; on a thread the task system
+    // does not run, the loop runs serially.
+    //
+    // The loop is batched: one mip of a large environment is most of the
+    // cook, and a single task set keeps the thread grant it was admitted
+    // with. A mip that started while another cook held the background slots
+    // ran on one thread to its end (measured in the editor on 2026-12-19:
+    // the second of two concurrent Cinematic cooks got one thread for every
+    // loop). In batches the grant follows the free slots.
     template <class Element, class Fn>
     void forEachElementParallel(std::vector<Element>& elements, Fn&& fn) {
         Tasks::TaskSystem* const tasks = Tasks::TaskSystem::forCurrentThread();
@@ -28,7 +35,7 @@ namespace {
             for (Element& element : elements) fn(element);
             return;
         }
-        tasks->parallelFor(Tasks::TaskPriority::Background,
+        (void)tasks->parallelForBatched(Tasks::TaskPriority::Background,
             static_cast<uint32_t>(elements.size()), 256,
             [&](Tasks::TaskRange range, uint32_t) {
                 for (uint32_t index = range.begin; index < range.end; ++index) {

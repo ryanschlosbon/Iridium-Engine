@@ -140,8 +140,43 @@ namespace AssetActivityStatusBar {
                         resultText(activity).c_str());
                 }
             }
+            if (std::ranges::any_of(snapshot.running, &AssetActivity::cancellable) ||
+                std::ranges::any_of(snapshot.queued, &AssetActivity::cancellable) ||
+                std::ranges::any_of(snapshot.recent, &AssetActivity::retryable)) {
+                ImGui::Spacing();
+                ImGui::TextDisabled("Right-click the bar to cancel or retry.");
+            }
             ImGui::PopTextWrapPos();
             ImGui::EndTooltip();
+        }
+
+        // Every activity that can be cancelled or retried, as menu items.
+        void drawMenu(const AssetActivitySnapshot& snapshot, Action& action) {
+            bool any = false;
+            const auto cancelItems = [&](const std::vector<AssetActivity>& activities) {
+                for (const AssetActivity& activity : activities) {
+                    if (!activity.cancellable) continue;
+                    any = true;
+                    ImGui::PushID(static_cast<int>(activity.id));
+                    if (ImGui::MenuItem(("Cancel: " + headline(activity)).c_str(),
+                            nullptr, false, !activity.cancelRequested)) {
+                        action = { Action::Kind::Cancel, activity.id };
+                    }
+                    ImGui::PopID();
+                }
+            };
+            cancelItems(snapshot.running);
+            cancelItems(snapshot.queued);
+            for (const AssetActivity& activity : snapshot.recent) {
+                if (!activity.retryable) continue;
+                any = true;
+                ImGui::PushID(static_cast<int>(activity.id));
+                if (ImGui::MenuItem(("Retry: " + headline(activity)).c_str())) {
+                    action = { Action::Kind::Retry, activity.id };
+                }
+                ImGui::PopID();
+            }
+            if (!any) ImGui::TextDisabled("Nothing to cancel or retry");
         }
 
     } // namespace
@@ -173,7 +208,8 @@ namespace AssetActivityStatusBar {
         return nullptr;
     }
 
-    void draw(const AssetActivitySnapshot& snapshot, AssetActivity::Clock::time_point now) {
+    Action draw(const AssetActivitySnapshot& snapshot, AssetActivity::Clock::time_point now) {
+        Action action;
         ImGui::Separator();
         constexpr ImGuiWindowFlags flags =
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
@@ -212,6 +248,19 @@ namespace AssetActivityStatusBar {
                         formatSeconds(seconds(now - current->startedAt)).c_str());
                 }
                 ImGui::TextDisabled("%s", summary);
+                if (current->cancellable) {
+                    ImGui::SameLine();
+                    if (current->cancelRequested) {
+                        ImGui::TextDisabled("Cancelling...");
+                    }
+                    else {
+                        ImGui::PushID(static_cast<int>(current->id));
+                        if (ImGui::Button("Cancel")) {
+                            action = { Action::Kind::Cancel, current->id };
+                        }
+                        ImGui::PopID();
+                    }
+                }
                 if (!current->detail.empty()) {
                     ImGui::SameLine();
                     const float space = rightEdge - trailingWidth - ImGui::GetCursorPosX();
@@ -228,6 +277,14 @@ namespace AssetActivityStatusBar {
             else if (const AssetActivity* result = lastResult(snapshot)) {
                 ImGui::TextColored(resultColor(result->state), "%s",
                     resultText(*result).c_str());
+                if (result->retryable) {
+                    ImGui::SameLine();
+                    ImGui::PushID(static_cast<int>(result->id));
+                    if (ImGui::Button("Retry")) {
+                        action = { Action::Kind::Retry, result->id };
+                    }
+                    ImGui::PopID();
+                }
             }
             else {
                 ImGui::TextDisabled("No imports or cooks running");
@@ -237,11 +294,16 @@ namespace AssetActivityStatusBar {
                     ImGui::GetStyle().ItemSpacing.x));
                 ImGui::TextDisabled("%s", trailing.c_str());
             }
-            if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+            if (ImGui::BeginPopupContextWindow("asset-activity-menu")) {
+                drawMenu(snapshot, action);
+                ImGui::EndPopup();
+            }
+            else if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
                 drawTooltip(snapshot, now);
             }
         }
         ImGui::EndChild();
+        return action;
     }
 
 } // namespace AssetActivityStatusBar

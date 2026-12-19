@@ -6,6 +6,8 @@
 
 #include "assets/cooker/AssetCooker.h"
 #include "assets/cooker/CookReceipt.h"
+#include "assets/AssetRequestStop.h"
+#include "assets/environment/AssetEnvironmentPreparationService.h"
 #include "assets/environment/EnvironmentProduct.h"
 #include "assets/model/AssetModelPreparationService.h"
 
@@ -594,6 +596,14 @@ namespace Iridium {
             }
             result.settingsJson =
                 metadata.metadata->settings.dump(2);
+            // The preview reads the same cooked product the scene uses, so it
+            // asks for the same DDC entry: an HDRI thumbnail used to cook the
+            // environment a second time under the model cook identity, at
+            // the same cost as the scene's cook and competing with it.
+            const std::string featureVersion(
+                job.rootRecord.assetType == "iridium.environment"
+                ? kEditorEnvironmentCookFeatureVersion
+                : kEditorModelCookFeatureVersion);
             std::vector<CookDiagnostic>
                 receiptDiagnostics;
             std::optional<PreparedAssetCook>
@@ -604,7 +614,7 @@ namespace Iridium {
                         job.rootRecord.sourcePath,
                         *metadata.metadata,
                         target_,
-                        std::string(kEditorModelCookFeatureVersion),
+                        featureVersion,
                         receiptDiagnostics);
             const bool usedReceipt =
                 warmPrepared.has_value();
@@ -623,7 +633,7 @@ namespace Iridium {
                     job.rootRecord.sourcePath,
                     *metadata.metadata,
                     target_,
-                    std::string(kEditorModelCookFeatureVersion),
+                    featureVersion,
                     stopToken);
             if (!prepared.valid()) {
                 throw std::runtime_error(
@@ -957,8 +967,11 @@ namespace Iridium {
         // Thumbnail rasterization is opportunistic editor work: a Background
         // strand of the task system (M7R R5b.2; it ran on a BELOW_NORMAL
         // thread). One drain item runs the queued roots one at a time.
-        const std::stop_token stopToken = stop_.get_token();
         for (;;) {
+            // This root's own stop: the service's shutdown, or the user's
+            // Cancel on its activity.
+            const auto stop = std::make_shared<AssetRequestStop>(stop_.get_token());
+            const std::stop_token stopToken = stop->token();
             Job job;
             {
                 std::lock_guard lock(mutex_);
@@ -1002,12 +1015,25 @@ namespace Iridium {
                 job.rootRecord.sourcePath, "prepare",
                 job.detail ? "Selected preview" : "Browser thumbnails");
             cook->prepared->context.progress = activity->cookObserver();
-            const auto finished = [this, job, cook, stopToken, activity](
+            activity->setCancel([stop] { stop->cancel(); });
+            const auto finished = [this, job, cook, stop, stopToken, activity](
                 const DdcRequestResult& cooked) {
                 activity->stage("render", "Rendering previews");
                 PreparedAssetThumbnailBatch result =
                     finishCook(job, stopToken, *cook, cooked);
-                if (stopToken.stop_requested()) activity->cancel("Cancelled.");
+                if (stop->cancelled()) {
+                    // A cancelled preview is deferred like a model that was
+                    // never cooked: the browser shows it as unavailable and
+                    // the root is not queued again until it is invalidated
+                    // (the asset is cooked, or its settings change).
+                    result.thumbnails.clear();
+                    result.diagnostic.clear();
+                    result.deferredReason =
+                        "Preview cancelled. It is generated when the asset is "
+                        "cooked or its import settings change.";
+                    activity->cancel("Cancelled.");
+                }
+                else if (stopToken.stop_requested()) activity->cancel("Cancelled.");
                 else if (!result.diagnostic.empty()) activity->fail(result.diagnostic);
                 else activity->succeed();
                 if (completeJob(job, std::move(result), stopToken)) {

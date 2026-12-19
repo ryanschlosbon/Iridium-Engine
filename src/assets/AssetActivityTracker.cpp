@@ -215,6 +215,16 @@ namespace Iridium {
         activity.finishedAt = Clock::now();
         if (activity.startedAt == Clock::time_point{}) activity.startedAt = activity.finishedAt;
         activity.diagnostic = std::string(diagnostic);
+        activity.cancellable = false;
+        if (const auto control = controls_.find(id); control != controls_.end()) {
+            control->second.cancel = {};
+            if (state == AssetActivityState::Cancelled && control->second.retry) {
+                activity.retryable = true;
+            }
+            else {
+                controls_.erase(control);
+            }
+        }
         if (state == AssetActivityState::Succeeded) {
             activity.fraction = 1.0f;
             ++succeededTotal_;
@@ -223,7 +233,68 @@ namespace Iridium {
             ++failedTotal_;
         }
         recent_.push_front(std::move(activity));
-        while (recent_.size() > retention_.maximumRecent) recent_.pop_back();
+        while (recent_.size() > retention_.maximumRecent) {
+            controls_.erase(recent_.back().id);
+            recent_.pop_back();
+        }
+    }
+
+    void AssetActivityTracker::setCancel(uint64_t id, std::function<void()> cancel,
+        std::function<void()> retry) {
+        if (!cancel) return;
+        std::lock_guard lock(mutex_);
+        const auto found = active_.find(id);
+        if (found == active_.end()) return;
+        found->second.cancellable = true;
+        controls_[id] = Control{ std::move(cancel), std::move(retry) };
+    }
+
+    bool AssetActivityTracker::requestCancel(uint64_t id) {
+        std::vector<std::function<void()>> callbacks;
+        {
+            std::lock_guard lock(mutex_);
+            const auto found = active_.find(id);
+            if (found == active_.end()) return false;
+            const std::string sourcePath = found->second.sourcePath;
+            for (auto& [otherId, activity] : active_) {
+                const bool sameWork = otherId == id ||
+                    (activity.kind == AssetActivityKind::Thumbnail &&
+                        !sourcePath.empty() && activity.sourcePath == sourcePath);
+                if (!sameWork || !activity.cancellable || activity.cancelRequested) continue;
+                const auto control = controls_.find(otherId);
+                if (control == controls_.end() || !control->second.cancel) continue;
+                activity.cancelRequested = true;
+                callbacks.push_back(control->second.cancel);
+            }
+        }
+        for (const std::function<void()>& callback : callbacks) callback();
+        return !callbacks.empty();
+    }
+
+    bool AssetActivityTracker::requestRetry(uint64_t id) {
+        std::function<void()> retry;
+        {
+            std::lock_guard lock(mutex_);
+            const auto control = controls_.find(id);
+            if (control == controls_.end() || !control->second.retry) return false;
+            retry = std::move(control->second.retry);
+            controls_.erase(control);
+            for (AssetActivity& activity : recent_) {
+                if (activity.id == id) activity.retryable = false;
+            }
+        }
+        retry();
+        return true;
+    }
+
+    void AssetActivityTracker::pruneRecentLocked(Clock::time_point now) const {
+        std::erase_if(recent_, [&](const AssetActivity& activity) {
+            const auto keep = activity.state == AssetActivityState::Succeeded
+                ? retention_.succeeded : retention_.failed;
+            if (now - activity.finishedAt <= keep) return false;
+            controls_.erase(activity.id);
+            return true;
+        });
     }
 
     std::function<void(const AssetCookContext::Progress&)>
@@ -241,11 +312,7 @@ namespace Iridium {
             (activity.state == AssetActivityState::Queued ? result.queued : result.running)
                 .push_back(activity);
         }
-        std::erase_if(recent_, [&](const AssetActivity& activity) {
-            const auto keep = activity.state == AssetActivityState::Succeeded
-                ? retention_.succeeded : retention_.failed;
-            return now - activity.finishedAt > keep;
-        });
+        pruneRecentLocked(now);
         result.recent.assign(recent_.begin(), recent_.end());
         result.succeededTotal = succeededTotal_;
         result.failedTotal = failedTotal_;
@@ -269,6 +336,11 @@ namespace Iridium {
     std::function<void(const AssetCookContext::Progress&)> AssetActivityScope::cookObserver() {
         if (!tracker_) return {};
         return tracker_->cookObserver(id_);
+    }
+
+    void AssetActivityScope::setCancel(std::function<void()> cancel,
+        std::function<void()> retry) {
+        if (tracker_ && !finished_) tracker_->setCancel(id_, std::move(cancel), std::move(retry));
     }
 
     void AssetActivityScope::succeed() {

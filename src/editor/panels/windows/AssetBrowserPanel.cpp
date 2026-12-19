@@ -2393,7 +2393,14 @@ void AssetBrowserPanel::OnImGuiRender(Registry& registry,
     }
     if (activity_) {
         const auto now = Iridium::AssetActivity::Clock::now();
-        AssetActivityStatusBar::draw(activity_->snapshot(now), now);
+        const AssetActivityStatusBar::Action action =
+            AssetActivityStatusBar::draw(activity_->snapshot(now), now);
+        if (action.kind == AssetActivityStatusBar::Action::Kind::Cancel) {
+            (void)activity_->requestCancel(action.activityId);
+        }
+        else if (action.kind == AssetActivityStatusBar::Action::Kind::Retry) {
+            (void)activity_->requestRetry(action.activityId);
+        }
     }
     ImGui::SetNextWindowSize(
         ImVec2(360.0f, 520.0f),
