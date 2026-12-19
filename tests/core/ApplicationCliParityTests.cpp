@@ -239,6 +239,10 @@ namespace {
         flag("thinFilm", c.thinFilm);
         field("thinFilmStrength", exact(c.thinFilmStrength));
         flag("thinFilmLegacyCosine", c.thinFilmLegacyCosine);
+        flag("dispersion", c.dispersion);
+        field("dispersionStrength", exact(c.dispersionStrength));
+        field("dispersionSamples", exact(c.dispersionSamples));
+        field("dispersionStaticSamples", exact(c.dispersionStaticSamples));
         field("displayAdaptation.surround", exact(enumValue(c.displayAdaptation.surround)));
         field("displayAdaptation.surroundStrength",
             exact(c.displayAdaptation.surroundStrength));
@@ -631,6 +635,23 @@ namespace {
             { "--thin-film-model", G, "cosine", {}, [](C& c) { c.thinFilmLegacyCosine = true; },
                 "--thin-film-model requires spectral or cosine",
                 { { "rgb", "--thin-film-model requires spectral or cosine" } } },
+            // M9d D6.
+            { "--dispersion", G, "off", {}, [](C& c) { c.dispersion = false; },
+                "--dispersion requires on or off",
+                { { "maybe", "--dispersion requires on or off" } } },
+            { "--dispersion-strength", G, "0.5", {}, [](C& c) { c.dispersionStrength = 0.5f; },
+                "--dispersion-strength requires a value",
+                { { "2", "--dispersion-strength requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            { "--dispersion-samples", G, "2", {}, [](C& c) { c.dispersionSamples = 2; },
+                "--dispersion-samples requires a count from 1 to 64",
+                { { "0", "--dispersion-samples requires a count from 1 to 64" },
+                  { "65", "--dispersion-samples requires a count from 1 to 64" } } },
+            { "--dispersion-static-samples", G, "16", {},
+                [](C& c) { c.dispersionStaticSamples = 16; },
+                "--dispersion-static-samples requires a count from 1 to 64",
+                { { "0", "--dispersion-static-samples requires a count from 1 to 64" },
+                  { "65", "--dispersion-static-samples requires a count from 1 to 64" } } },
             // M9d D2b.
             { "--display-full-frame-nits", G, "240", {}, [](C& c) {
                 c.displayFullFrameNits = 240.0f;
@@ -1181,8 +1202,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 158);
-        CHECK(registry.options().size() == 158);
+        CHECK(table.size() == 162);
+        CHECK(registry.options().size() == 162);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1307,7 +1328,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 77);
+        CHECK(ownerCounts[G] == 81);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1359,7 +1380,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 158);
+        CHECK(optionLines(usage).size() == 162);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1378,7 +1399,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 96);
+        CHECK(registry.options().size() == 100);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

@@ -88,6 +88,11 @@ namespace Iridium {
         editor_->setThinFilmSettings(enabled, strength, legacyCosine);
     }
 
+    void EditorHost::setDispersionSettings(bool enabled, float strength, int samples,
+        int staticSamples) {
+        editor_->setDispersionSettings(enabled, strength, samples, staticSamples);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),

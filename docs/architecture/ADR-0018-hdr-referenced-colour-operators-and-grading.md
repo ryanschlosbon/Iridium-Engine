@@ -6,6 +6,7 @@
   Amended 2026-12-18 (M9d D2 and D3): see "Amendment 3".
   Amended 2026-12-18 (M9d D4, blackbody lights and emission): see "Amendment 4".
   Amended 2026-12-18 (M9d D5, spectral thin film): see "Amendment 5".
+  Amended 2026-12-19 (M9d D6, raster dispersion): see "Amendment 6".
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -499,3 +500,42 @@ strength 1.
 the minimum and maximum thickness, and the shader the maximum. glTF specifies the
 maximum; the CPU twin now uses it.
 
+## Amendment 6: Raster dispersion as built (M9d D6, 2026-12-19)
+
+Decision 7 listed raster dispersion with a one-wavelength-per-pixel baseline resolved
+by temporal anti-aliasing. This amendment records what was built and where it differs.
+
+**The physics.** glTF KHR_materials_dispersion: dispersion = 20 / Abbe number, and the
+index at a wavelength is n_d + (n_d - 1) / V * (523655 / lambda^2 - 1.5168), not below
+one. Iridium evaluates that formula at each sampled wavelength.
+
+**Sampling.** A pixel of dispersive glass makes its usual refraction lookup at the
+material's index, then one lookup per wavelength, evenly spread over 380 to 730 nm.
+Each is weighted by the colour its wavelength contributes (the response of Amendment
+2's observers under CIE D65, in ACEScg, as a generated table), and the pixel is the
+centre lookup plus the weighted differences from it. Glass over a uniform background
+is therefore exactly neutral at any sample count.
+
+**Eight wavelengths, not one.** Measured against 64 wavelengths, one wavelength per
+pixel leaves 4% error and visible frame-to-frame variation even after the temporal
+resolve; eight is within 0.6% on a fixed pattern and 0.2% with temporal
+anti-aliasing, with the same variation as the reference, in thin glass and in layered
+glass alike. The default is eight in both cases. The count is a project setting.
+
+**Without temporal anti-aliasing** the wavelength set is fixed, so a still image is
+the same every frame. With it, the set shifts per pixel and per frame.
+
+**One shader, one branch.** Dispersion is a branch in the shared glass shader, taken
+only by materials with a dispersion lobe, not a separate set of shader programs.
+Images of non-dispersive content are byte-identical; the cost of the untaken branch
+is measured with the milestone's batched timing.
+
+**Controls.** Project settings: on or off, a strength that scales every material's
+dispersion, and the two sample counts, resolved into each material's packed record
+on the CPU with the other material project settings. Off, or a strength of zero, is
+byte-identical to glass without dispersion. The measurement route pins on, strength
+1, eight wavelengths.
+
+**Limits.** Fresnel reflection and absorption use the centre index. Zero-distance
+contact glass, weighted OIT and opaque materials have no refraction lookup and show
+no dispersion. Ray-traced dispersion remains M11.

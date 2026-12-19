@@ -1,5 +1,6 @@
 #pragma once
 
+#include "material/Dispersion.h"
 #include "material/MaterialCompiler.h"
 #include "core/types/RenderHandles.h"
 
@@ -228,6 +229,12 @@ namespace Iridium {
         float thinFilmStrength = 1.0f;
         // Diagnostic: the three-cosine tint M9d D5 replaced.
         bool thinFilmLegacyCosine = false;
+        // M9d D6, dispersion: 0 turns it off (glass bends every wavelength alike),
+        // 1 is the material as authored. It scales each material's dispersion.
+        float dispersionStrength = 1.0f;
+        // Wavelengths looked up per pixel: with temporal jitter, and without it.
+        int dispersionSamples = DispersionDefaultSamples;
+        int dispersionStaticSamples = DispersionDefaultStaticSamples;
 
         friend constexpr bool operator==(const MaterialProjectSettings&,
             const MaterialProjectSettings&) noexcept = default;
@@ -235,8 +242,10 @@ namespace Iridium {
 
     // Brings a packed record to `settings`. Returns true when the record changed.
     // Idempotent, and a no-op for a material with neither temperature emission nor
-    // a thin film. A thin-film lobe keeps its authored factor in parameters[4];
-    // parameters[0] is that factor times the project strength.
+    // a thin film nor dispersion. A thin-film lobe keeps its authored factor in
+    // parameters[4]; parameters[0] is that factor times the project strength. A
+    // dispersion lobe keeps its authored value in parameters[1]; parameters[0] is
+    // that value times the project strength, and [2] and [3] the sample counts.
     bool applyMaterialProjectSettings(PackedGpuMaterial& material,
         const MaterialProjectSettings& settings) noexcept;
     [[nodiscard]] bool consumeMaterialUploadRevision(uint64_t revision,

@@ -46,6 +46,11 @@ struct EditorOutputSettings {
     bool thinFilm = true;
     float thinFilmStrength = 1.0f;
     bool thinFilmLegacyCosine = false;
+    // M9d D6: dispersion in glass.
+    bool dispersion = true;
+    float dispersionStrength = 1.0f;
+    int dispersionSamples = 8;
+    int dispersionStaticSamples = 8;
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

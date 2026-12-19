@@ -353,10 +353,13 @@ namespace Iridium {
     bool applyMaterialProjectSettings(PackedGpuMaterial& material,
         const MaterialProjectSettings& settings) noexcept {
         bool changed = applyMaterialEmissionObserver(material, settings.observer);
-        if ((material.featureFlags & MaterialFeatureIridescence) == 0) return changed;
+        const bool thinFilm = (material.featureFlags & MaterialFeatureIridescence) != 0;
+        const bool dispersive = (material.featureFlags & MaterialFeatureDispersion) != 0;
+        if (!thinFilm && !dispersive) return changed;
         uint32_t flags = material.featureFlags &
             ~static_cast<uint32_t>(MaterialFeaturePackedThinFilmLegacyCosine);
-        if (settings.thinFilmLegacyCosine) flags |= MaterialFeaturePackedThinFilmLegacyCosine;
+        if (thinFilm && settings.thinFilmLegacyCosine)
+            flags |= MaterialFeaturePackedThinFilmLegacyCosine;
         // A material with temperature emission already has bit 24 right.
         if ((flags & MaterialFeaturePackedEmissionTemperature) == 0) {
             flags &= ~static_cast<uint32_t>(MaterialFeaturePackedSpectralCie2015);
@@ -369,16 +372,26 @@ namespace Iridium {
         }
         const float strength = std::isfinite(settings.thinFilmStrength)
             ? std::clamp(settings.thinFilmStrength, 0.0f, 1.0f) : 1.0f;
+        const float dispersionStrength = std::isfinite(settings.dispersionStrength)
+            ? std::clamp(settings.dispersionStrength, 0.0f, 1.0f) : 1.0f;
+        const auto set = [&changed](float& slot, float value) {
+            if (std::bit_cast<uint32_t>(value) == std::bit_cast<uint32_t>(slot)) return;
+            slot = value;
+            changed = true;
+        };
         const uint32_t count = (std::min)(material.complexLobeCount,
             PackedGpuMaterial::MaxComplexLobes);
         for (uint32_t index = 0; index < count; ++index) {
             PackedGpuComplexLobe& lobe = material.complexLobes[index];
-            if (lobe.type != static_cast<uint32_t>(ComplexLobeType::Iridescence)) continue;
-            const float factor = lobe.parameters[4] * strength;
-            if (std::bit_cast<uint32_t>(factor) ==
-                std::bit_cast<uint32_t>(lobe.parameters[0])) continue;
-            lobe.parameters[0] = factor;
-            changed = true;
+            if (lobe.type == static_cast<uint32_t>(ComplexLobeType::Iridescence))
+                set(lobe.parameters[0], lobe.parameters[4] * strength);
+            else if (lobe.type == static_cast<uint32_t>(ComplexLobeType::Dispersion)) {
+                set(lobe.parameters[0], lobe.parameters[1] * dispersionStrength);
+                set(lobe.parameters[2], static_cast<float>(std::clamp(
+                    settings.dispersionSamples, 1, DispersionMaximumSamples)));
+                set(lobe.parameters[3], static_cast<float>(std::clamp(
+                    settings.dispersionStaticSamples, 1, DispersionMaximumSamples)));
+            }
         }
         return changed;
     }
@@ -528,8 +541,14 @@ namespace Iridium {
                             data.attenuationColor.r, data.attenuationColor.g,
                             data.attenuationColor.b, 0.0f };
                     }
-                    else if constexpr (std::is_same_v<T, DispersionLobe>)
-                        destination.parameters[0] = data.dispersion;
+                    else if constexpr (std::is_same_v<T, DispersionLobe>) {
+                        // [1] keeps the authored value: [0] is scaled by the project's
+                        // dispersion strength, [2] and [3] are its sample counts
+                        // (applyMaterialProjectSettings).
+                        destination.parameters = { data.dispersion, data.dispersion,
+                            static_cast<float>(DispersionDefaultSamples),
+                            static_cast<float>(DispersionDefaultStaticSamples), 0.0f, 0.0f };
+                    }
                     else if constexpr (std::is_same_v<T, DiffuseTransmissionLobe>) {
                         destination.textureMask = data.textureMask;
                         destination.parameters = { data.factor, data.color.r, data.color.g,

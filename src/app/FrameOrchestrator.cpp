@@ -90,6 +90,8 @@ namespace Iridium {
         editorHost_.setColorObserver(config_.colorObserver);   // M9d D4
         editorHost_.setThinFilmSettings(config_.thinFilm, config_.thinFilmStrength,
             config_.thinFilmLegacyCosine);   // M9d D5
+        editorHost_.setDispersionSettings(config_.dispersion, config_.dispersionStrength,
+            config_.dispersionSamples, config_.dispersionStaticSamples);   // M9d D6
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -444,6 +446,10 @@ namespace Iridium {
             config_.thinFilm = outputSettings.thinFilm;   // M9d D5
             config_.thinFilmStrength = outputSettings.thinFilmStrength;
             config_.thinFilmLegacyCosine = outputSettings.thinFilmLegacyCosine;
+            config_.dispersion = outputSettings.dispersion;   // M9d D6
+            config_.dispersionStrength = outputSettings.dispersionStrength;
+            config_.dispersionSamples = outputSettings.dispersionSamples;
+            config_.dispersionStaticSamples = outputSettings.dispersionStaticSamples;
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -552,7 +558,10 @@ namespace Iridium {
             .observer = config_.colorObserver,
             .thinFilmStrength = config_.thinFilm ? config_.thinFilmStrength : 0.0f,
             .thinFilmLegacyCosine = config_.thinFilmLegacyCosine,
-        });   // M9d D4, D5
+            .dispersionStrength = config_.dispersion ? config_.dispersionStrength : 0.0f,
+            .dispersionSamples = config_.dispersionSamples,
+            .dispersionStaticSamples = config_.dispersionStaticSamples,
+        });   // M9d D4, D5, D6
         extractor_.prepareLightsAndProbes(
             previewLightingWorld ? *previewLightingWorld : sceneWorld_,
             loadedEnvironments);

@@ -1,0 +1,35 @@
+#version 450
+// Parity kernel: evaluates the dispersion model (assets/shaders/include/
+// dispersion.glsl) for CPU comparison with src/material/Dispersion.h.
+#include "include/dispersion.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// Per sample: (index of refraction, dispersion, sample index, sample count), then
+// (pixel x, pixel y, sequence index, flags: bit 0 CIE 2015, bit 1 jitter active).
+layout(std430, set = 0, binding = 0) readonly buffer Samples {
+    vec4 values[];
+} samples;
+// Per sample: (wavelength, index at it, offset, 0), then (weight rgb, 0).
+layout(std430, set = 0, binding = 1) writeonly buffer Results {
+    vec4 values[];
+} results;
+
+layout(push_constant) uniform Parameters {
+    uint count;
+} parameters;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= parameters.count) return;
+    vec4 glass = samples.values[2u * index];
+    vec4 pixel = samples.values[2u * index + 1u];
+    uint flags = uint(pixel.w);
+    float offset = iridiumDispersionOffset(pixel.xy, uint(pixel.z),
+        (flags & 2u) != 0u);
+    float wavelength = iridiumDispersionWavelength(int(glass.z), int(glass.w), offset);
+    results.values[2u * index] = vec4(wavelength,
+        iridiumDispersionIor(glass.x, glass.y, wavelength), offset, 0.0);
+    results.values[2u * index + 1u] = vec4(iridiumDispersionWeight(wavelength,
+        int(glass.w), (flags & 1u) != 0u), 0.0);
+}

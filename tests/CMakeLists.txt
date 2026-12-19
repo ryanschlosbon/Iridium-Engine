@@ -271,6 +271,11 @@ iridium_add_test(ThinFilmTests
         SOURCES material/ThinFilmTests.cpp
         LIBS iridium_material)
 
+# M9d D6: the dispersion model (index, colour weights, offsets) and its settings.
+iridium_add_test(DispersionTests
+        SOURCES material/DispersionTests.cpp
+        LIBS iridium_material)
+
 # M9d D3: the albedo check debug view's limits and classification (CPU twin).
 iridium_add_test(AlbedoPlausibilityTests
         SOURCES material/AlbedoPlausibilityTests.cpp

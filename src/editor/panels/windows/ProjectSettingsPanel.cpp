@@ -434,6 +434,28 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                     "engine used before; it is kept only to compare against.");
             ImGui::EndDisabled();
         }
+        // M9d D6: dispersion in glass.
+        {
+            changed |= ImGui::Checkbox("Dispersion", &outputSettings->dispersion);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Glass bends blue light more than red, which puts colour fringes on\n"
+                    "what is seen through it. Only materials authored with dispersion are\n"
+                    "affected. Off: glass bends every colour alike.");
+            ImGui::BeginDisabled(!outputSettings->dispersion);
+            changed |= Reflection::DrawField("Dispersion strength",
+                outputSettings->dispersionStrength, 0.0f, 1.0f);
+            changed |= ImGui::SliderInt("Dispersion samples",
+                &outputSettings->dispersionSamples, 1, 16);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Wavelengths looked up per pixel of dispersive glass when temporal\n"
+                    "anti-aliasing is on. More is smoother in motion and costs more.");
+            changed |= ImGui::SliderInt("Dispersion samples (no TAA)",
+                &outputSettings->dispersionStaticSamples, 1, 32);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Wavelengths looked up per pixel when temporal anti-aliasing is off.\n"
+                    "Too few shows separate coloured copies instead of a smooth fringe.");
+            ImGui::EndDisabled();
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;

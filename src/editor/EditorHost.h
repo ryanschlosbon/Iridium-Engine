@@ -140,6 +140,8 @@ namespace Iridium {
         void setOutputDitherSettings(const OutputDitherSettings& dither);   // M9c C6
         void setColorObserver(Color::StandardObserver observer);   // M9d D4
         void setThinFilmSettings(bool enabled, float strength, bool legacyCosine);   // M9d D5
+        void setDispersionSettings(bool enabled, float strength, int samples,
+            int staticSamples);   // M9d D6
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);

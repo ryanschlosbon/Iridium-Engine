@@ -142,6 +142,13 @@ namespace Iridium {
         bool thinFilm = true;
         float thinFilmStrength = 1.0f;
         bool thinFilmLegacyCosine = false;
+        // M9d D6: dispersion in glass (glTF KHR_materials_dispersion). Project
+        // settings: on or off, a strength that scales every material's dispersion,
+        // and the wavelengths looked up per pixel with and without temporal jitter.
+        bool dispersion = true;
+        float dispersionStrength = 1.0f;
+        int dispersionSamples = 8;
+        int dispersionStaticSamples = 8;
         // M9d D2: the display's black level and the room's surround. These describe
         // one machine's screen and room, so they come from the command line or the
         // per-machine calibration file, never from the project file or a volume.

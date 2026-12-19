@@ -442,6 +442,43 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument(
                     "--thin-film-model requires spectral or cosine");
             });
+        addValueOption(registry, owner, "--dispersion", "MODE",
+            "dispersion in glass (colour fringes from refraction): on (default) or off",
+            "--dispersion requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.dispersion = true;
+                else if (value == "off") c.dispersion = false;
+                else throw std::invalid_argument("--dispersion requires on or off");
+            });
+        addValueOption(registry, owner, "--dispersion-strength", "FRACTION",
+            "dispersion strength, 0-1: scales every material's dispersion (default 1)",
+            "--dispersion-strength requires a value",
+            [&c](std::string_view value) {
+                c.dispersionStrength = static_cast<float>(
+                    parseFiniteRange(value, "--dispersion-strength", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--dispersion-samples", "COUNT",
+            "wavelengths looked up per pixel of dispersive glass with temporal "
+            "anti-aliasing, 1-64 (default 8)",
+            "--dispersion-samples requires a count from 1 to 64",
+            [&c](std::string_view value) {
+                const uint64_t count = value.empty() ? 0u
+                    : parseUnsigned(value, "--dispersion-samples");
+                if (count < 1u || count > 64u) throw std::invalid_argument(
+                    "--dispersion-samples requires a count from 1 to 64");
+                c.dispersionSamples = static_cast<int>(count);
+            });
+        addValueOption(registry, owner, "--dispersion-static-samples", "COUNT",
+            "wavelengths looked up per pixel of dispersive glass without temporal "
+            "anti-aliasing, 1-64 (default 8)",
+            "--dispersion-static-samples requires a count from 1 to 64",
+            [&c](std::string_view value) {
+                const uint64_t count = value.empty() ? 0u
+                    : parseUnsigned(value, "--dispersion-static-samples");
+                if (count < 1u || count > 64u) throw std::invalid_argument(
+                    "--dispersion-static-samples requires a count from 1 to 64");
+                c.dispersionStaticSamples = static_cast<int>(count);
+            });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
             "display gamut boundary (default 0.8)",

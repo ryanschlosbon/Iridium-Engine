@@ -10,6 +10,7 @@
 #include "TestHarness.h"
 
 #include "material/StandardMaterialShading.h"
+#include "material/Dispersion.h"
 #include "material/ThinFilm.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/lighting/LightExtractor.h"
@@ -335,6 +336,64 @@ namespace {
                     1.0e-3, 2.0e-4), "schlick f0 " << index << " ch " << channel
                     << " gpu " << results[2u * index + 1u][channel] << " cpu " << f0[channel]);
             }
+        }
+        return gpu->validationErrors() == 0u;
+    }
+
+    // --- dispersion.glsl vs Dispersion.h (M9d D6) ------------------------------
+    bool testDispersionParity() {
+        struct Inputs { float ior, dispersion; int index, count; glm::vec2 pixel;
+            uint32_t sequence; bool cie2015, jitter; };
+        std::vector<Inputs> cases;
+        for (const bool cie2015 : { false, true })
+            for (const bool jitter : { false, true })
+                for (const float ior : { 1.33f, 1.5f, 2.42f })
+                    for (const float dispersion : { 0.0f, 0.33f, 2.0f })
+                        for (const int count : { 1, 4, 8, 64 })
+                            for (const int index : { 0, count / 2, count - 1 })
+                                for (const uint32_t sequence : { 0u, 5u, 1500u })
+                                    cases.push_back({ ior, dispersion, index, count,
+                                        glm::vec2(17.5f + 31.0f * static_cast<float>(index),
+                                            903.5f + static_cast<float>(sequence)),
+                                        sequence, cie2015, jitter });
+        std::vector<glm::vec4> samples;
+        for (const Inputs& value : cases) {
+            samples.emplace_back(value.ior, value.dispersion, static_cast<float>(value.index),
+                static_cast<float>(value.count));
+            samples.emplace_back(value.pixel, static_cast<float>(value.sequence),
+                (value.cie2015 ? 1.0f : 0.0f) + (value.jitter ? 2.0f : 0.0f));
+        }
+        const auto count = static_cast<uint32_t>(cases.size());
+        Buffer input(std::span<const glm::vec4>(samples), StorageUsage);
+        Buffer output(sizeof(glm::vec4) * 2u * count, StorageUsage);
+        HeadlessComputeKernel kernel(*gpu, Iridium::Test::parityShader("dispersion_parity_comp.spv"));
+        kernel.dispatch({ { { 0, 0 }, input.value.buffer },
+            { { 0, 1 }, output.value.buffer } }, bytesOf(count), (count + 63u) / 64u);
+        const glm::vec4* results = output.as<glm::vec4>();
+        for (uint32_t index = 0; index < count; ++index) {
+            const Inputs& value = cases[index];
+            const Iridium::Color::StandardObserver observer = value.cie2015
+                ? Iridium::Color::StandardObserver::Cie2015TwoDegree
+                : Iridium::Color::StandardObserver::Cie1931TwoDegree;
+            const float offset = Iridium::dispersionOffset(value.pixel, value.sequence,
+                value.jitter);
+            // The offset is a hash: compared as a position on the unit circle, so a
+            // value near one end matches its neighbour at the other.
+            const float gap = std::abs(results[2u * index].z - offset);
+            IRIDIUM_CHECK_MSG((std::min)(gap, 1.0f - gap) < 2.0e-3f, "offset " << index
+                << " gpu " << results[2u * index].z << " cpu " << offset);
+            // The rest is compared at the GPU's own offset.
+            const float wavelength = Iridium::dispersionWavelength(value.index, value.count,
+                results[2u * index].z);
+            IRIDIUM_CHECK_MSG(near(results[2u * index].x, wavelength, 1.0e-5, 1.0e-3),
+                "wavelength " << index);
+            IRIDIUM_CHECK_MSG(near(results[2u * index].y, Iridium::dispersionIor(value.ior,
+                value.dispersion, wavelength), 1.0e-5, 1.0e-6), "index " << index);
+            const glm::vec3 weight = Iridium::dispersionWeight(wavelength, value.count, observer);
+            for (int channel = 0; channel < 3; ++channel)
+                IRIDIUM_CHECK_MSG(near(results[2u * index + 1u][channel], weight[channel],
+                    1.0e-3, 1.0e-4 * 64.0 / value.count), "weight " << index << " ch " << channel
+                    << " gpu " << results[2u * index + 1u][channel] << " cpu " << weight[channel]);
         }
         return gpu->validationErrors() == 0u;
     }
@@ -700,6 +759,7 @@ int main() {
         { "direct_lighting.glsl matches LightingReference.h", testDirectLightingParity },
         { "material_bsdf.glsl matches StandardMaterialShading.h", testBsdfParity },
         { "thin_film.glsl matches ThinFilm.h", testThinFilmParity },
+        { "dispersion.glsl matches Dispersion.h", testDispersionParity },
         { "directional_shadow_compact matches the density LOD oracle",
             testDirectionalCompactParity },
         { "spot_shadow_compact matches the projected LOD oracle", testSpotCompactParity },

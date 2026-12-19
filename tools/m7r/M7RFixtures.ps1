@@ -317,7 +317,12 @@ function Get-M7RRouteArgs([string] $exe) {
             # M9d D5: spectral thin film, on, at full strength.
             $(if ($usage -match '--thin-film ') { '--thin-film'; 'on' })
             $(if ($usage -match '--thin-film-strength ') { '--thin-film-strength'; '1' })
-            $(if ($usage -match '--thin-film-model ') { '--thin-film-model'; 'spectral' }))
+            $(if ($usage -match '--thin-film-model ') { '--thin-film-model'; 'spectral' })
+            # M9d D6: dispersion on at full strength, eight wavelengths without TAA.
+            $(if ($usage -match '--dispersion ') { '--dispersion'; 'on' })
+            $(if ($usage -match '--dispersion-strength ') { '--dispersion-strength'; '1' })
+            $(if ($usage -match '--dispersion-samples ') { '--dispersion-samples'; '8' })
+            $(if ($usage -match '--dispersion-static-samples ') { '--dispersion-static-samples'; '8' }))
     }
     return $M7RRouteSupport[$exe]
 }

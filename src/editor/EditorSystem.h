@@ -138,6 +138,13 @@ public:
         uiState.outputSettings.thinFilmStrength = strength;
         uiState.outputSettings.thinFilmLegacyCosine = legacyCosine;
     }
+    void setDispersionSettings(bool enabled, float strength, int samples,
+        int staticSamples) {   // M9d D6
+        uiState.outputSettings.dispersion = enabled;
+        uiState.outputSettings.dispersionStrength = strength;
+        uiState.outputSettings.dispersionSamples = samples;
+        uiState.outputSettings.dispersionStaticSamples = staticSamples;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,
