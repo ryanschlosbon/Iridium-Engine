@@ -160,7 +160,7 @@ void EditorSystem::init(GLFWwindow* window, Iridium::CpuProfiler* cpuProfiler,
     panels.push_back(std::move(projectSettings));
     panels.push_back(std::make_unique<PreferencesPanel>(
         &uiState.showPreferences, &uiState.preferences,
-        &uiState.preferencesChanged));
+        &uiState.preferencesChanged, &uiState.displayCalibration));
     auto displayCalibration = std::make_unique<DisplayCalibrationPanel>(
         &uiState.displayCalibration);   // M9d D2c
     displayCalibrationPanel_ = displayCalibration.get();
