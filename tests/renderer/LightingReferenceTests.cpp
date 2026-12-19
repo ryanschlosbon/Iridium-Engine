@@ -54,6 +54,20 @@ namespace {
             glm::vec3(1.0f));
         CHECK(near(white.y, 1.0L));
         CHECK(glm::all(glm::greaterThanEqual(white, glm::vec3(0.0f))));
+        // M9d D4: every colour is scaled to luminance 1, not to a green of 1, so a
+        // coloured light delivers its stated lux or candela.
+        const glm::vec3 weights(0.2722287168f, 0.6740817658f, 0.0536895174f);
+        for (const glm::vec3 color : { glm::vec3(1.0f, 0.0f, 0.0f),
+                glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f),
+                glm::vec3(1.0f, 0.5f, 0.25f), glm::vec3(0.2f, 0.9f, 0.4f) }) {
+            const glm::vec3 unit = Iridium::normalizedAp1LightChromaticity(color);
+            CHECK(near(glm::dot(unit, weights), 1.0L));
+            // Scaling the input changes nothing: only chromaticity is kept.
+            const glm::vec3 scaled = Iridium::normalizedAp1LightChromaticity(color * 7.0f);
+            CHECK(near(scaled.x, unit.x) && near(scaled.y, unit.y) && near(scaled.z, unit.z));
+        }
+        // A pure red light used to carry 3.07 times its stated intensity.
+        CHECK(Iridium::normalizedAp1LightChromaticity(glm::vec3(1.0f, 0.0f, 0.0f)).y < 0.4f);
         const glm::vec3 srgb = Iridium::linearRec709ToSrgb(glm::vec3(0.18f));
         const glm::vec3 linear = Iridium::srgbToLinearRec709(srgb);
         CHECK(near(linear.x, 0.18L));

@@ -109,14 +109,16 @@ stands.
 6. The project's observer (`--color-observer`, project file `color.observer`) changes
    temperature lights only. The measurement route pins CIE 1931.
 
-**Open question recorded with this amendment.** Decision 4 says extraction normalises
-the RGB colour "to unit AP1 Y". The implementation divides by the AP1 green channel,
-not by luminance, so a coloured RGB light is brighter or dimmer than its stated
-intensity: about 5% for a warm white, 20% for amber, 3.1 times for pure red and 5.1
-times for pure blue; green and cyan are about 20% dimmer. White is exact. Temperature
-lights are normalised by luminance and are exact. Correcting RGB lights changes the
-brightness of every coloured light in existing scenes, so it is an owner decision,
-recorded in the M9d plan.
+**RGB lights corrected (owner, 2026-12-18).** Decision 4 says extraction normalises
+the RGB colour "to unit AP1 Y". Until this amendment the implementation divided by
+the AP1 green channel, not by luminance, so a coloured RGB light was brighter or
+dimmer than its stated intensity: about 5% for a warm white, 20% for amber, 3.1 times
+for pure red and 5.1 times for pure blue; green and cyan were about 20% dimmer. White
+was exact. The owner approved the correction: extraction now divides by luminance, as
+decision 4 always read, and both colour modes deliver the stated lux or candela.
+Coloured RGB lights in existing scenes change brightness by those factors; nothing
+is migrated, because the stored values were always meant photometrically. Four frozen
+fixtures with coloured lights were re-baselined (M9d plan, decision log).
 
 Evidence: `tests/scene/LightComponentV3Tests.cpp`, `tests/renderer/LightExtractorTests.cpp`,
 `tests/renderer/LightProbeReplayTests.cpp`, `tests/renderer/SpectralTests.cpp`,

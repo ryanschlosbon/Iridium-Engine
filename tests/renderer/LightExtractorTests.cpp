@@ -99,7 +99,11 @@ namespace {
         CHECK(near(directional.directionOuterCos.x, 0.0f));
         CHECK(near(directional.directionOuterCos.y, 0.0f));
         CHECK(near(directional.directionOuterCos.z, 1.0f));
-        CHECK(near(directional.colorIntensity.y, 1.0f));
+        // Unit luminance, not unit green (M9d D4).
+        CHECK(near(static_cast<float>(Iridium::Color::acesCgLuminance({
+            directional.colorIntensity.x, directional.colorIntensity.y,
+            directional.colorIntensity.z })), 1.0f));
+        CHECK(directional.colorIntensity.y < 1.0f);
         CHECK(near(directional.colorIntensity.w, 100'000.0f));
         const uint32_t metadata = std::bit_cast<uint32_t>(
             directional.shapeMetadata.z);

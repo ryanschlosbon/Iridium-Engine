@@ -819,6 +819,43 @@ perceived brightness off.
   - Not covered by automation: the material editor controls themselves (the edit layer,
     compile, cook, pack and render are tested; nothing clicks the controls).
 
+- **2026-12-18, RGB lights corrected to their stated brightness (owner: "fix RGB lights
+  first").**
+  - `normalizedAp1LightChromaticity` divides by AP1 luminance instead of the green
+    channel. One function; no shader, schema or stored value changes. ADR-0007
+    Amendment 1 records it.
+  - Frozen set, both opaque paths, sync validation, 0 validation messages. Eight
+    fixtures are byte-identical to `m9d-d3-*` (F4-woit within its class). Four changed,
+    and they are the four with coloured lights:
+
+    | Fixture | Light colours (linear Rec.709) | Pixels changed | Mean scene luminance |
+    |---|---|---|---|
+    | F5-hetero | five lights, warm white to orange and blue | 18.1% | x0.993 |
+    | F5-point | the harness's orange and blue point lights | 56.9% | x0.879 |
+    | F6-probe | (1, 0.91, 0.78) and (0.22, 0.48, 1) | 3.6% | x0.999 |
+    | F6-probecap | the same two | 2.6% | x1.000 |
+
+    New hashes (scene, final), the same on both paths for F5 and per path for F6:
+
+    | Fixture | Path | Scene | Final |
+    |---|---|---|---|
+    | F5-hetero | both | `4cab169c…` | `92dfbc82…` |
+    | F5-point | both | `e96faa94…` | `77d4edbf…` |
+    | F6-probe | visibility | `4811901c…` | `6db8283a…` |
+    | F6-probe | GBuffer | `c24f962e…` | `125c10a0…` |
+    | F6-probecap | visibility | `2c48e303…` | `6624a264…` |
+    | F6-probecap | GBuffer | `0e47e5ee…` | `dd5f943e…` |
+
+  - **Frozen baselines are now `out/m7r/captures/m9d-d4-vis` and `m9d-d4-gb`** (full
+    images; do not prune; move to the main checkout at hand-off). They equal `m9d-d3-*`
+    except these four fixtures. `m9d-d3-*` are pruned to summaries.
+  - Tests: 153 of 153 on Release and Debug. `LightingReferenceTests` now holds every
+    colour to luminance 1.
+  - The owner's own scenes: coloured RGB lights change brightness by the inverse of the
+    factors in the D4a table (a pure red light is 3.07 times dimmer, pure blue 5.10
+    times, pure green 1.28 times brighter). White lights and temperature lights do not
+    change.
+
 ## Completion report
 
 To be written at D8.

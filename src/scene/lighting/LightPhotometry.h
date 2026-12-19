@@ -82,7 +82,14 @@ namespace Iridium {
             0.3395231462f, 0.9163538791f, 0.1095697729f,
             0.0473794514f, 0.0134523984f, 0.8698146342f);
         const glm::vec3 ap1 = rec709ToAp1 * linearRec709;
-        return ap1.y > 0.0f && std::isfinite(ap1.y) ? ap1 / ap1.y : glm::vec3{};
+        // Unit luminance (the Y row of AP1 to XYZ), as ADR-0007 decision 4 says, so
+        // the light's lux or candela is its photometric value whatever its colour.
+        // Until M9d D4 this divided by the green channel, which is only the same for
+        // white: pure red came out 3.07 times too bright and pure blue 5.10 times.
+        const float luminance = glm::dot(ap1,
+            glm::vec3(0.2722287168f, 0.6740817658f, 0.0536895174f));
+        return luminance > 0.0f && std::isfinite(luminance)
+            ? ap1 / luminance : glm::vec3{};
     }
 
 } // namespace Iridium
