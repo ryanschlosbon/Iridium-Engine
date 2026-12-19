@@ -242,6 +242,63 @@ namespace {
         return true;
     }
 
+    // The activity bar's Cancel: a queued or running model cook ends as a
+    // cancelled result and a Cancelled activity.
+    bool cancelsModelCook() {
+        TemporaryDirectory temporary;
+        const std::filesystem::path fixtureRoot =
+            std::filesystem::path(PROJECT_ROOT_DIR) / "tests" / "assets";
+        std::filesystem::copy_file(fixtureRoot / "gltf_model_cooker_fixture.gltf",
+            temporary.path / "fixture.gltf");
+        std::filesystem::copy_file(
+            fixtureRoot / "gltf_model_cooker_fixture.gltf.iridium.meta",
+            temporary.path / "fixture.gltf.iridium.meta");
+        const auto guid = AssetGuid::parse("019f9bce-85b8-7100-8203-040506070809");
+        CHECK(guid.has_value());
+        const AssetCatalogRecord record{
+            .guid = *guid,
+            .assetType = "iridium.model",
+            .assetRoot = "project",
+            .sourcePath = "fixture.gltf",
+            .metadataPath = "fixture.gltf.iridium.meta",
+            .status = AssetCatalogStatus::Ready,
+        };
+        AssetActivityTracker activity;
+        AssetModelPreparationService service(*testTasks, temporary.path,
+            temporary.path / "ddc", editorTarget());
+        service.setActivityTracker(&activity);
+        CHECK(!service.cancel(record.guid));   // nothing pending
+        CHECK(service.request(record));
+        // The request is queued or already preparing: its activity is
+        // cancellable either way.
+        uint64_t id = 0;
+        {
+            const AssetActivitySnapshot snapshot = activity.snapshot();
+            for (const AssetActivity& entry : snapshot.queued) id = entry.id;
+            for (const AssetActivity& entry : snapshot.running) id = entry.id;
+        }
+        // The fixture cooks quickly, so the cancel may arrive after the cook
+        // finished; the result says which happened, and both are consistent.
+        if (id != 0) (void)activity.requestCancel(id);
+        const std::vector<PreparedCatalogModel> results = waitForResults(service);
+        CHECK(results.size() == 1);
+        CHECK(!service.pending(record.guid));
+        const AssetActivitySnapshot snapshot = activity.snapshot();
+        CHECK(snapshot.running.empty() && snapshot.queued.empty());
+        CHECK(snapshot.recent.size() == 1);
+        if (results[0].cancelled) {
+            CHECK(!results[0].succeeded);
+            CHECK(!results[0].artifact && !results[0].product);
+            CHECK(results[0].diagnostic.find("cancelled") != std::string::npos);
+            CHECK(snapshot.recent[0].state == AssetActivityState::Cancelled);
+        }
+        else {
+            std::cout << "  the cook finished before the cancel\n";
+            CHECK(results[0].succeeded && !results[0].cancelled);
+        }
+        return true;
+    }
+
     bool rejectsChangedCatalogIdentity() {
         TemporaryDirectory temporary;
         const std::filesystem::path fixtureRoot =
@@ -293,6 +350,7 @@ int main() {
     const std::vector<Test> tests{
         { "prepare and coalesce",
             preparesCatalogModelAndCoalescesRequests },
+        { "cancel a model cook", cancelsModelCook },
         { "identity mismatch rejection",
             rejectsChangedCatalogIdentity },
     };

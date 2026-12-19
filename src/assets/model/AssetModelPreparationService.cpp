@@ -153,8 +153,12 @@ namespace Iridium {
             if (!pending_.insert(record.guid).second) return false;
             requests_.push_back(record);
             if (activity_) {
-                queuedActivities_[record.guid] = activity_->queue(
+                const uint64_t id = activity_->queue(
                     AssetActivityKind::ModelCook, record.sourcePath);
+                queuedActivities_[record.guid] = id;
+                // Replaced by the request's own stop once it starts.
+                activity_->setCancel(id,
+                    [this, guid = record.guid] { (void)cancel(guid); });
             }
             if (log_) {
                 log_->info(
@@ -197,6 +201,59 @@ namespace Iridium {
                 log_->info("Asset Cook",
                     "Prioritized model preparation: " + requests_.front().sourcePath);
             }
+        }
+        return true;
+    }
+
+    namespace {
+        constexpr std::string_view ModelCancelledDiagnostic =
+            "Model cook cancelled from the asset activity bar.";
+    }
+
+    bool AssetModelPreparationService::cancel(AssetGuid assetGuid) {
+        std::shared_ptr<AssetRequestStop> running;
+        uint64_t queuedActivity = 0;
+        {
+            std::lock_guard lock(mutex_);
+            if (shutdown_ || !pending_.contains(assetGuid)) return false;
+            const auto queued = std::ranges::find_if(requests_,
+                [assetGuid](const AssetCatalogRecord& record) {
+                    return record.guid == assetGuid;
+                });
+            if (queued != requests_.end()) {
+                // Not started: finish it here. Its strand item finds the
+                // queue one shorter and prepares the next request, or nothing.
+                if (log_) {
+                    log_->warning("Asset Cook",
+                        "Model preparation cancelled: " + queued->sourcePath);
+                }
+                requests_.erase(queued);
+                pending_.erase(assetGuid);
+                if (const auto activity = queuedActivities_.find(assetGuid);
+                    activity != queuedActivities_.end()) {
+                    queuedActivity = activity->second;
+                    queuedActivities_.erase(activity);
+                }
+                results_.push_back(PreparedCatalogModel{
+                    .assetGuid = assetGuid,
+                    .cancelled = true,
+                    .diagnostic = std::string(ModelCancelledDiagnostic),
+                });
+            }
+            else if (const auto active = active_.find(assetGuid);
+                active != active_.end()) {
+                running = active->second;
+            }
+            else {
+                return false;
+            }
+        }
+        if (running) {
+            running->cancel();
+        }
+        else if (queuedActivity != 0 && activity_) {
+            activity_->finish(queuedActivity, AssetActivityState::Cancelled,
+                "Cancelled.");
         }
         return true;
     }
@@ -500,11 +557,17 @@ namespace Iridium {
     void AssetModelPreparationService::runNext() {
         AssetCatalogRecord record;
         uint64_t activityId = 0;
+        // This request's own stop: the service's shutdown, or the user's
+        // Cancel.
+        const auto stop = std::make_shared<AssetRequestStop>(stop_.get_token());
         {
             std::lock_guard lock(mutex_);
             if (shutdown_ || requests_.empty()) return;
             record = std::move(requests_.front());
             requests_.pop_front();
+            // In the same step as leaving the queue, so cancel() always
+            // finds a pending request either queued or active.
+            active_[record.guid] = stop;
             if (const auto queued = queuedActivities_.find(record.guid);
                 queued != queuedActivities_.end()) {
                 activityId = queued->second;
@@ -514,7 +577,8 @@ namespace Iridium {
         auto activity = std::make_shared<AssetActivityScope>(
             activityId != 0 ? activity_ : nullptr, activityId);
         activity->stage("prepare", "Reading import metadata");
-        const std::stop_token stopToken = stop_.get_token();
+        const std::stop_token stopToken = stop->token();
+        activity->setCancel([stop] { stop->cancel(); });
         if (log_) {
             log_->info(
                 "Asset Cook",
@@ -527,7 +591,7 @@ namespace Iridium {
         std::shared_ptr<CookState> state =
             prepareCook(record, stopToken, result, *activity);
         if (!state) {
-            publish(record, std::move(result), stopToken, *activity);
+            publish(record, std::move(result), *stop, *activity);
             return;
         }
         state->activity = activity;
@@ -535,7 +599,7 @@ namespace Iridium {
             std::lock_guard lock(mutex_);
             ++cooksInFlight_;
         }
-        const auto finished = [this, state, stopToken](
+        const auto finished = [this, state, stop](
             const DdcRequestResult& cooked) {
             PreparedCatalogModel completed{
                 .assetGuid = state->record.guid,
@@ -545,7 +609,7 @@ namespace Iridium {
                 ? "Loading the cached model"
                 : "Validating the cooked model");
             finishCook(*state, cooked, completed);
-            publish(state->record, std::move(completed), stopToken,
+            publish(state->record, std::move(completed), *stop,
                 *state->activity);
             std::lock_guard lock(mutex_);
             --cooksInFlight_;
@@ -571,8 +635,18 @@ namespace Iridium {
     void AssetModelPreparationService::publish(
         const AssetCatalogRecord& record,
         PreparedCatalogModel result,
-        std::stop_token stopToken,
+        const AssetRequestStop& stop,
         AssetActivityScope& activity) {
+        const std::stop_token stopToken = stop.token();
+        if (stop.cancelled()) {
+            // A user cancel wins over whatever the cook returned (a finished
+            // cook stays in the DDC).
+            result = PreparedCatalogModel{
+                .assetGuid = result.assetGuid,
+                .cancelled = true,
+                .diagnostic = std::string(ModelCancelledDiagnostic),
+            };
+        }
         if (stopToken.stop_requested()) activity.cancel("Cancelled.");
         else if (!result.succeeded) activity.fail(result.diagnostic);
         else activity.succeed();
@@ -600,6 +674,7 @@ namespace Iridium {
         }
         std::lock_guard lock(mutex_);
         pending_.erase(record.guid);
+        active_.erase(record.guid);
         results_.push_back(std::move(result));
     }
 

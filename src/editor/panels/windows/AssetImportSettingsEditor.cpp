@@ -8,6 +8,7 @@
 #include "assets/environment/EnvironmentConvolution.h"
 #include "assets/environment/EnvironmentProduct.h"
 #include "assets/thumbnail/AssetThumbnailService.h"
+#include "core/tasks/TaskSystem.h"
 
 #include <algorithm>
 #include <array>
@@ -50,6 +51,29 @@ namespace AssetImportSettingsEditor {
                     fullMipCount(prefiltered), 6, TextureFormat::RGBA16_SFloat }) +
                 Iridium::environmentProductByteSize({ brdf, brdf,
                     1, 1, TextureFormat::RG16_SFloat });
+        }
+
+        // GGX samples the reflection prefilter evaluates: every texel of
+        // every mip below the first takes `prefiltered_samples` (mip zero
+        // takes one). This is nearly all of an environment cook.
+        double estimatedEnvironmentFilterSamples(const nlohmann::json& settings) {
+            const uint32_t prefiltered = settings.value("prefiltered_size", 1024u);
+            const double samples = settings.value("prefiltered_samples", 1024u);
+            double texels = 0.0;
+            for (uint32_t size = prefiltered >> 1u; size != 0u; size >>= 1u)
+                texels += 6.0 * static_cast<double>(size) * size;
+            return texels * samples;
+        }
+
+        // Rough wall time of that work on this machine's background threads.
+        // 0.35 microseconds of thread time per sample was measured on the
+        // reference system (Core i9-14900K, 2026-12-19, Cinematic recipe on
+        // 20 threads); it is an order-of-magnitude guide, not a promise.
+        double estimatedEnvironmentCookSeconds(double filterSamples) {
+            const Iridium::Tasks::TaskSystem* const tasks =
+                Iridium::Tasks::TaskSystem::current();
+            const double threads = tasks ? tasks->backgroundSlotLimit() : 1u;
+            return filterSamples * 0.35e-6 / (std::max)(threads, 1.0);
         }
 
         struct EnvironmentQualityRecipe {
@@ -352,6 +376,18 @@ namespace AssetImportSettingsEditor {
             const double mebibytes = static_cast<double>(
                 estimatedEnvironmentBytes(settings)) / (1024.0 * 1024.0);
             ImGui::Text("Estimated resident memory: %.1f MiB", mebibytes);
+            const double filterSamples = estimatedEnvironmentFilterSamples(settings);
+            const double cookSeconds = estimatedEnvironmentCookSeconds(filterSamples);
+            if (cookSeconds < 90.0)
+                ImGui::Text("Estimated cook: %.1f billion filter samples, roughly %.0f s here",
+                    filterSamples * 1.0e-9, (std::max)(cookSeconds, 1.0));
+            else
+                ImGui::Text("Estimated cook: %.1f billion filter samples, roughly %.0f min here",
+                    filterSamples * 1.0e-9, cookSeconds / 60.0);
+            if (cookSeconds >= 120.0)
+                ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
+                    "Long cook. It runs in the background and can be cancelled "
+                    "from the asset browser's status bar.");
             ImGui::TextDisabled("Smooth materials use the full reflection resolution; "
                 "rough materials automatically use filtered lower mips.");
             if (mebibytes > 640.0)

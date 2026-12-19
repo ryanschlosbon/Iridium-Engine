@@ -4,6 +4,7 @@
 #include "assets/AssetDiscovery.h"
 #include "assets/AssetActivityTracker.h"
 #include "assets/AssetImport.h"
+#include "assets/AssetRequestStop.h"
 #include "assets/cooker/LocalDerivedDataCache.h"
 #include "assets/model/ModelProduct.h"
 
@@ -36,6 +37,9 @@ namespace Iridium {
     struct PreparedCatalogModel {
         AssetGuid assetGuid;
         bool succeeded = false;
+        // The user cancelled the cook from the asset activity bar (succeeded
+        // is false and `diagnostic` says so). Nothing was published.
+        bool cancelled = false;
         std::shared_ptr<CookedArtifact> artifact;
         std::shared_ptr<CookedModelProductData> product;
         uint64_t cpuResidentBytes = 0;
@@ -80,6 +84,12 @@ namespace Iridium {
         // next (the editor's viewed asset). Work already running is not
         // interrupted. Returns whether the request was queued.
         bool prioritize(AssetGuid assetGuid);
+        // Stops the queued or running preparation of this model; its result
+        // arrives as `cancelled`. The editor treats that like a failed cook:
+        // it does not request the same source again by itself. Returns false
+        // when the GUID has no pending preparation. The activity bar's Cancel
+        // control does the same through the activity tracker.
+        bool cancel(AssetGuid assetGuid);
         // Optional editor status reporting; set before the first request.
         void setActivityTracker(AssetActivityTracker* tracker) noexcept {
             activity_ = tracker;
@@ -104,7 +114,7 @@ namespace Iridium {
             PreparedCatalogModel& result);
         void publish(const AssetCatalogRecord& record,
             PreparedCatalogModel result,
-            std::stop_token stopToken,
+            const AssetRequestStop& stop,
             AssetActivityScope& activity);
         // Prepares the oldest queued request (a strand item); its cook
         // completes it through a continuation.
@@ -120,6 +130,8 @@ namespace Iridium {
         std::vector<PreparedCatalogModel> results_;
         std::set<AssetGuid> pending_;
         std::map<AssetGuid, uint64_t> queuedActivities_;
+        // The stop state of the request being prepared or cooked, by GUID.
+        std::map<AssetGuid, std::shared_ptr<AssetRequestStop>> active_;
         AssetActivityTracker* activity_ = nullptr;
         bool shutdown_ = false;
         uint32_t cooksInFlight_ = 0;

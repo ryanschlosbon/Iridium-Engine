@@ -4,6 +4,11 @@
 // cooks. Services report coarse stages from any thread; the asset browser
 // reads a snapshot once per frame for its status bar. Diagnostics only: no
 // cook, import or publication decision reads this state.
+//
+// It also carries the user's Cancel and Retry requests back to the service
+// that owns an activity: a service registers callbacks for its activity, and
+// the status bar asks the tracker to run them. The tracker itself decides
+// nothing.
 
 #include "assets/cooker/ImporterRegistry.h"
 
@@ -62,6 +67,12 @@ namespace Iridium {
         Clock::time_point startedAt{};
         Clock::time_point finishedAt{};
         std::string diagnostic;
+        // The owning service registered a way to stop this activity, and
+        // whether the user already asked for it.
+        bool cancellable = false;
+        bool cancelRequested = false;
+        // A cancelled activity whose service can start it again on request.
+        bool retryable = false;
     };
 
     struct AssetActivitySnapshot {
@@ -100,18 +111,44 @@ namespace Iridium {
         // An observer for AssetCookContext::progress that forwards to this id.
         [[nodiscard]] std::function<void(const AssetCookContext::Progress&)> cookObserver(uint64_t id);
 
+        // How to stop a queued or running activity, and optionally how to
+        // start it again after the user cancelled it. The callbacks run on
+        // the thread that calls requestCancel/requestRetry (the editor's main
+        // thread), outside the tracker's lock; they must stay valid until the
+        // service finishes the activity (cancel) or shuts down (retry).
+        // Ignored for unknown or finished ids.
+        void setCancel(uint64_t id, std::function<void()> cancel,
+            std::function<void()> retry = {});
+        // The user asked to stop the activity: runs its cancel callback, and
+        // those of thumbnail activities on the same source (a preview of the
+        // cancelled cook would otherwise keep the same cook running). The
+        // service still finishes the activity itself, as Cancelled. Returns
+        // false when no callback ran.
+        bool requestCancel(uint64_t id);
+        // The user asked to run a cancelled activity again. Returns false
+        // when the activity is not a retryable recent result.
+        bool requestRetry(uint64_t id);
+
         [[nodiscard]] AssetActivitySnapshot snapshot(Clock::time_point now = Clock::now()) const;
         [[nodiscard]] bool idle() const;
 
     private:
         void applyStage(AssetActivity& activity, std::string_view stage, uint64_t completed,
             uint64_t total, std::string_view detail);
+        struct Control {
+            std::function<void()> cancel;
+            std::function<void()> retry;
+        };
+        void pruneRecentLocked(Clock::time_point now) const;
 
         Retention retention_{};
         mutable std::mutex mutex_;
         uint64_t nextId_ = 1;
         std::map<uint64_t, AssetActivity> active_;
         mutable std::deque<AssetActivity> recent_;
+        // Callbacks of active activities (cancel) and of cancelled recent
+        // results (retry), by activity id.
+        mutable std::map<uint64_t, Control> controls_;
         uint64_t succeededTotal_ = 0;
         uint64_t failedTotal_ = 0;
     };
@@ -142,6 +179,8 @@ namespace Iridium {
         void stage(std::string_view stage, std::string_view detail = {},
             uint64_t completed = 0, uint64_t total = 0);
         [[nodiscard]] std::function<void(const AssetCookContext::Progress&)> cookObserver();
+        // See AssetActivityTracker::setCancel.
+        void setCancel(std::function<void()> cancel, std::function<void()> retry = {});
         void succeed();
         void cancel(std::string_view diagnostic = {});
         void fail(std::string_view diagnostic);

@@ -66,6 +66,10 @@ namespace Iridium {
         [[nodiscard]] virtual std::shared_future<DdcRequestResult> request(
             std::string cookKey, std::stop_token stopToken,
             DdcBuilder builder) = 0;
+        // Requests of one key share one cook. The cook stops once every
+        // request sharing it has asked to stop; a request that stopped while
+        // another still wanted the cook receives the finished result and
+        // checks its own token.
         // As above, and calls onComplete with the result when the cook (or
         // the in-flight cook this request joined) finishes. Task-system work
         // continues through onComplete instead of blocking on the future.

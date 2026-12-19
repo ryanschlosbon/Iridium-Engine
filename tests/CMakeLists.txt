@@ -692,6 +692,7 @@ foreach(_asset_test IN ITEMS
         AssetCatalogServiceTests
         AssetCatalogTests
         AssetContentOperationsTests
+        AssetEnvironmentPreparationServiceTests
         AssetModelPreparationServiceTests
         AssetReimportSchedulerTests
         AssetRuntimePublisherTests

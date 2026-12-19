@@ -188,6 +188,22 @@ namespace Iridium::Tasks {
         uint32_t backgroundPendingCount = 0;
     };
 
+    // How TaskSystem::parallelForBatched sizes its batches.
+    struct BatchedLoopPolicy {
+        // Wall time one batch aims for. The loop asks the admission gate for
+        // threads again at every batch boundary, so this is roughly how long
+        // a loop that started narrow waits before it can widen.
+        std::chrono::nanoseconds targetBatchDuration{ std::chrono::milliseconds(250) };
+        // Indices in the first batch; 0 (or anything smaller) selects the
+        // smallest batch that can still use every background slot.
+        uint32_t firstBatch = 0;
+    };
+
+    // The next batch size after a batch of `current` indices took `elapsed`:
+    // scaled towards `target`, by at most 4x either way, never below `minimum`.
+    [[nodiscard]] uint32_t nextBatchSize(uint32_t current, uint32_t minimum,
+        std::chrono::nanoseconds elapsed, std::chrono::nanoseconds target) noexcept;
+
     class TaskSystem final {
     public:
         explicit TaskSystem(const TaskSystemConfig& config = {});
@@ -222,6 +238,41 @@ namespace Iridium::Tasks {
                 Reference{ &fn }, scopeName);
             submit(task);
             wait(task);
+        }
+
+        // parallelFor over [0, count) in consecutive batches, for long
+        // Background loops (cooks). A background task set keeps the thread
+        // grant it was admitted with until it completes, so one parallelFor
+        // over a long loop that starts while the gate is busy stays narrow
+        // for its whole life, even after the other work is done. Each batch
+        // here is its own task set: the grant follows the free slots, and
+        // other pending background work is admitted between batches. `fn`
+        // sees the same indices as with parallelFor (ranges are relative to
+        // the whole loop), so results that do not depend on the schedule are
+        // unchanged. Returns the number of batches.
+        template <class Fn>
+        uint32_t parallelForBatched(TaskPriority priority, uint32_t count, uint32_t grain,
+            Fn&& fn, const char* scopeName = nullptr, const BatchedLoopPolicy& policy = {}) {
+            const uint64_t widest = static_cast<uint64_t>(grain != 0 ? grain : 1u) *
+                backgroundSlotLimit();
+            const uint32_t minimum = static_cast<uint32_t>(
+                widest < 0xFFFF'FFFFull ? widest : 0xFFFF'FFFFull);
+            uint32_t batch = policy.firstBatch > minimum ? policy.firstBatch : minimum;
+            uint32_t batches = 0;
+            for (uint32_t begin = 0; begin < count; ++batches) {
+                const uint32_t size = count - begin < batch ? count - begin : batch;
+                const auto start = std::chrono::steady_clock::now();
+                parallelFor(priority, size, grain,
+                    [&fn, begin](TaskRange range, uint32_t threadIndex) {
+                        fn(TaskRange{ begin + range.begin, begin + range.end },
+                            threadIndex);
+                    }, scopeName);
+                begin += size;
+                batch = nextBatchSize(batch, minimum,
+                    std::chrono::steady_clock::now() - start,
+                    policy.targetBatchDuration);
+            }
+            return batches;
         }
 
         // Runs the task on the pinned I/O thread (FIFO). Requires pinnedIoThread.
