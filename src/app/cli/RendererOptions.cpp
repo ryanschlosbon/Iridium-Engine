@@ -479,6 +479,25 @@ namespace Iridium::AppCli {
                     "--dispersion-static-samples requires a count from 1 to 64");
                 c.dispersionStaticSamples = static_cast<int>(count);
             });
+        addValueOption(registry, owner, "--emissive-balance", "FRACTION",
+            "emissive balance, 0-1: dims each emitter by how much brighter its colour "
+            "looks than a grey of the same luminance (default 0: as authored)",
+            "--emissive-balance requires a value",
+            [&c](std::string_view value) {
+                c.emissiveBalance = static_cast<float>(
+                    parseFiniteRange(value, "--emissive-balance", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--exposure-perceived-brightness", "FRACTION",
+            "auto exposure meters perceived brightness, 0-1: saturated colours count "
+            "for more than a grey of the same luminance (default 0: luminance)",
+            "--exposure-perceived-brightness requires a value",
+            [&c](std::string_view value) {
+                AutoExposureSettings settings =
+                    c.autoExposureSettings.value_or(AutoExposureSettings{});
+                settings.perceivedBrightness = static_cast<float>(parseFiniteRange(
+                    value, "--exposure-perceived-brightness", 0.0, 1.0));
+                c.autoExposureSettings = settings;
+            });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
             "display gamut boundary (default 0.8)",

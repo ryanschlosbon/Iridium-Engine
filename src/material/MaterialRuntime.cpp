@@ -1,6 +1,7 @@
 #include "material/MaterialRuntime.h"
 #include "material/TransparencyDiagnostics.h"
 
+#include "renderer/color/PerceivedBrightness.h"
 #include "renderer/color/SceneColor.h"
 #include "utils/Sha256.h"
 
@@ -350,9 +351,41 @@ namespace Iridium {
         return true;
     }
 
+    // M9d D7. The authored strength is kept in surfaceParameters[3] while the
+    // balance is applied, so turning it off restores the packed record exactly.
+    bool applyMaterialEmissiveBalance(PackedGpuMaterial& material, float balance) noexcept {
+        const bool applied = (material.featureFlags & MaterialFeaturePackedEmissiveBalance) != 0;
+        const float authored = applied ? material.surfaceParameters[3]
+            : material.emissiveFactorStrength[3];
+        float divisor = 1.0f;
+        if (std::isfinite(balance) && balance > 0.0f &&
+            (material.featureFlags & MaterialFeaturePackedEmissionTemperature) == 0) {
+            // The factor is authored in linear Rec.709, like every material colour.
+            const Color::Rgb color = Color::linearSrgbToAcesCg({
+                material.emissiveFactorStrength[0], material.emissiveFactorStrength[1],
+                material.emissiveFactorStrength[2] });
+            divisor = static_cast<float>(Color::perceivedBrightnessFactor(
+                Color::toVec3(color), static_cast<double>((std::min)(balance, 1.0f))));
+        }
+        const bool apply = divisor != 1.0f && authored != 0.0f;
+        const float strength = apply ? authored / divisor : authored;
+        const float kept = apply ? authored : 0.0f;
+        if (apply == applied &&
+            std::bit_cast<uint32_t>(strength) ==
+                std::bit_cast<uint32_t>(material.emissiveFactorStrength[3]) &&
+            std::bit_cast<uint32_t>(kept) == std::bit_cast<uint32_t>(material.surfaceParameters[3]))
+            return false;
+        material.emissiveFactorStrength[3] = strength;
+        material.surfaceParameters[3] = kept;
+        if (apply) material.featureFlags |= MaterialFeaturePackedEmissiveBalance;
+        else material.featureFlags &= ~static_cast<uint32_t>(MaterialFeaturePackedEmissiveBalance);
+        return true;
+    }
+
     bool applyMaterialProjectSettings(PackedGpuMaterial& material,
         const MaterialProjectSettings& settings) noexcept {
         bool changed = applyMaterialEmissionObserver(material, settings.observer);
+        changed = applyMaterialEmissiveBalance(material, settings.emissiveBalance) || changed;
         const bool thinFilm = (material.featureFlags & MaterialFeatureIridescence) != 0;
         const bool dispersive = (material.featureFlags & MaterialFeatureDispersion) != 0;
         if (!thinFilm && !dispersive) return changed;
@@ -588,7 +621,9 @@ namespace Iridium {
             material.specularGlossinessFactorGloss.data());
         result.values.glossinessFactor = material.specularGlossinessFactorGloss[3];
         result.values.emissiveFactor = glm::make_vec3(material.emissiveFactorStrength.data());
-        result.values.emissiveStrength = material.emissiveFactorStrength[3];
+        result.values.emissiveStrength =
+            (material.featureFlags & MaterialFeaturePackedEmissiveBalance) != 0
+                ? material.surfaceParameters[3] : material.emissiveFactorStrength[3];
         result.values.occlusionStrength = material.surfaceParameters[0];
         result.values.alphaCutoff = material.surfaceParameters[1];
         result.textureIndices = material.textureIndices;

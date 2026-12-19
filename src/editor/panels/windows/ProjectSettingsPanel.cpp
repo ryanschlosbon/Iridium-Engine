@@ -456,6 +456,17 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                     "Too few shows separate coloured copies instead of a smooth fringe.");
             ImGui::EndDisabled();
         }
+        // M9d D7: emissive balance.
+        {
+            changed |= Reflection::DrawField("Emissive balance",
+                outputSettings->emissiveBalance, 0.0f, 1.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Saturated glowing surfaces look brighter than white ones of the same\n"
+                    "measured brightness. Toward 1, each emitter is dimmed by how much brighter\n"
+                    "its colour looks, so equally strong signs look equally bright.\n"
+                    "0 leaves every emitter as authored. Emission from temperature and\n"
+                    "emissive textures' own colours are not changed.");
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;
@@ -818,6 +829,10 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             slider("Centre weighting", ae.centreWeight, 0.0f, 1.0f, "%.2f",
                 "0 meters the whole frame equally; 1 weights the centre of the view up to 16x, like "
                 "a camera's centre-weighted metering.");
+            slider("Perceived brightness", ae.perceivedBrightness, 0.0f, 1.0f, "%.2f",
+                "0 meters light as a light meter does. Toward 1, saturated colours count for more, "
+                "as they look brighter to the eye than a grey of the same measured brightness, so a "
+                "frame full of saturated colour is exposed a little darker.");
             if (ImGui::TreeNode("Histogram range")) {
                 slider("Histogram min EV100", ae.histogramMinEv100, -16.0f, 10.0f, "%.1f",
                     "The darkest luminance the metering histogram can see.");

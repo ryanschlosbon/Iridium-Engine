@@ -95,6 +95,9 @@ namespace Iridium {
         // (applyMaterialProjectSettings), never from the material.
         MaterialFeaturePackedSpectralCie2015 = MaterialFeaturePackedEmissionCie2015,
         MaterialFeaturePackedThinFilmLegacyCosine = 1u << 25u,
+        // M9d D7: emissive balance is applied to the packed emissive strength, and
+        // surfaceParameters[3] holds the authored strength. No shader reads it.
+        MaterialFeaturePackedEmissiveBalance = 1u << 26u,
     };
 
     struct MaterialCompileDiagnostic {

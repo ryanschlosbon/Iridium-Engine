@@ -137,7 +137,8 @@ namespace {
                 std::to_string(c.autoExposureSettings->maximumEv100) + "/" +
                 std::to_string(c.autoExposureSettings->speedUpEvPerSecond) + "/" +
                 std::to_string(c.autoExposureSettings->speedDownEvPerSecond) + "/" +
-                std::to_string(c.autoExposureSettings->centreWeight)
+                std::to_string(c.autoExposureSettings->centreWeight) + "/" +
+                std::to_string(c.autoExposureSettings->perceivedBrightness)
             : std::string("default"));
         flag("bloom.enabled", c.bloom.enabled);
         field("motionBlur", std::string(c.motionBlur.enabled ? "on/" : "off/") +   // M9c C7
@@ -243,6 +244,7 @@ namespace {
         field("dispersionStrength", exact(c.dispersionStrength));
         field("dispersionSamples", exact(c.dispersionSamples));
         field("dispersionStaticSamples", exact(c.dispersionStaticSamples));
+        field("emissiveBalance", exact(c.emissiveBalance));
         field("displayAdaptation.surround", exact(enumValue(c.displayAdaptation.surround)));
         field("displayAdaptation.surroundStrength",
             exact(c.displayAdaptation.surroundStrength));
@@ -635,6 +637,18 @@ namespace {
             { "--thin-film-model", G, "cosine", {}, [](C& c) { c.thinFilmLegacyCosine = true; },
                 "--thin-film-model requires spectral or cosine",
                 { { "rgb", "--thin-film-model requires spectral or cosine" } } },
+            // M9d D7.
+            { "--emissive-balance", G, "0.5", {}, [](C& c) { c.emissiveBalance = 0.5f; },
+                "--emissive-balance requires a value",
+                { { "2", "--emissive-balance requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            { "--exposure-perceived-brightness", G, "0.5", {}, [](C& c) {
+                    AutoExposureSettings settings{};
+                    settings.perceivedBrightness = 0.5f;
+                    c.autoExposureSettings = settings; },
+                "--exposure-perceived-brightness requires a value",
+                { { "2", "--exposure-perceived-brightness requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
             // M9d D6.
             { "--dispersion", G, "off", {}, [](C& c) { c.dispersion = false; },
                 "--dispersion requires on or off",
@@ -1202,8 +1216,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 162);
-        CHECK(registry.options().size() == 162);
+        CHECK(table.size() == 164);
+        CHECK(registry.options().size() == 164);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1328,7 +1342,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 81);
+        CHECK(ownerCounts[G] == 83);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1380,7 +1394,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 162);
+        CHECK(optionLines(usage).size() == 164);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1399,7 +1413,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 100);
+        CHECK(registry.options().size() == 102);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

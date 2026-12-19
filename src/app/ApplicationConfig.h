@@ -149,6 +149,9 @@ namespace Iridium {
         float dispersionStrength = 1.0f;
         int dispersionSamples = 8;
         int dispersionStaticSamples = 8;
+        // M9d D7: emissive balance, 0-1. Dims each emitter by how much brighter its
+        // colour looks than a grey of the same luminance. 0: as authored.
+        float emissiveBalance = 0.0f;
         // M9d D2: the display's black level and the room's surround. These describe
         // one machine's screen and room, so they come from the command line or the
         // per-machine calibration file, never from the project file or a volume.

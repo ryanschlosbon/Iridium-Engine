@@ -7,6 +7,7 @@
   Amended 2026-12-18 (M9d D4, blackbody lights and emission): see "Amendment 4".
   Amended 2026-12-18 (M9d D5, spectral thin film): see "Amendment 5".
   Amended 2026-12-19 (M9d D6, raster dispersion): see "Amendment 6".
+  Amended 2026-12-19 (M9d D7, perceived brightness): see "Amendment 7".
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -544,3 +545,28 @@ no dispersion. Ray-traced dispersion remains M11.
 carried both and left the choice to this gate); CIE 1931 stays selectable and stays the
 pinned observer of the measurement route. Emission from temperature lists Physical
 before Colour only in the editor.
+
+## Amendment 7: Perceived brightness as built (M9d D7, 2026-12-19)
+
+Decision 7 listed Helmholtz-Kohlrausch metering and emissive balance, to become
+defaults only if the owner accepts a with/without comparison. Both are built and both
+are off by default pending that gate.
+
+**The model.** Nayatani (1997) for luminous colours, by the variable-achromatic-colour
+method: a factor, from chromaticity alone, saying how much brighter a colour looks
+than a grey of the same luminance. The white point is the scene neutral; the factor is
+exactly 1 for neutral colours and is limited to 0.5 to 3, because the corners of wide
+gamuts lie beyond the model's data. Fairchild and Pirrotta (1991) and High, Green and
+Nussbaum (2023) are implemented for comparison; they agree in direction but need a
+white level and run to 6 or 7 on pure blue, far outside their fitted ranges.
+
+**Metering.** Auto exposure can weight each metered pixel's luminance by the factor,
+with a strength from 0 (luminance, as before, same code path and result) to 1.
+
+**Emissive balance.** A project setting that divides each emitter's strength by its
+colour's factor (to a strength), so equally strong emitters look equally bright. It is
+resolved into packed material records on the CPU. Emission from temperature and the
+colours inside emissive textures are not changed.
+
+**Order of operations.** Both act on scene-linear values before the output transform;
+neither changes the output operators, which stay luminance-based.

@@ -93,6 +93,10 @@ namespace Iridium {
         editor_->setDispersionSettings(enabled, strength, samples, staticSamples);
     }
 
+    void EditorHost::setEmissiveBalance(float strength) {
+        editor_->setEmissiveBalance(strength);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),

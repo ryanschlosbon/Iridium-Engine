@@ -235,6 +235,10 @@ namespace Iridium {
         // Wavelengths looked up per pixel: with temporal jitter, and without it.
         int dispersionSamples = DispersionDefaultSamples;
         int dispersionStaticSamples = DispersionDefaultStaticSamples;
+        // M9d D7, emissive balance: 0 leaves emitters as authored; toward 1 each is
+        // dimmed by its colour's perceived-brightness factor^value. Emission from
+        // temperature is not changed.
+        float emissiveBalance = 0.0f;
 
         friend constexpr bool operator==(const MaterialProjectSettings&,
             const MaterialProjectSettings&) noexcept = default;

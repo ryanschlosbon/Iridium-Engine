@@ -12,6 +12,7 @@
 #include "material/StandardMaterialShading.h"
 #include "material/Dispersion.h"
 #include "material/ThinFilm.h"
+#include "renderer/color/PerceivedBrightness.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/lighting/LightExtractor.h"
 #include "renderer/lighting/LightingReference.h"
@@ -398,6 +399,34 @@ namespace {
         return gpu->validationErrors() == 0u;
     }
 
+    // --- perceived_brightness.glsl vs PerceivedBrightness.h (M9d D7) -----------
+    bool testPerceivedBrightnessParity() {
+        std::vector<glm::vec4> samples;
+        for (const float strength : { 0.0f, 0.5f, 1.0f })
+            for (const float scale : { 1.0e-4f, 0.18f, 40.0f })
+                for (int r = 0; r <= 4; ++r)
+                    for (int g = 0; g <= 4; ++g)
+                        for (int b = 0; b <= 4; ++b)
+                            samples.emplace_back(glm::vec3(r, g, b) * 0.25f * scale, strength);
+        samples.emplace_back(-0.2f, 0.4f, 0.1f, 1.0f);   // a negative component
+        const auto count = static_cast<uint32_t>(samples.size());
+        Buffer input(std::span<const glm::vec4>(samples), StorageUsage);
+        Buffer output(sizeof(glm::vec4) * count, StorageUsage);
+        HeadlessComputeKernel kernel(*gpu,
+            Iridium::Test::parityShader("perceived_brightness_parity_comp.spv"));
+        kernel.dispatch({ { { 0, 0 }, input.value.buffer },
+            { { 0, 1 }, output.value.buffer } }, bytesOf(count), (count + 63u) / 64u);
+        const glm::vec4* results = output.as<glm::vec4>();
+        for (uint32_t index = 0; index < count; ++index) {
+            const glm::vec4& value = samples[index];
+            const double expected = Iridium::Color::perceivedBrightnessFactor(
+                { value.x, value.y, value.z }, value.w);
+            IRIDIUM_CHECK_MSG(near(results[index].x, expected, 2.0e-3, 1.0e-4),
+                "factor " << index << " gpu " << results[index].x << " cpu " << expected);
+        }
+        return gpu->validationErrors() == 0u;
+    }
+
     // --- *_compact.comp vs the CPU LOD selectors ------------------------------
     constexpr uint32_t ShadowConsumer = GpuSceneConsumerShadow;
     constexpr uint32_t ProbeConsumer = GpuSceneConsumerProbe;
@@ -760,6 +789,8 @@ int main() {
         { "material_bsdf.glsl matches StandardMaterialShading.h", testBsdfParity },
         { "thin_film.glsl matches ThinFilm.h", testThinFilmParity },
         { "dispersion.glsl matches Dispersion.h", testDispersionParity },
+        { "perceived_brightness.glsl matches PerceivedBrightness.h",
+            testPerceivedBrightnessParity },
         { "directional_shadow_compact matches the density LOD oracle",
             testDirectionalCompactParity },
         { "spot_shadow_compact matches the projected LOD oracle", testSpotCompactParity },

@@ -23,7 +23,9 @@ namespace {
 
     struct HistogramPushConstants {
         glm::vec4 extent{ 0.0f };   // xy size, zw 1 / size
-        glm::vec4 range{ 0.0f };    // x min log2 luminance, y bins per log2 unit, z centre weight
+        // x min log2 luminance, y bins per log2 unit, z centre weight,
+        // w perceived-brightness strength (M9d D7)
+        glm::vec4 range{ 0.0f };
     };
     static_assert(sizeof(HistogramPushConstants) == 32);
 
@@ -223,7 +225,7 @@ void VulkanExposureFeature::executeHistogram(void* owner, VulkanPassContext& con
     push.extent = { static_cast<float>(extent.width), static_cast<float>(extent.height),
         1.0f / static_cast<float>(extent.width), 1.0f / static_cast<float>(extent.height) };
     push.range = { minimum, static_cast<float>(ExposureHistogramBins) / span,
-        settings.centreWeight, 0.0f };
+        settings.centreWeight, std::clamp(settings.perceivedBrightness, 0.0f, 1.0f) };
 
     const VkCommandBuffer cmd = context.commandBuffer;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.histogramPipeline_);

@@ -145,6 +145,9 @@ public:
         uiState.outputSettings.dispersionSamples = samples;
         uiState.outputSettings.dispersionStaticSamples = staticSamples;
     }
+    void setEmissiveBalance(float strength) {   // M9d D7
+        uiState.outputSettings.emissiveBalance = strength;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,

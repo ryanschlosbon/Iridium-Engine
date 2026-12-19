@@ -271,6 +271,11 @@ iridium_add_test(ThinFilmTests
         SOURCES material/ThinFilmTests.cpp
         LIBS iridium_material)
 
+# M9d D7: perceived brightness (Helmholtz-Kohlrausch) and emissive balance.
+iridium_add_test(PerceivedBrightnessTests
+        SOURCES material/PerceivedBrightnessTests.cpp
+        LIBS iridium_material)
+
 # M9d D6: the dispersion model (index, colour weights, offsets) and its settings.
 iridium_add_test(DispersionTests
         SOURCES material/DispersionTests.cpp

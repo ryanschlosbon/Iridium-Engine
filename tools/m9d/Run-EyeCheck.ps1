@@ -1,5 +1,6 @@
-# M9d owner gate 3: the material and light eye check on the reference display.
-# Harness tooling only.
+# M9d owner gates 2 and 3: the eye checks on the reference display. Harness tooling
+# only. -Gate 3 (default): materials and lights. -Gate 2: perceived brightness
+# (Helmholtz-Kohlrausch), with and without.
 #
 # Shows each M9d material and light feature live, full screen at native 4K on one
 # monitor, in HDR (HDR10, the product output: Iridium Neutral, peak from Windows, this
@@ -12,8 +13,9 @@
 # Windows HDR must be on for the monitor. Every scene is engine-generated (no
 # third-party content).
 #
-#   powershell -File tools/m9d/Run-EyeCheck.ps1 [-WindowMonitor 0] [-Start 1] [-Only 2,5]
+#   powershell -File tools/m9d/Run-EyeCheck.ps1 [-Gate 2] [-WindowMonitor 0] [-Start 1] [-Only 2,5]
 param(
+    [ValidateSet(2, 3)] [int] $Gate = 3,
     [string] $WindowMonitor = '0',
     [int] $Start = 1,
     [string[]] $Only = @(),
@@ -89,6 +91,28 @@ $cases = @(
     @{ Scene = $gamut; Args = '--debug-view albedo-check'; Title = 'Input accuracy: the albedo check view'
        Look = 'The colour charts as the check view shows them: grey where a base colour is physically plausible, blue where it is too dark for a real material, red where it is too bright, orange where a metal reflects too little.' }
 )
+$hk = { param($id) @{ Source = 'hk_signs.gltf'; Sidecar = 'hk_signs.gltf.iridium.meta'
+    Manifest = 'hk-manifest.v1.json'; Id = $id } }
+if ($Gate -eq 2) {
+    $signs = & $hk 'm9d_hk_signs_v1'
+    $redBlue = & $hk 'm9d_hk_saturated_v1'
+    $cases = @(
+        @{ Scene = $signs; Args = ''; Title = 'Emissive balance: OFF (as authored)'
+           Look = 'Eight glowing signs that a light meter reads as equally bright: white, yellow, orange, green (top), cyan, magenta, red, blue (bottom). Do the blue, red and magenta signs look brighter than the white one?' }
+        @{ Scene = $signs; Args = '--emissive-balance 1'; Title = 'Emissive balance: ON (full)'
+           Look = 'Each sign is dimmed by how much brighter its colour looks: blue to 43%, red to 51%, magenta to 60%, yellow to 87%. Do all eight now look equally bright? If the saturated ones now look too dim, the model overshoots for you.' }
+        @{ Scene = $signs; Args = '--emissive-balance 0.5'; Title = 'Emissive balance: half'
+           Look = 'Half the correction. Compare with the previous two cases.' }
+        @{ Scene = $redBlue; Args = '--exposure auto'; Title = 'Auto exposure by luminance (today): red and blue signs close up'
+           Look = 'Auto exposure treats the red and blue signs as it would white signs of the same measured brightness. Note how bright they feel.' }
+        @{ Scene = $redBlue; Args = '--exposure auto --exposure-perceived-brightness 1'; Title = 'Auto exposure by perceived brightness: the same view'
+           Look = 'The meter counts saturated colours for more, so this frame is exposed about half a stop darker. Which of the two is the more comfortable exposure?' }
+        @{ Scene = $signs; Args = '--exposure auto'; Title = 'Auto exposure by luminance: all eight signs'
+           Look = 'The mixed frame, metered as today.' }
+        @{ Scene = $signs; Args = '--exposure auto --exposure-perceived-brightness 1'; Title = 'Auto exposure by perceived brightness: all eight signs'
+           Look = 'About a fifth of a stop darker than the previous case: a small change on a mixed frame.' }
+    )
+}
 
 $base = @('--anti-aliasing', 'taa', '--exposure', 'manual', '--exposure-ev', '0', '--bloom', 'off',
     '--output-operator', 'neutral', '--output-transport', $Transport, '--display-peak-source', 'windows',
@@ -115,14 +139,14 @@ try {
             @($case.Args -split ' ' | Where-Object { $_ })
         $text = "Case $n of $($cases.Count): $($case.Title)`n`nLook for: $($case.Look)`n`nOK shows it; press Esc in the engine to close it. Cancel ends the check."
         if ($SmokeFrames -eq 0) {
-            $answer = [System.Windows.Forms.MessageBox]::Show($dialogOwner, $text, 'Iridium M9d gate 3 eye check', 'OKCancel', 'Information')
+            $answer = [System.Windows.Forms.MessageBox]::Show($dialogOwner, $text, "Iridium M9d gate $Gate eye check", 'OKCancel', 'Information')
             if ($answer -ne 'OK') { Write-Host 'Eye check ended.'; break }
         }
         Write-Host "case $n $($case.Title)"
         $exit = Invoke-M7REngine $exePath $arguments (Join-Path $outDir "case$n.log")
         if ($exit -ne 0 -and $SmokeFrames -gt 0) { throw "Case $n exited with code $exit; see out/m9d/eye-check/case$n.log" }
         if ($exit -ne 0) {
-            [void][System.Windows.Forms.MessageBox]::Show($dialogOwner, "Case $n exited with code $exit; see out/m9d/eye-check/case$n.log.", 'Iridium M9d gate 3 eye check', 'OK', 'Warning')
+            [void][System.Windows.Forms.MessageBox]::Show($dialogOwner, "Case $n exited with code $exit; see out/m9d/eye-check/case$n.log.", "Iridium M9d gate $Gate eye check", 'OK', 'Warning')
         }
     }
 }

@@ -1050,6 +1050,87 @@ perceived brightness off.
     only. Stored mode values are unchanged (1 colour only, 2 physical), so no material or
     cooked record changes.
   - Tests: 155 of 155 on Release and Debug.
+- **2026-12-19, D7 (perceived brightness, Helmholtz-Kohlrausch).** ADR-0018 Amendment 7.
+  Both uses are OFF by default; gate 2 decides.
+  - *Formulas, checked against sources before use* (the papers are paywalled; each was
+    confirmed from a second source: the colour-science library's implementation and a
+    peer-reviewed restatement for Nayatani; two open implementations for Fairchild and
+    Pirrotta; the open-access paper for High, Green and Nussbaum).
+  - *Model built:* Nayatani (1997) for luminous colours, variable-achromatic-colour method
+    (`renderer/color/PerceivedBrightness.h`, GLSL twin `include/perceived_brightness.glsl`).
+    It gives a factor from chromaticity alone: the luminance of the grey that looks as
+    bright, over the colour's own luminance. Choices: the white point is the scene neutral,
+    ACEScg (1, 1, 1); the adapting-luminance term is held at 1 (its value near 64 cd/m2);
+    the leading constant is 1 / 1.3086^3 so neutral is exactly 1; the result is limited to
+    0.5 to 3; a strength s applies factor^s.
+  - *Why this one.* As luminance ratios for full Rec.709 colours (the CIELAB models at
+    display white):
+
+    | Colour | Nayatani (built) | Fairchild and Pirrotta | High, Green and Nussbaum |
+    |---|---|---|---|
+    | red | 1.95 | 1.89 | 2.49 |
+    | orange | 1.35 | 1.28 | 1.57 |
+    | yellow | 1.15 | 1.02 | 1.22 |
+    | green | 1.31 | 1.14 | 1.50 |
+    | cyan | 1.17 | 1.06 | 1.29 |
+    | blue | 2.34 | 7.03 | 6.14 |
+    | magenta | 1.68 | 2.10 | 3.28 |
+
+    The three agree in direction and roughly in size except on blue and magenta, where the
+    two CIELAB models are far outside the lightness and chroma they were fitted to (object
+    colours of L* 30 to 87; light display colours of L* 80 and above). They also need a
+    white level, which scene-referred colour does not have. Nayatani's form was made for
+    lights and depends only on chromaticity. Its own validity range could not be verified,
+    hence the limit of 3 (Rec.2020 blue is 2.53 before the limit).
+  - *Metering.* `exposure_histogram.comp` multiplies each sampled pixel's luminance by
+    factor^strength (`range.w`; 0 skips it). Setting: `AutoExposureSettings::
+    perceivedBrightness`, `--exposure-perceived-brightness 0-1`, project file
+    `exposure.perceived_brightness`, a slider with the other auto-exposure controls.
+  - *Emissive balance.* A project setting (`--emissive-balance 0-1`, `color.
+    emissive_balance`, Project Settings) that divides each emitter's strength by its
+    emissive factor colour's factor^strength, resolved into the packed record with the
+    other material project settings: no per-pixel cost. The authored strength is kept in
+    `surfaceParameters[3]` (feature bit 26) while it is applied, so turning it off restores
+    the record exactly. Not changed: emission from temperature (its colours lie near
+    white, and Physical must stay physical) and the colours inside emissive textures (only
+    the factor colour is seen).
+  - **Evidence** (`tools/m9d/Run-PerceivedBrightnessEvaluation.ps1 -Validation -Hdr`, 20
+    runs, 0 validation messages; fixture `assets/benchmarks/m9d/hk_signs.gltf`, eight
+    signs of equal luminance; the scorer evaluates the model independently in Python).
+
+    | Sign | Model factor | Balanced / authored (GPU) | Expected |
+    |---|---|---|---|
+    | white | 1.000 | 1.0000 | 1.0000 |
+    | yellow | 1.149 | 0.8706 | 0.8707 |
+    | orange | 1.350 | 0.7405 | 0.7405 |
+    | green | 1.307 | 0.7650 | 0.7651 |
+    | cyan | 1.174 | 0.8518 | 0.8520 |
+    | magenta | 1.677 | 0.5965 | 0.5964 |
+    | red | 1.952 | 0.5124 | 0.5123 |
+    | blue | 2.336 | 0.4281 | 0.4281 |
+
+    Largest relative error 0.031%. Metering, the exposure the meter asks for:
+
+    | Frame | By luminance | By perceived brightness | Change |
+    |---|---|---|---|
+    | All eight signs | EV100 9.948 | 10.136 | 0.19 stop darker |
+    | Red and blue signs close up | 9.676 | 10.132 | 0.46 stop darker |
+    | White sign close up | 11.314 | 11.314 | none (identical) |
+
+    The close-up changes by less than the signs' own factors (about 1 stop) because the
+    dim neutral wall is metered too.
+  - *Shader and CPU agree.* `VulkanShaderParityTests`: 1,126 colours and strengths within
+    2e-3 relative.
+  - Tests: 156 of 156 on Release; Debug 155 of 156 on the first run (`TaskSystemTests`,
+    the known flake, PR #16; four reruns pass). New: `PerceivedBrightnessTests`. Frozen set
+    against `m9d-d4-vis` and `m9d-d4-gb` with sync validation: 0 failures on both opaque
+    paths, 0 validation messages. Hidden editor run with both features on, 200 frames with
+    validation: exit 0, 0 messages.
+  - *Gate 2 material.* `docs/milestones/M9d-gate2-report.md`; live cases
+    `tools/m9d/Run-EyeCheck.ps1 -Gate 2`; HDR captures in `out/m9d/gate2`.
+  - Not covered by automation: the editor controls. No timing run (batched to gate 4): the
+    metering adds arithmetic to 1 pixel in 256 only when on; emissive balance has no
+    per-pixel cost.
 
 ## Completion report
 

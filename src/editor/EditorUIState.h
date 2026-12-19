@@ -51,6 +51,8 @@ struct EditorOutputSettings {
     float dispersionStrength = 1.0f;
     int dispersionSamples = 8;
     int dispersionStaticSamples = 8;
+    // M9d D7: emissive balance.
+    float emissiveBalance = 0.0f;
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)
