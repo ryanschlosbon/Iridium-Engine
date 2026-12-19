@@ -333,6 +333,23 @@ namespace Iridium {
         return true;
     }
 
+    bool applyMaterialEmissionObserver(PackedGpuMaterial& material,
+        Color::StandardObserver observer) noexcept {
+        if ((material.featureFlags & MaterialFeaturePackedEmissionTemperature) == 0)
+            return false;
+        const bool cie2015 = observer == Color::StandardObserver::Cie2015TwoDegree;
+        if (((material.featureFlags & MaterialFeaturePackedEmissionCie2015) != 0) == cie2015)
+            return false;
+        const Color::Vec3 color = Color::blackbodyAcesCg(
+            static_cast<double>(material.surfaceParameters[2]), observer);
+        material.emissiveFactorStrength[0] = static_cast<float>(color[0]);
+        material.emissiveFactorStrength[1] = static_cast<float>(color[1]);
+        material.emissiveFactorStrength[2] = static_cast<float>(color[2]);
+        if (cie2015) material.featureFlags |= MaterialFeaturePackedEmissionCie2015;
+        else material.featureFlags &= ~static_cast<uint32_t>(MaterialFeaturePackedEmissionCie2015);
+        return true;
+    }
+
     MaterialPackResult packMaterialInstance(const MaterialInstance& instance,
         const MaterialPackingContext& context) {
         MaterialPackResult result{};
@@ -366,6 +383,19 @@ namespace Iridium {
         packed.emissiveFactorStrength = { values.emissiveFactor.r, values.emissiveFactor.g,
             values.emissiveFactor.b, values.emissiveStrength };
         packed.surfaceParameters = { values.occlusionStrength, values.alphaCutoff, 0.0f, 0.0f };
+        if (!values.emission.isDefault()) {
+            // M9d D4: the factor becomes the blackbody colour in ACEScg and the
+            // strength its scene-linear luminance. The shader reads bit 23.
+            const ResolvedTemperatureEmission emission = resolveTemperatureEmission(
+                values.emission, values.emissiveFactor, values.emissiveStrength,
+                context.observer);
+            packed.emissiveFactorStrength = { emission.colorAcesCg.r,
+                emission.colorAcesCg.g, emission.colorAcesCg.b, emission.strength };
+            packed.surfaceParameters[2] = values.emission.temperatureKelvin;
+            packed.featureFlags |= MaterialFeaturePackedEmissionTemperature;
+            if (context.observer == Color::StandardObserver::Cie2015TwoDegree)
+                packed.featureFlags |= MaterialFeaturePackedEmissionCie2015;
+        }
 
         uint32_t reconstructNormalZMask = 0;
         for (const CompiledTextureOperation& operation : compiled.textureOperations) {

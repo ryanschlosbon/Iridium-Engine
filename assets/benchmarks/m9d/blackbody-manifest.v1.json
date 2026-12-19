@@ -90,7 +90,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -183,7 +183,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -276,7 +276,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -369,7 +369,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -462,7 +462,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -555,7 +555,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -648,7 +648,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -741,7 +741,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -834,7 +834,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -928,7 +928,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1021,7 +1021,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1114,7 +1114,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1207,7 +1207,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1300,7 +1300,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1394,7 +1394,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1488,7 +1488,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1582,7 +1582,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -1676,7 +1676,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],

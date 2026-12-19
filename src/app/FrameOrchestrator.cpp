@@ -543,6 +543,7 @@ namespace Iridium {
         SceneWorld* const previewLightingWorld =
             editorHost_.previewLightingWorld();
         extractor_.setColorObserver(config_.colorObserver);   // M9d D4
+        renderBackend->setMaterialColorObserver(config_.colorObserver);
         extractor_.prepareLightsAndProbes(
             previewLightingWorld ? *previewLightingWorld : sceneWorld_,
             loadedEnvironments);

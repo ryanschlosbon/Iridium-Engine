@@ -100,6 +100,10 @@ namespace Iridium {
                     { "specularFactor", "[1.0,1.0,1.0]" }, { "glossinessFactor", "1.0" } }, {
                     { "diffuseTexture", SourceTextureSemantic::Diffuse, "RGBA", SourceTextureTransfer::Srgb, nullptr, 1.0f },
                     { "specularGlossinessTexture", SourceTextureSemantic::SpecularGlossiness, "RGB=specular, A=glossiness", SourceTextureTransfer::Srgb, nullptr, 1.0f } } },
+                // M9d D4: an Iridium override (material/MaterialEmission.h), written by
+                // the material editor, never by an exporter.
+                { "IRIDIUM_materials_emission_temperature", {
+                    { "mode", "0" }, { "temperature", "6500.0" }, { "emissivity", "1.0" } }, {} },
             };
             return specs;
         }

@@ -4,6 +4,7 @@
 #include "include/material_complex.glsl"
 #include "include/transparency_transport.glsl"
 #include "include/albedo_plausibility.glsl"
+#include "include/material_emission.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoord0;
@@ -657,14 +658,10 @@ void main() {
     float ao = packedMaterialHasTexture(material, 3u)
         ? mix(1.0, sampleMaterialTexture(material, 3u).r,
             material.surfaceParameters.x) : 1.0;
-    vec3 emissive = material.emissiveFactorStrength.rgb *
-        material.emissiveFactorStrength.a;
     vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, 4u))
         emissiveTexel = sampleMaterialTexture(material, 4u).rgb;
-    emissive = packedMaterialEmissiveIsAcesCg(material)
-        ? linearSrgbToAcesCg(emissive) * emissiveTexel
-        : linearSrgbToAcesCg(emissive * emissiveTexel);
+    vec3 emissive = packedMaterialEmission(material, emissiveTexel);
 
     if (materialDebugView == 18u) {
         uint resolvedClass =

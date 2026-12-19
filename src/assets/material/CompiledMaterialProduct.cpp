@@ -24,6 +24,8 @@ namespace Iridium {
         };
         constexpr uint32_t kContainerVersion =
             kCompiledMaterialProductSchemaVersion;
+        // "EMT1": the optional temperature-emission block after a material record.
+        constexpr uint32_t kEmissionBlockTag = 0x31544d45u;
         constexpr size_t kChecksumSize = 64;
         constexpr size_t kHeaderSize =
             kMagic.size() + sizeof(uint32_t) + sizeof(uint64_t) +
@@ -500,6 +502,15 @@ namespace Iridium {
                 writeLobe(writer, lobe);
             }
             writer.string(material.contentHash);
+            // M9d D4: an optional trailing block, written only by a material that
+            // uses temperature emission. Every other material's record is the bytes
+            // it has always been, so the schema version and cook keys stand.
+            if (!recipe.emission.isDefault()) {
+                writer.integer(kEmissionBlockTag);
+                writer.integer(static_cast<uint8_t>(recipe.emission.mode));
+                writer.floating(recipe.emission.temperatureKelvin);
+                writer.floating(recipe.emission.emissivity);
+            }
         }
 
         bool readMaterialPayload(Reader& reader,
@@ -587,7 +598,20 @@ namespace Iridium {
             for (auto& lobe : material.complexLobes) {
                 if (!readLobe(reader, lobe)) return false;
             }
-            return reader.string(material.contentHash);
+            if (!reader.string(material.contentHash)) return false;
+            if (reader.remaining() == 0) return true;
+            // M9d D4: the optional temperature-emission block. A stored block is
+            // never the default (the writer omits it), and must be valid.
+            uint32_t tag = 0;
+            uint8_t mode = 0;
+            MaterialEmissionSettings& emission = material.standard.emission;
+            if (!reader.integer(tag) || tag != kEmissionBlockTag ||
+                !reader.integer(mode) ||
+                mode > static_cast<uint8_t>(MaterialEmissionMode::TemperaturePhysical) ||
+                !reader.floating(emission.temperatureKelvin) ||
+                !reader.floating(emission.emissivity)) return false;
+            emission.mode = static_cast<MaterialEmissionMode>(mode);
+            return !emission.isDefault() && validMaterialEmission(emission);
         }
 
         void addError(std::vector<CookDiagnostic>& diagnostics,

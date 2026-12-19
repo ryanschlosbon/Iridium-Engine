@@ -314,6 +314,14 @@ namespace Iridium {
         virtual void updateCanonicalMaterial(MaterialHandle handle,
             const PackedGpuMaterial& material) = 0;
         virtual void freeMaterial(MaterialHandle handle) = 0;
+        // M9d D4: the project's standard observer. A packed material whose
+        // constants depend on it (temperature emission) is kept at this observer:
+        // on allocation, on update, and for every live material when it changes
+        // (applyMaterialEmissionObserver). Materials without such constants are
+        // untouched.
+        virtual void setMaterialColorObserver(Color::StandardObserver observer) {
+            (void)observer;
+        }
 
         virtual void setEnvironmentLighting(
             const EnvironmentLightingHandles& environment) = 0;

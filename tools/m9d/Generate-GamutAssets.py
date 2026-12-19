@@ -20,7 +20,10 @@ exists for AP1, so the ACEScg chart is tagged by name. Two sidecars cook the mod
 
     gamut_charts.gltf.iridium.meta          "texture_color_spaces": from-file, from-file,
                                             acescg (the colours are read correctly)
-    gamut_charts.untagged.iridium.meta      no setting: glTF's rule, every image is sRGB
+    gamut_charts.untagged.sidecar.json      no setting: glTF's rule, every image is sRGB
+                                            (not named *.iridium.meta: it repeats the
+                                            asset's IDs, and the editor's catalog must
+                                            see one sidecar per asset)
 
 The manifest records, per patch, where it lands on screen, the ACEScg colour it should
 produce (`truth_acescg`) and what reading it as sRGB produces (`srgb_read_acescg`).
@@ -345,7 +348,7 @@ def generate():
     tagged = build_sidecar(material_count, primitive_keys, True)
     untagged = build_sidecar(material_count, primitive_keys, False)
     sidecar_name = FILE + ".iridium.meta"
-    untagged_name = "gamut_charts.untagged.iridium.meta"
+    untagged_name = "gamut_charts.untagged.sidecar.json"
     manifest = {
         "schema_version": 1,
         "generator": GENERATOR,

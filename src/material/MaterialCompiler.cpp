@@ -113,6 +113,13 @@ namespace Iridium {
                 addDiagnostic(result, MaterialCompileSeverity::Error, "MATERIAL_EMISSIVE_INVALID",
                     "emissive factor must be in [0, 1] and strength must be finite and nonnegative");
             }
+            if (!validMaterialEmission(recipe.emission)) {
+                valid = false;
+                addDiagnostic(result, MaterialCompileSeverity::Error,
+                    "MATERIAL_EMISSION_TEMPERATURE_INVALID",
+                    "emission temperature must be 1000-40000 K, emissivity in [0, 1], "
+                    "and the mode 0 (authored), 1 (colour) or 2 (physical)");
+            }
             if (!std::isfinite(recipe.ior) || recipe.ior < 1.0f) {
                 valid = false;
                 addDiagnostic(result, MaterialCompileSeverity::Error, "MATERIAL_IOR_INVALID",
@@ -451,6 +458,13 @@ namespace Iridium {
                     }
                 }, lobe.data);
             }
+            // M9d D4: only a material that uses temperature emission hashes it.
+            if (!recipe.emission.isDefault()) {
+                appendString(bytes, MaterialEmissionExtensionName);
+                appendU32(bytes, static_cast<uint32_t>(recipe.emission.mode));
+                appendFloat(bytes, recipe.emission.temperatureKelvin);
+                appendFloat(bytes, recipe.emission.emissivity);
+            }
             return sha256(bytes);
         }
 
@@ -541,8 +555,40 @@ namespace Iridium {
 
         if (hasTexture(source, SourceTextureSemantic::Normal)) compiled.featureFlags |= MaterialFeatureNormalMap;
         if (hasTexture(source, SourceTextureSemantic::Occlusion)) compiled.featureFlags |= MaterialFeatureOcclusion;
+        // M9d D4: the Iridium temperature-emission override.
+        if (const SourceMaterialExtension* emission =
+                findSourceExtension(source, MaterialEmissionExtensionName)) {
+            const float mode = propertyFloat(emission, "mode", 0.0f);
+            const bool validMode = mode == 0.0f || mode == 1.0f || mode == 2.0f;
+            if (!validMode) addDiagnostic(result, MaterialCompileSeverity::Error,
+                "MATERIAL_EMISSION_TEMPERATURE_INVALID",
+                "emission mode must be 0 (authored), 1 (colour) or 2 (physical)");
+            else if (mode == 0.0f) addDiagnostic(result, MaterialCompileSeverity::Info,
+                "MATERIAL_DORMANT_EXTENSION",
+                std::string(MaterialEmissionExtensionName) + " is dormant: its mode is off");
+            else {
+                recipe.emission.mode = static_cast<MaterialEmissionMode>(
+                    static_cast<uint8_t>(mode));
+                recipe.emission.temperatureKelvin =
+                    propertyFloat(emission, "temperature", 6'500.0f);
+                recipe.emission.emissivity = propertyFloat(emission, "emissivity", 1.0f);
+                if (validMaterialEmission(recipe.emission) &&
+                    recipe.emission.mode == MaterialEmissionMode::TemperaturePhysical) {
+                    const ResolvedTemperatureEmission resolved = resolveTemperatureEmission(
+                        recipe.emission, recipe.emissiveFactor, recipe.emissiveStrength,
+                        Color::DefaultObserver);
+                    if (resolved.limited) addDiagnostic(result, MaterialCompileSeverity::Info,
+                        "MATERIAL_EMISSION_LIMITED",
+                        "physical emission at this temperature is brighter than the "
+                        "renderer's range and is limited to 200 million nits");
+                }
+            }
+        }
+        // Physical emission glows whatever the imported emissive values are.
         if (hasTexture(source, SourceTextureSemantic::Emissive) ||
-            glm::any(glm::greaterThan(recipe.emissiveFactor * recipe.emissiveStrength, glm::vec3(0.0f))))
+            glm::any(glm::greaterThan(recipe.emissiveFactor * recipe.emissiveStrength, glm::vec3(0.0f))) ||
+            (recipe.emission.mode == MaterialEmissionMode::TemperaturePhysical &&
+                recipe.emission.emissivity > 0.0f))
             compiled.featureFlags |= MaterialFeatureEmissive;
         if (recipe.alphaMode == SourceAlphaMode::Mask) compiled.featureFlags |= MaterialFeatureAlphaMask;
         if (recipe.alphaMode == SourceAlphaMode::Blend) compiled.featureFlags |= MaterialFeatureAlphaBlend;
@@ -888,8 +934,19 @@ namespace Iridium {
             const glm::vec4 aoSample = sampled(SourceTextureSemantic::Occlusion);
             surface.ao = glm::mix(1.0f, aoSample.r, recipe.occlusionStrength);
             const glm::vec4 emissiveSample = sampled(SourceTextureSemantic::Emissive);
-            surface.emissive = toAcesCg(recipe.emissiveFactor * recipe.emissiveStrength *
-                decodeSrgb(glm::vec3(emissiveSample)));
+            if (recipe.emission.isDefault()) {
+                surface.emissive = toAcesCg(recipe.emissiveFactor * recipe.emissiveStrength *
+                    decodeSrgb(glm::vec3(emissiveSample)));
+            }
+            else {
+                // M9d D4: the blackbody colour, with the texture as a luminance mask
+                // (the shader's packedMaterialEmission).
+                const ResolvedTemperatureEmission resolved = resolveTemperatureEmission(
+                    recipe.emission, recipe.emissiveFactor, recipe.emissiveStrength,
+                    inputs.observer);
+                surface.emissive = resolved.colorAcesCg * resolved.strength *
+                    acesCgLuminance(toAcesCg(decodeSrgb(glm::vec3(emissiveSample))));
+            }
         }
         const StandardTangentFrame tangentFrame = buildStandardTangentFrame(
             inputs.geometricNormal, inputs.tangent, inputs.tangentHandedness,

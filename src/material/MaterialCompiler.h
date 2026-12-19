@@ -1,5 +1,6 @@
 #pragma once
 
+#include "material/MaterialEmission.h"
 #include "material/SourceMaterial.h"
 
 #include <array>
@@ -81,6 +82,13 @@ namespace Iridium {
         MaterialFeaturePackedBaseColorAcesCg = 1u << 20u,
         MaterialFeaturePackedEmissiveAcesCg = 1u << 21u,
         MaterialFeaturePackedDiffuseAcesCg = 1u << 22u,
+        // M9d D4, applied only when packing: the emissive factor is a blackbody
+        // colour already in ACEScg (temperature emission) and the emissive texture
+        // is a luminance mask. Bit 24 records that the colour was computed under the
+        // CIE 2015 observer, so it can be re-derived when the project's observer
+        // changes.
+        MaterialFeaturePackedEmissionTemperature = 1u << 23u,
+        MaterialFeaturePackedEmissionCie2015 = 1u << 24u,
     };
 
     struct MaterialCompileDiagnostic {
@@ -107,6 +115,10 @@ namespace Iridium {
         float alphaCutoff = 0.5f;
         bool doubleSided = false;
         uint32_t textureMask = 0;
+        // M9d D4: emission from a temperature (material/MaterialEmission.h). The
+        // default changes nothing: it is left out of the content hash and the cooked
+        // record, so every existing material keeps its identity.
+        MaterialEmissionSettings emission{};
     };
 
     struct CompiledTextureOperation {
@@ -224,6 +236,8 @@ namespace Iridium {
         glm::vec3 tangent{ 1.0f, 0.0f, 0.0f };
         float tangentHandedness = 1.0f;
         bool frontFacing = true;
+        // M9d D4: the observer for temperature emission.
+        Color::StandardObserver observer = Color::DefaultObserver;
     };
 
     struct CanonicalMaterialSurface {

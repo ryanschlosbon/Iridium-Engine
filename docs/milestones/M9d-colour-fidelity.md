@@ -758,6 +758,67 @@ perceived brightness off.
     brightness of every coloured light in existing scenes and re-baselines every frozen
     fixture with a coloured light. Left unchanged pending the owner's decision.
 
+- **2026-12-18, D4b (emission from a temperature).**
+  - *Where it lives.* An Iridium material edit, stored with the existing material edits
+    under `/extensions/IRIDIUM_materials_emission_temperature/{mode, temperature,
+    emissivity}`. The imported material is untouched. ADR-0018 Amendment 4.
+  - *Modes.* Off (default), Colour only, Physical, as proposed in the design section.
+    Both temperature modes are built so the owner can compare them at gate 3. The
+    emissive texture is a luminance mask in both.
+  - *Scale.* Physical emission uses the lights' scale: a scene-linear 1 is 10,000 nits
+    (`EmissionNitsToScene`, held equal to the lights' constant by a test). Examples from
+    the fixture: 1,000 K is 7.5 nits, 1,500 K is 16,500 nits, 2,042 K is 600,000 nits (the
+    platinum point of the old candela).
+  - *Limit.* The scene target is 16-bit float. Physical emission is limited to 200 million
+    nits (reached at about 4,300 K with emissivity 1), tested to keep every channel under
+    65,000 from 1,000 K to 40,000 K under both observers. The editor shows the luminance
+    asked for and says when it is limited; the cook reports `MATERIAL_EMISSION_LIMITED`.
+  - *Identity.* The compiled-material record is a strict binary format, and adding fields
+    to it would have forced every model to be recooked. The emission settings are an
+    optional 13-byte trailing block written only when the edit is on, and they enter the
+    content hash only then. A material with the edit off is bit-identical to one without
+    it: content hash, cooked record and packed record (tested).
+  - *Observer.* Materials are packed once at load. The packed record carries the
+    temperature and which observer its colour was computed under, and
+    `IRenderBackend::setMaterialColorObserver` keeps every live material at the project's
+    observer: on allocation, on update, and for all of them when it changes. A run under
+    CIE 2015 exercises it (the materials are packed under CIE 1931 and re-derived).
+  - *Shader.* `include/material_emission.glsl` replaces three copies of the emission code.
+    Materials without the edit take the same arithmetic as before: the frozen set is
+    byte-identical on both opaque paths.
+  - *Editor.* Asset Details, material parameters: "Emission from temperature" (Off, Colour
+    only, Physical), a logarithmic temperature slider, and Emissivity in Physical mode,
+    with the luminance in nits underneath.
+  - *Not built.* A temperature per texel (a heat map for hot metal). The colour is one
+    value per material; the texture can only scale it.
+  - **Spectral-reference error, emission** (`tools/m9d/Run-EmissionEvaluation.ps1
+    -Validation`; `assets/benchmarks/m9d/emission_panels.gltf`, twelve panels; 0
+    validation messages). Each panel's scene-linear value against its settings, computed
+    by a separate Python integration of Planck's law, including the luminance in nits.
+
+    | Run | Largest relative error |
+    |---|---|
+    | Edits on, visibility path, CIE 1931 | 0.064% |
+    | Edits on, visibility path, CIE 2015 | 0.086% |
+    | Edits on, GBuffer path, CIE 1931 | 0.064% |
+    | Edits off (every panel as authored) | 0.061% |
+
+  - *Fixture housekeeping.* The alternative sidecars of the D3 and D4 fixtures repeated
+    their asset's IDs, and the editor's asset catalog logged a duplicate-ID warning for
+    each (22 from the D3 fixture since D3, found here). They are now named
+    `*.sidecar.json`, which the catalog does not scan. Cook keys are unchanged. The
+    emission fixture uses the current model importer (version 8): material edits are not
+    part of the legacy revision the frozen fixtures pin.
+  - Tests: 153 of 153 on Release and Debug (new: `MaterialEmissionTests`). Frozen set
+    against `m9d-d3-vis` and `m9d-d3-gb` with sync validation: 0 failures on both opaque
+    paths, 0 validation messages. Hidden editor run under CIE 2015, 200 frames with
+    validation: exit 0, 0 validation messages, 0 catalog warnings. After the sidecar
+    rename the gamut and blackbody evaluations were rerun: both reproduce their
+    recorded numbers (gamut: the D3 table; blackbody lights: the D4a table), with 0
+    validation messages.
+  - Not covered by automation: the material editor controls themselves (the edit layer,
+    compile, cook, pack and render are tested; nothing clicks the controls).
+
 ## Completion report
 
 To be written at D8.

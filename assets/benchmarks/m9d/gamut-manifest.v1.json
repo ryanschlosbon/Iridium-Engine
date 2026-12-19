@@ -67,7 +67,7 @@
      "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
     },
     {
-     "path": "gamut_charts.untagged.iridium.meta",
+     "path": "gamut_charts.untagged.sidecar.json",
      "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
     }
    ],
@@ -88,7 +88,7 @@
     "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left. Colours are scene-linear ACEScg: the scene capture's value before exposure.",
     "sidecars": {
      "tagged": "gamut_charts.gltf.iridium.meta",
-     "untagged": "gamut_charts.untagged.iridium.meta"
+     "untagged": "gamut_charts.untagged.sidecar.json"
     },
     "charts": [
      {

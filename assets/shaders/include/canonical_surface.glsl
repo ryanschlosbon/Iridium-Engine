@@ -13,6 +13,8 @@
 // fragments where the G-buffer always did; the resolve leaves clipping to the
 // visibility raster.
 
+#include "include/material_emission.glsl"
+
 struct CanonicalSurface {
     vec3 normal;
     float f90;
@@ -108,15 +110,11 @@ CanonicalSurface canonicalEvaluateSurface(PackedMaterial material, vec4 vertexCo
 
     // The factor is Rec.709. A texel of 1 (no texture) multiplies exactly, so the
     // default branch is the conversion every material has always had.
-    vec3 emissive = material.emissiveFactorStrength.rgb *
-        material.emissiveFactorStrength.a;
     vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_EMISSIVE))
         emissiveTexel = sampleMaterialTexture(
             material, MATERIAL_TEXTURE_EMISSIVE).rgb;
-    emissive = packedMaterialEmissiveIsAcesCg(material)
-        ? linearSrgbToAcesCg(emissive) * emissiveTexel
-        : linearSrgbToAcesCg(emissive * emissiveTexel);
+    vec3 emissive = packedMaterialEmission(material, emissiveTexel);
 
     CanonicalSurface surface;
     surface.normal = frame.normal;

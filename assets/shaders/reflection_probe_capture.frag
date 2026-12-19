@@ -3,6 +3,7 @@
 
 #include "include/scene_color.glsl"
 #include "include/packed_material.glsl"
+#include "include/material_emission.glsl"
 #include "include/material_normal.glsl"
 #include "include/material_bsdf.glsl"
 
@@ -118,15 +119,11 @@ void main() {
         ao = mix(1.0, sampleMaterialTexture(material,
             MATERIAL_TEXTURE_OCCLUSION).r,
             packedMaterialScalar(material, MATERIAL_TEXTURE_OCCLUSION));
-    vec3 emissive = material.emissiveFactorStrength.rgb *
-        material.emissiveFactorStrength.a;
     vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_EMISSIVE))
         emissiveTexel = sampleMaterialTexture(material,
             MATERIAL_TEXTURE_EMISSIVE).rgb;
-    emissive = packedMaterialEmissiveIsAcesCg(material)
-        ? linearSrgbToAcesCg(emissive) * emissiveTexel
-        : linearSrgbToAcesCg(emissive * emissiveTexel);
+    vec3 emissive = packedMaterialEmission(material, emissiveTexel);
 
     vec3 N = normalize(frame.normal);
     vec3 V = normalize(capture.capturePositionNear.xyz - fragWorldPos);

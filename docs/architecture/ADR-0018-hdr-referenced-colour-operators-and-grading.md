@@ -4,6 +4,7 @@
   decisions below. Amended 2026-12-15 (owner gate 2): see "Amendment 1" at the end.
   Amended 2026-12-17 (M9d D1, spectral foundation): see "Amendment 2".
   Amended 2026-12-18 (M9d D2 and D3): see "Amendment 3".
+  Amended 2026-12-18 (M9d D4, blackbody lights and emission): see "Amendment 4".
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -404,3 +405,48 @@ records the rules that came out of the owner's decisions on the way.
   and under 180 sRGB for a metal's reflectance, tested on luminance.
 - The glass attenuation colour is converted to ACEScg like every other authored
   colour. It was not before; two frozen fixtures changed and were re-baselined.
+
+## Amendment 4: Blackbody lights and emission as built (M9d D4, 2026-12-18)
+
+Decision 7 listed blackbody lights and emission. Director decisions 3 and 4 of M9d
+fixed how. This amendment records what was built; the light schema itself is ADR-0007
+Amendment 1.
+
+**The observer is a project setting.**
+
+- `--color-observer cie1931|cie2015`, project file `color.observer`, Project Settings
+  "Standard observer". CIE 1931 is the default until the owner chooses at gate 3. The
+  measurement route pins CIE 1931.
+- It changes only colours computed from a spectrum: lights and emission set by a
+  temperature today, thin film and dispersion when they arrive. A change takes effect
+  on the next frame, with no reload: lights are re-extracted, and the backend
+  re-derives the emission colour of loaded materials in place.
+
+**Emission from a temperature is an Iridium material edit.**
+
+- It is stored with the other material edits, under the glTF-style extension name
+  `IRIDIUM_materials_emission_temperature` (`mode`, `temperature`, `emissivity`). The
+  imported material is not changed, and turning the edit off restores it.
+- Three modes. *Off* (the default): the imported emission. *Colour only*: the imported
+  emission's brightness, with the hue of a blackbody at the temperature. *Physical*:
+  the luminance Planck's law gives a body at that temperature, times an emissivity, on
+  the same photometric scale as lights (a scene-linear 1 is 10,000 nits). Which of
+  the two temperature modes the editor leads with is the owner's choice at gate 3.
+- In both temperature modes the emissive texture is a mask: its luminance scales the
+  emission and its hue is ignored, so the temperature alone sets the colour.
+- Physical emission is limited to 200 million nits, so no channel can overflow the
+  16-bit scene target. A blackbody passes that at about 4,300 K with emissivity 1.
+  The material editor and the cook say when the limit applies.
+- A temperature per texel (a heat map) is not built. The colour is one value per
+  material.
+
+**Off is bit-identical to absent.** A material that does not use the edit has the same
+content hash, the same cooked record and the same packed GPU record as before, so
+every existing cooked model and cache key stands. The cooked material record gains a
+13-byte trailing block only when the edit is on; its schema version is unchanged.
+
+**One shader helper.** `packedMaterialEmission` (`include/material_emission.glsl`)
+replaces three copies of the emission code, in the standard surface, the complex
+material and the reflection-probe capture. A packed feature bit selects the
+temperature path. `evaluateMaterialSurface` is its CPU twin.
+

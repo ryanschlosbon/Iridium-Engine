@@ -153,6 +153,10 @@ namespace Iridium {
         // Index -> currently live generation. A zero generation marks a free slot.
         std::span<const uint32_t> textureGenerations;
         std::span<const uint32_t> samplerGenerations;
+        // M9d D4: the observer temperature emission is computed under. A record
+        // packed under one observer is brought to another with
+        // applyMaterialEmissionObserver.
+        Color::StandardObserver observer = Color::DefaultObserver;
     };
 
     enum class MaterialPackError : uint8_t {
@@ -206,6 +210,14 @@ namespace Iridium {
     [[nodiscard]] MaterialPackResult packMaterialInstance(const MaterialInstance& instance,
         const MaterialPackingContext& context);
     [[nodiscard]] UnpackedGpuMaterial unpackGpuMaterial(const PackedGpuMaterial& material);
+
+    // M9d D4: re-derives a packed material's temperature-emission colour for
+    // `observer`. Returns true when the record changed. A material without
+    // temperature emission, or already under that observer, is left alone. The
+    // record carries what this needs: the temperature in surfaceParameters[2] and
+    // the observer in feature bit 24.
+    bool applyMaterialEmissionObserver(PackedGpuMaterial& material,
+        Color::StandardObserver observer) noexcept;
     [[nodiscard]] bool consumeMaterialUploadRevision(uint64_t revision,
         uint64_t& uploadedRevision) noexcept;
 

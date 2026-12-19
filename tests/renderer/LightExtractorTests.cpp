@@ -4,6 +4,8 @@
 #include "renderer/color/Spectral.h"
 #include "renderer/lighting/LightColor.h"
 #include "renderer/lighting/LightExtractor.h"
+#include "renderer/lighting/LightingReference.h"
+#include "material/MaterialEmission.h"
 #include "renderer/lighting/LocalShadow.h"
 #include "renderer/rhi/LightUploadPlanner.h"
 #include "scene/components/LightComponent.h"
@@ -581,6 +583,10 @@ namespace {
         CHECK(extractor.diagnostics().size() == 1);
         CHECK(extractor.diagnostics()[0].code ==
             Iridium::LightExtractionDiagnosticCode::InvalidPhysicalValue);
+
+        // Physical emission from materials is on the same photometric scale.
+        CHECK(static_cast<double>(Iridium::EmissionNitsToScene) ==
+            static_cast<double>(static_cast<float>(Iridium::LightingReference::PhotometricToSceneScale)));
 
         // The helper: RGB mode is the ADR-0007 conversion, unchanged.
         LightComponent plain;
