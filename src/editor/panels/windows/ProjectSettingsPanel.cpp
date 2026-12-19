@@ -414,6 +414,26 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                     "CIE 2015 models the eye more accurately; it is aligned to CIE 1931\n"
                     "so daylight white is the same under both.");
         }
+        // M9d D5: thin-film interference (iridescence).
+        {
+            changed |= ImGui::Checkbox("Thin-film interference", &outputSettings->thinFilm);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The colours of soap films, oil and coated metal, computed over the\n"
+                    "whole spectrum. Off: materials render without their thin film.");
+            ImGui::BeginDisabled(!outputSettings->thinFilm);
+            changed |= Reflection::DrawField("Thin-film strength",
+                outputSettings->thinFilmStrength, 0.0f, 1.0f);
+            int model = outputSettings->thinFilmLegacyCosine ? 1 : 0;
+            const char* modelItems[] = { "Spectral", "Three-cosine tint (diagnostic)" };
+            if (ImGui::Combo("Thin-film model", &model, modelItems, IM_ARRAYSIZE(modelItems))) {
+                outputSettings->thinFilmLegacyCosine = model == 1;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Spectral is the physical model. The three-cosine tint is what the\n"
+                    "engine used before; it is kept only to compare against.");
+            ImGui::EndDisabled();
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;

@@ -350,6 +350,39 @@ namespace Iridium {
         return true;
     }
 
+    bool applyMaterialProjectSettings(PackedGpuMaterial& material,
+        const MaterialProjectSettings& settings) noexcept {
+        bool changed = applyMaterialEmissionObserver(material, settings.observer);
+        if ((material.featureFlags & MaterialFeatureIridescence) == 0) return changed;
+        uint32_t flags = material.featureFlags &
+            ~static_cast<uint32_t>(MaterialFeaturePackedThinFilmLegacyCosine);
+        if (settings.thinFilmLegacyCosine) flags |= MaterialFeaturePackedThinFilmLegacyCosine;
+        // A material with temperature emission already has bit 24 right.
+        if ((flags & MaterialFeaturePackedEmissionTemperature) == 0) {
+            flags &= ~static_cast<uint32_t>(MaterialFeaturePackedSpectralCie2015);
+            if (settings.observer == Color::StandardObserver::Cie2015TwoDegree)
+                flags |= MaterialFeaturePackedSpectralCie2015;
+        }
+        if (flags != material.featureFlags) {
+            material.featureFlags = flags;
+            changed = true;
+        }
+        const float strength = std::isfinite(settings.thinFilmStrength)
+            ? std::clamp(settings.thinFilmStrength, 0.0f, 1.0f) : 1.0f;
+        const uint32_t count = (std::min)(material.complexLobeCount,
+            PackedGpuMaterial::MaxComplexLobes);
+        for (uint32_t index = 0; index < count; ++index) {
+            PackedGpuComplexLobe& lobe = material.complexLobes[index];
+            if (lobe.type != static_cast<uint32_t>(ComplexLobeType::Iridescence)) continue;
+            const float factor = lobe.parameters[4] * strength;
+            if (std::bit_cast<uint32_t>(factor) ==
+                std::bit_cast<uint32_t>(lobe.parameters[0])) continue;
+            lobe.parameters[0] = factor;
+            changed = true;
+        }
+        return changed;
+    }
+
     MaterialPackResult packMaterialInstance(const MaterialInstance& instance,
         const MaterialPackingContext& context) {
         MaterialPackResult result{};
@@ -478,8 +511,11 @@ namespace Iridium {
                     }
                     else if constexpr (std::is_same_v<T, IridescenceLobe>) {
                         destination.textureMask = data.textureMask;
+                        // [4] keeps the authored factor: [0] is scaled by the
+                        // project's thin-film strength (applyMaterialProjectSettings).
                         destination.parameters = { data.factor, data.ior,
-                            data.thicknessMinimumNm, data.thicknessMaximumNm, 0.0f, 0.0f };
+                            data.thicknessMinimumNm, data.thicknessMaximumNm,
+                            data.factor, 0.0f };
                     }
                     else if constexpr (std::is_same_v<T, ThinTransmissionLobe>) {
                         destination.textureMask = data.textureMask;

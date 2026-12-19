@@ -89,6 +89,12 @@ namespace Iridium {
         // changes.
         MaterialFeaturePackedEmissionTemperature = 1u << 23u,
         MaterialFeaturePackedEmissionCie2015 = 1u << 24u,
+        // M9d D5: bit 24 also selects the thin-film constants fitted for the CIE
+        // 2015 observer. Bit 25: the thin film uses the three-cosine tint M9d
+        // replaced (a diagnostic). Both come from the project's settings
+        // (applyMaterialProjectSettings), never from the material.
+        MaterialFeaturePackedSpectralCie2015 = MaterialFeaturePackedEmissionCie2015,
+        MaterialFeaturePackedThinFilmLegacyCosine = 1u << 25u,
     };
 
     struct MaterialCompileDiagnostic {

@@ -10,6 +10,7 @@
 #include "TestHarness.h"
 
 #include "material/StandardMaterialShading.h"
+#include "material/ThinFilm.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/lighting/LightExtractor.h"
 #include "renderer/lighting/LightingReference.h"
@@ -288,6 +289,51 @@ namespace {
                     << " gpu " << results[2u * index][channel] << " cpu " << expected[channel]);
                 IRIDIUM_CHECK_MSG(near(results[2u * index + 1u][channel], expected[channel],
                     2.0e-4, 1.0e-6), "canonical " << index << " ch " << channel);
+            }
+        }
+        return gpu->validationErrors() == 0u;
+    }
+
+    // --- thin_film.glsl vs ThinFilm.h (M9d D5) ---------------------------------
+    bool testThinFilmParity() {
+        struct Inputs { float ior, thickness, cosine; bool cie2015; glm::vec3 f0; };
+        std::vector<Inputs> cases;
+        for (const bool cie2015 : { false, true })
+            for (const float ior : { 1.0f, 1.3f, 1.8f })
+                for (const float thickness : { 0.0f, 80.0f, 250.0f, 400.0f, 900.0f, 2000.0f })
+                    for (const float cosine : { 1.0f, 0.7f, 0.3f, 0.05f })
+                        for (const glm::vec3 f0 : { glm::vec3(0.04f), glm::vec3(0.3f, 0.5f, 0.7f),
+                                glm::vec3(1.0f, 0.71f, 0.29f) })
+                            cases.push_back({ ior, thickness, cosine, cie2015, f0 });
+        std::vector<glm::vec4> samples;
+        for (const Inputs& value : cases) {
+            samples.emplace_back(value.ior, value.thickness, value.cosine,
+                value.cie2015 ? 1.0f : 0.0f);
+            samples.emplace_back(value.f0, 0.0f);
+        }
+        const auto count = static_cast<uint32_t>(cases.size());
+        Buffer input(std::span<const glm::vec4>(samples), StorageUsage);
+        Buffer output(sizeof(glm::vec4) * 2u * count, StorageUsage);
+        HeadlessComputeKernel kernel(*gpu, Iridium::Test::parityShader("thin_film_parity_comp.spv"));
+        kernel.dispatch({ { { 0, 0 }, input.value.buffer },
+            { { 0, 1 }, output.value.buffer } }, bytesOf(count), (count + 63u) / 64u);
+        const glm::vec4* results = output.as<glm::vec4>();
+        for (uint32_t index = 0; index < count; ++index) {
+            const Inputs& value = cases[index];
+            const Iridium::Color::StandardObserver observer = value.cie2015
+                ? Iridium::Color::StandardObserver::Cie2015TwoDegree
+                : Iridium::Color::StandardObserver::Cie1931TwoDegree;
+            const glm::vec3 reflectance = Iridium::thinFilmReflectance(value.ior,
+                value.thickness, value.cosine, value.f0, observer);
+            const glm::vec3 f0 = Iridium::thinFilmSchlickF0(reflectance, glm::vec3(1.0f),
+                value.cosine);
+            for (int channel = 0; channel < 3; ++channel) {
+                IRIDIUM_CHECK_MSG(near(results[2u * index][channel], reflectance[channel],
+                    2.0e-4, 2.0e-5), "reflectance " << index << " ch " << channel
+                    << " gpu " << results[2u * index][channel] << " cpu " << reflectance[channel]);
+                IRIDIUM_CHECK_MSG(near(results[2u * index + 1u][channel], f0[channel],
+                    1.0e-3, 2.0e-4), "schlick f0 " << index << " ch " << channel
+                    << " gpu " << results[2u * index + 1u][channel] << " cpu " << f0[channel]);
             }
         }
         return gpu->validationErrors() == 0u;
@@ -653,6 +699,7 @@ int main() {
         { "scene_color.glsl matches SceneColor.h", testSceneColorParity },
         { "direct_lighting.glsl matches LightingReference.h", testDirectLightingParity },
         { "material_bsdf.glsl matches StandardMaterialShading.h", testBsdfParity },
+        { "thin_film.glsl matches ThinFilm.h", testThinFilmParity },
         { "directional_shadow_compact matches the density LOD oracle",
             testDirectionalCompactParity },
         { "spot_shadow_compact matches the projected LOD oracle", testSpotCompactParity },

@@ -5,6 +5,7 @@
   Amended 2026-12-17 (M9d D1, spectral foundation): see "Amendment 2".
   Amended 2026-12-18 (M9d D2 and D3): see "Amendment 3".
   Amended 2026-12-18 (M9d D4, blackbody lights and emission): see "Amendment 4".
+  Amended 2026-12-18 (M9d D5, spectral thin film): see "Amendment 5".
 - Date: 2026-12-14
 - Owners: Renderer (colour and output), platform output, editor
 - Refines: ADR-0002 (one scene-linear pipeline, one output transform). Nothing in
@@ -449,4 +450,52 @@ every existing cooked model and cache key stands. The cooked material record gai
 replaces three copies of the emission code, in the standard surface, the complex
 material and the reflection-probe capture. A packed feature bit selects the
 temperature path. `evaluateMaterialSurface` is its CPU twin.
+
+## Amendment 5: Spectral thin film as built (M9d D5, 2026-12-18)
+
+Decision 7 listed spectral thin film, and director decision 5 of M9d made it a
+correctness fix with shared material code and a CPU twin. This amendment records what
+was built.
+
+**The model.** A film on a base, seen from air. Its reflectance is the Airy formula,
+written as an exact series of cosines in the optical path difference, per
+polarisation, with exact Fresnel coefficients whose signs carry the half-wave phase
+changes. Each cosine's colour is the eye's response to it under CIE D65, following
+Belcour and Barla (2017): the response is fitted as Gaussians in wavenumber, whose
+transform is a fading cosine. Two things differ from the published method and from
+the glTF sample implementation:
+
+- The response is our own fit, from the CIE tables of Amendment 2, with nine Gaussians
+  (three per response) and the matrix to ACEScg folded in, for both observers. The
+  four-Gaussian fit has about five times the error in ACEScg. The constants are
+  generated (`tools/color/FitThinFilmSensitivity.py`), and no third-party code or
+  constants are used.
+- The series is not simply cut off. Two terms are summed exactly and the rest in closed
+  form, per Gaussian, as a geometric series that keeps their oscillation. Cutting the
+  series leaves an error of 0.13 at grazing angles over metal; the closed form brings
+  it to 0.017.
+
+**Modelling choices.** The base is described by its normal-incidence reflectance, as
+everywhere else in the material model, so its index is the real index with that
+reflectance, per colour channel. A metal is therefore a very dense dielectric: right
+at normal incidence, with no phase change of its own on reflection. The spectral
+reference shares this description, so the stated error is the error of the series and
+the fit, not of this simplification. Zero thickness is exactly the bare base.
+
+**Where it enters shading.** The film's reflectance at the view angle becomes the F0
+whose Schlick curve passes through it, and that F0 replaces the base's in the specular
+lobe for direct light and image-based light, as before. The film is evaluated once
+per pixel, not per light.
+
+**Controls.** Project settings: on or off, a strength that scales every material's
+iridescence factor, and the model (spectral, or the three-cosine tint it replaced, as
+a diagnostic). They are resolved into each material's packed record on the CPU with
+the observer (`IRenderBackend::setMaterialProjectSettings`), so no shader reads a
+global and a change needs no reload. Off, or a strength of zero, skips the lobe and
+is byte-identical to a film factor of zero. The measurement route pins on, spectral,
+strength 1.
+
+**Corrected on the way.** Without a thickness texture, the CPU twin used the mean of
+the minimum and maximum thickness, and the shader the maximum. glTF specifies the
+maximum; the CPU twin now uses it.
 

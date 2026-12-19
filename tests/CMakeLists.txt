@@ -266,6 +266,11 @@ iridium_add_test(MaterialRuntimeTests
         SOURCES material/MaterialRuntimeTests.cpp
         LIBS iridium_material)
 
+# M9d D5: the thin-film model against its spectral reference, and its settings.
+iridium_add_test(ThinFilmTests
+        SOURCES material/ThinFilmTests.cpp
+        LIBS iridium_material)
+
 # M9d D3: the albedo check debug view's limits and classification (CPU twin).
 iridium_add_test(AlbedoPlausibilityTests
         SOURCES material/AlbedoPlausibilityTests.cpp

@@ -1,0 +1,32 @@
+#version 450
+// Parity kernel: evaluates the thin-film model (assets/shaders/include/
+// thin_film.glsl) for CPU comparison with src/material/ThinFilm.h.
+#include "include/thin_film.glsl"
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// Per sample: (film index, thickness in nm, cosine, observer: 0 CIE 1931, 1 CIE 2015),
+// then (base F0 rgb, 0).
+layout(std430, set = 0, binding = 0) readonly buffer Samples {
+    vec4 values[];
+} samples;
+// Per sample: the film's reflectance, then its Schlick F0 for f90 = 1.
+layout(std430, set = 0, binding = 1) writeonly buffer Results {
+    vec4 values[];
+} results;
+
+layout(push_constant) uniform Parameters {
+    uint count;
+} parameters;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= parameters.count) return;
+    vec4 film = samples.values[2u * index];
+    vec3 baseF0 = samples.values[2u * index + 1u].rgb;
+    vec3 reflectance = iridiumThinFilmReflectance(film.x, film.y, film.z, baseF0,
+        film.w > 0.5);
+    results.values[2u * index] = vec4(reflectance, 0.0);
+    results.values[2u * index + 1u] = vec4(
+        iridiumThinFilmSchlickF0(reflectance, vec3(1.0), film.z), 0.0);
+}

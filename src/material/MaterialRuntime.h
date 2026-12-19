@@ -218,6 +218,27 @@ namespace Iridium {
     // the observer in feature bit 24.
     bool applyMaterialEmissionObserver(PackedGpuMaterial& material,
         Color::StandardObserver observer) noexcept;
+
+    // M9d D5: project-wide settings that are resolved into packed material records
+    // on the CPU, so no shader reads a global for them.
+    struct MaterialProjectSettings {
+        Color::StandardObserver observer = Color::DefaultObserver;
+        // Thin-film interference: 0 turns it off (the lobe is skipped), 1 is the
+        // material as authored. It scales each material's iridescence factor.
+        float thinFilmStrength = 1.0f;
+        // Diagnostic: the three-cosine tint M9d D5 replaced.
+        bool thinFilmLegacyCosine = false;
+
+        friend constexpr bool operator==(const MaterialProjectSettings&,
+            const MaterialProjectSettings&) noexcept = default;
+    };
+
+    // Brings a packed record to `settings`. Returns true when the record changed.
+    // Idempotent, and a no-op for a material with neither temperature emission nor
+    // a thin film. A thin-film lobe keeps its authored factor in parameters[4];
+    // parameters[0] is that factor times the project strength.
+    bool applyMaterialProjectSettings(PackedGpuMaterial& material,
+        const MaterialProjectSettings& settings) noexcept;
     [[nodiscard]] bool consumeMaterialUploadRevision(uint64_t revision,
         uint64_t& uploadedRevision) noexcept;
 

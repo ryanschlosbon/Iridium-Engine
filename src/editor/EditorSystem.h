@@ -133,6 +133,11 @@ public:
     void setColorObserver(Iridium::Color::StandardObserver observer) {   // M9d D4
         uiState.outputSettings.colorObserver = observer;
     }
+    void setThinFilmSettings(bool enabled, float strength, bool legacyCosine) {   // M9d D5
+        uiState.outputSettings.thinFilm = enabled;
+        uiState.outputSettings.thinFilmStrength = strength;
+        uiState.outputSettings.thinFilmLegacyCosine = legacyCosine;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,

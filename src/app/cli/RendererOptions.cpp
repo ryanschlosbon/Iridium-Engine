@@ -416,6 +416,32 @@ namespace Iridium::AppCli {
                     "--color-observer requires cie1931 or cie2015");
                 c.colorObserver = *observer;
             });
+        addValueOption(registry, owner, "--thin-film", "MODE",
+            "thin-film interference (iridescence): on (default) or off",
+            "--thin-film requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.thinFilm = true;
+                else if (value == "off") c.thinFilm = false;
+                else throw std::invalid_argument("--thin-film requires on or off");
+            });
+        addValueOption(registry, owner, "--thin-film-strength", "FRACTION",
+            "thin-film interference strength, 0-1: scales every material's iridescence "
+            "factor (default 1)",
+            "--thin-film-strength requires a value",
+            [&c](std::string_view value) {
+                c.thinFilmStrength = static_cast<float>(
+                    parseFiniteRange(value, "--thin-film-strength", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--thin-film-model", "MODEL",
+            "spectral (default: interference over the whole spectrum) or cosine (the "
+            "three-cosine tint it replaced; a diagnostic)",
+            "--thin-film-model requires spectral or cosine",
+            [&c](std::string_view value) {
+                if (value == "spectral") c.thinFilmLegacyCosine = false;
+                else if (value == "cosine") c.thinFilmLegacyCosine = true;
+                else throw std::invalid_argument(
+                    "--thin-film-model requires spectral or cosine");
+            });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
             "display gamut boundary (default 0.8)",

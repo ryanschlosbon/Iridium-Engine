@@ -88,6 +88,8 @@ namespace Iridium {
             config_.grade);   // C4, C5
         editorHost_.setOutputDitherSettings(config_.outputDither);   // C6
         editorHost_.setColorObserver(config_.colorObserver);   // M9d D4
+        editorHost_.setThinFilmSettings(config_.thinFilm, config_.thinFilmStrength,
+            config_.thinFilmLegacyCosine);   // M9d D5
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -439,6 +441,9 @@ namespace Iridium {
             config_.grade = Color::sanitised(outputSettings.grade);   // M9c C5
             config_.outputDither = outputSettings.dither;   // M9c C6
             config_.colorObserver = outputSettings.colorObserver;   // M9d D4
+            config_.thinFilm = outputSettings.thinFilm;   // M9d D5
+            config_.thinFilmStrength = outputSettings.thinFilmStrength;
+            config_.thinFilmLegacyCosine = outputSettings.thinFilmLegacyCosine;
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -543,7 +548,11 @@ namespace Iridium {
         SceneWorld* const previewLightingWorld =
             editorHost_.previewLightingWorld();
         extractor_.setColorObserver(config_.colorObserver);   // M9d D4
-        renderBackend->setMaterialColorObserver(config_.colorObserver);
+        renderBackend->setMaterialProjectSettings({
+            .observer = config_.colorObserver,
+            .thinFilmStrength = config_.thinFilm ? config_.thinFilmStrength : 0.0f,
+            .thinFilmLegacyCosine = config_.thinFilmLegacyCosine,
+        });   // M9d D4, D5
         extractor_.prepareLightsAndProbes(
             previewLightingWorld ? *previewLightingWorld : sceneWorld_,
             loadedEnvironments);

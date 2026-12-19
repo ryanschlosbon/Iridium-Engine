@@ -5,6 +5,7 @@
 #include "include/transparency_transport.glsl"
 #include "include/albedo_plausibility.glsl"
 #include "include/material_emission.glsl"
+#include "include/thin_film.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoord0;
@@ -867,10 +868,26 @@ void main() {
             float thicknessMix = materialSampleOrOne(material, 16u).g;
             float thickness = mix(lobe.parameters[2], lobe.parameters[3],
                 thicknessMix);
-            vec3 tint = materialIridescenceTint(lobe.parameters[1], thickness,
-                max(dot(frame.normal, view), 0.0));
-            hasIridescenceLobe = true;
-            iridescenceLobeF0 = mix(f0, tint, factor);
+            // M9d D5: the film's reflectance at the view angle, from the spectral
+            // model, enters the specular lobe as the F0 whose Schlick curve passes
+            // through it. A factor of zero (the material's, or the project's
+            // thin-film strength) skips the lobe entirely. Bit 25 selects the
+            // three-cosine tint this replaced, as a diagnostic.
+            if (factor > 0.0) {
+                float filmNoV = max(dot(frame.normal, view), 0.0);
+                vec3 filmF0;
+                if ((material.featureFlags & (1u << 25u)) != 0u) {
+                    filmF0 = materialIridescenceTint(lobe.parameters[1], thickness,
+                        filmNoV);
+                }
+                else {
+                    filmF0 = iridiumThinFilmSchlickF0(iridiumThinFilmReflectance(
+                        lobe.parameters[1], thickness, filmNoV, f0,
+                        (material.featureFlags & (1u << 24u)) != 0u), f90, filmNoV);
+                }
+                hasIridescenceLobe = true;
+                iridescenceLobeF0 = mix(f0, filmF0, factor);
+            }
         }
 #ifdef IRIDIUM_REFRACTION_TRANSPORT
         else if (lobe.type == 4u) {

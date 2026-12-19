@@ -42,6 +42,10 @@ struct EditorOutputSettings {
     Iridium::OutputDitherSettings dither{};
     // M9d D4: the standard observer for spectral colour.
     Iridium::Color::StandardObserver colorObserver = Iridium::Color::DefaultObserver;
+    // M9d D5: thin-film interference.
+    bool thinFilm = true;
+    float thinFilmStrength = 1.0f;
+    bool thinFilmLegacyCosine = false;
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

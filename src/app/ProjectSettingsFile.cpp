@@ -455,6 +455,15 @@ namespace Iridium {
             read(*color, "observer", name);
             if (const auto observer = Color::parseStandardObserver(name))
                 config.colorObserver = *observer;
+            // M9d D5: thin-film interference.
+            read(*color, "thin_film", config.thinFilm);
+            float strength = config.thinFilmStrength;
+            read(*color, "thin_film_strength", strength);
+            if (std::isfinite(strength)) config.thinFilmStrength = std::clamp(strength, 0.0f, 1.0f);
+            std::string model;
+            read(*color, "thin_film_model", model);
+            if (model == "spectral") config.thinFilmLegacyCosine = false;
+            else if (model == "cosine") config.thinFilmLegacyCosine = true;
         }
         if (const auto output = root.find("output"); output != root.end() && output->is_object()) {
             readEnum(*output, "operator", config.outputOperator, OperatorNames);
@@ -586,7 +595,10 @@ namespace Iridium {
                 { "neutral_gamut_start", config.neutral.gamutCompressionStart },
                 { "neutral_gamut_focus", config.neutral.gamutCompressionFocus } } },
             { "color", { { "observer",
-                std::string(Color::standardObserverName(config.colorObserver)) } } },
+                    std::string(Color::standardObserverName(config.colorObserver)) },
+                { "thin_film", config.thinFilm },
+                { "thin_film_strength", config.thinFilmStrength },
+                { "thin_film_model", config.thinFilmLegacyCosine ? "cosine" : "spectral" } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {

@@ -2,6 +2,7 @@
 
 #include "material/MaterialCompiler.h"
 #include "material/StandardMaterialShading.h"
+#include "material/ThinFilm.h"
 
 #include <glm/glm.hpp>
 
@@ -14,6 +15,9 @@
 namespace Iridium {
 
     struct ComplexShadingInputs {
+        // M9d D5: the observer and model for thin-film interference.
+        Color::StandardObserver observer = Color::DefaultObserver;
+        bool thinFilmLegacyCosine = false;
         glm::vec3 baseColor{ 1.0f };
         glm::vec3 f0{ 0.04f };
         glm::vec3 f90{ 1.0f };
@@ -140,12 +144,18 @@ namespace Iridium {
                         inputs.view, inputs.light);
                 }
                 else if constexpr (std::is_same_v<T, IridescenceLobe>) {
-                    const float thickness = 0.5f * (data.thicknessMinimumNm +
-                        data.thicknessMaximumNm);
-                    const glm::vec3 filmF0 = glm::mix(inputs.f0,
-                        materialIridescenceTint(data.ior, thickness,
-                            (std::max)(glm::dot(inputs.frame.normal, inputs.view), 0.0f)),
-                        data.factor);
+                    // Without a thickness texture the film is at its maximum
+                    // thickness, as glTF specifies and the shader does (texel 1).
+                    // Until M9d D5 this used the mean of minimum and maximum.
+                    const float thickness = data.thicknessMaximumNm;
+                    if (!(data.factor > 0.0f)) return;
+                    const float noV = (std::max)(
+                        glm::dot(inputs.frame.normal, inputs.view), 0.0f);
+                    const glm::vec3 film = inputs.thinFilmLegacyCosine
+                        ? materialIridescenceTint(data.ior, thickness, noV)
+                        : thinFilmSchlickF0(thinFilmReflectance(data.ior, thickness,
+                            noV, inputs.f0, inputs.observer), inputs.f90, noV);
+                    const glm::vec3 filmF0 = glm::mix(inputs.f0, film, data.factor);
                     result.reflectionBrdf += materialEvaluateSpecularLobe(filmF0,
                         inputs.f90, inputs.perceptualRoughness,
                         inputs.frame.normal, inputs.view, inputs.light) -

@@ -84,6 +84,10 @@ namespace Iridium {
         editor_->setColorObserver(observer);
     }
 
+    void EditorHost::setThinFilmSettings(bool enabled, float strength, bool legacyCosine) {
+        editor_->setThinFilmSettings(enabled, strength, legacyCosine);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),

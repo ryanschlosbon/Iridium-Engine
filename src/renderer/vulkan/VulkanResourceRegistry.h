@@ -160,8 +160,8 @@ namespace Iridium {
         void updateCanonicalMaterial(MaterialHandle handle,
             const PackedGpuMaterial& material);
         void freeMaterial(MaterialHandle handle);
-        // M9d D4: IRenderBackend::setMaterialColorObserver.
-        void setMaterialColorObserver(Color::StandardObserver observer);
+        // M9d D4, D5: IRenderBackend::setMaterialProjectSettings.
+        void setMaterialProjectSettings(const MaterialProjectSettings& settings);
         // M7R R5c.1: advances whenever a material payload is allocated,
         // updated or freed. Consumers that derive content from material state
         // (the caster revisions) re-read it only when this value moves.
@@ -270,7 +270,7 @@ namespace Iridium {
         GeometryVault geometryVault_;
         TextureVault textureVault_;
         MaterialVault materialVault_;
-        Color::StandardObserver materialColorObserver_ = Color::DefaultObserver;
+        MaterialProjectSettings materialProjectSettings_{};
         std::vector<CachedSampler> samplerCache_;
         uint64_t retiredTextureCount_ = 0;
         std::vector<TextureResidencySwitch> pendingResidency_;

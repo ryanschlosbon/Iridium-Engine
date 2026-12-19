@@ -490,8 +490,8 @@ namespace Iridium {
         void updateCanonicalMaterial(MaterialHandle handle,
             const PackedGpuMaterial& material) override;
         void freeMaterial(MaterialHandle handle) override;
-        void setMaterialColorObserver(Color::StandardObserver observer) override {
-            resources_.setMaterialColorObserver(observer);   // M9d D4
+        void setMaterialProjectSettings(const MaterialProjectSettings& settings) override {
+            resources_.setMaterialProjectSettings(settings);   // M9d D4, D5
         }
 
         void setEnvironmentLighting(

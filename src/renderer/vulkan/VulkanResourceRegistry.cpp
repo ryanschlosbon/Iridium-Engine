@@ -694,8 +694,8 @@ namespace Iridium {
                 ? RenderQueue::ForwardOpaque : RenderQueue::Transparent)
             : RenderQueue::Opaque;
         materialPayload.packed = asset.packed;
-        (void)applyMaterialEmissionObserver(materialPayload.packed,
-            materialColorObserver_);   // M9d D4
+        (void)applyMaterialProjectSettings(materialPayload.packed,
+            materialProjectSettings_);   // M9d D4, D5
         materialPayload.packedRevision = 1;
 
         const MaterialHandle material = materialVault_.allocate(materialPayload);
@@ -732,20 +732,20 @@ namespace Iridium {
             material.closureClass != payload->packed.closureClass)
             throw std::invalid_argument("canonical material update changes its schema or closure");
         payload->packed = material;
-        (void)applyMaterialEmissionObserver(payload->packed,
-            materialColorObserver_);   // M9d D4
+        (void)applyMaterialProjectSettings(payload->packed,
+            materialProjectSettings_);   // M9d D4, D5
         ++payload->packedRevision;
         if (payload->packedRevision == 0) payload->packedRevision = 1;
         ++materialRevision_;
     }
 
-    void VulkanResourceRegistry::setMaterialColorObserver(
-        Color::StandardObserver observer) {
-        if (observer == materialColorObserver_) return;
-        materialColorObserver_ = observer;
+    void VulkanResourceRegistry::setMaterialProjectSettings(
+        const MaterialProjectSettings& settings) {
+        if (settings == materialProjectSettings_) return;
+        materialProjectSettings_ = settings;
         bool changed = false;
         materialVault_.forEach([&](VulkanMaterialPayload& material) {
-            if (!applyMaterialEmissionObserver(material.packed, observer)) return;
+            if (!applyMaterialProjectSettings(material.packed, settings)) return;
             ++material.packedRevision;
             if (material.packedRevision == 0) material.packedRevision = 1;
             changed = true;

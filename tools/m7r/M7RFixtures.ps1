@@ -313,7 +313,11 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--display-black-nits') { '--display-black-nits'; '0' })
             $(if ($usage -match '--surround ') { '--surround'; 'dim' })
             # M9d D4: the CIE 1931 observer, whatever the project default becomes.
-            $(if ($usage -match '--color-observer ') { '--color-observer'; 'cie1931' }))
+            $(if ($usage -match '--color-observer ') { '--color-observer'; 'cie1931' })
+            # M9d D5: spectral thin film, on, at full strength.
+            $(if ($usage -match '--thin-film ') { '--thin-film'; 'on' })
+            $(if ($usage -match '--thin-film-strength ') { '--thin-film-strength'; '1' })
+            $(if ($usage -match '--thin-film-model ') { '--thin-film-model'; 'spectral' }))
     }
     return $M7RRouteSupport[$exe]
 }

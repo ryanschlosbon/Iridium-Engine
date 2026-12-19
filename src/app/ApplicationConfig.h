@@ -136,6 +136,12 @@ namespace Iridium {
         // M9d D4: the standard observer that turns spectra into colour (blackbody
         // lights and emission; thin film and dispersion follow). A project setting.
         Color::StandardObserver colorObserver = Color::DefaultObserver;
+        // M9d D5: thin-film interference (iridescence). Project settings: on or off,
+        // a strength that scales every material's iridescence factor, and the
+        // three-cosine tint M9d replaced, kept as a diagnostic.
+        bool thinFilm = true;
+        float thinFilmStrength = 1.0f;
+        bool thinFilmLegacyCosine = false;
         // M9d D2: the display's black level and the room's surround. These describe
         // one machine's screen and room, so they come from the command line or the
         // per-machine calibration file, never from the project file or a volume.

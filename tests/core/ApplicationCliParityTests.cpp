@@ -236,6 +236,9 @@ namespace {
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
         field("displayAdaptation.minimumNits", exact(c.displayAdaptation.minimumNits));   // M9d D2
         field("colorObserver", exact(enumValue(c.colorObserver)));
+        flag("thinFilm", c.thinFilm);
+        field("thinFilmStrength", exact(c.thinFilmStrength));
+        flag("thinFilmLegacyCosine", c.thinFilmLegacyCosine);
         field("displayAdaptation.surround", exact(enumValue(c.displayAdaptation.surround)));
         field("displayAdaptation.surroundStrength",
             exact(c.displayAdaptation.surroundStrength));
@@ -617,6 +620,17 @@ namespace {
                 c.colorObserver = Color::StandardObserver::Cie2015TwoDegree; },
                 "--color-observer requires cie1931 or cie2015",
                 { { "cie1964", "--color-observer requires cie1931 or cie2015" } } },
+            // M9d D5.
+            { "--thin-film", G, "off", {}, [](C& c) { c.thinFilm = false; },
+                "--thin-film requires on or off",
+                { { "maybe", "--thin-film requires on or off" } } },
+            { "--thin-film-strength", G, "0.5", {}, [](C& c) { c.thinFilmStrength = 0.5f; },
+                "--thin-film-strength requires a value",
+                { { "2", "--thin-film-strength requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            { "--thin-film-model", G, "cosine", {}, [](C& c) { c.thinFilmLegacyCosine = true; },
+                "--thin-film-model requires spectral or cosine",
+                { { "rgb", "--thin-film-model requires spectral or cosine" } } },
             // M9d D2b.
             { "--display-full-frame-nits", G, "240", {}, [](C& c) {
                 c.displayFullFrameNits = 240.0f;
@@ -1167,8 +1181,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 155);
-        CHECK(registry.options().size() == 155);
+        CHECK(table.size() == 158);
+        CHECK(registry.options().size() == 158);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1293,7 +1307,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 74);
+        CHECK(ownerCounts[G] == 77);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1345,7 +1359,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 155);
+        CHECK(optionLines(usage).size() == 158);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1364,7 +1378,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 93);
+        CHECK(registry.options().size() == 96);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
