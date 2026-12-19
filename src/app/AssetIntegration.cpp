@@ -1143,8 +1143,10 @@ namespace Iridium {
                         "Background reflection-probe environment preparation is unavailable.";
                 }
                 else if (!assetEnvironmentPreparationService_->pending(
-                        requested)) {
-                    (void)assetEnvironmentPreparationService_->request(*record);
+                        requested) &&
+                    // False while the user's cancellation of this cook
+                    // stands: the cancelled diagnostic stays.
+                    assetEnvironmentPreparationService_->request(*record)) {
                     probe.publicationDiagnostic.clear();
                 }
             }
@@ -1253,9 +1255,12 @@ namespace Iridium {
                                 "Background HDRI preparation is unavailable.";
                         }
                         else if (!assetEnvironmentPreparationService_->pending(
-                                requested)) {
-                            (void)assetEnvironmentPreparationService_->request(
-                                *record);
+                                requested) &&
+                            // False while the user's cancellation of this
+                            // cook stands: the sky keeps the environment it
+                            // had and the cancelled diagnostic stays.
+                            assetEnvironmentPreparationService_->request(
+                                *record)) {
                             activeSky->requestedAssetSourcePath =
                                 record->sourcePath;
                             activeSky->assetResolutionDiagnostic.clear();

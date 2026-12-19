@@ -280,6 +280,125 @@ namespace {
         return true;
     }
 
+    bool testBatchedLoop() {
+        using namespace std::chrono_literals;
+        // Batch sizing: towards the target, at most 4x either way, never
+        // below the minimum.
+        CHECK(nextBatchSize(1000, 100, 250ms, 250ms) == 1000);
+        CHECK(nextBatchSize(1000, 100, 125ms, 250ms) == 2000);
+        CHECK(nextBatchSize(1000, 100, 1ms, 250ms) == 4000);
+        CHECK(nextBatchSize(1000, 100, 500ms, 250ms) == 500);
+        CHECK(nextBatchSize(1000, 100, 60s, 250ms) == 250);
+        CHECK(nextBatchSize(200, 100, 60s, 250ms) == 100);
+        CHECK(nextBatchSize(1000, 100, 0ns, 250ms) == 4000);
+        CHECK(nextBatchSize(0xFFFF'FFFFu, 1, 1ms, 250ms) == 0xFFFF'FFFFu);
+
+        // Coverage: every index once, ranges relative to the whole loop, the
+        // grain respected, whatever the batch size.
+        {
+            TaskSystem system(TaskSystemConfig{
+                .workerThreadCount = 4, .reservedFrameWorkers = 1 });
+            for (const TaskPriority priority : { TaskPriority::Normal,
+                     TaskPriority::Background }) {
+                for (const uint32_t count : { 0u, 1u, 7u, 1000u, 4099u }) {
+                    for (const uint32_t grain : { 1u, 3u, 64u }) {
+                        for (const uint32_t first : { 0u, 5u, 100000u }) {
+                            std::vector<std::atomic<uint32_t>> visits(count);
+                            std::atomic<bool> valid{ true };
+                            const uint32_t batches = system.parallelForBatched(
+                                priority, count, grain,
+                                [&](TaskRange range, uint32_t) {
+                                    if (range.end <= range.begin || range.end > count) {
+                                        valid = false;
+                                        return;
+                                    }
+                                    for (uint32_t index = range.begin;
+                                        index < range.end; ++index) {
+                                        visits[index].fetch_add(1);
+                                    }
+                                }, nullptr,
+                                BatchedLoopPolicy{ .targetBatchDuration = 1ns,
+                                    .firstBatch = first });
+                            CHECK(valid.load());
+                            CHECK((batches == 0) == (count == 0));
+                            CHECK(std::all_of(visits.begin(), visits.end(),
+                                [](const std::atomic<uint32_t>& value) {
+                                    return value.load() == 1;
+                                }));
+                        }
+                    }
+                }
+            }
+        }
+
+        // The reason the batched loop exists: a background loop that starts
+        // while other background work holds every slot gets one thread, and
+        // a single task set keeps that grant to its end. In batches, the
+        // loop widens once the other work is done.
+        TaskSystem system(TaskSystemConfig{
+            .workerThreadCount = 4, .reservedFrameWorkers = 0, .pinnedIoThread = false });
+        CHECK(system.backgroundSlotLimit() == 4);
+        std::atomic<bool> releaseBlockers{ false };
+        std::atomic<uint32_t> blockersRunning{ 0 };
+        FunctionTaskSet blockers(TaskPriority::Background, 3, 1,
+            [&](TaskRange, uint32_t) {
+                blockersRunning.fetch_add(1);
+                while (!releaseBlockers.load()) {
+                    std::this_thread::yield();
+                }
+            });
+        system.submit(blockers);
+        CHECK(waitUntil([&] { return blockersRunning.load() == 3; }));
+
+        constexpr uint32_t Count = 96;
+        constexpr uint32_t Batch = 4;   // the minimum: grain 1 x 4 slots
+        std::array<std::atomic<uint32_t>, Count> visits{};
+        std::atomic<uint32_t> concurrent{ 0 };
+        std::atomic<uint32_t> firstBatchPeak{ 0 };
+        std::atomic<uint32_t> laterPeak{ 0 };
+        std::atomic<uint32_t> batches{ 0 };
+        const auto raise = [](std::atomic<uint32_t>& peak, uint32_t value) {
+            uint32_t previous = peak.load();
+            while (value > previous && !peak.compare_exchange_weak(previous, value)) {
+            }
+        };
+        FunctionTaskSet cook(TaskPriority::Background, 1, 1,
+            [&](TaskRange, uint32_t) {
+                batches = system.parallelForBatched(TaskPriority::Background, Count, 1,
+                    [&](TaskRange range, uint32_t) {
+                        const uint32_t now = concurrent.fetch_add(1) + 1;
+                        raise(range.begin < Batch ? firstBatchPeak : laterPeak, now);
+                        const auto until = std::chrono::steady_clock::now() + 2ms;
+                        while (std::chrono::steady_clock::now() < until) {
+                        }
+                        for (uint32_t index = range.begin; index < range.end; ++index) {
+                            visits[index].fetch_add(1);
+                        }
+                        concurrent.fetch_sub(1);
+                        if (range.end == Batch) {
+                            // The first batch is done: the other work ends.
+                            releaseBlockers = true;
+                            system.wait(blockers);
+                        }
+                    }, nullptr,
+                    // A target no batch meets keeps every batch at the minimum.
+                    BatchedLoopPolicy{ .targetBatchDuration = 1ns, .firstBatch = Batch });
+            });
+        system.submit(cook);
+        CHECK(waitUntil([&] { return cook.isComplete(); }));
+        system.wait(cook);
+        system.wait(blockers);
+        CHECK(batches.load() == Count / Batch);
+        CHECK(std::all_of(visits.begin(), visits.end(),
+            [](const std::atomic<uint32_t>& value) { return value.load() == 1; }));
+        // Under the full gate the first batch ran on the cook's own thread.
+        CHECK(firstBatchPeak.load() == 1);
+        // Later batches were granted the freed slots.
+        CHECK(laterPeak.load() > 1);
+        CHECK(system.takeStatistics().backgroundActiveSlots == 0);
+        return true;
+    }
+
     class RecordingPinnedTask final : public PinnedTask {
     public:
         RecordingPinnedTask() : PinnedTask("task.test.io") {}
@@ -901,6 +1020,7 @@ int main() {
         { "parallelFor coverage at every priority", testParallelForCoverage },
         { "background admission gate", testBackgroundAdmissionGate },
         { "nested background fork-join under a full gate", testNestedBackgroundForkJoin },
+        { "batched loop follows the admission gate", testBatchedLoop },
         { "pinned I/O thread", testPinnedIoThread },
         { "strand is serial and FIFO", testStrandSerialFifo },
         { "shutdown with pending background work", testShutdownWithPendingBackgroundWork },

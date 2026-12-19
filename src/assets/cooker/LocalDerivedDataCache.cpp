@@ -4,6 +4,8 @@
 #include "core/types/AssetGuid.h"
 
 #include <algorithm>
+#include <atomic>
+#include <deque>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -68,12 +70,36 @@ namespace Iridium {
     // A cook in flight (M7R R5b.2): one Background task per cook key. It runs
     // the job, publishes the result to the shared future, then calls the
     // continuations registered by every request of the key.
+    //
+    // The cook has its own stop source: it stops once every request that
+    // shares it has asked to stop, so one requester cancelling (the user
+    // cancelling a cook from the activity bar) does not take the result away
+    // from another that still wants it. A request whose token can never stop
+    // keeps the cook running to the end.
     class LocalDerivedDataCache::CookTask final : public Tasks::TaskSet {
     public:
-        CookTask(LocalDerivedDataCache& owner, PendingJob job)
+        CookTask(LocalDerivedDataCache& owner, PendingJob job,
+            std::shared_ptr<std::stop_source> stop)
             : TaskSet(Tasks::TaskPriority::Background, 1, 1, "asset.ddc.cook"),
-              owner_(owner), job_(std::move(job)),
+              owner_(owner), job_(std::move(job)), stop_(std::move(stop)),
               future_(job_.promise->get_future().share()) {}
+
+        // Counts the request's token among those the cook waits for. Called
+        // under the owner's mutex.
+        void addRequester(const std::stop_token& stopToken) {
+            if (stopToken.stop_requested()) {
+                // Already stopped: it never wanted the result. Alone, it
+                // stops the cook.
+                if (requesters_.load(std::memory_order_acquire) == 0) {
+                    stop_->request_stop();
+                }
+                return;
+            }
+            requesters_.fetch_add(1, std::memory_order_acq_rel);
+            if (stopToken.stop_possible()) {
+                links_.emplace_back(stopToken, Leave{ this });
+            }
+        }
 
         [[nodiscard]] const std::shared_future<DdcRequestResult>& future() const noexcept {
             return future_;
@@ -112,10 +138,24 @@ namespace Iridium {
             }
         }
 
+        struct Leave {
+            CookTask* task;
+            void operator()() const noexcept {
+                if (task->requesters_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                    task->stop_->request_stop();
+                }
+            }
+        };
+
         LocalDerivedDataCache& owner_;
         PendingJob job_;
+        std::shared_ptr<std::stop_source> stop_;
+        std::atomic<uint32_t> requesters_{ 0 };
         std::shared_future<DdcRequestResult> future_;
         std::vector<DdcCompletion> continuations_;
+        // One per stoppable requester; a deque because stop callbacks do not
+        // move. Declared last: destroyed (unregistered) first.
+        std::deque<std::stop_callback<Leave>> links_;
 
     public:
         // Guarded by the owner's mutex: the result was published (a task that
@@ -376,6 +416,9 @@ namespace Iridium {
             std::lock_guard lock(m_mutex);
             const auto existing = m_inFlight.find(cookKey);
             if (existing != m_inFlight.end()) {
+                // Joining a cook that is already stopping (its last requester
+                // just cancelled) yields that cook's Cancelled result.
+                existing->second->addRequester(stopToken);
                 existing->second->addContinuation(std::move(onComplete));
                 return existing->second->future();
             }
@@ -383,13 +426,15 @@ namespace Iridium {
             std::erase_if(m_tasks, [](const std::unique_ptr<CookTask>& done) {
                 return done->finished_ && done->isComplete();
             });
+            auto stop = std::make_shared<std::stop_source>();
             auto created = std::make_unique<CookTask>(*this, PendingJob{
                 .cookKey = cookKey,
-                .stopToken = stopToken,
+                .stopToken = stop->get_token(),
                 .builder = std::move(builder),
                 .promise = std::make_shared<std::promise<DdcRequestResult>>(),
-            });
+            }, stop);
             task = created.get();
+            task->addRequester(stopToken);
             task->addContinuation(std::move(onComplete));
             m_inFlight.emplace(std::move(cookKey), task);
             m_tasks.push_back(std::move(created));
