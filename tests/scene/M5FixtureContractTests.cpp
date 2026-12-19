@@ -129,7 +129,7 @@ namespace {
             "m5_lighting_v1.iridium.scene.json";
         const Json contract = readJson(root() / "tests" / "scene" / "fixtures" /
             "m5_lighting_v1_contract.json");
-        const Json& current = contract.at("m9c_c9Supersession");
+        const Json& current = contract.at("m9d_d4Supersession");
         bool contractMatches = true;
         const auto compareContract = [&contractMatches, &current](
             std::string_view field, const auto& actual) {
@@ -169,7 +169,7 @@ namespace {
                     return component.id.value() == "iridium.component.light";
                 });
             CHECK(light != entity.components.end());
-            CHECK(light->version == 2);
+            CHECK(light->version == 3);   // M9d D4
         }
         const auto canonical = Iridium::writeSourceSceneCanonical(
             *parsed.document, registries.runtime, registries.source);

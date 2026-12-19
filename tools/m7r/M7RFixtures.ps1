@@ -311,7 +311,9 @@ function Get-M7RRouteArgs([string] $exe) {
             # M9d D2: no black-level lift and the reference (dim) surround, whatever
             # the machine's calibration says.
             $(if ($usage -match '--display-black-nits') { '--display-black-nits'; '0' })
-            $(if ($usage -match '--surround ') { '--surround'; 'dim' }))
+            $(if ($usage -match '--surround ') { '--surround'; 'dim' })
+            # M9d D4: the CIE 1931 observer, whatever the project default becomes.
+            $(if ($usage -match '--color-observer ') { '--color-observer'; 'cie1931' }))
     }
     return $M7RRouteSupport[$exe]
 }

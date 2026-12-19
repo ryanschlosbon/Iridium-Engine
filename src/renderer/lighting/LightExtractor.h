@@ -1,5 +1,6 @@
 #pragma once
 
+#include "renderer/color/Spectral.h"
 #include "renderer/rhi/LightingTypes.h"
 #include "scene/SceneWorld.h"
 #include "scene/components/LightComponent.h"
@@ -15,6 +16,9 @@ namespace Iridium {
     struct LightExtractionConfig {
         uint32_t initialCapacity = kInitialGpuLightCapacity;
         uint32_t maximumCapacity = kMaximumGpuLightCapacity;
+        // M9d D4: the observer that turns a light's colour temperature into a
+        // colour. RGB lights do not depend on it.
+        Color::StandardObserver observer = Color::DefaultObserver;
     };
 
     // M7R R5c.6: change-driven. Each light's packed candidate is memoized per
@@ -34,6 +38,13 @@ namespace Iridium {
 
         [[nodiscard]] LightingFramePacket extract(const SceneWorld& world);
         void reset() noexcept;
+
+        // M9d D4: changes the observer. Temperature lights are rebuilt on the next
+        // extract; RGB lights keep their memo, records and revisions.
+        void setObserver(Color::StandardObserver observer) noexcept;
+        [[nodiscard]] Color::StandardObserver observer() const noexcept {
+            return config_.observer;
+        }
 
         [[nodiscard]] std::span<const LightExtractionDiagnostic>
             diagnostics() const noexcept {

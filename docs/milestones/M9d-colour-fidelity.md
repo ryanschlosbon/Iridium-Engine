@@ -689,6 +689,75 @@ perceived brightness off.
     `m9d-d3-gb`: 0 failures on both opaque paths (22 of 24 byte-identical each, F4-woit
     within its class). Validation layers were not enabled; D3e adds no GPU code.
 
+- **2026-12-18, D4a (colour temperature for lights).**
+  - *Schema.* Light source and cooked versions are 3: `colorMode`, `colorTemperatureKelvin`
+    (1,000 to 40,000, default 6,500) and `colorTintDuv` (within ±0.05, default 0), appended
+    after the existing properties. Both colours persist. Version 2 lights migrate to RGB
+    mode and report nothing; version 1 lights continue through both migrations. ADR-0007
+    Amendment 1.
+  - *Colour.* `renderer/lighting/LightColor.h` is the one place a light's colour is
+    computed. RGB mode is unchanged. Temperature mode calls the D1 blackbody function with
+    the tint, in ACEScg at luminance 1. A 1,500 K light has a negative blue in Rec.709 and
+    keeps its colour (tested).
+  - *Tint.* `blackbodyChromaticity(kelvin, duv, observer)` and `blackbodyAcesCg(kelvin,
+    duv, observer)`: an offset in CIE 1960 (u, v) at right angles to the locus, positive
+    above it. 6,504 K with +0.0032 is D65 and gives an RGB-white light (1.0000, 1.0000,
+    1.0000).
+  - *Observer.* New project setting: `--color-observer cie1931|cie2015`, project file
+    `color.observer`, Project Settings "Standard observer". Changing it rebuilds
+    temperature lights only; RGB lights keep their records and revisions. The measurement
+    route pins CIE 1931.
+  - *Editor.* The light section moved out of `InspectorPanel.cpp` into
+    `InspectorLightDrawer.cpp`, and its merge rule into `editor/LightEdit.h` (tested). New
+    controls: Colour from (RGB, Temperature), a logarithmic temperature slider, five
+    presets (Candle, Tungsten, Daylight, D65, Shade), Tint, and a preview swatch that says
+    when the colour is more saturated than sRGB can show.
+  - *Fixtures.* A benchmark light may give `color_temperature_kelvin` and `color_tint_duv`.
+    `assets/benchmarks/m9d/blackbody-manifest.v1.json` (18 fixtures, generated) lights the
+    chart model with one light each.
+  - *Pinned contracts.* The two frozen scene contracts gained an `m9d_d4Supersession`
+    block: the runtime component manifest, canonical source, cook key and cooked artifact
+    all change because the light component changed. Cooked scenes must be recooked.
+  - **Spectral-reference error, blackbody lights** (`tools/m9d/Run-BlackbodyEvaluation.ps1
+    -Validation`; 17 lights from 1,000 K to 40,000 K, four of them tinted; 0 validation
+    messages). The GPU result is a lit neutral patch divided by the same patch under an
+    RGB white light. The reference is a separate Python integration of Planck's law from
+    the CIE CSV files, sharing no code with the engine.
+
+    | Run | Largest error (ACEScg, luminance 1) | Largest relative error |
+    |---|---|---|
+    | Visibility path, CIE 1931 | 0.00035 | 0.024% |
+    | Visibility path, CIE 2015 | 0.00043 | 0.016% |
+    | GBuffer path, CIE 1931 | 0.00035 | 0.024% |
+
+    The residual is the precision of the 16-bit scene target.
+  - Tests: 152 of 152 on Release and Debug (new: `LightComponentV3Tests`, `LightEditTests`;
+    extended: `SpectralTests`, `LightExtractorTests`, `LightProbeReplayTests` with
+    temperature lights and observer changes in its 300 random sequences). Frozen set
+    against `m9d-d3-vis` and `m9d-d3-gb` with sync validation: 0 failures on both opaque
+    paths, 0 validation messages.
+  - Not covered by automation: the Inspector and Project Settings controls themselves
+    (their merge rule and the setting's round trip are tested; nothing clicks them).
+  - **Finding, for the owner: RGB lights are not normalised by luminance.** ADR-0007
+    says an RGB light's colour is normalised "to unit AP1 Y". The code divides by the
+    AP1 green channel instead. A coloured RGB light therefore differs from its stated
+    lux or candela:
+
+    | RGB light colour | Actual brightness against the stated value |
+    |---|---|
+    | White | 1.00 |
+    | Warm white (255, 214, 170) | 1.05 |
+    | The fixtures' orange (1, 0.5, 0.25 linear) | 1.11 |
+    | Amber (255, 160, 60) | 1.20 |
+    | Pure red | 3.07 |
+    | Pure blue | 5.10 |
+    | Pure green | 0.78 |
+    | Cyan | 0.84 |
+
+    Temperature lights are exact. Correcting RGB lights is one line, but it changes the
+    brightness of every coloured light in existing scenes and re-baselines every frozen
+    fixture with a coloured light. Left unchanged pending the owner's decision.
+
 ## Completion report
 
 To be written at D8.

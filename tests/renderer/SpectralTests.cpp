@@ -26,6 +26,7 @@
 #include "renderer/color/Spectral.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -360,6 +361,66 @@ namespace {
         return true;
     }
 
+    // M9d D4: a tint off the Planckian locus (Duv).
+    bool testBlackbodyTint() {
+        const auto uv = [](const Xy& xy) {
+            const double d = -2.0 * xy.x + 12.0 * xy.y + 3.0;
+            return std::array<double, 2>{ 4.0 * xy.x / d, 6.0 * xy.y / d };
+        };
+        for (const StandardObserver observer : Observers) {
+            for (double kelvin = 1000.0; kelvin <= 40000.0; kelvin *= 1.3) {
+                // No tint is exactly the blackbody.
+                const Xy locus = blackbodyChromaticity(kelvin, observer);
+                const Xy same = blackbodyChromaticity(kelvin, 0.0, observer);
+                CHECK(same.x == locus.x && same.y == locus.y);
+                CHECK(blackbodyAcesCg(kelvin, 0.0, observer) ==
+                    blackbodyAcesCg(kelvin, observer));
+                const auto base = uv(locus);
+                const auto hotter = uv(blackbodyChromaticity(kelvin * 1.01, observer));
+                for (const double duv : { -0.02, -0.006, 0.006, 0.02 }) {
+                    const auto moved = uv(blackbodyChromaticity(kelvin, duv, observer));
+                    const double du = moved[0] - base[0], dv = moved[1] - base[1];
+                    // The offset has length |duv|, positive raises v, and it is at
+                    // right angles to the locus.
+                    CHECK(near(std::hypot(du, dv), std::abs(duv), 1.0e-9));
+                    CHECK((dv > 0.0) == (duv > 0.0));
+                    const double tu = hotter[0] - base[0], tv = hotter[1] - base[1];
+                    CHECK(std::abs(du * tu + dv * tv) <
+                        0.02 * std::abs(duv) * std::hypot(tu, tv));
+                    // In ACEScg: luminance 1, nothing negative, and a positive tint
+                    // is greener than the blackbody.
+                    const Vec3 rgb = blackbodyAcesCg(kelvin, duv, observer);
+                    CHECK(near(acesCgLuminance(rgb), 1.0, 1.0e-12));
+                    CHECK(rgb[0] >= 0.0 && rgb[1] >= 0.0 && rgb[2] >= 0.0);
+                    const Vec3 plain = blackbodyAcesCg(kelvin, observer);
+                    CHECK((rgb[1] > plain[1]) == (duv > 0.0));
+                }
+            }
+        }
+        // CIE D65 sits at a correlated colour temperature of 6,504 K, about 0.0032
+        // above the locus: the blackbody with that tint is D65, and an RGB-white light.
+        const Xy d65 = blackbodyChromaticity(6504.0, 0.0032);
+        CHECK(near(d65.x, 0.31272, 2.0e-4) && near(d65.y, 0.32903, 2.0e-4));
+        CHECK(nearVec(blackbodyAcesCg(6504.0, 0.0032), { 1.0, 1.0, 1.0 }, 2.0e-3));
+        // The colour grade's white balance uses Krystek's fit of the same locus with
+        // the same tint construction: an independent check of sign and size. A wrong
+        // sign would differ by about 0.03. The fit is good to about 0.0007 on the
+        // locus, and its tangent is a degree or two off, which adds up to 0.0008 at a
+        // tint of 0.02.
+        for (const double kelvin : { 2000.0, 3200.0, 5600.0, 9000.0, 15000.0 }) {
+            for (const double duv : { -0.02, 0.0, 0.02 }) {
+                const Xy exact = blackbodyChromaticity(kelvin, duv);
+                const glm::dvec2 fit = planckianXy(kelvin, duv);
+                const double tolerance = 7.0e-4 + 0.04 * std::abs(duv);
+                CHECK(near(exact.x, fit.x, tolerance) && near(exact.y, fit.y, tolerance));
+            }
+        }
+        // Not finite: the blackbody.
+        CHECK(blackbodyAcesCg(3000.0, std::numeric_limits<double>::quiet_NaN()) ==
+            blackbodyAcesCg(3000.0));
+        return true;
+    }
+
     bool testBlackbodyLuminance() {
         // The old candela: 600,000 cd/m^2 at the freezing point of platinum.
         CHECK(near(blackbodyLuminanceNits(2042.0) / 6.0e5, 1.0, 0.01));
@@ -458,6 +519,7 @@ int main() {
         { "step convergence", testStepConvergence },
         { "light projection", testLightProjection },
         { "blackbody colour", testBlackbodyColor },
+        { "blackbody tint", testBlackbodyTint },
         { "blackbody luminance", testBlackbodyLuminance },
         { "single wavelengths", testWavelengthColor },
         { "reflectance integrator", testFactorIntegrator },

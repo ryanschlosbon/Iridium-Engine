@@ -235,6 +235,7 @@ namespace {
         field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
         field("displayAdaptation.minimumNits", exact(c.displayAdaptation.minimumNits));   // M9d D2
+        field("colorObserver", exact(enumValue(c.colorObserver)));
         field("displayAdaptation.surround", exact(enumValue(c.displayAdaptation.surround)));
         field("displayAdaptation.surroundStrength",
             exact(c.displayAdaptation.surroundStrength));
@@ -611,6 +612,11 @@ namespace {
                 c.displayCommandLine.surroundModel = true; },
                 "--surround-model requires appearance or bt2390",
                 { { "cam16", "--surround-model requires appearance or bt2390" } } },
+            // M9d D4.
+            { "--color-observer", G, "cie2015", {}, [](C& c) {
+                c.colorObserver = Color::StandardObserver::Cie2015TwoDegree; },
+                "--color-observer requires cie1931 or cie2015",
+                { { "cie1964", "--color-observer requires cie1931 or cie2015" } } },
             // M9d D2b.
             { "--display-full-frame-nits", G, "240", {}, [](C& c) {
                 c.displayFullFrameNits = 240.0f;
@@ -1161,8 +1167,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 154);
-        CHECK(registry.options().size() == 154);
+        CHECK(table.size() == 155);
+        CHECK(registry.options().size() == 155);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1287,7 +1293,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 73);
+        CHECK(ownerCounts[G] == 74);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1339,7 +1345,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 154);
+        CHECK(optionLines(usage).size() == 155);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1358,7 +1364,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 92);
+        CHECK(registry.options().size() == 93);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

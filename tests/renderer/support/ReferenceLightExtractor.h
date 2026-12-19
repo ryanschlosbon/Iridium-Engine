@@ -24,6 +24,9 @@ namespace Iridium {
 
         [[nodiscard]] LightingFramePacket extract(const SceneWorld& world);
         void reset() noexcept;
+        void setObserver(Color::StandardObserver observer) noexcept {
+            config_.observer = observer;
+        }
 
         [[nodiscard]] std::span<const LightExtractionDiagnostic>
             diagnostics() const noexcept { return diagnostics_; }

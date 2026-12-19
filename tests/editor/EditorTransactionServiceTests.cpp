@@ -660,7 +660,7 @@ namespace {
         const std::string saved = read(path);
         CHECK(saved.find("\"luminousIntensityCandela\": 2") !=
             std::string::npos);
-        CHECK(saved.find("\"version\": 2") != std::string::npos);
+        CHECK(saved.find("\"version\": 3") != std::string::npos);   // light schema 3
         CHECK(saved.find("\"studioHint\"") != std::string::npos);
         CHECK(saved.find("\"group\": \"hero\"") != std::string::npos);
         CHECK(saved.find("\"revision\": 7") != std::string::npos);

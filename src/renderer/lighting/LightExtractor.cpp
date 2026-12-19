@@ -1,5 +1,6 @@
 #include "renderer/lighting/LightExtractor.h"
 
+#include "renderer/lighting/LightColor.h"
 #include "scene/components/LightComponent.h"
 #include "scene/components/RelationshipComponent.h"
 #include "scene/components/TransformComponent.h"
@@ -19,7 +20,7 @@ namespace Iridium {
 
         // The memo compares every LightComponent field; a new field must be
         // added to sameLight() before this assertion is updated.
-        static_assert(sizeof(LightComponent) == 52,
+        static_assert(sizeof(LightComponent) == 64,
             "LightComponent changed: update LightExtractor's change detection");
 
         [[nodiscard]] bool finite(glm::vec3 value) noexcept {
@@ -56,7 +57,11 @@ namespace Iridium {
                 sameBits(lhs.outerConeDegrees, rhs.outerConeDegrees) &&
                 lhs.castsShadows == rhs.castsShadows &&
                 lhs.shadowQuality == rhs.shadowQuality &&
-                lhs.priority == rhs.priority;
+                lhs.priority == rhs.priority &&
+                lhs.colorMode == rhs.colorMode &&
+                sameBits(lhs.colorTemperatureKelvin,
+                    rhs.colorTemperatureKelvin) &&
+                sameBits(lhs.colorTintDuv, rhs.colorTintDuv);
         }
 
         [[nodiscard]] glm::mat4 localRotation(
@@ -289,7 +294,10 @@ namespace Iridium {
             !std::isfinite(light.outerConeDegrees) ||
             light.innerConeDegrees < 0.0f ||
             light.outerConeDegrees < light.innerConeDegrees ||
-            light.outerConeDegrees > 90.0f) {
+            light.outerConeDegrees > 90.0f ||
+            !LightComponent::validColorSettings(
+                static_cast<int32_t>(light.colorMode),
+                light.colorTemperatureKelvin, light.colorTintDuv)) {
             pushDiagnostic(LightExtractionDiagnosticCode::InvalidPhysicalValue,
                 *owner, "/", "Light contains invalid physical or enum values");
             return false;
@@ -305,11 +313,11 @@ namespace Iridium {
                 "Light world position or scale-independent orientation is invalid");
             return false;
         }
-        const glm::vec3 color = normalizedAp1LightChromaticity(
-            light.colorLinearRec709);
+        const glm::vec3 color = lightColorAcesCg(light, config_.observer);
         if (!finite(color) || color == glm::vec3(0.0f)) {
             pushDiagnostic(LightExtractionDiagnosticCode::ZeroLuminanceColor,
-                *owner, "/colorLinearRec709",
+                *owner, light.colorMode == LightColorMode::Temperature
+                    ? "/colorTemperatureKelvin" : "/colorLinearRec709",
                 "Light color has zero AP1 luminance and is omitted");
             return false;
         }
@@ -415,6 +423,15 @@ namespace Iridium {
             first = previous = slot;
         }
         changedRanges_.push_back({ first, previous - first + 1 });
+    }
+
+    void LightExtractor::setObserver(Color::StandardObserver observer) noexcept {
+        if (observer == config_.observer) return;
+        config_.observer = observer;
+        for (CachedLight& cached : lightCache_) {
+            if (cached.valid && lightColorUsesObserver(cached.light))
+                cached.valid = false;
+        }
     }
 
     LightingFramePacket LightExtractor::extract(const SceneWorld& world) {

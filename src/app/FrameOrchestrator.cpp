@@ -87,6 +87,7 @@ namespace Iridium {
         editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral,
             config_.grade);   // C4, C5
         editorHost_.setOutputDitherSettings(config_.outputDither);   // C6
+        editorHost_.setColorObserver(config_.colorObserver);   // M9d D4
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -437,6 +438,7 @@ namespace Iridium {
             resolveDisplaySettings();   // the peak source or reference white may have changed
             config_.grade = Color::sanitised(outputSettings.grade);   // M9c C5
             config_.outputDither = outputSettings.dither;   // M9c C6
+            config_.colorObserver = outputSettings.colorObserver;   // M9d D4
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -540,6 +542,7 @@ namespace Iridium {
         // valid until the frame is released after submitFrame.
         SceneWorld* const previewLightingWorld =
             editorHost_.previewLightingWorld();
+        extractor_.setColorObserver(config_.colorObserver);   // M9d D4
         extractor_.prepareLightsAndProbes(
             previewLightingWorld ? *previewLightingWorld : sceneWorld_,
             loadedEnvironments);

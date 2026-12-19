@@ -405,6 +405,17 @@ namespace Iridium::AppCli {
                     "--surround-model requires appearance or bt2390");
                 c.displayCommandLine.surroundModel = true;
             });
+        addValueOption(registry, owner, "--color-observer", "OBSERVER",
+            "the standard observer that turns spectra into colour: cie1931 (default; the "
+            "observer every RGB colour space is defined by) or cie2015 (CIE 170-2 cone "
+            "fundamentals, aligned to CIE 1931 at D65)",
+            "--color-observer requires cie1931 or cie2015",
+            [&c](std::string_view value) {
+                const auto observer = Color::parseStandardObserver(value);
+                if (!observer) throw std::invalid_argument(
+                    "--color-observer requires cie1931 or cie2015");
+                c.colorObserver = *observer;
+            });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
             "display gamut boundary (default 0.8)",

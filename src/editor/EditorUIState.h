@@ -3,6 +3,7 @@
 #include "app/OutputLutSettings.h"
 #include "renderer/color/ColorGrade.h"
 #include "renderer/color/OutputTransformConfig.h"
+#include "renderer/color/Spectral.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ShadowTypes.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
@@ -39,6 +40,8 @@ struct EditorOutputSettings {
     Iridium::Color::ColorGrade grade{};
     // M9c C6: final-output dither.
     Iridium::OutputDitherSettings dither{};
+    // M9d D4: the standard observer for spectral colour.
+    Iridium::Color::StandardObserver colorObserver = Iridium::Color::DefaultObserver;
     std::string displayStatus;      // the monitor's reported capabilities
     std::string outputLutStatus;    // the LUT in use
     float windowsPeakNits = 0.0f;   // what Windows reports (colour profile or EDID)

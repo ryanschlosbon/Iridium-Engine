@@ -449,6 +449,13 @@ namespace Iridium {
         int schema = 1;
         read(root, "schema_version", schema);
         if (schema < 2) config.outputOperator = Color::OutputOperator::Aces2;
+        // M9d D4: the standard observer. Missing: the current value stays.
+        if (const auto color = root.find("color"); color != root.end() && color->is_object()) {
+            std::string name;
+            read(*color, "observer", name);
+            if (const auto observer = Color::parseStandardObserver(name))
+                config.colorObserver = *observer;
+        }
         if (const auto output = root.find("output"); output != root.end() && output->is_object()) {
             readEnum(*output, "operator", config.outputOperator, OperatorNames);
             float white = config.neutral.referenceWhiteNits;
@@ -578,6 +585,8 @@ namespace Iridium {
                 { "reference_white_nits", config.neutral.referenceWhiteNits },
                 { "neutral_gamut_start", config.neutral.gamutCompressionStart },
                 { "neutral_gamut_focus", config.neutral.gamutCompressionFocus } } },
+            { "color", { { "observer",
+                std::string(Color::standardObserverName(config.colorObserver)) } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {

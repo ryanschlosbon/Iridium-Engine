@@ -394,6 +394,26 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             changed |= Reflection::DrawField("Dither strength (code steps)", dither.strength, 0.0f, 2.0f);
             ImGui::EndDisabled();
         }
+        // M9d D4: the standard observer for spectral colour.
+        {
+            using Iridium::Color::StandardObserver;
+            int observer = outputSettings->colorObserver ==
+                StandardObserver::Cie2015TwoDegree ? 1 : 0;
+            const char* observerItems[] = { "CIE 1931 (standard)", "CIE 2015 (cone fundamentals)" };
+            if (ImGui::Combo("Standard observer", &observer, observerItems,
+                    IM_ARRAYSIZE(observerItems))) {
+                outputSettings->colorObserver = observer == 1
+                    ? StandardObserver::Cie2015TwoDegree
+                    : StandardObserver::Cie1931TwoDegree;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("How a light spectrum becomes a colour. It affects colours computed\n"
+                    "from physics: lights and emission set by temperature.\n"
+                    "CIE 1931 is the observer every RGB colour space is defined by.\n"
+                    "CIE 2015 models the eye more accurately; it is aligned to CIE 1931\n"
+                    "so daylight white is the same under both.");
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;

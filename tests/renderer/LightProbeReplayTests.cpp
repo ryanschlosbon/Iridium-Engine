@@ -261,12 +261,23 @@ namespace {
             LightShadowQuality::Medium, LightShadowQuality::High,
             LightShadowQuality::Ultra });
         light.priority = pick(random, { -1, 0, 0, 1, 2 });
+        // M9d D4: colour from temperature, including values outside the range.
+        light.colorMode = chance(random, 0.4)
+            ? LightColorMode::Temperature : LightColorMode::Rgb;
+        light.colorTemperatureKelvin = chance(random, 0.02)
+            ? 500.0f : pick(random, { 1'800.0f, 2'700.0f, 6'500.0f, 12'000.0f });
+        light.colorTintDuv = chance(random, 0.02)
+            ? kNaN : pick(random, { 0.0f, 0.0f, 0.006f, -0.01f });
     }
 
     void mutateLightField(std::mt19937_64& random, LightComponent& light) {
         LightComponent fresh;
         randomizeLight(random, fresh);
-        switch (std::uniform_int_distribution<int>(0, 10)(random)) {
+        switch (std::uniform_int_distribution<int>(0, 13)(random)) {
+        case 11: light.colorMode = fresh.colorMode; break;
+        case 12: light.colorTemperatureKelvin =
+            fresh.colorTemperatureKelvin; break;
+        case 13: light.colorTintDuv = fresh.colorTintDuv; break;
         case 0: light.type = fresh.type; break;
         case 1: light.colorLinearRec709 = fresh.colorLinearRec709; break;
         case 2: light.illuminanceLux = fresh.illuminanceLux; break;
@@ -463,6 +474,15 @@ namespace {
             // asset-preview lighting world), which resets both extractors.
             ReplayWorld& scene = chance(random, 0.03) ? secondary : primary;
             if (&scene == &secondary) secondary.updateTransforms();
+            // M9d D4: the project's observer can change between frames. Only
+            // temperature lights may change, exactly as a full rebuild would.
+            if (chance(random, 0.05)) {
+                const Color::StandardObserver observer = chance(random, 0.5)
+                    ? Color::StandardObserver::Cie2015TwoDegree
+                    : Color::StandardObserver::Cie1931TwoDegree;
+                replay.reference.setObserver(observer);
+                replay.production.setObserver(observer);
+            }
             if (!replay.step(scene.world, "random seed " + std::to_string(seed)))
                 return false;
             if (!replay.slotsAgree(scene)) {

@@ -723,6 +723,7 @@ foreach(_scene_test IN ITEMS
         CoreComponentRegistryTests
         CoreSceneComponentAdaptersTests
         LightComponentV2Tests
+        LightComponentV3Tests
         M4ProductionCutoverTests
         M5FixtureContractTests
         SourceComponentRegistryTests
@@ -775,7 +776,8 @@ foreach(_editor_test IN ITEMS
         EditorAssetSettingsTransactionServiceTests
         EditorComponentRegistryTests
         EditorSceneDocumentServiceTests
-        EditorTransactionServiceTests)
+        EditorTransactionServiceTests
+        LightEditTests)
     iridium_add_test(${_editor_test}
             SOURCES editor/${_editor_test}.cpp
             LIBS iridium_editor)

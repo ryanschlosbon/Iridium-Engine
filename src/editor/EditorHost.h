@@ -138,6 +138,7 @@ namespace Iridium {
         void setOutputOperatorSettings(Color::OutputOperator outputOperator,
             const NeutralOperatorSettings& neutral, const Color::ColorGrade& grade);
         void setOutputDitherSettings(const OutputDitherSettings& dither);   // M9c C6
+        void setColorObserver(Color::StandardObserver observer);   // M9d D4
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);

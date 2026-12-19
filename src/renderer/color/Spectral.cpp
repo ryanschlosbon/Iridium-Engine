@@ -2,6 +2,7 @@
 
 #include "renderer/color/cie/CieTables.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace Iridium::Color {
@@ -147,6 +148,16 @@ namespace Iridium::Color {
         return lightXyzToAcesCg(colorMatching(observer, wavelengthNm), observer);
     }
 
+    std::string_view standardObserverName(StandardObserver observer) noexcept {
+        return observer == StandardObserver::Cie2015TwoDegree ? "cie2015" : "cie1931";
+    }
+
+    std::optional<StandardObserver> parseStandardObserver(std::string_view name) noexcept {
+        if (name == "cie1931") return StandardObserver::Cie1931TwoDegree;
+        if (name == "cie2015") return StandardObserver::Cie2015TwoDegree;
+        return std::nullopt;
+    }
+
     Xy blackbodyChromaticity(double kelvin, StandardObserver observer) noexcept {
         const Vec3 xyz = integrateSpectrumToXyz(BlackbodySpectrum{ kelvin }, observer);
         const double sum = xyz[0] + xyz[1] + xyz[2];
@@ -156,6 +167,52 @@ namespace Iridium::Color {
 
     Vec3 blackbodyAcesCg(double kelvin, StandardObserver observer) noexcept {
         const Vec3 rgb = integrateSpectrumToAcesCg(BlackbodySpectrum{ kelvin }, observer);
+        const double luminance = acesCgLuminance(rgb);
+        if (!(luminance > 0.0) || !std::isfinite(luminance)) return { 1.0, 1.0, 1.0 };
+        return { rgb[0] / luminance, rgb[1] / luminance, rgb[2] / luminance };
+    }
+
+    namespace {
+
+        struct Uv { double u, v; };
+
+        Uv toUv(const Xy& xy) noexcept {
+            const double denominator = -2.0 * xy.x + 12.0 * xy.y + 3.0;
+            return { 4.0 * xy.x / denominator, 6.0 * xy.y / denominator };
+        }
+
+        Xy toXy(const Uv& uv) noexcept {
+            const double denominator = 2.0 * uv.u - 8.0 * uv.v + 4.0;
+            return { 3.0 * uv.u / denominator, 2.0 * uv.v / denominator };
+        }
+
+    } // namespace
+
+    Xy blackbodyChromaticity(double kelvin, double duv, StandardObserver observer) noexcept {
+        const Xy locus = blackbodyChromaticity(kelvin, observer);
+        if (duv == 0.0 || !std::isfinite(duv) || !(kelvin > 0.0) || !std::isfinite(kelvin))
+            return locus;
+        // The tangent points toward hotter colours; its clockwise normal points up in
+        // v, above the locus, along the whole range.
+        const Uv hotter = toUv(blackbodyChromaticity(kelvin * 1.005, observer));
+        const Uv cooler = toUv(blackbodyChromaticity(kelvin / 1.005, observer));
+        const double du = hotter.u - cooler.u;
+        const double dv = hotter.v - cooler.v;
+        const double length = std::sqrt(du * du + dv * dv);
+        if (!(length > 0.0)) return locus;
+        Uv uv = toUv(locus);
+        uv.u += duv * dv / length;
+        uv.v -= duv * du / length;
+        return toXy(uv);
+    }
+
+    Vec3 blackbodyAcesCg(double kelvin, double duv, StandardObserver observer) noexcept {
+        if (duv == 0.0 || !std::isfinite(duv)) return blackbodyAcesCg(kelvin, observer);
+        const Xy xy = blackbodyChromaticity(kelvin, duv, observer);
+        if (!(xy.y > 0.0)) return blackbodyAcesCg(kelvin, observer);
+        Vec3 rgb = lightXyzToAcesCg({ xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y },
+            observer);
+        for (double& component : rgb) component = std::max(component, 0.0);
         const double luminance = acesCgLuminance(rgb);
         if (!(luminance > 0.0) || !std::isfinite(luminance)) return { 1.0, 1.0, 1.0 };
         return { rgb[0] / luminance, rgb[1] / luminance, rgb[2] / luminance };

@@ -12,6 +12,7 @@
 #include "app/OutputLutSettings.h"
 #include "renderer/color/ColorGrade.h"
 #include "renderer/color/DisplayAdaptation.h"
+#include "renderer/color/Spectral.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
 #include "renderer/rhi/DisplayCalibrationPattern.h"
@@ -132,6 +133,9 @@ namespace Iridium {
         bool aces2AcademyExactGamutEdge = false;
         // M9c C4: Iridium Neutral's controls (used when outputOperator selects it).
         NeutralOperatorSettings neutral{};
+        // M9d D4: the standard observer that turns spectra into colour (blackbody
+        // lights and emission; thin film and dispersion follow). A project setting.
+        Color::StandardObserver colorObserver = Color::DefaultObserver;
         // M9d D2: the display's black level and the room's surround. These describe
         // one machine's screen and room, so they come from the command line or the
         // per-machine calibration file, never from the project file or a volume.

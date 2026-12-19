@@ -168,6 +168,11 @@ namespace Iridium {
         // prepares the scene's reflection probes over the loaded environments.
         void prepareLightsAndProbes(SceneWorld& lightingWorld,
             const std::map<AssetGuid, LoadedEnvironmentAsset>& loadedEnvironments);
+        // M9d D4: the project's standard observer. Only lights whose colour comes
+        // from a temperature are rebuilt when it changes.
+        void setColorObserver(Color::StandardObserver observer) noexcept {
+            lightExtractor_.setObserver(observer);
+        }
 
         // --- Reflection-probe captures ---
         // Applies changed project probe settings to the capture scheduler.

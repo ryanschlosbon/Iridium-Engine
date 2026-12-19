@@ -3,6 +3,7 @@
 
 #include "ReferenceLightExtractor.h"
 
+#include "renderer/lighting/LightColor.h"
 #include "scene/components/LightComponent.h"
 #include "scene/components/RelationshipComponent.h"
 #include "scene/components/TransformComponent.h"
@@ -251,7 +252,10 @@ namespace Iridium {
             !std::isfinite(light.outerConeDegrees) ||
             light.innerConeDegrees < 0.0f ||
             light.outerConeDegrees < light.innerConeDegrees ||
-            light.outerConeDegrees > 90.0f) {
+            light.outerConeDegrees > 90.0f ||
+            !LightComponent::validColorSettings(
+                static_cast<int32_t>(light.colorMode),
+                light.colorTemperatureKelvin, light.colorTintDuv)) {
             diagnostics_.push_back({
                 .code = LightExtractionDiagnosticCode::InvalidPhysicalValue,
                 .owner = *owner,
@@ -274,13 +278,13 @@ namespace Iridium {
             });
             return false;
         }
-        const glm::vec3 color = normalizedAp1LightChromaticity(
-            light.colorLinearRec709);
+        const glm::vec3 color = lightColorAcesCg(light, config_.observer);
         if (!finite(color) || color == glm::vec3(0.0f)) {
             diagnostics_.push_back({
                 .code = LightExtractionDiagnosticCode::ZeroLuminanceColor,
                 .owner = *owner,
-                .propertyPath = "/colorLinearRec709",
+                .propertyPath = light.colorMode == LightColorMode::Temperature
+                    ? "/colorTemperatureKelvin" : "/colorLinearRec709",
                 .message = "Light color has zero AP1 luminance and is omitted",
             });
             return false;

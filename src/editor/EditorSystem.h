@@ -130,6 +130,9 @@ public:
     void setOutputDitherSettings(const Iridium::OutputDitherSettings& dither) {   // M9c C6
         uiState.outputSettings.dither = dither;
     }
+    void setColorObserver(Iridium::Color::StandardObserver observer) {   // M9d D4
+        uiState.outputSettings.colorObserver = observer;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,

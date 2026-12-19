@@ -29,6 +29,7 @@ add_library(iridium_editor STATIC
         panels/core/ViewportSceneGizmos.cpp
         panels/core/InspectorCameraDrawer.cpp
         panels/core/InspectorGradingDrawer.cpp
+        panels/core/InspectorLightDrawer.cpp
         ColorLutPicker.cpp
         panels/menus/MenuBarPanel.cpp
         panels/windows/AssetActivityStatusBar.cpp

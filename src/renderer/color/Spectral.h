@@ -23,7 +23,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string_view>
 
 namespace Iridium::Color {
 
@@ -39,6 +41,11 @@ namespace Iridium::Color {
     };
 
     inline constexpr StandardObserver DefaultObserver = StandardObserver::Cie1931TwoDegree;
+
+    // "cie1931" and "cie2015": the names the command line and project file use.
+    [[nodiscard]] std::string_view standardObserverName(StandardObserver observer) noexcept;
+    [[nodiscard]] std::optional<StandardObserver> parseStandardObserver(
+        std::string_view name) noexcept;
 
     struct ObserverTable {
         // Wavelength of the first row; rows are 1 nm apart.
@@ -191,6 +198,21 @@ namespace Iridium::Color {
     // that is not positive and finite. Components are not clamped. They are positive
     // from 1,000 K to 40,000 K under both observers (tested).
     [[nodiscard]] Vec3 blackbodyAcesCg(double kelvin,
+        StandardObserver observer = DefaultObserver) noexcept;
+
+    // A blackbody colour moved off the Planckian locus by `duv`, the distance in the
+    // CIE 1960 (u, v) diagram at right angles to the locus: positive is above it
+    // (greener), negative below (more magenta). Real lamps sit a little off the
+    // locus; +-0.006 is the ANSI tolerance for white LEDs. `duv` of 0 is exactly the
+    // blackbody. Under CIE 2015 the same construction is applied to that observer's
+    // own chromaticity, which is what keeps a tint of 0 on its locus.
+    [[nodiscard]] Xy blackbodyChromaticity(double kelvin, double duv,
+        StandardObserver observer = DefaultObserver) noexcept;
+
+    // The same colour in ACEScg at luminance 1. A component that falls outside AP1
+    // (a strong tint at a very low temperature) is clamped to zero and the result
+    // rescaled to luminance 1.
+    [[nodiscard]] Vec3 blackbodyAcesCg(double kelvin, double duv,
         StandardObserver observer = DefaultObserver) noexcept;
 
     // Luminance of a blackbody surface in cd/m^2 (nits). Photometric units are

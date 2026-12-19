@@ -647,6 +647,12 @@ namespace Iridium {
                     break;
                 }
                 light.colorLinearRec709 = fixtureLight->colorLinearRec709;
+                if (fixtureLight->colorTemperatureKelvin > 0.0f) {   // M9d D4
+                    light.colorMode = LightColorMode::Temperature;
+                    light.colorTemperatureKelvin =
+                        fixtureLight->colorTemperatureKelvin;
+                    light.colorTintDuv = fixtureLight->colorTintDuv;
+                }
                 light.illuminanceLux = fixtureLight->illuminanceLux;
                 light.luminousIntensityCandela =
                     fixtureLight->luminousIntensityCandela;
