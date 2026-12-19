@@ -41,6 +41,11 @@ namespace Iridium::Color {
     };
 
     inline constexpr StandardObserver DefaultObserver = StandardObserver::Cie1931TwoDegree;
+    // What a project uses unless it says otherwise (owner, M9d gate 3, 2026-12-19).
+    // DefaultObserver above stays CIE 1931: it is the observer colour spaces are
+    // defined by and the default of the functions here; the measurement route pins it.
+    inline constexpr StandardObserver ProductDefaultObserver =
+        StandardObserver::Cie2015TwoDegree;
 
     // "cie1931" and "cie2015": the names the command line and project file use.
     [[nodiscard]] std::string_view standardObserverName(StandardObserver observer) noexcept;

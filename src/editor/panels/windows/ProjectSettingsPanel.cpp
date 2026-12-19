@@ -399,7 +399,7 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             using Iridium::Color::StandardObserver;
             int observer = outputSettings->colorObserver ==
                 StandardObserver::Cie2015TwoDegree ? 1 : 0;
-            const char* observerItems[] = { "CIE 1931 (standard)", "CIE 2015 (cone fundamentals)" };
+            const char* observerItems[] = { "CIE 1931 (standard)", "CIE 2015 (cone fundamentals, default)" };
             if (ImGui::Combo("Standard observer", &observer, observerItems,
                     IM_ARRAYSIZE(observerItems))) {
                 outputSettings->colorObserver = observer == 1

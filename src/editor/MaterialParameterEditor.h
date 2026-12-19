@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "material/MaterialAuthoringPatch.h"
 #include "material/MaterialEmission.h"
 #include <imgui.h>
@@ -45,19 +46,23 @@ namespace Iridium {
                 ImGui::BeginDisabled(!overridden);
                 float value = values.value(field.path, source).template get<float>();
                 if (fieldPath == emissionModePath) {
-                    int choice = static_cast<int>(value);
+                    // Physical leads (owner, M9d gate 3). The stored mode keeps its
+                    // values: 1 colour only, 2 physical.
+                    constexpr int ModeOfChoice[] = { 0, 2, 1 };
+                    const int stored = std::clamp(static_cast<int>(value), 0, 2);
+                    int choice = stored == 0 ? 0 : stored == 2 ? 1 : 2;
                     if (ImGui::Combo(field.label, &choice,
-                            "Off (as imported)\0Colour only\0Physical\0")) {
-                        values[field.path] = static_cast<float>(choice);
+                            "Off (as imported)\0Physical\0Colour only\0")) {
+                        values[field.path] = static_cast<float>(ModeOfChoice[choice]);
                         changed = true;
                     }
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                         ImGui::SetTooltip("Gives the glow the colour of a body at a temperature.\n"
-                            "Colour only: keeps the imported brightness and changes the hue\n"
-                            "(lamps, screens, signs).\n"
                             "Physical: also takes the brightness from the temperature, times\n"
                             "the emissivity, on the same scale as lights (glowing metal,\n"
                             "filaments, lava).\n"
+                            "Colour only: keeps the imported brightness and changes the hue\n"
+                            "(lamps, screens, signs).\n"
                             "The emissive texture acts as a mask in both.");
                 }
                 else if (fieldPath == emissionTemperaturePath) {

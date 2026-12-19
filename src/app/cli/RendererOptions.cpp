@@ -406,9 +406,9 @@ namespace Iridium::AppCli {
                 c.displayCommandLine.surroundModel = true;
             });
         addValueOption(registry, owner, "--color-observer", "OBSERVER",
-            "the standard observer that turns spectra into colour: cie1931 (default; the "
-            "observer every RGB colour space is defined by) or cie2015 (CIE 170-2 cone "
-            "fundamentals, aligned to CIE 1931 at D65)",
+            "the standard observer that turns spectra into colour: cie2015 (default; CIE "
+            "170-2 cone fundamentals, aligned to CIE 1931 at D65) or cie1931 (the "
+            "observer every RGB colour space is defined by)",
             "--color-observer requires cie1931 or cie2015",
             [&c](std::string_view value) {
                 const auto observer = Color::parseStandardObserver(value);

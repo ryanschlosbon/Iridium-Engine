@@ -620,8 +620,8 @@ namespace {
                 "--surround-model requires appearance or bt2390",
                 { { "cam16", "--surround-model requires appearance or bt2390" } } },
             // M9d D4.
-            { "--color-observer", G, "cie2015", {}, [](C& c) {
-                c.colorObserver = Color::StandardObserver::Cie2015TwoDegree; },
+            { "--color-observer", G, "cie1931", {}, [](C& c) {
+                c.colorObserver = Color::StandardObserver::Cie1931TwoDegree; },
                 "--color-observer requires cie1931 or cie2015",
                 { { "cie1964", "--color-observer requires cie1931 or cie2015" } } },
             // M9d D5.

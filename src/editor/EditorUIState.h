@@ -41,7 +41,7 @@ struct EditorOutputSettings {
     // M9c C6: final-output dither.
     Iridium::OutputDitherSettings dither{};
     // M9d D4: the standard observer for spectral colour.
-    Iridium::Color::StandardObserver colorObserver = Iridium::Color::DefaultObserver;
+    Iridium::Color::StandardObserver colorObserver = Iridium::Color::ProductDefaultObserver;
     // M9d D5: thin-film interference.
     bool thinFilm = true;
     float thinFilmStrength = 1.0f;

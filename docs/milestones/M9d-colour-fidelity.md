@@ -1038,6 +1038,18 @@ perceived brightness off.
   machine's `display.calibration.json`. All 13 start and run 60 frames hidden (exit 0).
   Waiting for the owner: the look of each, the default observer, and whether Colour only
   or Physical leads in the editor.
+- **2026-12-19, gate 3 PASSED (owner).** Lights, emission, thin film and dispersion look
+  right on the reference display.
+  - *Default observer: CIE 2015.* `Color::ProductDefaultObserver`; the application and
+    editor defaults use it, so a project that does not name an observer gets CIE 2015.
+    `Color::DefaultObserver` (the library and function default) stays CIE 1931, and the
+    measurement route still pins CIE 1931, so the frozen set and the evidence scripts are
+    unaffected. For scale: on the thin-film panels the two observers differ by at most
+    about 6% in one channel.
+  - *Emission from temperature: Physical leads.* The editor lists Off, Physical, Colour
+    only. Stored mode values are unchanged (1 colour only, 2 physical), so no material or
+    cooked record changes.
+  - Tests: 155 of 155 on Release and Debug.
 
 ## Completion report
 

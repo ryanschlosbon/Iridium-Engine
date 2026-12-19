@@ -539,3 +539,8 @@ byte-identical to glass without dispersion. The measurement route pins on, stren
 **Limits.** Fresnel reflection and absorption use the centre index. Zero-distance
 contact glass, weighted OIT and opaque materials have no refraction lookup and show
 no dispersion. Ray-traced dispersion remains M11.
+
+**Owner gate 3 (2026-12-19).** The project default observer is CIE 2015 (Amendment 2
+carried both and left the choice to this gate); CIE 1931 stays selectable and stays the
+pinned observer of the measurement route. Emission from temperature lists Physical
+before Colour only in the editor.

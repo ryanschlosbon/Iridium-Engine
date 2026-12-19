@@ -135,7 +135,7 @@ namespace Iridium {
         NeutralOperatorSettings neutral{};
         // M9d D4: the standard observer that turns spectra into colour (blackbody
         // lights and emission; thin film and dispersion follow). A project setting.
-        Color::StandardObserver colorObserver = Color::DefaultObserver;
+        Color::StandardObserver colorObserver = Color::ProductDefaultObserver;
         // M9d D5: thin-film interference (iridescence). Project settings: on or off,
         // a strength that scales every material's iridescence factor, and the
         // three-cosine tint M9d replaced, kept as a diagnostic.
