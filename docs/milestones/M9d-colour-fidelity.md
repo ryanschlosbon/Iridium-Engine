@@ -1131,6 +1131,12 @@ perceived brightness off.
   - Not covered by automation: the editor controls. No timing run (batched to gate 4): the
     metering adds arithmetic to 1 pixel in 256 only when on; emissive balance has no
     per-pixel cost.
+- **2026-12-19, gate 2 DECIDED (owner): both off.** Perceived-brightness metering and
+  emissive balance stay off by default and remain available as settings. No default
+  changed, so nothing is re-baselined. Gate 2 stills pruned.
+- **2026-12-19, D8 (clean-up).** The compiler no longer emits
+  `MATERIAL_IRIDESCENCE_M2_APPROXIMATION` or `MATERIAL_DISPERSION_TRANSPORT_DEFERRED_M6`:
+  both described behaviour M9d replaced.
 
 ## Completion report
 

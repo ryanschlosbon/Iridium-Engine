@@ -707,9 +707,6 @@ namespace Iridium {
                         propertyFloat(iridescence, "iridescenceThicknessMaximum", 400.0f),
                         maskFor({ SourceTextureSemantic::Iridescence,
                             SourceTextureSemantic::IridescenceThickness }) } });
-                    addDiagnostic(result, MaterialCompileSeverity::Warning,
-                        "MATERIAL_IRIDESCENCE_M2_APPROXIMATION",
-                        "M2 uses a bounded RGB thin-film approximation; spectral transport remains explicit future work");
                 }
                 else addDiagnostic(result, MaterialCompileSeverity::Info, "MATERIAL_DORMANT_EXTENSION",
                     "KHR_materials_iridescence is mathematically dormant at zero factor");
@@ -771,9 +768,6 @@ namespace Iridium {
                     compiled.featureFlags |= MaterialFeatureDispersion;
                     compiled.complexLobes.push_back({ ComplexLobeType::Dispersion,
                         "KHR_materials_dispersion", DispersionLobe{ dispersionFactor } });
-                    addDiagnostic(result, MaterialCompileSeverity::Warning,
-                        "MATERIAL_DISPERSION_TRANSPORT_DEFERRED_M6",
-                        "dispersion is preserved in the closure but the bounded M1 transport remains achromatic until M6");
                 }
             }
             else if (dispersion) addDiagnostic(result, MaterialCompileSeverity::Info,
