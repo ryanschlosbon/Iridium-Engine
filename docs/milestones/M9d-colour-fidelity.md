@@ -1031,6 +1031,13 @@ perceived brightness off.
   - Not covered by automation: the Project Settings controls themselves. No timing was
     run (batched to gate 4): eight extra refraction lookups per dispersive pixel is the
     cost to measure.
+- **2026-12-19, gate 3 prepared.** `tools/m9d/Run-EyeCheck.ps1`: 13 live HDR cases on
+  engine-generated scenes (blackbody lights at four temperatures, emission panels under
+  both observers, thin film old and new under both observers, dispersion off, 8 and 4
+  wavelengths in a pan, the albedo check view). It uses the product output and this
+  machine's `display.calibration.json`. All 13 start and run 60 frames hidden (exit 0).
+  Waiting for the owner: the look of each, the default observer, and whether Colour only
+  or Physical leads in the editor.
 
 ## Completion report
 
