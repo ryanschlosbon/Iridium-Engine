@@ -3,6 +3,10 @@
 #include "include/material_normal.glsl"
 #include "include/material_complex.glsl"
 #include "include/transparency_transport.glsl"
+#include "include/albedo_plausibility.glsl"
+#include "include/material_emission.glsl"
+#include "include/thin_film.glsl"
+#include "include/dispersion.glsl"
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoord0;
@@ -541,6 +545,56 @@ vec4 materialSampleOrOne(PackedMaterial material, uint semantic) {
         ? sampleMaterialTexture(material, semantic) : vec4(1.0);
 }
 
+#ifdef IRIDIUM_REFRACTION_TRANSPORT
+// M9d D6: what the glass shows at one wavelength's index of refraction: the same
+// lookup the centre index makes (refract, project, reject foreground leaks, fall
+// back to the environment). `centre` is returned where this index is totally
+// reflected, so that wavelength adds no fringe.
+vec3 iridiumDispersedTransmission(vec3 worldPosition, vec3 view,
+    vec3 opticalNormal, float sampleIor, float opticalPathMeters,
+    float roughness, uvec2 scenePixel, vec3 centre) {
+    bool totalInternalReflection = false;
+    vec3 direction = iridiumRefractTransparencyRay(-view, opticalNormal, 1.0,
+        sampleIor, totalInternalReflection);
+    if (totalInternalReflection) return centre;
+    vec3 scene = vec3(0.0);
+    float confidence = 0.0;
+    if ((ubo.renderInfo.w & IRIDIUM_VIEW_REFRACTION_PYRAMIDS_AVAILABLE) != 0u) {
+        IridiumRefractionProjection refraction =
+            iridiumProjectTransparencyRay(worldPosition, direction,
+                opticalPathMeters, ubo.worldUnits.x, roughness, 1.0 /
+                max(sampleIor, IRIDIUM_TRANSPARENCY_MIN_IOR),
+                ubo.view, ubo.jitteredProjection,
+                uvec2(textureSize(refractionColorPyramid, 0)),
+                uint(textureQueryLevels(refractionColorPyramid)));
+        if (refraction.onScreen) {
+            float selectedLod = refraction.lod;
+            float nearestDepth = textureLod(refractionDepthPyramid,
+                refraction.sampleUv, selectedLod).r;
+            float depthTolerance = max(0.05,
+                refraction.expectedViewDepthMeters * 0.01);
+            bool foregroundLeak = nearestDepth + depthTolerance <
+                refraction.expectedViewDepthMeters;
+            if (foregroundLeak && selectedLod > 0.0) {
+                selectedLod = max(selectedLod - 1.0, 0.0);
+                nearestDepth = textureLod(refractionDepthPyramid,
+                    refraction.sampleUv, selectedLod).r;
+                foregroundLeak = nearestDepth + depthTolerance <
+                    refraction.expectedViewDepthMeters;
+            }
+            if (!foregroundLeak) {
+                scene = textureLod(refractionColorPyramid,
+                    refraction.sampleUv, selectedLod).rgb;
+                confidence = refraction.edgeConfidence;
+            }
+        }
+    }
+    if (confidence >= 1.0) return scene;
+    return mix(iridiumSampleTransmissionEnvironment(worldPosition, direction,
+        roughness, scenePixel), scene, confidence);
+}
+#endif
+
 void main() {
     PackedMaterial material = materials[push.materialIndex];
     if (material.schemaVersion != MATERIAL_SCHEMA_VERSION) discard;
@@ -586,8 +640,12 @@ void main() {
 #endif
 
     vec4 baseSample = materialSampleOrOne(material, 0u);
-    vec3 baseColor = linearSrgbToAcesCg(
-        baseSample.rgb * material.baseColorFactor.rgb * fragColor.rgb);
+    // M9d D3: ACEScg texels (a wide-gamut texture) skip the Rec.709 matrix.
+    vec3 baseColor = packedMaterialBaseColorIsAcesCg(material)
+        ? baseSample.rgb * linearSrgbToAcesCg(
+            material.baseColorFactor.rgb * fragColor.rgb)
+        : linearSrgbToAcesCg(
+            baseSample.rgb * material.baseColorFactor.rgb * fragColor.rgb);
     float alpha = clamp(baseSample.a * material.baseColorFactor.a *
         fragColor.a, 0.0, 1.0);
     if (material.alphaMode == 1u && alpha < material.surfaceParameters.y) discard;
@@ -611,8 +669,11 @@ void main() {
     if (material.workflow == 1u) {
         vec4 diffuseSample = materialSampleOrOne(material, 5u);
         vec4 specGlossSample = materialSampleOrOne(material, 6u);
-        baseColor = linearSrgbToAcesCg(diffuseSample.rgb *
-            material.diffuseFactor.rgb * fragColor.rgb);
+        baseColor = packedMaterialDiffuseIsAcesCg(material)
+            ? diffuseSample.rgb * linearSrgbToAcesCg(
+                material.diffuseFactor.rgb * fragColor.rgb)
+            : linearSrgbToAcesCg(diffuseSample.rgb *
+                material.diffuseFactor.rgb * fragColor.rgb);
         vec3 specular = linearSrgbToAcesCg(specGlossSample.rgb *
             material.specularGlossinessFactorGloss.rgb);
         baseColor *= 1.0 - max(specular.r, max(specular.g, specular.b));
@@ -649,11 +710,10 @@ void main() {
     float ao = packedMaterialHasTexture(material, 3u)
         ? mix(1.0, sampleMaterialTexture(material, 3u).r,
             material.surfaceParameters.x) : 1.0;
-    vec3 emissive = material.emissiveFactorStrength.rgb *
-        material.emissiveFactorStrength.a;
+    vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, 4u))
-        emissive *= sampleMaterialTexture(material, 4u).rgb;
-    emissive = linearSrgbToAcesCg(emissive);
+        emissiveTexel = sampleMaterialTexture(material, 4u).rgb;
+    vec3 emissive = packedMaterialEmission(material, emissiveTexel);
 
     if (materialDebugView == 18u) {
         uint resolvedClass =
@@ -734,6 +794,9 @@ void main() {
                 float((hash >> 8u) & 255u),
                 float((hash >> 16u) & 255u)) / 255.0, 1.0), false);
         }
+        else if (materialDebugView == 27u)   // M9d D3: albedo check
+            iridiumWriteMaterialOutput(vec4(
+                iridiumAlbedoPlausibilityFromMaterial(baseColor, metallic), 1.0), false);
         else iridiumWriteMaterialOutput(
             vec4(vec3(gl_FragCoord.z), 1.0), false);
         return;
@@ -800,6 +863,10 @@ void main() {
     vec3 attenuationColor = vec3(1.0);
     float diffuseTransmission = 0.0;
     vec3 diffuseTransmissionColor = vec3(1.0);
+    // M9d D6: dispersion (20 / Abbe number) after the project's switch and
+    // strength; zero leaves the single lookup below untouched.
+    float dispersion = 0.0;
+    int dispersionSamples = 0;
 #endif
 
     // Resolve view-dependent layer attenuation and transmission parameters once.
@@ -856,10 +923,26 @@ void main() {
             float thicknessMix = materialSampleOrOne(material, 16u).g;
             float thickness = mix(lobe.parameters[2], lobe.parameters[3],
                 thicknessMix);
-            vec3 tint = materialIridescenceTint(lobe.parameters[1], thickness,
-                max(dot(frame.normal, view), 0.0));
-            hasIridescenceLobe = true;
-            iridescenceLobeF0 = mix(f0, tint, factor);
+            // M9d D5: the film's reflectance at the view angle, from the spectral
+            // model, enters the specular lobe as the F0 whose Schlick curve passes
+            // through it. A factor of zero (the material's, or the project's
+            // thin-film strength) skips the lobe entirely. Bit 25 selects the
+            // three-cosine tint this replaced, as a diagnostic.
+            if (factor > 0.0) {
+                float filmNoV = max(dot(frame.normal, view), 0.0);
+                vec3 filmF0;
+                if ((material.featureFlags & (1u << 25u)) != 0u) {
+                    filmF0 = materialIridescenceTint(lobe.parameters[1], thickness,
+                        filmNoV);
+                }
+                else {
+                    filmF0 = iridiumThinFilmSchlickF0(iridiumThinFilmReflectance(
+                        lobe.parameters[1], thickness, filmNoV, f0,
+                        (material.featureFlags & (1u << 24u)) != 0u), f90, filmNoV);
+                }
+                hasIridescenceLobe = true;
+                iridescenceLobeF0 = mix(f0, filmF0, factor);
+            }
         }
 #ifdef IRIDIUM_REFRACTION_TRANSPORT
         else if (lobe.type == 4u) {
@@ -874,8 +957,15 @@ void main() {
             volumeThickness = lobe.parameters[0] *
                 materialSampleOrOne(material, 18u).g;
             attenuationDistance = lobe.parameters[1];
-            attenuationColor = vec3(lobe.parameters[2], lobe.parameters[3],
-                lobe.parameters[4]);
+            // M9d D3 (K5): authored in Rec.709 like every other colour, so it is
+            // converted before the absorption is derived from it.
+            attenuationColor = linearSrgbToAcesCg(vec3(lobe.parameters[2],
+                lobe.parameters[3], lobe.parameters[4]));
+        }
+        else if (lobe.type == 6u) {
+            dispersion = lobe.parameters[0];
+            dispersionSamples = int((ubo.temporalInfo.z & 1u) != 0u
+                ? lobe.parameters[2] : lobe.parameters[3]);
         }
         else if (lobe.type == 7u) {
             diffuseTransmission = lobe.parameters[0] *
@@ -1160,7 +1250,32 @@ void main() {
                 }
             }
             vec3 transmitted = mix(environmentTransmission,
-                sceneTransmission, sceneConfidence) * attenuation;
+                sceneTransmission, sceneConfidence);
+            if (dispersion > 0.0 && dispersionSamples > 0 &&
+                !layeredNonRefractiveResidual && !totalInternalReflection) {
+                // M9d D6: `transmitted` is the lookup at the centre index. Each
+                // wavelength adds its weighted difference from it (see
+                // material/Dispersion.h).
+                int sampleCount = min(dispersionSamples,
+                    IRIDIUM_DISPERSION_MAX_SAMPLES);
+                bool cie2015 = (material.featureFlags & (1u << 24u)) != 0u;
+                float offset = iridiumDispersionOffset(
+                    vec2(IRIDIUM_MATERIAL_SCENE_PIXEL), ubo.temporalInfo.y,
+                    (ubo.temporalInfo.z & 1u) != 0u);
+                vec3 centre = transmitted;
+                for (int index = 0; index < sampleCount; ++index) {
+                    float wavelength = iridiumDispersionWavelength(index,
+                        sampleCount, offset);
+                    vec3 seen = iridiumDispersedTransmission(fragWorldPos, view,
+                        opticalNormal, iridiumDispersionIor(transmissionIor,
+                            dispersion, wavelength), opticalPathMeters,
+                        roughness, IRIDIUM_MATERIAL_SCENE_PIXEL, centre);
+                    transmitted += iridiumDispersionWeight(wavelength,
+                        sampleCount, cie2015) * (seen - centre);
+                }
+                transmitted = max(transmitted, vec3(0.0));
+            }
+            transmitted *= attenuation;
 #if defined(IRIDIUM_LAYERED_DEEP_COMPOSITION) || \
     defined(IRIDIUM_LAYERED_DEEP_RESIDUAL)
             // A deep atlas must retain residual transmission so later entry

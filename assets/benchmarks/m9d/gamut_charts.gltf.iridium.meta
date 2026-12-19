@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "assetGuid": "01a1d000-0001-7000-8000-13e31a1d6e51",
+  "assetType": "iridium.model",
+  "importer": {
+    "id": "iridium.gltf-model",
+    "version": 7
+  },
+  "settings": {
+    "schemaVersion": 2,
+    "values": {
+      "bake_node_transforms": true,
+      "generate_missing_tangents": true,
+      "import_scale": 1.0,
+      "preserve_rt_geometry": true,
+      "transparency_execution_mode": "classified",
+      "transparency_policies": {},
+      "texture_color_spaces": {
+        "01a1d000-0001-7013-8000-b784a0f55629": "from-file",
+        "01a1d000-0001-7014-8000-2ea1c6ee75ea": "from-file",
+        "01a1d000-0001-7015-8000-c2c8627b5ecb": "acescg"
+      }
+    }
+  },
+  "subassets": [
+    {
+      "guid": "01a1d000-0001-7013-8000-b784a0f55629",
+      "assetType": "iridium.texture",
+      "sourceKey": "images/0"
+    },
+    {
+      "guid": "01a1d000-0001-7014-8000-2ea1c6ee75ea",
+      "assetType": "iridium.texture",
+      "sourceKey": "images/1"
+    },
+    {
+      "guid": "01a1d000-0001-7015-8000-c2c8627b5ecb",
+      "assetType": "iridium.texture",
+      "sourceKey": "images/2"
+    },
+    {
+      "guid": "01a1d000-0001-7001-8000-1d0d3d6593b6",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/0"
+    },
+    {
+      "guid": "01a1d000-0001-7002-8000-a96af79cdb7f",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/1"
+    },
+    {
+      "guid": "01a1d000-0001-7003-8000-a2c484768e43",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/2"
+    },
+    {
+      "guid": "01a1d000-0001-7004-8000-3fe0673302df",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/3"
+    },
+    {
+      "guid": "01a1d000-0001-7005-8000-c9715f97377b",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/4"
+    },
+    {
+      "guid": "01a1d000-0001-7006-8000-9a34e3d82cb8",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/5"
+    },
+    {
+      "guid": "01a1d000-0001-7007-8000-922607883116",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/6"
+    },
+    {
+      "guid": "01a1d000-0001-7008-8000-8a71fcf173d7",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/7"
+    },
+    {
+      "guid": "01a1d000-0001-7009-8000-2417a84f7ccb",
+      "assetType": "iridium.material",
+      "sourceKey": "materials/8"
+    },
+    {
+      "guid": "01a1d000-0001-700a-8000-b096789d7a38",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/0"
+    },
+    {
+      "guid": "01a1d000-0001-700b-8000-4624fda42ddd",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/1"
+    },
+    {
+      "guid": "01a1d000-0001-700c-8000-4f568fae684a",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/0/meshes/0/primitives/2"
+    },
+    {
+      "guid": "01a1d000-0001-700d-8000-cf4dfcbfbd80",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/1/meshes/1/primitives/0"
+    },
+    {
+      "guid": "01a1d000-0001-700e-8000-45727fc47bce",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/1/meshes/1/primitives/1"
+    },
+    {
+      "guid": "01a1d000-0001-700f-8000-63cac6c5bd03",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/1/meshes/1/primitives/2"
+    },
+    {
+      "guid": "01a1d000-0001-7010-8000-bce165bdf467",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/2/meshes/2/primitives/0"
+    },
+    {
+      "guid": "01a1d000-0001-7011-8000-1bc4ae7650db",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/2/meshes/2/primitives/1"
+    },
+    {
+      "guid": "01a1d000-0001-7012-8000-5b4e1fb4e53f",
+      "assetType": "iridium.model-primitive",
+      "sourceKey": "nodes/2/meshes/2/primitives/2"
+    }
+  ],
+  "tags": [
+    "m9d-d3-gamut-fixture",
+    "tracked"
+  ]
+}

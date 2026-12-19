@@ -3,6 +3,7 @@
 
 #include "include/scene_color.glsl"
 #include "include/packed_material.glsl"
+#include "include/material_emission.glsl"
 #include "include/material_normal.glsl"
 #include "include/material_bsdf.glsl"
 
@@ -63,8 +64,12 @@ void main() {
     float alpha = baseSample.a * material.baseColorFactor.a * fragColor.a;
     if (material.alphaMode == 1u && alpha < material.surfaceParameters.y)
         discard;
-    vec3 baseColor = linearSrgbToAcesCg(baseSample.rgb *
-        material.baseColorFactor.rgb * fragColor.rgb);
+    // M9d D3: ACEScg texels (a wide-gamut texture) skip the Rec.709 matrix.
+    vec3 baseColor = packedMaterialBaseColorIsAcesCg(material)
+        ? baseSample.rgb * linearSrgbToAcesCg(
+            material.baseColorFactor.rgb * fragColor.rgb)
+        : linearSrgbToAcesCg(baseSample.rgb *
+            material.baseColorFactor.rgb * fragColor.rgb);
     vec4 mrSample = sampleOrOne(material,
         MATERIAL_TEXTURE_METALLIC_ROUGHNESS);
     float roughness = clamp(mrSample.g *
@@ -84,8 +89,11 @@ void main() {
     if (material.workflow == 1u) {
         vec4 diffuseSample = sampleOrOne(material, 5u);
         vec4 specGlossSample = sampleOrOne(material, 6u);
-        diffuse = linearSrgbToAcesCg(diffuseSample.rgb *
-            material.diffuseFactor.rgb * fragColor.rgb);
+        diffuse = packedMaterialDiffuseIsAcesCg(material)
+            ? diffuseSample.rgb * linearSrgbToAcesCg(
+                material.diffuseFactor.rgb * fragColor.rgb)
+            : linearSrgbToAcesCg(diffuseSample.rgb *
+                material.diffuseFactor.rgb * fragColor.rgb);
         f0 = linearSrgbToAcesCg(specGlossSample.rgb *
             material.specularGlossinessFactorGloss.rgb);
         f90 = vec3(1.0);
@@ -111,12 +119,11 @@ void main() {
         ao = mix(1.0, sampleMaterialTexture(material,
             MATERIAL_TEXTURE_OCCLUSION).r,
             packedMaterialScalar(material, MATERIAL_TEXTURE_OCCLUSION));
-    vec3 emissive = material.emissiveFactorStrength.rgb *
-        material.emissiveFactorStrength.a;
+    vec3 emissiveTexel = vec3(1.0);
     if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_EMISSIVE))
-        emissive *= sampleMaterialTexture(material,
+        emissiveTexel = sampleMaterialTexture(material,
             MATERIAL_TEXTURE_EMISSIVE).rgb;
-    emissive = linearSrgbToAcesCg(emissive);
+    vec3 emissive = packedMaterialEmission(material, emissiveTexel);
 
     vec3 N = normalize(frame.normal);
     vec3 V = normalize(capture.capturePositionNear.xyz - fragWorldPos);

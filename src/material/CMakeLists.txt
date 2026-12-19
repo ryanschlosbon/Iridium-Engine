@@ -2,6 +2,7 @@
 add_library(iridium_material STATIC
         SourceMaterial.cpp
         MaterialCompiler.cpp
+        MaterialEmission.cpp
         MaterialRuntime.cpp
         MaterialTextureCompatibility.cpp
 )

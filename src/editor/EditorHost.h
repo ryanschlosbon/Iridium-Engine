@@ -138,6 +138,11 @@ namespace Iridium {
         void setOutputOperatorSettings(Color::OutputOperator outputOperator,
             const NeutralOperatorSettings& neutral, const Color::ColorGrade& grade);
         void setOutputDitherSettings(const OutputDitherSettings& dither);   // M9c C6
+        void setColorObserver(Color::StandardObserver observer);   // M9d D4
+        void setThinFilmSettings(bool enabled, float strength, bool legacyCosine);   // M9d D5
+        void setDispersionSettings(bool enabled, float strength, int samples,
+            int staticSamples);   // M9d D6
+        void setEmissiveBalance(float strength);   // M9d D7
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);
@@ -148,6 +153,7 @@ namespace Iridium {
         void setExposureStatus(ExposureMode mode, const AutoExposureSettings& settings,
             std::string diagnostic);
         void setEditorPreferences(const EditorPreferences& preferences);
+        void setDisplayCalibrationStatus(DisplayCalibrationStatus status);   // M9d D2c
         void setDebugView(RenderDebugView view);
         // M9c C3: the last screenshot's outcome (viewport button tooltip).
         void setScreenshotStatus(std::string status);

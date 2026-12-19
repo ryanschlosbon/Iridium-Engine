@@ -19,6 +19,7 @@ namespace Iridium::Color {
                     d.limitingPrimaries = p.limitingPrimaries;
                     d.encodingPrimaries = p.encodingPrimaries;
                     d.academyExactGamutEdge = p.academyExactGamutEdge;
+                    d.adaptation = p.adaptation;
                     return d;
                 }()) {}
 

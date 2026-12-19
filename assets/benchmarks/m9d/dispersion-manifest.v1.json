@@ -1,0 +1,400 @@
+{
+ "schema_version": 1,
+ "generator": "Iridium M9d dispersion fixture generator (tools/m9d/Generate-DispersionAssets.py)",
+ "fixtures": [
+  {
+   "id": "m9d_dispersion_still_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "dispersion_glass.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_dispersion_still_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "glass",
+      "node": 0
+     }
+    ]
+   },
+   "lights": [],
+   "output_label": "m9d_dispersion_still_v1",
+   "warmup_frames": 48,
+   "measured_frames": 16,
+   "content_files": [
+    {
+     "path": "dispersion_glass.gltf",
+     "sha256": "44bfe004a77fadf81ade3939f1098c46bded94a4d7e1a32bf153a7e894a73c3e"
+    },
+    {
+     "path": "dispersion_glass.gltf.iridium.meta",
+     "sha256": "0fc96a0f142090076cbdb48f20fe485fd2695d8e834c7d76bc2ff0a5b3c198b7"
+    }
+   ],
+   "expected_behavior": [
+    "Four turned glass sheets above four glass lenses, in front of white bars on black. The first sheet has no dispersion and shows white bars.",
+    "Every other piece of glass shows the bars with colour fringes, wider for larger dispersion; with dispersion off every piece shows white bars."
+   ],
+   "unavailable_capabilities": [],
+   "dispersion_evaluation": {
+    "schema": "iridium.m9d.dispersion_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, for the still camera; the pan keeps the glass inside them plus its travel.",
+    "sidecar": "dispersion_glass.gltf.iridium.meta",
+    "pan_travel_px": 357,
+    "glass": [
+     {
+      "name": "sheet_plain",
+      "kind": "sheet",
+      "rect_px": [
+       206,
+       146,
+       915,
+       950
+      ],
+      "ior": 1.5,
+      "dispersion": 0.0,
+      "roughness": 0.0
+     },
+     {
+      "name": "sheet_crown",
+      "kind": "sheet",
+      "rect_px": [
+       1163,
+       146,
+       1746,
+       950
+      ],
+      "ior": 1.5,
+      "dispersion": 0.33,
+      "roughness": 0.0
+     },
+     {
+      "name": "sheet_polycarbonate",
+      "kind": "sheet",
+      "rect_px": [
+       2121,
+       146,
+       2578,
+       950
+      ],
+      "ior": 1.58,
+      "dispersion": 0.625,
+      "roughness": 0.0
+     },
+     {
+      "name": "sheet_rutile",
+      "kind": "sheet",
+      "rect_px": [
+       3079,
+       146,
+       3409,
+       950
+      ],
+      "ior": 2.6,
+      "dispersion": 2.04,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_diamond",
+      "kind": "lens",
+      "rect_px": [
+       229,
+       1273,
+       920,
+       1914
+      ],
+      "ior": 2.42,
+      "dispersion": 0.36,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_strong",
+      "kind": "lens",
+      "rect_px": [
+       1147,
+       1273,
+       1784,
+       1914
+      ],
+      "ior": 1.5,
+      "dispersion": 1.0,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_exaggerated",
+      "kind": "lens",
+      "rect_px": [
+       2056,
+       1273,
+       2693,
+       1914
+      ],
+      "ior": 1.5,
+      "dispersion": 4.0,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_frosted",
+      "kind": "lens",
+      "rect_px": [
+       2920,
+       1273,
+       3611,
+       1914
+      ],
+      "ior": 1.58,
+      "dispersion": 0.625,
+      "roughness": 0.25
+     }
+    ]
+   }
+  },
+  {
+   "id": "m9d_dispersion_pan_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "dispersion_glass.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_dispersion_pan_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "glass",
+      "node": 0
+     }
+    ],
+    "camera_motion": {
+     "path": {
+      "period_frames": 120,
+      "cuts": [
+       0
+      ],
+      "keyframes": [
+       {
+        "frame": 0,
+        "position": [
+         -0.3,
+         0.0,
+         5.0
+        ],
+        "target": [
+         -0.3,
+         0.0,
+         4.0
+        ]
+       },
+       {
+        "frame": 119,
+        "position": [
+         0.3,
+         0.0,
+         5.0
+        ],
+        "target": [
+         0.3,
+         0.0,
+         4.0
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "lights": [],
+   "output_label": "m9d_dispersion_pan_v1",
+   "warmup_frames": 48,
+   "measured_frames": 16,
+   "content_files": [
+    {
+     "path": "dispersion_glass.gltf",
+     "sha256": "44bfe004a77fadf81ade3939f1098c46bded94a4d7e1a32bf153a7e894a73c3e"
+    },
+    {
+     "path": "dispersion_glass.gltf.iridium.meta",
+     "sha256": "0fc96a0f142090076cbdb48f20fe485fd2695d8e834c7d76bc2ff0a5b3c198b7"
+    }
+   ],
+   "expected_behavior": [
+    "The same scene with the camera moving 0.6 m sideways over 120 frames.",
+    "The fringes move with the glass without crawling noise."
+   ],
+   "unavailable_capabilities": [],
+   "dispersion_evaluation": {
+    "schema": "iridium.m9d.dispersion_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, for the still camera; the pan keeps the glass inside them plus its travel.",
+    "sidecar": "dispersion_glass.gltf.iridium.meta",
+    "pan_travel_px": 357,
+    "glass": [
+     {
+      "name": "sheet_plain",
+      "kind": "sheet",
+      "rect_px": [
+       206,
+       146,
+       915,
+       950
+      ],
+      "ior": 1.5,
+      "dispersion": 0.0,
+      "roughness": 0.0
+     },
+     {
+      "name": "sheet_crown",
+      "kind": "sheet",
+      "rect_px": [
+       1163,
+       146,
+       1746,
+       950
+      ],
+      "ior": 1.5,
+      "dispersion": 0.33,
+      "roughness": 0.0
+     },
+     {
+      "name": "sheet_polycarbonate",
+      "kind": "sheet",
+      "rect_px": [
+       2121,
+       146,
+       2578,
+       950
+      ],
+      "ior": 1.58,
+      "dispersion": 0.625,
+      "roughness": 0.0
+     },
+     {
+      "name": "sheet_rutile",
+      "kind": "sheet",
+      "rect_px": [
+       3079,
+       146,
+       3409,
+       950
+      ],
+      "ior": 2.6,
+      "dispersion": 2.04,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_diamond",
+      "kind": "lens",
+      "rect_px": [
+       229,
+       1273,
+       920,
+       1914
+      ],
+      "ior": 2.42,
+      "dispersion": 0.36,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_strong",
+      "kind": "lens",
+      "rect_px": [
+       1147,
+       1273,
+       1784,
+       1914
+      ],
+      "ior": 1.5,
+      "dispersion": 1.0,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_exaggerated",
+      "kind": "lens",
+      "rect_px": [
+       2056,
+       1273,
+       2693,
+       1914
+      ],
+      "ior": 1.5,
+      "dispersion": 4.0,
+      "roughness": 0.0
+     },
+     {
+      "name": "lens_frosted",
+      "kind": "lens",
+      "rect_px": [
+       2920,
+       1273,
+       3611,
+       1914
+      ],
+      "ior": 1.58,
+      "dispersion": 0.625,
+      "roughness": 0.25
+     }
+    ]
+   }
+  }
+ ]
+}

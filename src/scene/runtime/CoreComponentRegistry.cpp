@@ -122,7 +122,14 @@ namespace Iridium {
                 int32_t{ 2 }),
             property("priority", PropertyValueType::Int32, 10, false, false,
                 int32_t{ 0 }),
-        }, callbacks.light, 2));
+            // M9d D4 (cooked version 3).
+            property("color_mode", PropertyValueType::Enum, 11, false, false,
+                int32_t{ 0 }),
+            property("color_temperature_kelvin", PropertyValueType::Float32, 12,
+                false, false, 6500.0f),
+            property("color_tint_duv", PropertyValueType::Float32, 13, false,
+                false, 0.0f),
+        }, callbacks.light, 3));
         if (!status) return { std::move(registry), std::move(status) };
 
         status = add(descriptor(CoreSkyComponentId, "SKY1", {

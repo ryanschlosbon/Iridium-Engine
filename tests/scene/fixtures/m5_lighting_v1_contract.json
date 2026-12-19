@@ -79,5 +79,13 @@
     "cookKey": "d2141ce83fd6625f4155a33c11d1f12a4e96a92170c99d102edaaa75f841544a",
     "artifactSha256": "186dcfda39fc76c6d0b539b905da7413500d555e331c852de31d993322ac5d83",
     "artifactBytes": 2972
+  },
+  "m9d_d4Supersession": {
+    "contract": "M9d-D4-light-component-v3-colour-temperature",
+    "canonicalSha256": "229580e50e284b858cc6719915a0833b027c01ec095d45a7c924c75e811e1749",
+    "runtimeComponentManifestSha256": "83d2a13a89a430f0eea1074c824f6f75e2333b5b3e7f81e62263399480253789",
+    "cookKey": "6ecf637df154d0092eaeeeaddb252204c3aefa00f055e89999d785eb0864e8e9",
+    "artifactSha256": "c6056d4a6a1fe37439ef358e8a66093879263a45d4b291f14a40d3cacd6b93ea",
+    "artifactBytes": 3012
   }
 }

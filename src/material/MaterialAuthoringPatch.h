@@ -24,6 +24,12 @@ namespace Iridium {
         {"Roughness", "/pbrMetallicRoughness/roughnessFactor", 1, 0, 1},
         {"Emission color", "/emissiveFactor", 0, 0, 1, 3},
         {"Emission strength", "/extensions/KHR_materials_emissive_strength/emissiveStrength", 1, 0, 1000000},
+        // M9d D4: emission from a temperature (material/MaterialEmission.h). The
+        // mode is 0 (as authored), 1 (colour only) or 2 (physical); the editor
+        // draws it as a choice.
+        {"Emission from temperature", "/extensions/IRIDIUM_materials_emission_temperature/mode", 0, 0, 2},
+        {"Emission temperature (K)", "/extensions/IRIDIUM_materials_emission_temperature/temperature", 6500, 1000, 40000},
+        {"Emissivity", "/extensions/IRIDIUM_materials_emission_temperature/emissivity", 1, 0, 1},
         {"IOR", "/extensions/KHR_materials_ior/ior", 1.5f, 1, 4},
         {"Specular", "/extensions/KHR_materials_specular/specularFactor", 1, 0, 1},
         {"Specular color", "/extensions/KHR_materials_specular/specularColorFactor", 1, 0, 1, 3},
@@ -71,6 +77,9 @@ namespace Iridium {
             };
             if (field->components == 1) {
                 if (!valid(value)) throw std::runtime_error("Invalid material value: " + path);
+                if (path == "/extensions/IRIDIUM_materials_emission_temperature/mode" &&
+                    value.get<double>() != std::floor(value.get<double>()))
+                    throw std::runtime_error("Emission mode must be 0, 1 or 2: " + path);
             } else {
                 if (!value.is_array() || value.size() != field->components)
                     throw std::runtime_error("Invalid material vector: " + path);

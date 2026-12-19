@@ -13,12 +13,38 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace Iridium::Platform {
 
     EdidHdrMetadata parseEdidHdrMetadata(const uint8_t* edid, size_t size) {
         EdidHdrMetadata result{};
         if (edid == nullptr || size < 128) return result;
+        // Identity (base block): manufacturer id (bytes 8-9, three 5-bit letters,
+        // big-endian), product code (10-11, little-endian), serial number (12-15) and
+        // the optional serial-number string descriptor (tag 0xFF). The serials are
+        // hashed (FNV-1a) so the identity can be logged and stored without them.
+        {
+            const unsigned manufacturer = (static_cast<unsigned>(edid[8]) << 8) | edid[9];
+            char text[32];
+            const auto letter = [manufacturer](int shift) {
+                const unsigned code = (manufacturer >> shift) & 0x1F;
+                return code >= 1 && code <= 26 ? static_cast<char>('A' + code - 1) : '?';
+            };
+            uint32_t hash = 2166136261u;
+            const auto mix = [&hash](uint8_t byte) { hash = (hash ^ byte) * 16777619u; };
+            for (size_t i = 12; i < 16; ++i) mix(edid[i]);
+            for (size_t offset = 54; offset + 18 <= 126; offset += 18) {
+                if (edid[offset] == 0 && edid[offset + 1] == 0 && edid[offset + 3] == 0xFF) {
+                    for (size_t i = offset + 5; i < offset + 18 && edid[i] != 0x0A; ++i)
+                        mix(edid[i]);
+                }
+            }
+            std::snprintf(text, sizeof(text), "%c%c%c-%02X%02X-%08x", letter(10), letter(5),
+                letter(0), static_cast<unsigned>(edid[11]), static_cast<unsigned>(edid[10]),
+                static_cast<unsigned>(hash));
+            result.displayId = text;
+        }
         // Display product name descriptor (tag 0xFC) in the base block.
         for (size_t offset = 54; offset + 18 <= 126; offset += 18) {
             if (edid[offset] == 0 && edid[offset + 1] == 0 && edid[offset + 3] == 0xFC) {
@@ -142,6 +168,8 @@ namespace Iridium::Platform {
                 const std::vector<uint8_t> edid = edidForSource(desc.DeviceName);
                 const EdidHdrMetadata hdr = parseEdidHdrMetadata(edid.data(), edid.size());
                 result.monitorName = hdr.monitorName;
+                result.displayId = hdr.displayId.empty() ? "device-" + result.deviceName
+                    : hdr.displayId;
                 result.edidHdrMetadata = hdr.present;
                 result.edidMaxLuminanceNits = hdr.maxLuminanceNits;
                 result.edidMaxFrameAverageNits = hdr.maxFrameAverageNits;

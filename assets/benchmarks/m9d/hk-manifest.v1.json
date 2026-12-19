@@ -1,0 +1,396 @@
+{
+ "schema_version": 1,
+ "generator": "Iridium M9d perceived-brightness fixture generator (tools/m9d/Generate-PerceivedBrightnessAssets.py)",
+ "fixtures": [
+  {
+   "id": "m9d_hk_signs_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "hk_signs.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_hk_signs_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "signs",
+      "node": 0
+     }
+    ]
+   },
+   "lights": [],
+   "output_label": "m9d_hk_signs_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "hk_signs.gltf",
+     "sha256": "8dd96540c05ad86c99498beefd8847a3f160b76e4f28708478b0ba49f56933da"
+    },
+    {
+     "path": "hk_signs.gltf.iridium.meta",
+     "sha256": "c239dc3e71a98580c892e8c0ed90f66090dbca8417b8140913274011338a7455"
+    }
+   ],
+   "expected_behavior": [
+    "Eight glowing signs, four across and two down, all of the same luminance: white, yellow, orange, green, cyan, magenta, red, blue.",
+    "As authored, the blue and red signs look brighter than the white one. With emissive balance they look alike and measure dimmer."
+   ],
+   "unavailable_capabilities": [],
+   "perceived_brightness_evaluation": {
+    "schema": "iridium.m9d.perceived_brightness_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, in the scene-linear capture.",
+    "sidecar": "hk_signs.gltf.iridium.meta",
+    "sign_luminance": 0.15,
+    "signs": [
+     {
+      "name": "white",
+      "color_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "strength": 0.15,
+      "rect_px": [
+       237,
+       228,
+       932,
+       923
+      ]
+     },
+     {
+      "name": "yellow",
+      "color_linear_rec709": [
+       1.0,
+       1.0,
+       0.0
+      ],
+      "strength": 0.1616728,
+      "rect_px": [
+       1127,
+       228,
+       1822,
+       923
+      ]
+     },
+     {
+      "name": "orange",
+      "color_linear_rec709": [
+       1.0,
+       0.25,
+       0.0
+      ],
+      "strength": 0.3832397,
+      "rect_px": [
+       2018,
+       228,
+       2713,
+       923
+      ]
+     },
+     {
+      "name": "green",
+      "color_linear_rec709": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "strength": 0.2097315,
+      "rect_px": [
+       2908,
+       228,
+       3603,
+       923
+      ]
+     },
+     {
+      "name": "cyan",
+      "color_linear_rec709": [
+       0.0,
+       1.0,
+       1.0
+      ],
+      "strength": 0.1905004,
+      "rect_px": [
+       237,
+       1237,
+       932,
+       1932
+      ]
+     },
+     {
+      "name": "magenta",
+      "color_linear_rec709": [
+       1.0,
+       0.0,
+       1.0
+      ],
+      "strength": 0.5266854,
+      "rect_px": [
+       1127,
+       1237,
+       1822,
+       1932
+      ]
+     },
+     {
+      "name": "red",
+      "color_linear_rec709": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "strength": 0.7055503,
+      "rect_px": [
+       2018,
+       1237,
+       2713,
+       1932
+      ]
+     },
+     {
+      "name": "blue",
+      "color_linear_rec709": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "strength": 2.077562,
+      "rect_px": [
+       2908,
+       1237,
+       3603,
+       1932
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "m9d_hk_saturated_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "hk_signs.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_hk_saturated_cam_v1",
+    "position": [
+     1.5,
+     -0.85,
+     2.6
+    ],
+    "target": [
+     1.5,
+     -0.85,
+     1.6
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "signs",
+      "node": 0
+     }
+    ]
+   },
+   "lights": [],
+   "output_label": "m9d_hk_saturated_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "hk_signs.gltf",
+     "sha256": "8dd96540c05ad86c99498beefd8847a3f160b76e4f28708478b0ba49f56933da"
+    },
+    {
+     "path": "hk_signs.gltf.iridium.meta",
+     "sha256": "c239dc3e71a98580c892e8c0ed90f66090dbca8417b8140913274011338a7455"
+    }
+   ],
+   "expected_behavior": [
+    "The red and blue signs fill most of the frame.",
+    "Auto exposure by luminance treats them like white signs of that luminance; by perceived brightness it exposes them darker."
+   ],
+   "unavailable_capabilities": [],
+   "perceived_brightness_evaluation": {
+    "schema": "iridium.m9d.perceived_brightness_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, in the scene-linear capture.",
+    "sidecar": "hk_signs.gltf.iridium.meta",
+    "sign_luminance": 0.15,
+    "signs": [
+     {
+      "name": "red",
+      "color_linear_rec709": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "strength": 0.7055503,
+      "rect_px": [
+       388,
+       404,
+       1740,
+       1756
+      ]
+     },
+     {
+      "name": "blue",
+      "color_linear_rec709": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "strength": 2.077562,
+      "rect_px": [
+       2100,
+       404,
+       3452,
+       1756
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "m9d_hk_neutral_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "hk_signs.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_hk_neutral_cam_v1",
+    "position": [
+     -2.25,
+     0.85,
+     1.6
+    ],
+    "target": [
+     -2.25,
+     0.85,
+     0.6000000000000001
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "signs",
+      "node": 0
+     }
+    ]
+   },
+   "lights": [],
+   "output_label": "m9d_hk_neutral_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "hk_signs.gltf",
+     "sha256": "8dd96540c05ad86c99498beefd8847a3f160b76e4f28708478b0ba49f56933da"
+    },
+    {
+     "path": "hk_signs.gltf.iridium.meta",
+     "sha256": "c239dc3e71a98580c892e8c0ed90f66090dbca8417b8140913274011338a7455"
+    }
+   ],
+   "expected_behavior": [
+    "The white sign fills the frame.",
+    "Auto exposure is the same by luminance and by perceived brightness."
+   ],
+   "unavailable_capabilities": [],
+   "perceived_brightness_evaluation": {
+    "schema": "iridium.m9d.perceived_brightness_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, in the scene-linear capture.",
+    "sidecar": "hk_signs.gltf.iridium.meta",
+    "sign_luminance": 0.15,
+    "signs": [
+     {
+      "name": "white",
+      "color_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "strength": 0.15,
+      "rect_px": [
+       816,
+       0,
+       3024,
+       2160
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

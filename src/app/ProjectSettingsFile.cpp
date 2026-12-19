@@ -112,6 +112,7 @@ namespace Iridium {
                 { "minimum_ev100", s.minimumEv100 }, { "maximum_ev100", s.maximumEv100 },
                 { "low_percentile", s.lowPercentile }, { "high_percentile", s.highPercentile },
                 { "centre_weight", s.centreWeight },
+                { "perceived_brightness", s.perceivedBrightness },
                 { "histogram_min_ev100", s.histogramMinEv100 },
                 { "histogram_max_ev100", s.histogramMaxEv100 } };
         }
@@ -125,6 +126,9 @@ namespace Iridium {
             read(j, "low_percentile", s.lowPercentile);
             read(j, "high_percentile", s.highPercentile);
             read(j, "centre_weight", s.centreWeight);
+            read(j, "perceived_brightness", s.perceivedBrightness);
+            s.perceivedBrightness = std::isfinite(s.perceivedBrightness)
+                ? std::clamp(s.perceivedBrightness, 0.0f, 1.0f) : 0.0f;
             read(j, "histogram_min_ev100", s.histogramMinEv100);
             read(j, "histogram_max_ev100", s.histogramMaxEv100);
         }
@@ -449,6 +453,38 @@ namespace Iridium {
         int schema = 1;
         read(root, "schema_version", schema);
         if (schema < 2) config.outputOperator = Color::OutputOperator::Aces2;
+        // M9d D4: the standard observer. Missing: the current value stays.
+        if (const auto color = root.find("color"); color != root.end() && color->is_object()) {
+            std::string name;
+            read(*color, "observer", name);
+            if (const auto observer = Color::parseStandardObserver(name))
+                config.colorObserver = *observer;
+            // M9d D5: thin-film interference.
+            read(*color, "thin_film", config.thinFilm);
+            float strength = config.thinFilmStrength;
+            read(*color, "thin_film_strength", strength);
+            if (std::isfinite(strength)) config.thinFilmStrength = std::clamp(strength, 0.0f, 1.0f);
+            std::string model;
+            read(*color, "thin_film_model", model);
+            if (model == "spectral") config.thinFilmLegacyCosine = false;
+            else if (model == "cosine") config.thinFilmLegacyCosine = true;
+            // M9d D6: dispersion.
+            read(*color, "dispersion", config.dispersion);
+            float dispersionStrength = config.dispersionStrength;
+            read(*color, "dispersion_strength", dispersionStrength);
+            if (std::isfinite(dispersionStrength))
+                config.dispersionStrength = std::clamp(dispersionStrength, 0.0f, 1.0f);
+            int samples = config.dispersionSamples;
+            read(*color, "dispersion_samples", samples);
+            config.dispersionSamples = std::clamp(samples, 1, 64);
+            samples = config.dispersionStaticSamples;
+            read(*color, "dispersion_static_samples", samples);
+            config.dispersionStaticSamples = std::clamp(samples, 1, 64);
+            // M9d D7: emissive balance.
+            float balance = config.emissiveBalance;
+            read(*color, "emissive_balance", balance);
+            if (std::isfinite(balance)) config.emissiveBalance = std::clamp(balance, 0.0f, 1.0f);
+        }
         if (const auto output = root.find("output"); output != root.end() && output->is_object()) {
             readEnum(*output, "operator", config.outputOperator, OperatorNames);
             float white = config.neutral.referenceWhiteNits;
@@ -578,6 +614,16 @@ namespace Iridium {
                 { "reference_white_nits", config.neutral.referenceWhiteNits },
                 { "neutral_gamut_start", config.neutral.gamutCompressionStart },
                 { "neutral_gamut_focus", config.neutral.gamutCompressionFocus } } },
+            { "color", { { "observer",
+                    std::string(Color::standardObserverName(config.colorObserver)) },
+                { "thin_film", config.thinFilm },
+                { "thin_film_strength", config.thinFilmStrength },
+                { "thin_film_model", config.thinFilmLegacyCosine ? "cosine" : "spectral" },
+                { "dispersion", config.dispersion },
+                { "dispersion_strength", config.dispersionStrength },
+                { "dispersion_samples", config.dispersionSamples },
+                { "dispersion_static_samples", config.dispersionStaticSamples },
+                { "emissive_balance", config.emissiveBalance } } },
             { "anti_aliasing", { { "mode", enumName(config.antiAliasing, AntiAliasingNames) },
                 { "taa", taaJson(config.taaTuning.value_or(TemporalAntiAliasingTuning{})) } } },
             { "exposure", [&] {

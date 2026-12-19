@@ -45,6 +45,13 @@ namespace Iridium {
         static_assert(sizeof(OutputLensPushConstants) == 208);
         static_assert(offsetof(OutputLensPushConstants, lensA) == 144);
 
+        // M9d D2c: display_calibration.frag's push block, within the default layout.
+        struct CalibrationPushConstants {
+            glm::vec4 levels{};    // background, patch, symbol nits; patch area fraction
+            glm::vec4 display{};   // transport, paper white, SDR white, aspect
+        };
+        static_assert(sizeof(CalibrationPushConstants) <= sizeof(OutputPushConstants));
+
         [[nodiscard]] VkShaderModule createShaderModule(VkDevice device,
             const std::vector<char>& code) {
             VkShaderModuleCreateInfo info{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
@@ -113,6 +120,8 @@ namespace Iridium {
             createLayout(sizeof(OutputPushConstants), pipelineLayout_);
             createPipeline("assets/shaders/output_frag.spv", pipelineLayout_, outputFormat,
                 pipeline_);
+            createPipeline("assets/shaders/display_calibration_frag.spv", pipelineLayout_,
+                outputFormat, calibrationPipeline_);
             // M9c C9: the lens variant, where the device takes its 208 B push block.
             if (context.getPhysicalDeviceProperties().limits.maxPushConstantsSize >=
                 sizeof(OutputLensPushConstants)) {
@@ -417,10 +426,39 @@ namespace Iridium {
         vkCmdDraw(commandBuffer, 3, 1, 0, 0);
     }
 
+    void VulkanOutputPass::recordCalibration(VkCommandBuffer commandBuffer,
+        VkExtent2D extent, uint32_t transport, float paperWhiteNits,
+        const DisplayCalibrationPattern& pattern) const {
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            calibrationPipeline_);
+        const auto nits = [](float value) {
+            return std::isfinite(value)
+                ? std::clamp(value, 0.0f, DisplayCalibrationPattern::MaximumNits) : 0.0f;
+        };
+        CalibrationPushConstants push{};
+        push.levels = { nits(pattern.backgroundNits), nits(pattern.patchNits),
+            nits(pattern.symbolNits), std::isfinite(pattern.patchAreaFraction)
+                ? std::clamp(pattern.patchAreaFraction, 0.0f, 1.0f) : 0.0f };
+        push.display = { static_cast<float>(transport), paperWhiteNits,
+            DisplayCalibrationPattern::SdrWhiteNits,
+            extent.height > 0 ? static_cast<float>(extent.width) /
+                static_cast<float>(extent.height) : 1.0f };
+        vkCmdPushConstants(commandBuffer, pipelineLayout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+            sizeof(push), &push);
+        const VkViewport viewport{ 0.0f, 0.0f, static_cast<float>(extent.width),
+            static_cast<float>(extent.height), 0.0f, 1.0f };
+        const VkRect2D scissor{ { 0, 0 }, extent };
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+        vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+    }
+
     void VulkanOutputPass::cleanup() {
         clearDescriptors();
         if (device_ != VK_NULL_HANDLE) {
             if (pipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device_, pipeline_, nullptr);
+            if (calibrationPipeline_ != VK_NULL_HANDLE)
+                vkDestroyPipeline(device_, calibrationPipeline_, nullptr);
             if (lensPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device_, lensPipeline_, nullptr);
             if (pipelineLayout_ != VK_NULL_HANDLE) {
                 vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
@@ -432,6 +470,7 @@ namespace Iridium {
             }
         }
         pipeline_ = VK_NULL_HANDLE;
+        calibrationPipeline_ = VK_NULL_HANDLE;
         pipelineLayout_ = VK_NULL_HANDLE;
         lensPipeline_ = VK_NULL_HANDLE;
         lensPipelineLayout_ = VK_NULL_HANDLE;

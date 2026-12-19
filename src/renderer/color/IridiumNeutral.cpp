@@ -84,6 +84,10 @@ namespace Iridium::Color {
         float maximumBoundaryM = 0.0f;         // the largest boundary M in the table
         BoundaryTable gamut;         // limiting gamut, output J in [0, peakJ]
         BoundaryTable reach;         // AP1 (unbounded above), input J
+        // M9d D2: black-level lift and surround contrast; null for the identity.
+        std::shared_ptr<const DisplayAdaptation> adaptation;
+        float colourfulnessScale = 1.0f;
+        glm::vec3 black{ 0.0f };     // what scene black shows as (encoding primaries)
 
         // The cusp (J, M) at a hue, linear between 1-degree columns.
         [[nodiscard]] glm::vec2 cusp(float h) const noexcept {
@@ -95,11 +99,16 @@ namespace Iridium::Color {
                 cuspM[h0] + (cuspM[h1] - cuspM[h0]) * f };
         }
 
-        [[nodiscard]] float tone(float nits) const noexcept {
+        [[nodiscard]] float rollOff(float nits) const noexcept {
             if (nits <= knee) return nits;
             const float range = peak - knee;
             const float x = (nits - knee) / range;
             return knee + range * (x / (1.0f + x));
+        }
+
+        [[nodiscard]] float tone(float nits) const noexcept {
+            const float rolled = rollOff(nits);
+            return adaptation ? adaptation->luminance(rolled) : rolled;
         }
     };
 
@@ -156,6 +165,18 @@ namespace Iridium::Color {
             constexpr float tolerance = 1.0e-5f;
             return rgb.x >= -tolerance && rgb.y >= -tolerance && rgb.z >= -tolerance;
         });
+        // The pivot is where scene 1.0 is actually shown: the reference white after
+        // the roll-off (the same in HDR; 90 nits in the SDR rendering).
+        s->adaptation = makeDisplayAdaptation(parameters.adaptation, s->peak,
+            s->rollOff(s->white));
+        if (s->adaptation) {
+            s->colourfulnessScale = s->adaptation->colourfulnessScale();
+            if (s->adaptation->liftsBlack()) {
+                const float blackJ = s->limit.luminanceToJ(s->adaptation->luminance(0.0f));
+                s->black = glm::max(s->limitingToEncoding *
+                    s->limit.fromJMh({ blackJ, 0.0f, 0.0f }), glm::vec3(0.0f));
+            }
+        }
         m_state = std::move(s);
     }
 
@@ -168,13 +189,14 @@ namespace Iridium::Color {
         const glm::vec3 scene{ sanitise(acesCg.x), sanitise(acesCg.y), sanitise(acesCg.z) };
         const glm::vec3 jmh = s.input.toJMh(scene * (s.white / ReferenceLuminance));
         const float j = jmh.x;
-        if (!(j > 1.0e-6f)) return glm::vec3(0.0f);
+        if (!(j > 1.0e-6f)) return s.black;
         const float hue = jmh.z;
 
         // Lightness: tone the achromatic-equivalent luminance.
         const float jTone = s.input.luminanceToJ(s.tone(s.input.jToLuminance(j)));
         const float ratio = jTone / j;
-        const float m = jmh.y * ratio;
+        // The surround's colourfulness factor is exactly 1 unless it is active.
+        const float m = jmh.y * ratio * s.colourfulnessScale;
 
         // Chroma: compress toward the limiting boundary at constant hue, along a line
         // through the colour. Gamut focus 0: the line is horizontal (constant
@@ -216,7 +238,7 @@ namespace Iridium::Color {
         float mOut = m;
         const float start = s.gamutStart * boundary;
         if (m > start && boundary > 0.0f) {
-            const float reach = s.reach.lookup(j, hue) * ratio;
+            const float reach = s.reach.lookup(j, hue) * ratio * s.colourfulnessScale;
             if (reach <= boundary * 1.0001f) {
                 mOut = std::min(m, boundary);
             }

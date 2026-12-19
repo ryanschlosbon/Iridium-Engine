@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "displays": [
+    {
+      "id": "TST-0001-00000000",
+      "name": "Test display",
+      "selected_profile": "",
+      "profiles": [
+        {
+          "name": "Dim room",
+          "reported_peak_nits": 1000.0,
+          "peak_nits": 950.0,
+          "black_nits": 0.01,
+          "reference_white_nits": 203.0,
+          "full_frame_nits": 300.0,
+          "surround": "dim",
+          "surround_strength": 1.0,
+          "surround_model": "appearance"
+        },
+        {
+          "name": "Bright room",
+          "reported_peak_nits": 400.0,
+          "peak_nits": 400.0,
+          "black_nits": 0.3,
+          "surround": "bright",
+          "surround_strength": 0.5,
+          "surround_model": "bt2390"
+        }
+      ]
+    }
+  ]
+}

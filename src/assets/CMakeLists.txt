@@ -37,6 +37,7 @@ add_library(iridium_assets STATIC
         material/CompiledMaterialProduct.cpp
         model/AssetModelPreparationService.cpp
         model/GltfEmbeddedTextureViews.cpp
+        model/GltfImageColorSpace.cpp
         model/GltfImporterInternal.cpp
         model/GltfModelImporter.cpp
         model/GltfModelImporterParse.cpp
@@ -54,10 +55,12 @@ add_library(iridium_assets STATIC
         runtime/AssetSourceMonitor.cpp
         runtime/SourceChangeTracker.cpp
         runtime/SourceFileWatcher.cpp
+        texture/TextureColorGamut.cpp
         texture/TextureImporter.cpp
         texture/TextureMipGenerator.cpp
         texture/TextureRoughnessVariance.cpp
         texture/TextureProduct.cpp
+        texture/TextureSourceColor.cpp
         thumbnail/AssetThumbnail.cpp
         thumbnail/AssetThumbnailService.cpp
         thumbnail/AssetThumbnailUploadQueue.cpp

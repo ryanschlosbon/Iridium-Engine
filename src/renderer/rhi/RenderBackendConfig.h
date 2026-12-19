@@ -97,6 +97,10 @@ namespace Iridium {
         ExposureAdaptation adaptation = ExposureAdaptation::Exponential;
         // Exponential only: the fastest EV per second (0: no limit).
         float maximumEvPerSecond = 0.0f;
+        // M9d D7: 0 meters luminance; 1 meters perceived brightness, in which a
+        // saturated colour counts for more than a grey of the same luminance
+        // (renderer/color/PerceivedBrightness.h). Between: factor^value.
+        float perceivedBrightness = 0.0f;
 
         friend bool operator==(const AutoExposureSettings&,
             const AutoExposureSettings&) = default;

@@ -49,6 +49,11 @@ namespace Iridium {
         glm::vec3 position{ 0.0f };
         glm::vec3 rotationDegrees{ 0.0f };
         glm::vec3 colorLinearRec709{ 1.0f };
+        // M9d D4: "color_temperature_kelvin" (1,000-40,000) puts the light in
+        // temperature mode, with an optional "color_tint_duv". 0: an RGB light,
+        // which is every fixture written before M9d.
+        float colorTemperatureKelvin = 0.0f;
+        float colorTintDuv = 0.0f;
         float illuminanceLux = 100'000.0f;
         float luminousIntensityCandela = 10'000.0f;
         float rangeMeters = 10.0f;

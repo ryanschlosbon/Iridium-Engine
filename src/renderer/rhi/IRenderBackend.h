@@ -314,6 +314,15 @@ namespace Iridium {
         virtual void updateCanonicalMaterial(MaterialHandle handle,
             const PackedGpuMaterial& material) = 0;
         virtual void freeMaterial(MaterialHandle handle) = 0;
+        // M9d D4, D5: project-wide material settings that are resolved into packed
+        // records on the CPU (the standard observer, thin-film strength and model).
+        // A packed material that depends on them (temperature emission, a thin
+        // film) is kept at these settings: on allocation, on update, and for every
+        // live material when they change (applyMaterialProjectSettings). Other
+        // materials are untouched.
+        virtual void setMaterialProjectSettings(const MaterialProjectSettings& settings) {
+            (void)settings;
+        }
 
         virtual void setEnvironmentLighting(
             const EnvironmentLightingHandles& environment) = 0;

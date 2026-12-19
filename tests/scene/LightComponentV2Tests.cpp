@@ -84,7 +84,7 @@ namespace {
             CHECK(colorNotice.propertyPath.ends_with(
                 "/data/colorLinearRec709"));
             CHECK(colorNotice.migrationFrom == 1);
-            CHECK(colorNotice.migrationTo == 2);
+            CHECK(colorNotice.migrationTo == 3);   // the current version (M9d D4)
             CHECK(intensityNotice.code == "light.v1_intensity_unit_adopted");
         }
         CHECK(read.diagnostics[1].propertyPath.ends_with(
@@ -94,7 +94,7 @@ namespace {
         CHECK(read.diagnostics[5].propertyPath.ends_with(
             "/data/luminousIntensityCandela"));
         for (const auto& entity : read.document->entities) {
-            CHECK(entity.components.at(1).version == 2);
+            CHECK(entity.components.at(1).version == 3);
         }
         const auto& migrated = read.document->entities.at(0).components.at(1).data;
         CHECK(migrated.at("vendorLegacy") == 7);
@@ -126,7 +126,8 @@ namespace {
         const auto canonical = Iridium::SourceJson::parse(*written.bytes);
         const auto& canonicalLight = canonical.at("entities").at(0)
             .at("components").at(1);
-        CHECK(canonicalLight.at("version") == 2);
+        // M9d D4: the current version is 3 (tests/scene/LightComponentV3Tests.cpp).
+        CHECK(canonicalLight.at("version") == 3);
         CHECK(canonicalLight.at("data").contains("colorLinearRec709"));
         CHECK(canonicalLight.at("data").at("vendorLegacy") == 7);
         return true;
@@ -240,7 +241,7 @@ namespace {
                 return value.id.value() == "iridium.component.light";
             });
         CHECK(component != read.document->entities.at(0).components.end());
-        CHECK(component->version == 2);
+        CHECK(component->version == 3);
         auto staged = Iridium::stageSourceScene(
             *read.document, registries.runtime, registries.source);
         CHECK(staged);

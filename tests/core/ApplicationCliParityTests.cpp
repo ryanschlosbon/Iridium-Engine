@@ -14,6 +14,7 @@
 // Since R2.9 the parse result is ApplicationConfig plus the qualification
 // library's QualificationOptions (CombinedConfig).
 
+#include "app/DisplayCalibrationFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "app/ApplicationConfig.h"
 #include "app/cli/ApplicationCliOptions.h"
@@ -136,7 +137,8 @@ namespace {
                 std::to_string(c.autoExposureSettings->maximumEv100) + "/" +
                 std::to_string(c.autoExposureSettings->speedUpEvPerSecond) + "/" +
                 std::to_string(c.autoExposureSettings->speedDownEvPerSecond) + "/" +
-                std::to_string(c.autoExposureSettings->centreWeight)
+                std::to_string(c.autoExposureSettings->centreWeight) + "/" +
+                std::to_string(c.autoExposureSettings->perceivedBrightness)
             : std::string("default"));
         flag("bloom.enabled", c.bloom.enabled);
         field("motionBlur", std::string(c.motionBlur.enabled ? "on/" : "off/") +   // M9c C7
@@ -233,6 +235,42 @@ namespace {
         field("neutral.referenceWhiteNits", exact(c.neutral.referenceWhiteNits));
         field("neutral.gamutCompressionStart", exact(c.neutral.gamutCompressionStart));
         field("neutral.gamutCompressionFocus", exact(c.neutral.gamutCompressionFocus));
+        field("displayAdaptation.minimumNits", exact(c.displayAdaptation.minimumNits));   // M9d D2
+        field("colorObserver", exact(enumValue(c.colorObserver)));
+        flag("thinFilm", c.thinFilm);
+        field("thinFilmStrength", exact(c.thinFilmStrength));
+        flag("thinFilmLegacyCosine", c.thinFilmLegacyCosine);
+        flag("dispersion", c.dispersion);
+        field("dispersionStrength", exact(c.dispersionStrength));
+        field("dispersionSamples", exact(c.dispersionSamples));
+        field("dispersionStaticSamples", exact(c.dispersionStaticSamples));
+        field("emissiveBalance", exact(c.emissiveBalance));
+        field("displayAdaptation.surround", exact(enumValue(c.displayAdaptation.surround)));
+        field("displayAdaptation.surroundStrength",
+            exact(c.displayAdaptation.surroundStrength));
+        field("displayAdaptation.surroundModel",
+            exact(enumValue(c.displayAdaptation.surroundModel)));
+        field("displayFullFrameNits", exact(c.displayFullFrameNits));   // M9d D2b
+        {
+            const DisplayCalibrationPattern& p = c.displayTestPattern;   // M9d D2c
+            flag("displayTestPattern.active", p.active);
+            field("displayTestPattern.levels", exact(p.backgroundNits) + "/" +
+                exact(p.patchNits) + "/" + exact(p.symbolNits) + "/" +
+                exact(p.patchAreaFraction));
+        }
+        field("displayProfile", c.displayProfile);
+        field("displayCalibrationFile", c.displayCalibrationFile.generic_string());
+        field("displayCalibration.displays", exact(c.displayCalibration.displays.size()));
+        {
+            const DisplayCommandLine& d = c.displayCommandLine;
+            flag("displayCommandLine.peak", d.peak);
+            flag("displayCommandLine.referenceWhite", d.referenceWhite);
+            flag("displayCommandLine.black", d.black);
+            flag("displayCommandLine.fullFrame", d.fullFrame);
+            flag("displayCommandLine.surround", d.surround);
+            flag("displayCommandLine.surroundStrength", d.surroundStrength);
+            flag("displayCommandLine.surroundModel", d.surroundModel);
+        }
         {
             const Color::ColorGrade& g = c.grade;   // M9c C5
             field("grade.white", exact(g.temperatureKelvin) + "/" + exact(g.tint));
@@ -538,7 +576,8 @@ namespace {
                 { { "reinhard", "--output-operator requires aces2, neutral, agx, pbr-neutral, legacy, or identity" } } },
             // M9c C4.
             { "--reference-white-nits", G, "300", {}, [](C& c) {
-                c.neutral.referenceWhiteNits = 300.0f; },
+                c.neutral.referenceWhiteNits = 300.0f;
+                c.displayCommandLine.referenceWhite = true; },
                 "--reference-white-nits requires a value",
                 { { "20", "--reference-white-nits requires a finite luminance in "
                           "[80.000000, 1000.000000] nits" } } },
@@ -559,6 +598,105 @@ namespace {
                 "--neutral-gamut-focus requires a value",
                 { { "2", "--neutral-gamut-focus requires a finite value in "
                           "[0.000000, 1.000000]" } } },
+            // M9d D2.
+            { "--display-black-nits", G, "0.05", {}, [](C& c) {
+                c.displayAdaptation.minimumNits = 0.05f;
+                c.displayCommandLine.black = true; },
+                "--display-black-nits requires a value",
+                { { "50", "--display-black-nits requires a finite value in "
+                          "[0.000000, 20.000000]" } } },
+            { "--surround", G, "bright", {}, [](C& c) {
+                c.displayAdaptation.surround = Color::Surround::Bright;
+                c.displayCommandLine.surround = true; },
+                "--surround requires dark, dim, or bright",
+                { { "cinema", "--surround requires dark, dim, or bright" } } },
+            { "--surround-strength", G, "0.5", {}, [](C& c) {
+                c.displayAdaptation.surroundStrength = 0.5f;
+                c.displayCommandLine.surroundStrength = true; },
+                "--surround-strength requires a value",
+                { { "3", "--surround-strength requires a finite value in "
+                          "[0.000000, 1.000000]" } } },
+            { "--surround-model", G, "bt2390", {}, [](C& c) {
+                c.displayAdaptation.surroundModel = Color::SurroundModel::Bt2390;
+                c.displayCommandLine.surroundModel = true; },
+                "--surround-model requires appearance or bt2390",
+                { { "cam16", "--surround-model requires appearance or bt2390" } } },
+            // M9d D4.
+            { "--color-observer", G, "cie1931", {}, [](C& c) {
+                c.colorObserver = Color::StandardObserver::Cie1931TwoDegree; },
+                "--color-observer requires cie1931 or cie2015",
+                { { "cie1964", "--color-observer requires cie1931 or cie2015" } } },
+            // M9d D5.
+            { "--thin-film", G, "off", {}, [](C& c) { c.thinFilm = false; },
+                "--thin-film requires on or off",
+                { { "maybe", "--thin-film requires on or off" } } },
+            { "--thin-film-strength", G, "0.5", {}, [](C& c) { c.thinFilmStrength = 0.5f; },
+                "--thin-film-strength requires a value",
+                { { "2", "--thin-film-strength requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            { "--thin-film-model", G, "cosine", {}, [](C& c) { c.thinFilmLegacyCosine = true; },
+                "--thin-film-model requires spectral or cosine",
+                { { "rgb", "--thin-film-model requires spectral or cosine" } } },
+            // M9d D7.
+            { "--emissive-balance", G, "0.5", {}, [](C& c) { c.emissiveBalance = 0.5f; },
+                "--emissive-balance requires a value",
+                { { "2", "--emissive-balance requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            { "--exposure-perceived-brightness", G, "0.5", {}, [](C& c) {
+                    AutoExposureSettings settings{};
+                    settings.perceivedBrightness = 0.5f;
+                    c.autoExposureSettings = settings; },
+                "--exposure-perceived-brightness requires a value",
+                { { "2", "--exposure-perceived-brightness requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            // M9d D6.
+            { "--dispersion", G, "off", {}, [](C& c) { c.dispersion = false; },
+                "--dispersion requires on or off",
+                { { "maybe", "--dispersion requires on or off" } } },
+            { "--dispersion-strength", G, "0.5", {}, [](C& c) { c.dispersionStrength = 0.5f; },
+                "--dispersion-strength requires a value",
+                { { "2", "--dispersion-strength requires a finite value in "
+                         "[0.000000, 1.000000]" } } },
+            { "--dispersion-samples", G, "2", {}, [](C& c) { c.dispersionSamples = 2; },
+                "--dispersion-samples requires a count from 1 to 64",
+                { { "0", "--dispersion-samples requires a count from 1 to 64" },
+                  { "65", "--dispersion-samples requires a count from 1 to 64" } } },
+            { "--dispersion-static-samples", G, "16", {},
+                [](C& c) { c.dispersionStaticSamples = 16; },
+                "--dispersion-static-samples requires a count from 1 to 64",
+                { { "0", "--dispersion-static-samples requires a count from 1 to 64" },
+                  { "65", "--dispersion-static-samples requires a count from 1 to 64" } } },
+            // M9d D2b.
+            { "--display-full-frame-nits", G, "240", {}, [](C& c) {
+                c.displayFullFrameNits = 240.0f;
+                c.displayCommandLine.fullFrame = true; },
+                "--display-full-frame-nits requires a value",
+                { { "-1", "--display-full-frame-nits requires a finite value in "
+                          "[0.000000, 10000.000000]" } } },
+            { "--display-test-pattern", G, "0,460,10000,0.1", {}, [](C& c) {
+                c.displayTestPattern = { .active = true, .backgroundNits = 0.0f,
+                    .patchNits = 460.0f, .symbolNits = 10000.0f, .patchAreaFraction = 0.1f }; },
+                "--display-test-pattern requires BG,PATCH,PLUS,AREA",
+                { { "0,460,10000", "--display-test-pattern requires BG,PATCH,PLUS,AREA" },
+                  { "0,460,10000,0.1,5", "--display-test-pattern requires BG,PATCH,PLUS,AREA" },
+                  { "0,460,10000,2", "--display-test-pattern requires a finite value in "
+                          "[0.000000, 1.000000]" } } },
+            { "--display-profile", G, "Peak 1000", {}, [](C& c) {
+                c.displayProfile = "Peak 1000"; },
+                "--display-profile requires a profile name or none",
+                { { "", "--display-profile requires a profile name or none" } } },
+            { "--display-calibration-file", G,
+                PROJECT_ROOT_DIR "tests/core/fixtures/display-calibration.json", {},
+                [](C& c) {
+                    std::string diagnostic;
+                    (void)loadDisplayCalibration(PROJECT_ROOT_DIR
+                        "tests/core/fixtures/display-calibration.json",
+                        c.displayCalibration, diagnostic);
+                    c.displayCalibrationFile = PROJECT_ROOT_DIR
+                        "tests/core/fixtures/display-calibration.json"; },
+                "--display-calibration-file requires a path",
+                { { "missing-calibration.json",
+                    "Cannot open display calibration file missing-calibration.json" } } },
             // M9c C3.
             { "--output-lut", G, "pinned", {}, [](C& c) {
                 c.outputLutMode = OutputLutMode::Pinned; },
@@ -593,7 +731,9 @@ namespace {
                 "--paper-white-nits requires a value",
                 { { "20", "--paper-white-nits requires a finite luminance in "
                           "[80.000000, 1000.000000] nits" } } },
-            { "--peak-nits", G, "1200", {}, [](C& c) { c.peakNits = 1200.0; },
+            { "--peak-nits", G, "1200", {}, [](C& c) {
+                c.peakNits = 1200.0;
+                c.displayCommandLine.peak = true; },
                 "--peak-nits requires a value",
                 { { "50", "--peak-nits requires a finite luminance in "
                           "[100.000000, 10000.000000] nits" } } },
@@ -1076,8 +1216,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 146);
-        CHECK(registry.options().size() == 146);
+        CHECK(table.size() == 164);
+        CHECK(registry.options().size() == 164);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1202,7 +1342,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 65);
+        CHECK(ownerCounts[G] == 83);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1254,7 +1394,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 146);
+        CHECK(optionLines(usage).size() == 164);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1273,7 +1413,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 84);
+        CHECK(registry.options().size() == 102);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

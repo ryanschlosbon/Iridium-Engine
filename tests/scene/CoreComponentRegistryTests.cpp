@@ -70,7 +70,7 @@ namespace {
             CHECK(runtime.registry.descriptors()[index].cookedSectionId.toString() ==
                 sections[index]);
             CHECK(runtime.registry.descriptors()[index].currentCookedVersion ==
-                (ids[index] == "iridium.component.light" ||
+                (ids[index] == "iridium.component.light" ? 3u :   // M9d D4
                  ids[index] == "iridium.component.mesh" ? 2u : 1u));
         }
         CHECK(source.registry.codecs().size() == 14);
@@ -120,13 +120,17 @@ namespace {
         CHECK(relationship->properties[0].referenceKind ==
             Iridium::PropertyReferenceKind::Entity);
         const auto* light = runtime.registry.find(id("iridium.component.light"));
-        CHECK(light && light->properties.size() == 11);
+        CHECK(light && light->properties.size() == 14);
         CHECK(light->properties[1].id.value() == "color_linear_rec709");
         CHECK(light->properties[2].id.value() == "illuminance_lux");
         CHECK(light->properties[3].id.value() ==
             "luminous_intensity_candela");
         CHECK(light->properties[9].id.value() == "shadow_quality");
-        CHECK(light->properties.back().id.value() == "priority");
+        CHECK(light->properties[10].id.value() == "priority");
+        // M9d D4: appended, so the earlier ordinals are unchanged.
+        CHECK(light->properties[11].id.value() == "color_mode");
+        CHECK(light->properties[12].id.value() == "color_temperature_kelvin");
+        CHECK(light->properties.back().id.value() == "color_tint_duv");
         const auto* sky = runtime.registry.find(id("iridium.component.sky"));
         CHECK(sky && sky->properties.size() == 19);
         CHECK(sky->properties[1].id.value() == "mode");

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "material/Dispersion.h"
 #include "material/MaterialCompiler.h"
 #include "core/types/RenderHandles.h"
 
@@ -42,6 +43,11 @@ namespace Iridium {
         TextureHandle texture;
         SamplerHandle sampler;
         bool reconstructNormalZ = false;
+        // M9d D3: the texture's colour texels are stored in ACEScg (a wide-gamut
+        // source), so the material must not apply its Rec.709 matrix to them. Any
+        // code that binds a cooked texture, from a model or standalone, sets this
+        // from the texture manifest's colorGamut.
+        bool acesCgColor = false;
 
         constexpr bool operator==(const MaterialTextureBinding&) const noexcept = default;
     };
@@ -148,6 +154,10 @@ namespace Iridium {
         // Index -> currently live generation. A zero generation marks a free slot.
         std::span<const uint32_t> textureGenerations;
         std::span<const uint32_t> samplerGenerations;
+        // M9d D4: the observer temperature emission is computed under. A record
+        // packed under one observer is brought to another with
+        // applyMaterialEmissionObserver.
+        Color::StandardObserver observer = Color::DefaultObserver;
     };
 
     enum class MaterialPackError : uint8_t {
@@ -201,6 +211,47 @@ namespace Iridium {
     [[nodiscard]] MaterialPackResult packMaterialInstance(const MaterialInstance& instance,
         const MaterialPackingContext& context);
     [[nodiscard]] UnpackedGpuMaterial unpackGpuMaterial(const PackedGpuMaterial& material);
+
+    // M9d D4: re-derives a packed material's temperature-emission colour for
+    // `observer`. Returns true when the record changed. A material without
+    // temperature emission, or already under that observer, is left alone. The
+    // record carries what this needs: the temperature in surfaceParameters[2] and
+    // the observer in feature bit 24.
+    bool applyMaterialEmissionObserver(PackedGpuMaterial& material,
+        Color::StandardObserver observer) noexcept;
+
+    // M9d D5: project-wide settings that are resolved into packed material records
+    // on the CPU, so no shader reads a global for them.
+    struct MaterialProjectSettings {
+        Color::StandardObserver observer = Color::DefaultObserver;
+        // Thin-film interference: 0 turns it off (the lobe is skipped), 1 is the
+        // material as authored. It scales each material's iridescence factor.
+        float thinFilmStrength = 1.0f;
+        // Diagnostic: the three-cosine tint M9d D5 replaced.
+        bool thinFilmLegacyCosine = false;
+        // M9d D6, dispersion: 0 turns it off (glass bends every wavelength alike),
+        // 1 is the material as authored. It scales each material's dispersion.
+        float dispersionStrength = 1.0f;
+        // Wavelengths looked up per pixel: with temporal jitter, and without it.
+        int dispersionSamples = DispersionDefaultSamples;
+        int dispersionStaticSamples = DispersionDefaultStaticSamples;
+        // M9d D7, emissive balance: 0 leaves emitters as authored; toward 1 each is
+        // dimmed by its colour's perceived-brightness factor^value. Emission from
+        // temperature is not changed.
+        float emissiveBalance = 0.0f;
+
+        friend constexpr bool operator==(const MaterialProjectSettings&,
+            const MaterialProjectSettings&) noexcept = default;
+    };
+
+    // Brings a packed record to `settings`. Returns true when the record changed.
+    // Idempotent, and a no-op for a material with neither temperature emission nor
+    // a thin film nor dispersion. A thin-film lobe keeps its authored factor in
+    // parameters[4]; parameters[0] is that factor times the project strength. A
+    // dispersion lobe keeps its authored value in parameters[1]; parameters[0] is
+    // that value times the project strength, and [2] and [3] the sample counts.
+    bool applyMaterialProjectSettings(PackedGpuMaterial& material,
+        const MaterialProjectSettings& settings) noexcept;
     [[nodiscard]] bool consumeMaterialUploadRevision(uint64_t revision,
         uint64_t& uploadedRevision) noexcept;
 

@@ -240,6 +240,7 @@ namespace Iridium {
 		VkFormat outputTargetFormat_ = VulkanSdrOutputFormat;
         float paperWhiteNits_ = 203.0f;
         float ditherStrength_ = 0.0f;   // M9c C6
+        DisplayCalibrationPattern calibrationPattern_{};   // M9d D2c (per frame)
         uint32_t ditherFrame_ = 0;
         // M9c C9: the project's lens effects and this frame's (volumes applied, with
         // the camera's natural vignette and the field of view).
@@ -489,6 +490,9 @@ namespace Iridium {
         void updateCanonicalMaterial(MaterialHandle handle,
             const PackedGpuMaterial& material) override;
         void freeMaterial(MaterialHandle handle) override;
+        void setMaterialProjectSettings(const MaterialProjectSettings& settings) override {
+            resources_.setMaterialProjectSettings(settings);   // M9d D4, D5
+        }
 
         void setEnvironmentLighting(
             const EnvironmentLightingHandles& environment) override;

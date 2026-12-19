@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "app/AssetIntegration.h"
+#include "app/DisplayCalibrationFile.h"
 #include "app/EditorPreferencesFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "core/EngineLog.h"
@@ -86,6 +87,12 @@ namespace Iridium {
         editorHost_.setOutputOperatorSettings(config_.outputOperator, config_.neutral,
             config_.grade);   // C4, C5
         editorHost_.setOutputDitherSettings(config_.outputDither);   // C6
+        editorHost_.setColorObserver(config_.colorObserver);   // M9d D4
+        editorHost_.setThinFilmSettings(config_.thinFilm, config_.thinFilmStrength,
+            config_.thinFilmLegacyCosine);   // M9d D5
+        editorHost_.setDispersionSettings(config_.dispersion, config_.dispersionStrength,
+            config_.dispersionSamples, config_.dispersionStaticSamples);   // M9d D6
+        editorHost_.setEmissiveBalance(config_.emissiveBalance);   // M9d D7
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -433,8 +440,18 @@ namespace Iridium {
                 Color::bakesToOutputLut(outputSettings.outputOperator))
                 config_.outputOperator = outputSettings.outputOperator;
             config_.neutral = outputSettings.neutral;
+            resolveDisplaySettings();   // the peak source or reference white may have changed
             config_.grade = Color::sanitised(outputSettings.grade);   // M9c C5
             config_.outputDither = outputSettings.dither;   // M9c C6
+            config_.colorObserver = outputSettings.colorObserver;   // M9d D4
+            config_.thinFilm = outputSettings.thinFilm;   // M9d D5
+            config_.thinFilmStrength = outputSettings.thinFilmStrength;
+            config_.thinFilmLegacyCosine = outputSettings.thinFilmLegacyCosine;
+            config_.dispersion = outputSettings.dispersion;   // M9d D6
+            config_.dispersionStrength = outputSettings.dispersionStrength;
+            config_.dispersionSamples = outputSettings.dispersionSamples;
+            config_.dispersionStaticSamples = outputSettings.dispersionStaticSamples;
+            config_.emissiveBalance = outputSettings.emissiveBalance;   // M9d D7
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
@@ -460,6 +477,20 @@ namespace Iridium {
             renderBackend->configureReflectionProbeCaptures(
                 probeSettings);
         }
+        // M9d D2c: an edited calibration is adopted at once and saved when it settles;
+        // the calibration screen's draft previews while its scene steps are open.
+        const bool previewChanged = requests.calibrationPreview != displayPreviewProfile_;
+        if (requests.displayCalibration || previewChanged) {
+            if (requests.displayCalibration) {
+                config_.displayCalibration = std::move(*requests.displayCalibration);
+                if (!config_.displayCalibrationPath.empty())
+                    calibrationChangedAt_ = std::chrono::steady_clock::now();
+            }
+            displayPreviewProfile_ = requests.calibrationPreview;
+            resolveDisplaySettings();
+        }
+        calibrationPattern_ = requests.calibrationPattern.active ? requests.calibrationPattern
+            : config_.displayTestPattern;
         if (requests.preferences && !config_.editorPreferencesPath.empty() &&
             *requests.preferences != config_.editorPreferences) {
             config_.editorPreferences = *requests.preferences;
@@ -480,6 +511,15 @@ namespace Iridium {
             if (!saveEditorPreferences(config_.editorPreferencesPath,
                     config_.editorPreferences, diagnostic))
                 std::cerr << "Editor preferences not saved: " << diagnostic << '\n';
+        }
+        if (calibrationChangedAt_ && (force ||
+                std::chrono::steady_clock::now() - *calibrationChangedAt_ >=
+                    std::chrono::milliseconds(500))) {
+            calibrationChangedAt_.reset();
+            std::string diagnostic;
+            if (!saveDisplayCalibration(config_.displayCalibrationPath,
+                    config_.displayCalibration, diagnostic))
+                std::cerr << "Display calibration not saved: " << diagnostic << '\n';
         }
         // At shutdown an interactive project without the file gets one, so the
         // project's settings are always on disk (and can be committed).
@@ -515,6 +555,16 @@ namespace Iridium {
         // valid until the frame is released after submitFrame.
         SceneWorld* const previewLightingWorld =
             editorHost_.previewLightingWorld();
+        extractor_.setColorObserver(config_.colorObserver);   // M9d D4
+        renderBackend->setMaterialProjectSettings({
+            .observer = config_.colorObserver,
+            .thinFilmStrength = config_.thinFilm ? config_.thinFilmStrength : 0.0f,
+            .thinFilmLegacyCosine = config_.thinFilmLegacyCosine,
+            .dispersionStrength = config_.dispersion ? config_.dispersionStrength : 0.0f,
+            .dispersionSamples = config_.dispersionSamples,
+            .dispersionStaticSamples = config_.dispersionStaticSamples,
+            .emissiveBalance = config_.emissiveBalance,
+        });   // M9d D4, D5, D6, D7
         extractor_.prepareLightsAndProbes(
             previewLightingWorld ? *previewLightingWorld : sceneWorld_,
             loadedEnvironments);
@@ -624,9 +674,14 @@ namespace Iridium {
             .manualExposureEv = config_.manualExposureEv,
             .paperWhiteNits = config_.paperWhiteNits,
             .peakNits = effectivePeakNits(),
-            .blackNits = displayCapabilities_ ? displayCapabilities_->minLuminanceNits : 0.0f,
+            // A black level in use (above 0) replaces Windows' report in the HDR10
+            // metadata; at 0 the report stands, so the pinned route is unchanged.
+            .blackNits = resolvedDisplay_.adaptation.minimumNits > 0.0f
+                ? resolvedDisplay_.adaptation.minimumNits
+                : displayCapabilities_ ? displayCapabilities_->minLuminanceNits : 0.0f,
             // M9c C6: keyed by the application frame (deterministic, never wall time).
             .ditherStrength = config_.outputDither.effectiveStrength(),
+            .calibrationPattern = calibrationPattern_,   // M9d D2c
             .ditherFrame = static_cast<uint32_t>(applicationFrameIndex),
             // A benchmark's cut schedule, plus one revision per scene opened.
             .viewHistoryResetRevision = frameRequests_.viewHistoryResetRevision.value_or(0u) +
@@ -912,37 +967,104 @@ namespace Iridium {
     }
 
     float FrameOrchestrator::effectivePeakNits() const {
+        return resolvedDisplay_.peakNits;
+    }
+
+    float FrameOrchestrator::basePeakNits(DisplayValueSource& source) const {
         // M9c C3: the chosen report when plausible (some monitors report 0 or
         // 10,000), otherwise the setting.
         const auto plausible = [](float nits) { return nits >= 100.0f && nits <= 10000.0f; };
         if (displayCapabilities_) {
             if (config_.peakSource == DisplayPeakSource::WindowsProfile &&
-                plausible(displayCapabilities_->maxLuminanceNits))
+                plausible(displayCapabilities_->maxLuminanceNits)) {
+                source = DisplayValueSource::Windows;
                 return displayCapabilities_->maxLuminanceNits;
+            }
             if (config_.peakSource == DisplayPeakSource::MonitorEdid &&
                 displayCapabilities_->edidHdrMetadata &&
-                plausible(displayCapabilities_->edidMaxLuminanceNits))
+                plausible(displayCapabilities_->edidMaxLuminanceNits)) {
+                source = DisplayValueSource::Edid;
                 return displayCapabilities_->edidMaxLuminanceNits;
+            }
         }
+        source = DisplayValueSource::Project;
         return static_cast<float>(config_.peakNits);
+    }
+
+    void FrameOrchestrator::resolveDisplaySettings() {
+        DisplayInputs inputs;
+        inputs.peakNits = basePeakNits(inputs.peakSource);
+        inputs.referenceWhiteNits = config_.neutral.referenceWhiteNits;
+        inputs.adaptation = config_.displayAdaptation;
+        inputs.fullFrameNits = config_.displayFullFrameNits;
+        inputs.commandLine = config_.displayCommandLine;
+        // --peak-nits is the peak only while the peak comes from the setting.
+        inputs.commandLine.peak = inputs.commandLine.peak &&
+            config_.peakSource == DisplayPeakSource::Setting;
+        SelectedDisplayProfile selected{};
+        if (displayCapabilities_) {
+            selected = selectDisplayProfile(config_.displayCalibration,
+                displayCapabilities_->displayId, displayCapabilities_->maxLuminanceNits,
+                config_.displayProfile);
+        }
+        // The calibration screen's draft previews in place of the chosen profile.
+        resolvedDisplay_ = resolveDisplay(inputs,
+            displayPreviewProfile_ ? &*displayPreviewProfile_ : selected.profile);
+        activeDisplayProfile_ = selected.profile ? selected.profile->name : std::string();
+        activeDisplayProfileChoice_ = selected.choice;
+        publishDisplayCalibrationStatus();
+    }
+
+    void FrameOrchestrator::publishDisplayCalibrationStatus() {
+        DisplayCalibrationStatus status;
+        status.calibration = config_.displayCalibration;
+        if (displayCapabilities_) {
+            status.displayId = displayCapabilities_->displayId;
+            status.displayName = displayCapabilities_->monitorName;
+            status.reportedPeakNits = displayCapabilities_->maxLuminanceNits;
+            status.reportedFullFrameNits = displayCapabilities_->maxFullFrameLuminanceNits;
+        }
+        status.projectReferenceWhiteNits = config_.neutral.referenceWhiteNits;
+        status.activeProfile = activeDisplayProfile_;
+        status.activeChoice = activeDisplayProfileChoice_;
+        status.resolved = resolvedDisplay_;
+        status.writable = !config_.displayCalibrationPath.empty();
+        status.hdrOutput = renderRuntimeInfo_.effectiveOutputTransportMode !=
+            Color::OutputTransport::SdrSrgb;
+        editorHost_.setDisplayCalibrationStatus(std::move(status));
     }
 
     void FrameOrchestrator::refreshDisplayCapabilities() {
         lastDisplayQuery_ = std::chrono::steady_clock::now();
         displayCapabilities_ = Platform::queryDisplayCapabilities(window);
-        char text[384];
+        resolveDisplaySettings();
+        char text[640];
         if (displayCapabilities_) {
             const auto& d = *displayCapabilities_;
             char edid[96] = "no EDID HDR metadata";
             if (d.edidHdrMetadata)
                 std::snprintf(edid, sizeof(edid), "EDID %.0f nits, frame avg %.0f, min %.5f",
                     d.edidMaxLuminanceNits, d.edidMaxFrameAverageNits, d.edidMinLuminanceNits);
+            // M9d D2b: the active calibration profile is always stated, because the
+            // monitor's HDR mode cannot be detected.
+            char profile[160] = "no calibration profile";
+            if (!activeDisplayProfile_.empty()) {
+                const char* how =
+                    activeDisplayProfileChoice_ == DisplayProfileChoice::Automatic
+                        ? "chosen automatically"
+                    : activeDisplayProfileChoice_ == DisplayProfileChoice::CommandLine
+                        ? "from the command line" : "selected";
+                std::snprintf(profile, sizeof(profile), "calibration profile \"%s\" (%s)",
+                    activeDisplayProfile_.c_str(), how);
+            }
             std::snprintf(text, sizeof(text),
-                "Display: %s on %s, HDR %s, %u bits. Windows %.0f nits, full frame %.0f, "
-                "min %.4f; %s",
+                "Display: %s (%s) on %s, HDR %s, %u bits. Windows %.0f nits, full frame %.0f, "
+                "min %.4f; %s; %s",
                 d.monitorName.empty() ? "monitor" : d.monitorName.c_str(),
+                d.displayId.c_str(),
                 d.deviceName.c_str(), d.hdrColorSpaceActive ? "on" : "off", d.bitsPerColor,
-                d.maxLuminanceNits, d.maxFullFrameLuminanceNits, d.minLuminanceNits, edid);
+                d.maxLuminanceNits, d.maxFullFrameLuminanceNits, d.minLuminanceNits, edid,
+                profile);
         }
         else {
             std::snprintf(text, sizeof(text),
@@ -963,7 +1085,11 @@ namespace Iridium {
         // M9c C3: a monitor HDR-mode change (True Black 400 / Peak 1000) changes the
         // reported peak without recreating the swapchain. Interactive runs using the
         // display's peak re-query every two seconds; measurement runs never do.
-        if (policy_.deterministicContent || config_.peakSource == DisplayPeakSource::Setting)
+        // M9d D2b: a calibrated display is watched too, since the reported peak picks
+        // the profile.
+        if (policy_.deterministicContent ||
+            (config_.peakSource == DisplayPeakSource::Setting &&
+                config_.displayCalibration.displays.empty()))
             return;
         if (std::chrono::steady_clock::now() - lastDisplayQuery_ >= std::chrono::seconds(2))
             refreshDisplayCapabilities();
@@ -1007,9 +1133,12 @@ namespace Iridium {
             .academyExactGamutEdge = config_.aces2AcademyExactGamutEdge,
             .outputOperator = Color::bakesToOutputLut(config_.outputOperator)
                 ? config_.outputOperator : Color::OutputOperator::Aces2,
-            .referenceWhiteNits = config_.neutral.referenceWhiteNits,
+            // M9d D2b: the resolved display (command line, calibration profile, then
+            // the project): the reference white capped at the full-frame level.
+            .referenceWhiteNits = resolvedDisplay_.effectiveReferenceWhiteNits(),
             .gamutCompressionStart = config_.neutral.gamutCompressionStart,
             .gamutCompressionFocus = config_.neutral.gamutCompressionFocus,
+            .adaptation = resolvedDisplay_.adaptation,
             .grade = config_.grade,
             .gradeLut = config_.grade.lut == projectLutGuid_ ? projectLut_ : nullptr,
         };

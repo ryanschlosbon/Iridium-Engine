@@ -1,0 +1,1874 @@
+{
+ "schema_version": 1,
+ "generator": "Iridium M9d blackbody light fixtures (tools/m9d/Generate-BlackbodyManifest.py)",
+ "fixtures": [
+  {
+   "id": "m9d_light_rgb_white_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_linear_rec709": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_rgb_white_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "The reference: an RGB white light of the same illuminance."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_1000k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 1000.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_1000k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 1000 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_1500k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 1500.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_1500k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 1500 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_1900k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 1900.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_1900k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 1900 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_2700k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 2700.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_2700k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 2700 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_3200k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 3200.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_3200k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 3200 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_4500k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 4500.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_4500k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 4500 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_5600k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 5600.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_5600k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 5600 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_6504k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 6504.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_6504k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 6504 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_6504k_p0032_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 6504.0,
+     "color_tint_duv": 0.0032,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_6504k_p0032_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 6504 K light with a tint of +0.0032 Duv: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_8000k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 8000.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_8000k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 8000 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_12000k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 12000.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_12000k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 12000 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_20000k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 20000.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_20000k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 20000 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_40000k_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 40000.0,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_40000k_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 40000 K light: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_3200k_p0100_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 3200.0,
+     "color_tint_duv": 0.01,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_3200k_p0100_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 3200 K light with a tint of +0.0100 Duv: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_3200k_m0100_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 3200.0,
+     "color_tint_duv": -0.01,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_3200k_m0100_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 3200 K light with a tint of -0.0100 Duv: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_5600k_p0060_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 5600.0,
+     "color_tint_duv": 0.006,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_5600k_p0060_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 5600 K light with a tint of +0.0060 Duv: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  },
+  {
+   "id": "m9d_light_2000k_m0200_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "gamut_charts.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_blackbody_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "emissive",
+      "node": 0
+     },
+     {
+      "id": "albedo",
+      "node": 1
+     },
+     {
+      "id": "unlit",
+      "node": 2
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_temperature_kelvin": 2000.0,
+     "color_tint_duv": -0.02,
+     "illuminance_lux": 1000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_light_2000k_m0200_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "gamut_charts.gltf",
+     "sha256": "454dcdebd028a2ae32bd56f41faaaf51d6008e29f3ae27f2c652fee046ad1d1d"
+    },
+    {
+     "path": "gamut_charts.gltf.iridium.meta",
+     "sha256": "80e53f1097a05813a82d5960f8996b6ebcf134f8b95e5c828b50fe7fbc3d9850"
+    },
+    {
+     "path": "gamut_charts.untagged.sidecar.json",
+     "sha256": "f6ed81e7373654d815ec2fa33e5f446459fcc907f8a33465ab71799eaaa75bd4"
+    }
+   ],
+   "expected_behavior": [
+    "A 2000 K light with a tint of -0.0200 Duv: each lit neutral patch, divided by the same patch under the RGB white light, is the blackbody colour in ACEScg at luminance 1."
+   ],
+   "unavailable_capabilities": []
+  }
+ ],
+ "blackbody_evaluation": {
+  "schema": "iridium.m9d.blackbody_lights.v1",
+  "resolution": [
+   3840,
+   2160
+  ],
+  "reference_fixture": "m9d_light_rgb_white_v1",
+  "sidecar": "gamut_charts.gltf.iridium.meta",
+  "source_asset": "gamut_charts.gltf",
+  "warmup_frames": 16,
+  "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, in the scene-linear capture.",
+  "lights": [
+   {
+    "fixture": "m9d_light_1000k_v1",
+    "kelvin": 1000,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_1500k_v1",
+    "kelvin": 1500,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_1900k_v1",
+    "kelvin": 1900,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_2700k_v1",
+    "kelvin": 2700,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_3200k_v1",
+    "kelvin": 3200,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_4500k_v1",
+    "kelvin": 4500,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_5600k_v1",
+    "kelvin": 5600,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_6504k_v1",
+    "kelvin": 6504,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_6504k_p0032_v1",
+    "kelvin": 6504,
+    "duv": 0.0032
+   },
+   {
+    "fixture": "m9d_light_8000k_v1",
+    "kelvin": 8000,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_12000k_v1",
+    "kelvin": 12000,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_20000k_v1",
+    "kelvin": 20000,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_40000k_v1",
+    "kelvin": 40000,
+    "duv": 0.0
+   },
+   {
+    "fixture": "m9d_light_3200k_p0100_v1",
+    "kelvin": 3200,
+    "duv": 0.01
+   },
+   {
+    "fixture": "m9d_light_3200k_m0100_v1",
+    "kelvin": 3200,
+    "duv": -0.01
+   },
+   {
+    "fixture": "m9d_light_5600k_p0060_v1",
+    "kelvin": 5600,
+    "duv": 0.006
+   },
+   {
+    "fixture": "m9d_light_2000k_m0200_v1",
+    "kelvin": 2000,
+    "duv": -0.02
+   }
+  ],
+  "patches": [
+   {
+    "gamut": "display-p3",
+    "code": [
+     128,
+     128,
+     128
+    ],
+    "rect_px": [
+     680,
+     1180,
+     960,
+     1380
+    ]
+   },
+   {
+    "gamut": "display-p3",
+    "code": [
+     255,
+     255,
+     255
+    ],
+    "rect_px": [
+     960,
+     1180,
+     1240,
+     1380
+    ]
+   },
+   {
+    "gamut": "rec2020",
+    "code": [
+     128,
+     128,
+     128
+    ],
+    "rect_px": [
+     1920,
+     1180,
+     2200,
+     1380
+    ]
+   },
+   {
+    "gamut": "rec2020",
+    "code": [
+     255,
+     255,
+     255
+    ],
+    "rect_px": [
+     2200,
+     1180,
+     2480,
+     1380
+    ]
+   },
+   {
+    "gamut": "acescg",
+    "code": [
+     128,
+     128,
+     128
+    ],
+    "rect_px": [
+     3160,
+     1180,
+     3440,
+     1380
+    ]
+   },
+   {
+    "gamut": "acescg",
+    "code": [
+     255,
+     255,
+     255
+    ],
+    "rect_px": [
+     3440,
+     1180,
+     3720,
+     1380
+    ]
+   }
+  ]
+ }
+}

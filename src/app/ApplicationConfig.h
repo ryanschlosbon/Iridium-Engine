@@ -8,10 +8,14 @@
 #include <string>
 #include <string_view>
 #include <optional>
+#include "app/DisplayCalibration.h"
 #include "app/OutputLutSettings.h"
 #include "renderer/color/ColorGrade.h"
+#include "renderer/color/DisplayAdaptation.h"
+#include "renderer/color/Spectral.h"
 #include "core/types/AssetGuid.h"
 #include "editor/EditorPreferences.h"
+#include "renderer/rhi/DisplayCalibrationPattern.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
 #include "renderer/rhi/OpaquePath.h"
@@ -129,6 +133,46 @@ namespace Iridium {
         bool aces2AcademyExactGamutEdge = false;
         // M9c C4: Iridium Neutral's controls (used when outputOperator selects it).
         NeutralOperatorSettings neutral{};
+        // M9d D4: the standard observer that turns spectra into colour (blackbody
+        // lights and emission; thin film and dispersion follow). A project setting.
+        Color::StandardObserver colorObserver = Color::ProductDefaultObserver;
+        // M9d D5: thin-film interference (iridescence). Project settings: on or off,
+        // a strength that scales every material's iridescence factor, and the
+        // three-cosine tint M9d replaced, kept as a diagnostic.
+        bool thinFilm = true;
+        float thinFilmStrength = 1.0f;
+        bool thinFilmLegacyCosine = false;
+        // M9d D6: dispersion in glass (glTF KHR_materials_dispersion). Project
+        // settings: on or off, a strength that scales every material's dispersion,
+        // and the wavelengths looked up per pixel with and without temporal jitter.
+        bool dispersion = true;
+        float dispersionStrength = 1.0f;
+        int dispersionSamples = 8;
+        int dispersionStaticSamples = 8;
+        // M9d D7: emissive balance, 0-1. Dims each emitter by how much brighter its
+        // colour looks than a grey of the same luminance. 0: as authored.
+        float emissiveBalance = 0.0f;
+        // M9d D2: the display's black level and the room's surround. These describe
+        // one machine's screen and room, so they come from the command line or the
+        // per-machine calibration file, never from the project file or a volume.
+        // The default is the identity; the measurement route pins it.
+        Color::DisplayAdaptationSettings displayAdaptation{};
+        // M9d D2b: --display-full-frame-nits (0: no cap on the reference white).
+        float displayFullFrameNits = 0.0f;
+        // Which display values the command line gave: each wins over the profile.
+        DisplayCommandLine displayCommandLine{};
+        // --display-profile: empty (choose automatically), "none", or a profile name.
+        std::string displayProfile;
+        // The machine's calibration. Interactive runs load display.calibration.json;
+        // measurement runs load nothing unless --display-calibration-file names a file.
+        DisplayCalibration displayCalibration{};
+        // Where calibration edits are saved (empty: never, e.g. a file given by flag).
+        std::filesystem::path displayCalibrationPath;
+        // The file --display-calibration-file loaded, if any.
+        std::filesystem::path displayCalibrationFile;
+        // M9d D2c: --display-test-pattern draws a calibration pattern in place of
+        // the output transform for the whole run (inactive by default).
+        DisplayCalibrationPattern displayTestPattern{};
         // M9c C5: the project's scene-referred grade (folded into the output table).
         Color::ColorGrade grade{};
         // M9c C5c: look LUTs read straight from .cube files that grade files name

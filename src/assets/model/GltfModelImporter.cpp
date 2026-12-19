@@ -1,4 +1,5 @@
 #include "assets/model/GltfModelImporter.h"
+#include "assets/model/GltfImageColorSpace.h"
 #include "assets/model/GltfImporterInternal.h"
 #include "assets/model/GltfParsedIntermediate.h"
 #include "assets/model/GltfModelLodCache.h"
@@ -430,6 +431,7 @@ namespace Iridium {
             "transparency_execution_mode",
             "transparency_policies",
             "material_overrides",
+            "texture_color_spaces",
         };
         if (revision_ == GltfModelImporterRevision::LegacyLod0V7) {
             known.erase("material_overrides");
@@ -464,6 +466,14 @@ namespace Iridium {
                 } catch (const std::exception& error) {
                     addError(result.diagnostics, "GLTF_MATERIAL_OVERRIDE_INVALID", "/" + key, error.what());
                 }
+                continue;
+            }
+            if (key == "texture_color_spaces") {
+                // M9d D3: only entries that change something are kept, so a model
+                // without an override keeps its cook key.
+                if (std::optional<nlohmann::json> normalized =
+                        gltf_import::normalizeTextureColorSpaces(value, result.diagnostics))
+                    result.values[key] = std::move(*normalized);
                 continue;
             }
             if (key == "specular_antialiasing") {
@@ -823,6 +833,8 @@ namespace Iridium {
             TextureImporter textureImporter;
             std::map<std::string, uint32_t>
                 textureViewIndices;
+            // M9d D3: images whose embedded colour information was already reported.
+            std::vector<AssetGuid> colorProfileReported;
             std::vector<EmbeddedTextureViewJob>
                 textureViewJobs;
 
@@ -1013,6 +1025,18 @@ namespace Iridium {
                                 SourceTextureTransfer::Srgb
                                 ? "srgb" : "linear" },
                     };
+                    // M9d D3: a per-image colour space (glTF's sRGB by default). Present
+                    // in the view's settings only when it changes the cook.
+                    if (semantic == TextureSemantic::Color &&
+                        operation.transfer == SourceTextureTransfer::Srgb) {
+                        const TextureGamutSettings gamut = gltf_import::imageColorGamut(
+                            settings.values, *textureGuid, imagePayload->bytes,
+                            operation.semantic, imageKey, colorProfileReported,
+                            failed.diagnostics);
+                        if (!gamut.isDefault())
+                            textureSettings["color_gamut"] =
+                                gltf_import::textureGamutSettingsJson(gamut);
+                    }
                     const auto variance = std::ranges::find_if(varianceUses,
                         [operationIndex](const RoughnessVarianceUse& use) {
                             return use.operationIndex == operationIndex;

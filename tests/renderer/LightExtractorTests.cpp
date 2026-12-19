@@ -1,6 +1,11 @@
 #include "scene/systems/TransformSystem.h"
 #include "renderer/lighting/DirectionalShadow.h"
+#include "renderer/color/SceneColor.h"
+#include "renderer/color/Spectral.h"
+#include "renderer/lighting/LightColor.h"
 #include "renderer/lighting/LightExtractor.h"
+#include "renderer/lighting/LightingReference.h"
+#include "material/MaterialEmission.h"
 #include "renderer/lighting/LocalShadow.h"
 #include "renderer/rhi/LightUploadPlanner.h"
 #include "scene/components/LightComponent.h"
@@ -94,7 +99,11 @@ namespace {
         CHECK(near(directional.directionOuterCos.x, 0.0f));
         CHECK(near(directional.directionOuterCos.y, 0.0f));
         CHECK(near(directional.directionOuterCos.z, 1.0f));
-        CHECK(near(directional.colorIntensity.y, 1.0f));
+        // Unit luminance, not unit green (M9d D4).
+        CHECK(near(static_cast<float>(Iridium::Color::acesCgLuminance({
+            directional.colorIntensity.x, directional.colorIntensity.y,
+            directional.colorIntensity.z })), 1.0f));
+        CHECK(directional.colorIntensity.y < 1.0f);
         CHECK(near(directional.colorIntensity.w, 100'000.0f));
         const uint32_t metadata = std::bit_cast<uint32_t>(
             directional.shapeMetadata.z);
@@ -499,6 +508,100 @@ namespace {
         return true;
     }
 
+    // M9d D4: a light's colour from its temperature.
+    bool temperatureLightsUseBlackbodyColor() {
+        using Iridium::Color::StandardObserver;
+        Iridium::SceneWorld world;
+        const Entity rgb = addLight(world, 1, LightType::Point, 0);
+        const Entity warm = addLight(world, 2, LightType::Point, 1);
+        updateTransforms(world);
+        Iridium::LightExtractor extractor;
+        const auto before = extractor.extract(world);
+        const Iridium::PackedGpuLight rgbRecord = before.records[0];
+        const uint64_t rgbRevision = before.recordRevisions[0];
+
+        // The inactive colour is kept but not used: editing an RGB light's
+        // temperature changes nothing.
+        auto& rgbLight = world.registry().getComponent<LightComponent>(rgb);
+        rgbLight.colorTemperatureKelvin = 2'000.0f;
+        rgbLight.colorTintDuv = 0.01f;
+        const auto inactive = extractor.extract(world);
+        CHECK(inactive.stats.changedRecordCount == 0);
+        CHECK(inactive.recordRevisions[0] == rgbRevision);
+
+        // Temperature mode: the blackbody colour at luminance 1, and the same
+        // candela value.
+        auto& warmLight = world.registry().getComponent<LightComponent>(warm);
+        warmLight.colorMode = LightColorMode::Temperature;
+        warmLight.colorTemperatureKelvin = 2'700.0f;
+        const auto kelvin = extractor.extract(world);
+        CHECK(kelvin.stats.changedRecordCount == 1);
+        const auto expected = Iridium::Color::blackbodyAcesCg(2'700.0);
+        const glm::vec4 shaded = kelvin.records[1].colorIntensity;
+        CHECK(near(shaded.r, static_cast<float>(expected[0]), 1.0e-6f));
+        CHECK(near(shaded.g, static_cast<float>(expected[1]), 1.0e-6f));
+        CHECK(near(shaded.b, static_cast<float>(expected[2]), 1.0e-6f));
+        CHECK(shaded.r > shaded.g && shaded.g > shaded.b);
+        CHECK(near(static_cast<float>(Iridium::Color::acesCgLuminance(
+            { shaded.r, shaded.g, shaded.b })), 1.0f, 1.0e-5f));
+        CHECK(shaded.w == 1'250.0f);
+        // Only the colour differs from the RGB light.
+        CHECK(kelvin.records[1].directionOuterCos == rgbRecord.directionOuterCos);
+        CHECK(kelvin.records[1].shapeMetadata.x == rgbRecord.shapeMetadata.x);
+
+        // A tint moves it off the locus: positive is greener.
+        warmLight.colorTintDuv = 0.01f;
+        const auto tinted = extractor.extract(world);
+        CHECK(tinted.records[1].colorIntensity.g > shaded.g);
+        warmLight.colorTintDuv = 0.0f;
+
+        // A candle-warm light is outside Rec.709 (its blue would be negative
+        // there) and keeps its colour in ACEScg.
+        warmLight.colorTemperatureKelvin = 1'500.0f;
+        const auto candle = extractor.extract(world);
+        const glm::vec4 candleColor = candle.records[1].colorIntensity;
+        CHECK(candleColor.r > 0.0f && candleColor.g > 0.0f && candleColor.b > 0.0f);
+        const Iridium::Color::Rgb inRec709 = Iridium::Color::acesCgToLinearSrgb(
+            { candleColor.r, candleColor.g, candleColor.b });
+        CHECK(inRec709.b < 0.0);
+
+        // The observer changes temperature lights only.
+        const uint64_t warmRevision = candle.recordRevisions[1];
+        extractor.setObserver(StandardObserver::Cie2015TwoDegree);
+        const auto observed = extractor.extract(world);
+        CHECK(observed.stats.changedRecordCount == 1);
+        CHECK(observed.recordRevisions[0] == rgbRevision);
+        CHECK(observed.recordRevisions[1] > warmRevision);
+        const auto under2015 = Iridium::Color::blackbodyAcesCg(1'500.0,
+            StandardObserver::Cie2015TwoDegree);
+        CHECK(near(observed.records[1].colorIntensity.r,
+            static_cast<float>(under2015[0]), 1.0e-6f));
+        CHECK(observed.records[0].colorIntensity == rgbRecord.colorIntensity);
+        extractor.setObserver(StandardObserver::Cie2015TwoDegree);
+        CHECK(extractor.extract(world).stats.changedRecordCount == 0);
+
+        // A temperature outside 1,000-40,000 K is invalid, in either mode.
+        warmLight.colorTemperatureKelvin = 500.0f;
+        const auto invalid = extractor.extract(world);
+        CHECK(invalid.stats.activeLightCount == 1);
+        CHECK(extractor.diagnostics().size() == 1);
+        CHECK(extractor.diagnostics()[0].code ==
+            Iridium::LightExtractionDiagnosticCode::InvalidPhysicalValue);
+
+        // Physical emission from materials is on the same photometric scale.
+        CHECK(static_cast<double>(Iridium::EmissionNitsToScene) ==
+            static_cast<double>(static_cast<float>(Iridium::LightingReference::PhotometricToSceneScale)));
+
+        // The helper: RGB mode is the ADR-0007 conversion, unchanged.
+        LightComponent plain;
+        plain.colorLinearRec709 = { 1.0f, 0.5f, 0.25f };
+        CHECK(Iridium::lightColorAcesCg(plain, StandardObserver::Cie1931TwoDegree) ==
+            Iridium::lightColorAcesCg(plain, StandardObserver::Cie2015TwoDegree));
+        CHECK(Iridium::lightColorAcesCg(plain, StandardObserver::Cie1931TwoDegree) ==
+            glm::vec3(rgbRecord.colorIntensity));
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -511,6 +614,7 @@ int main() {
         std::pair{ "capacity growth keeps new candidates valid", capacityGrowthKeepsNewCandidatesValid },
         std::pair{ "shadow revisions track only shadow geometry", shadowRevisionsTrackOnlyShadowGeometry },
         std::pair{ "shadow caches survive radiometric edits", shadowCachesSurviveRadiometricEdits },
+        std::pair{ "temperature lights use blackbody colour", temperatureLightsUseBlackbodyColor },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

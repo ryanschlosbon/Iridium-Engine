@@ -1,5 +1,7 @@
 #include "assets/thumbnail/AssetThumbnail.h"
 
+#include "renderer/color/SceneColor.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -671,6 +673,28 @@ namespace Iridium {
                                     color[channel]),
                                     1.0f / 2.2f);
                         }
+                    }
+                    else if (manifest.semantic == TextureSemantic::Color &&
+                        manifest.colorGamut == TextureColorGamut::AcesCg) {
+                        // M9d D3: a wide-gamut texture is stored in ACEScg. A
+                        // thumbnail is an sRGB image, so its texels go back to
+                        // Rec.709 here (colours outside it clip).
+                        const bool encoded =
+                            manifest.viewColorSpace == TextureViewColorSpace::sRGB;
+                        const auto linear = [encoded](float value) {
+                            return encoded ? Color::decodeSrgb(
+                                std::clamp(static_cast<double>(value), 0.0, 1.0))
+                                : static_cast<double>(value);
+                        };
+                        const Color::Rgb rec709 = Color::acesCgToLinearSrgb(
+                            { linear(color[0]), linear(color[1]), linear(color[2]) });
+                        const auto display = [encoded](double value) {
+                            const double clamped = std::clamp(value, 0.0, 1.0);
+                            return static_cast<float>(
+                                encoded ? Color::encodeSrgb(clamped) : clamped);
+                        };
+                        color = { display(rec709.r), display(rec709.g),
+                            display(rec709.b), color[3] };
                     }
                     setPixel(result,
                         offsetX + x,

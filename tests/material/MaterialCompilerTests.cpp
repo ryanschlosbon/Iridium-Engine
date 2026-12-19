@@ -244,8 +244,10 @@ namespace {
         CHECK((result.material->featureFlags & MaterialFeatureVolume) != 0);
         CHECK((result.material->featureFlags & MaterialFeatureDispersion) != 0);
         CHECK((result.material->featureFlags & MaterialFeatureDiffuseTransmission) != 0);
-        CHECK(hasDiagnostic(result, "MATERIAL_IRIDESCENCE_M2_APPROXIMATION"));
-        CHECK(hasDiagnostic(result, "MATERIAL_DISPERSION_TRANSPORT_DEFERRED_M6"));
+        // M9d D5, D6: thin film is spectral and dispersion is rendered, so neither
+        // carries its old "approximation" or "deferred" warning.
+        CHECK(!hasDiagnostic(result, "MATERIAL_IRIDESCENCE_M2_APPROXIMATION"));
+        CHECK(!hasDiagnostic(result, "MATERIAL_DISPERSION_TRANSPORT_DEFERRED_M6"));
         const ClearcoatLobe& coat = std::get<ClearcoatLobe>(result.material->complexLobes[0].data);
         CHECK(near(coat.factor, 1.0f));
         CHECK(near(coat.roughnessFactor, 0.2f));

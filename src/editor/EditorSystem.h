@@ -107,6 +107,18 @@ public:
     // Edit > Preferences: the edited preferences, once per edit.
     [[nodiscard]] bool consumePreferences(Iridium::EditorPreferences& preferences);
     void setPreferences(const Iridium::EditorPreferences& preferences);
+    // M9d D2c: Edit > Display Calibration. The application's report replaces the
+    // window's copy; an edited calibration is handed back once per edit.
+    void setDisplayCalibrationStatus(Iridium::DisplayCalibrationStatus status);
+    [[nodiscard]] bool consumeDisplayCalibration(Iridium::DisplayCalibration& calibration);
+    // The calibration screen: its session, and its controls (drawn instead of the
+    // editor UI while the session is open).
+    [[nodiscard]] const Iridium::DisplayCalibrationSession& displayCalibrationSession()
+        const noexcept { return uiState.displayCalibration.session; }
+    [[nodiscard]] float displayCalibrationReportedPeakNits() const noexcept {
+        return uiState.displayCalibration.status.reportedPeakNits;
+    }
+    void drawDisplayCalibrationScreen();
     [[nodiscard]] int layeredInterfaceOverride() const noexcept { return uiState.layeredInterfaceOverride; }
     // M9c C3: the output LUT settings (startup) and status (each publication).
     void setOutputLutSettings(Iridium::OutputLutMode mode, Iridium::DisplayPeakSource source,
@@ -117,6 +129,24 @@ public:
         const Iridium::NeutralOperatorSettings& neutral, const Iridium::Color::ColorGrade& grade);
     void setOutputDitherSettings(const Iridium::OutputDitherSettings& dither) {   // M9c C6
         uiState.outputSettings.dither = dither;
+    }
+    void setColorObserver(Iridium::Color::StandardObserver observer) {   // M9d D4
+        uiState.outputSettings.colorObserver = observer;
+    }
+    void setThinFilmSettings(bool enabled, float strength, bool legacyCosine) {   // M9d D5
+        uiState.outputSettings.thinFilm = enabled;
+        uiState.outputSettings.thinFilmStrength = strength;
+        uiState.outputSettings.thinFilmLegacyCosine = legacyCosine;
+    }
+    void setDispersionSettings(bool enabled, float strength, int samples,
+        int staticSamples) {   // M9d D6
+        uiState.outputSettings.dispersion = enabled;
+        uiState.outputSettings.dispersionStrength = strength;
+        uiState.outputSettings.dispersionSamples = samples;
+        uiState.outputSettings.dispersionStaticSamples = staticSamples;
+    }
+    void setEmissiveBalance(float strength) {   // M9d D7
+        uiState.outputSettings.emissiveBalance = strength;
     }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
@@ -157,4 +187,5 @@ private:
 
     // The list of active editor panels
     std::vector<std::unique_ptr<EditorPanel>> panels;
+    class DisplayCalibrationPanel* displayCalibrationPanel_ = nullptr;   // owned by panels
 };

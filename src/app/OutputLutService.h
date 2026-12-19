@@ -19,8 +19,8 @@ namespace Iridium {
     // Pinned: the Academy/OCIO ACES 2 LUTs under assets/color (the measurement route).
     // Generated: a production operator (Color::IOutputOperator: the engine-owned ACES 2
     // or Iridium Neutral) evaluated for the display: its peak and limiting gamut
-    // (ADR-0018 decisions 2 and 3), baked on Background task-system workers off the
-    // frame. A settings change during a bake keeps only the newest request.
+    // (ADR-0018 decisions 2 and 3), baked on task-system workers off the frame, at
+    // Normal priority so it is never stuck behind background asset cooks. A settings change during a bake keeps only the newest request.
     struct OutputLutRequest {
         OutputLutMode mode = OutputLutMode::Pinned;
         bool hdr = false;               // HDR transports share one PQ Rec.2100 LUT
@@ -33,6 +33,10 @@ namespace Iridium {
         float referenceWhiteNits = 203.0f;
         float gamutCompressionStart = 0.8f;
         float gamutCompressionFocus = 0.0f;
+        // M9d D2: the display's black level and the room's surround, applied by
+        // Iridium Neutral and ACES 2. Anything but the identity generates (pinned
+        // tables have none).
+        Color::DisplayAdaptationSettings adaptation{};
         // M9c C5: the scene-referred grade folded in before the operator. A
         // non-identity grade always generates (pinned tables are ungraded).
         Color::ColorGrade grade{};
@@ -54,7 +58,14 @@ namespace Iridium {
         [[nodiscard]] bool generates() const noexcept {
             return mode == OutputLutMode::Generated ||
                 outputOperator != Color::OutputOperator::Aces2 || !grade.isIdentity() ||
-                !volumeGrade.isIdentity();
+                !volumeGrade.isIdentity() || appliesAdaptation();
+        }
+
+        // True when the operator will change the image for the adaptation settings.
+        [[nodiscard]] bool appliesAdaptation() const noexcept {
+            return !adaptation.isIdentity() &&
+                (outputOperator == Color::OutputOperator::Aces2 ||
+                    outputOperator == Color::OutputOperator::IridiumNeutral);
         }
 
         friend bool operator==(const OutputLutRequest& a, const OutputLutRequest& b) noexcept;

@@ -307,7 +307,24 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--lens-vignette ') { '--lens-vignette'; 'off' })
             $(if ($usage -match '--lens-chromatic-aberration ') { '--lens-chromatic-aberration'; 'off' })
             $(if ($usage -match '--lens-grain ') { '--lens-grain'; 'off' })
-            $(if ($usage -match '--lens-flare ') { '--lens-flare'; 'off' }))
+            $(if ($usage -match '--lens-flare ') { '--lens-flare'; 'off' })
+            # M9d D2: no black-level lift and the reference (dim) surround, whatever
+            # the machine's calibration says.
+            $(if ($usage -match '--display-black-nits') { '--display-black-nits'; '0' })
+            $(if ($usage -match '--surround ') { '--surround'; 'dim' })
+            # M9d D4: the CIE 1931 observer, whatever the project default becomes.
+            $(if ($usage -match '--color-observer ') { '--color-observer'; 'cie1931' })
+            # M9d D5: spectral thin film, on, at full strength.
+            $(if ($usage -match '--thin-film ') { '--thin-film'; 'on' })
+            $(if ($usage -match '--thin-film-strength ') { '--thin-film-strength'; '1' })
+            $(if ($usage -match '--thin-film-model ') { '--thin-film-model'; 'spectral' })
+            # M9d D6: dispersion on at full strength, eight wavelengths without TAA.
+            $(if ($usage -match '--dispersion ') { '--dispersion'; 'on' })
+            $(if ($usage -match '--dispersion-strength ') { '--dispersion-strength'; '1' })
+            $(if ($usage -match '--dispersion-samples ') { '--dispersion-samples'; '8' })
+            $(if ($usage -match '--dispersion-static-samples ') { '--dispersion-static-samples'; '8' })
+            # M9d D7: emitters as authored (auto exposure is off on this route).
+            $(if ($usage -match '--emissive-balance ') { '--emissive-balance'; '0' }))
     }
     return $M7RRouteSupport[$exe]
 }

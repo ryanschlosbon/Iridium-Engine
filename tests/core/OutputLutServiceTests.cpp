@@ -3,11 +3,14 @@
 // other correctly (pinned discards a bake in flight, the newest generated request
 // wins, repeats do nothing).
 #include "app/OutputLutService.h"
+#include "renderer/color/SceneColor.h"
 
 #include <glm/gtc/packing.hpp>
 
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -151,6 +154,86 @@ namespace {
         return true;
     }
 
+    // M9d D2: display adaptation is part of the table and of its key. Identity
+    // settings key as absent, operators that ignore the settings do not rebake, and a
+    // non-identity setting generates even on the pinned ACES 2 route.
+    bool adaptedBake() {
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4 });
+        const OutputLutRequest base{ .mode = OutputLutMode::Pinned, .hdr = true,
+            .peakNits = 1000.0f, .outputOperator = Color::OutputOperator::IridiumNeutral,
+            .referenceWhiteNits = 203.0f, .gamutCompressionFocus = 1.0f };
+        OutputLutRequest dark = base;
+        dark.adaptation.surround = Color::Surround::Dark;
+        CHECK(dark.appliesAdaptation() && !(dark == base));
+        OutputLutRequest lifted = base;
+        lifted.adaptation.minimumNits = 0.05f;
+        CHECK(!(lifted == base) && !(lifted == dark));
+        OutputLutRequest gentler = dark;
+        gentler.adaptation.surroundModel = Color::SurroundModel::Bt2390;
+        CHECK(!(gentler == dark));
+
+        // Two spellings of the identity are the same request as none.
+        OutputLutRequest identity = base;
+        identity.adaptation.surround = Color::Surround::Bright;
+        identity.adaptation.surroundStrength = 0.0f;
+        CHECK(!identity.appliesAdaptation() && identity == base);
+        OutputLutRequest dimStrong = base;
+        dimStrong.adaptation.surroundModel = Color::SurroundModel::Bt2390;
+        CHECK(dimStrong == base);
+
+        // AgX ignores the settings, so they do not change its request.
+        OutputLutRequest agx = base;
+        agx.outputOperator = Color::OutputOperator::AgX;
+        OutputLutRequest agxDark = agx;
+        agxDark.adaptation.surround = Color::Surround::Dark;
+        CHECK(!agxDark.appliesAdaptation() && agxDark == agx);
+
+        // Pinned ACES 2 stays pinned at the identity and generates otherwise.
+        OutputLutRequest aces{ .mode = OutputLutMode::Pinned, .hdr = false,
+            .outputOperator = Color::OutputOperator::Aces2 };
+        CHECK(!aces.generates());
+        OutputLutRequest acesBright = aces;
+        acesBright.adaptation.surround = Color::Surround::Bright;
+        CHECK(acesBright.generates() && !(acesBright == aces));
+
+        // The table holds the adapted operator's nodes.
+        const Color::AcesOutputLut lut = OutputLutService::bakeNow(lifted, &tasks);
+        Color::OutputOperatorParameters parameters{};
+        parameters.peakNits = 1000.0f;
+        parameters.limitingPrimaries = Color::Aces2Gamut::P3D65;
+        parameters.encodingPrimaries = Color::Aces2Gamut::Rec2020;
+        parameters.gamutCompressionFocus = 1.0f;
+        parameters.adaptation = lifted.adaptation;
+        const auto op = Color::makeOutputOperator(Color::OutputOperator::IridiumNeutral,
+            parameters);
+        const auto axis = [&lut](uint32_t i) {
+            const double l = lut.minimumLog2 + (static_cast<double>(i) / (lut.size - 1)) *
+                (static_cast<double>(lut.maximumLog2) - lut.minimumLog2);
+            return static_cast<float>(std::exp2(l) -
+                std::exp2(static_cast<double>(lut.minimumLog2)));
+        };
+        for (const uint32_t x : { 0u, 40u, 130u }) {
+            for (const uint32_t y : { 0u, 96u }) {
+                for (const uint32_t z : { 0u, 170u }) {
+                    const glm::vec3 e = Color::encodeAces2Display(
+                        op->evaluate({ axis(x), axis(y), axis(z) }),
+                        Color::Aces2Encoding::St2084Pq);
+                    const size_t texel = Color::AcesOutputLut::texelIndex(
+                        lut.size, lut.tileColumns(), x, y, z) * 4;
+                    CHECK(lut.rgba16f[texel] == glm::packHalf1x16(e.x) &&
+                        lut.rgba16f[texel + 1] == glm::packHalf1x16(e.y) &&
+                        lut.rgba16f[texel + 2] == glm::packHalf1x16(e.z));
+                }
+            }
+        }
+        // Scene black is the display's black level, not zero.
+        const size_t origin = Color::AcesOutputLut::texelIndex(lut.size, lut.tileColumns(),
+            0, 0, 0) * 4;
+        const float blackCode = glm::unpackHalf1x16(lut.rgba16f[origin]);
+        CHECK(std::abs(Color::decodeSt2084ToNits(blackCode) - 0.05) < 0.005);
+        return true;
+    }
+
     // M9c C5: a grade folds in before the operator (nodes = operator(grade(x))), forces
     // a generated table, joins request equality, and a darkening grade raises the
     // shaper top so the operator's range stays reachable.
@@ -281,6 +364,48 @@ namespace {
         return true;
     }
 
+    // A bake the frame loop waits for must not queue behind background work: a long
+    // asset cook holding every background slot froze the engine on an HDR switch.
+    bool bakeIsNotBlockedByBackgroundWork() {
+        struct Cook final : Tasks::TaskSet {
+            Cook() : TaskSet(Tasks::TaskPriority::Background, 20'000, 1, "test.cook") {}
+            void execute(Tasks::TaskRange range, uint32_t) override {
+                for (uint32_t i = range.begin; i < range.end; ++i) {
+                    if (stop.load(std::memory_order_relaxed)) return;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    done.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            std::atomic<bool> stop{ false };
+            std::atomic<uint32_t> done{ 0 };
+        };
+        // As in the engine: some workers are kept free of background work. The cook
+        // takes every background slot (two here) for about twenty seconds.
+        Tasks::TaskSystem tasks(Tasks::TaskSystemConfig{ .workerThreadCount = 4,
+            .reservedFrameWorkers = 2 });
+        Cook cook;
+        tasks.submit(cook);
+        while (cook.done.load() < 8) std::this_thread::yield();
+
+        OutputLutService service(tasks);
+        const auto start = std::chrono::steady_clock::now();
+        service.request({ .mode = OutputLutMode::Generated, .hdr = true, .peakNits = 600.0f,
+            .lutSize = 33 });
+        service.waitForPending();
+        const double seconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - start).count();
+        const bool cookStillRunning = !cook.isComplete();
+        const bool baked = service.takeReady().has_value();
+        cook.stop.store(true);
+        tasks.wait(cook);
+        std::cout << "  baked in " << seconds << " s while the cook was "
+            << (cookStillRunning ? "still running" : "finished") << '\n';
+        CHECK(baked);
+        CHECK(cookStillRunning);
+        CHECK(seconds < 10.0);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -288,9 +413,11 @@ int main() {
         std::pair{ "generated bake matches pinned", generatedBakeMatchesPinned },
         std::pair{ "production shape (192^3 RGBA16F, fitted shaper)", productionShape },
         std::pair{ "Iridium Neutral bake", neutralBake },
+        std::pair{ "adapted bake (black level, surround)", adaptedBake },
         std::pair{ "graded bake", gradedBake },
         std::pair{ "folded bake", foldedBake },
         std::pair{ "requests supersede correctly", requestsSupersedeCorrectly },
+        std::pair{ "bake is not blocked by background work", bakeIsNotBlockedByBackgroundWork },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

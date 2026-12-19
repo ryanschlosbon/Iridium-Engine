@@ -1,6 +1,7 @@
 # ADR-0007: Photometric Lights and Shared Clustered Assignment
 
-- Status: Accepted; staged implementation belongs to M5.1 through M5.4
+- Status: Accepted; staged implementation belongs to M5.1 through M5.4. Amended by
+  Amendment 1 (colour temperature, M9d D4)
 - Date: 2026-08-08
 - Owners: Renderer, scene system, editor, asset cooker, and RHI
 
@@ -82,6 +83,46 @@ to implement those decisions without embedding Vulkan details in scene data.
   production behavior.
 - Build separate deferred and forward light assignments: duplicates scheduling,
   memory, overflow policy, diagnostics, and tuning, contradicting ADR-0006.
+
+## Amendment 1: Colour temperature (M9d D4, 2026-12-18)
+
+Director decision 3 of M9d. Decisions 1, 2 and 4 above change as follows; the rest
+stands.
+
+1. Source and cooked versions advance to 3. The stable ID and `LGT1` section are
+   unchanged, and the three new properties are appended, so earlier ordinals keep
+   their meaning.
+2. Three fields are added: `colorMode` (RGB or temperature), `colorTemperatureKelvin`
+   (1,000 to 40,000; default 6,500) and `colorTintDuv` (within ±0.05; default 0). Both
+   colours persist, exactly as both intensity fields do, so changing the mode never
+   destroys the inactive value.
+3. A version 2 light migrates to RGB mode with the default temperature and tint. It
+   renders exactly as before, so the migration reports nothing.
+4. In temperature mode, extraction computes the colour from Planck's law with the
+   spectral foundation of ADR-0018 Amendment 2, straight into ACEScg at luminance 1,
+   under the project's standard observer. It does not pass through Rec.709, so warm
+   colours outside that gamut are kept. The tint is a Duv offset: a distance in the
+   CIE 1960 (u, v) diagram at right angles to the Planckian locus, positive toward
+   green.
+5. Photometric units are unchanged. The same lux or candela value applies in both
+   modes.
+6. The project's observer (`--color-observer`, project file `color.observer`) changes
+   temperature lights only. The measurement route pins CIE 1931.
+
+**RGB lights corrected (owner, 2026-12-18).** Decision 4 says extraction normalises
+the RGB colour "to unit AP1 Y". Until this amendment the implementation divided by
+the AP1 green channel, not by luminance, so a coloured RGB light was brighter or
+dimmer than its stated intensity: about 5% for a warm white, 20% for amber, 3.1 times
+for pure red and 5.1 times for pure blue; green and cyan were about 20% dimmer. White
+was exact. The owner approved the correction: extraction now divides by luminance, as
+decision 4 always read, and both colour modes deliver the stated lux or candela.
+Coloured RGB lights in existing scenes change brightness by those factors; nothing
+is migrated, because the stored values were always meant photometrically. Four frozen
+fixtures with coloured lights were re-baselined (M9d plan, decision log).
+
+Evidence: `tests/scene/LightComponentV3Tests.cpp`, `tests/renderer/LightExtractorTests.cpp`,
+`tests/renderer/LightProbeReplayTests.cpp`, `tests/renderer/SpectralTests.cpp`,
+`tools/m9d/Run-BlackbodyEvaluation.ps1`.
 
 ## Evidence
 

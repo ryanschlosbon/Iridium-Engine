@@ -41,6 +41,16 @@ namespace Iridium {
     inline constexpr const char*
         kDirectXTexCodecContentHash =
             "14a0e5188a89b08b5d2e7cefcfc75ccfa29e82474d9065bf3db3ebf641c17ac9";
+    // M9d D3e: the reader of colour information embedded in a standalone texture
+    // (TextureSourceColor.h). A pinned identity that parse() emits only for a
+    // texture whose embedded gamut it used, so only those textures get a new
+    // CookKey; declaring it re-parses every standalone texture once. The hash is
+    // SHA-256 of "iridium.texture.embedded-color;version=1"; bump the version when
+    // what is detected or how it is converted changes.
+    inline constexpr const char* kTextureEmbeddedColorToolId =
+        "iridium.texture.embedded-color";
+    inline constexpr const char* kTextureEmbeddedColorContentHash =
+        "30011747bf3fd1044e9b8365d5cc15f2a1adbdda4091ddc001489374925110b7";
 
     // Production Windows texture importer. Source decoding and canonical float
     // extraction happen in parse(); semantic mip processing and block compression
@@ -118,11 +128,14 @@ namespace Iridium {
     // and cooks in one process skips the parsed document (M7.9.2d). A view
     // with paired-normal roughness variance (M7.9.2f) needs the decoded
     // normal image (level 0) as `pairedNormal`.
+    // `imagesGamut` is the gamut the images are already in when no gamut setting
+    // converts them (a standalone texture whose embedded gamut parse() applied).
     [[nodiscard]] PreparedTextureEncode prepareTextureEncode(
         std::vector<FloatRgbaImage>&& images,
         const NormalizedImportSettings& settings,
         std::stop_token stopToken = {},
-        const FloatRgbaImage* pairedNormal = nullptr);
+        const FloatRgbaImage* pairedNormal = nullptr,
+        TextureColorGamut imagesGamut = TextureColorGamut::Rec709);
     // With splitMips, block-compressed mips above one strip become strips of
     // whole block rows; otherwise one job per mip.
     [[nodiscard]] std::vector<TextureEncodeJob> textureEncodeJobs(

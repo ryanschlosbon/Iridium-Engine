@@ -809,6 +809,8 @@ struct Aces2OutputTransform::State {
     M3f limitingToEncoding{};
     float inputLimit = 0.0f;
     float outputLimit = 0.0f;
+    // M9d D2: null for the identity.
+    std::shared_ptr<const DisplayAdaptation> adaptation;
 };
 
 namespace {
@@ -1023,6 +1025,17 @@ namespace {
         outputScale *= static_cast<double>(p.linearScale);
         for (double& v : limitingToEncoding) v *= outputScale;
         s.limitingToEncoding = toFloat(limitingToEncoding);
+
+        // M9d D2: the adaptation pivots on the luminance of scene 1.0 after the
+        // tonescale (ACES 2 has no reference-white parameter).
+        if (!p.adaptation.isIdentity()) {
+            const F3 sceneWhite = mul(s.ap1ToAp0, F3{ 1.0f, 1.0f, 1.0f });
+            const float whiteJ = toneScaleAToJ(rgbToAab(sceneWhite, s.input)[0], s.input,
+                s.tone);
+            const float whiteNits = achromaticToY(
+                jToAchromatic(whiteJ, s.input.czInverse), s.input);
+            s.adaptation = makeDisplayAdaptation(p.adaptation, peak, whiteNits);
+        }
     }
 
     [[nodiscard]] Aces2DisplayParameters normalised(Aces2DisplayParameters p) noexcept {
@@ -1057,8 +1070,10 @@ glm::vec3 Aces2OutputTransform::evaluate(glm::vec3 acesCg) const noexcept {
     const float sinHue = std::sin(hueRadians);
     const float mNorm = chromaCompressNorm(cosHue, sinHue, s.chromaCompressScale);
 
-    const float jTone = toneScaleAToJ(aab[0], s.input, s.tone);
-    const F3 toned = chromaCompress(jmh, jTone, mNorm, reachM, s);
+    float jTone = toneScaleAToJ(aab[0], s.input, s.tone);
+    if (s.adaptation) jTone = s.adaptation->lightness(jTone);
+    F3 toned = chromaCompress(jmh, jTone, mNorm, reachM, s);
+    if (s.adaptation) toned[1] *= s.adaptation->colourfulnessScale();
     const F3 compressed = gamutCompress(toned, reachM, s);
 
     const F3 limiting = aabToRgb(jmhToAab(compressed, cosHue, sinHue, s.limit), s.limit);

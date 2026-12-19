@@ -10,6 +10,9 @@
 #include "TestHarness.h"
 
 #include "material/StandardMaterialShading.h"
+#include "material/Dispersion.h"
+#include "material/ThinFilm.h"
+#include "renderer/color/PerceivedBrightness.h"
 #include "renderer/color/SceneColor.h"
 #include "renderer/lighting/LightExtractor.h"
 #include "renderer/lighting/LightingReference.h"
@@ -289,6 +292,137 @@ namespace {
                 IRIDIUM_CHECK_MSG(near(results[2u * index + 1u][channel], expected[channel],
                     2.0e-4, 1.0e-6), "canonical " << index << " ch " << channel);
             }
+        }
+        return gpu->validationErrors() == 0u;
+    }
+
+    // --- thin_film.glsl vs ThinFilm.h (M9d D5) ---------------------------------
+    bool testThinFilmParity() {
+        struct Inputs { float ior, thickness, cosine; bool cie2015; glm::vec3 f0; };
+        std::vector<Inputs> cases;
+        for (const bool cie2015 : { false, true })
+            for (const float ior : { 1.0f, 1.3f, 1.8f })
+                for (const float thickness : { 0.0f, 80.0f, 250.0f, 400.0f, 900.0f, 2000.0f })
+                    for (const float cosine : { 1.0f, 0.7f, 0.3f, 0.05f })
+                        for (const glm::vec3 f0 : { glm::vec3(0.04f), glm::vec3(0.3f, 0.5f, 0.7f),
+                                glm::vec3(1.0f, 0.71f, 0.29f) })
+                            cases.push_back({ ior, thickness, cosine, cie2015, f0 });
+        std::vector<glm::vec4> samples;
+        for (const Inputs& value : cases) {
+            samples.emplace_back(value.ior, value.thickness, value.cosine,
+                value.cie2015 ? 1.0f : 0.0f);
+            samples.emplace_back(value.f0, 0.0f);
+        }
+        const auto count = static_cast<uint32_t>(cases.size());
+        Buffer input(std::span<const glm::vec4>(samples), StorageUsage);
+        Buffer output(sizeof(glm::vec4) * 2u * count, StorageUsage);
+        HeadlessComputeKernel kernel(*gpu, Iridium::Test::parityShader("thin_film_parity_comp.spv"));
+        kernel.dispatch({ { { 0, 0 }, input.value.buffer },
+            { { 0, 1 }, output.value.buffer } }, bytesOf(count), (count + 63u) / 64u);
+        const glm::vec4* results = output.as<glm::vec4>();
+        for (uint32_t index = 0; index < count; ++index) {
+            const Inputs& value = cases[index];
+            const Iridium::Color::StandardObserver observer = value.cie2015
+                ? Iridium::Color::StandardObserver::Cie2015TwoDegree
+                : Iridium::Color::StandardObserver::Cie1931TwoDegree;
+            const glm::vec3 reflectance = Iridium::thinFilmReflectance(value.ior,
+                value.thickness, value.cosine, value.f0, observer);
+            const glm::vec3 f0 = Iridium::thinFilmSchlickF0(reflectance, glm::vec3(1.0f),
+                value.cosine);
+            for (int channel = 0; channel < 3; ++channel) {
+                IRIDIUM_CHECK_MSG(near(results[2u * index][channel], reflectance[channel],
+                    2.0e-4, 2.0e-5), "reflectance " << index << " ch " << channel
+                    << " gpu " << results[2u * index][channel] << " cpu " << reflectance[channel]);
+                IRIDIUM_CHECK_MSG(near(results[2u * index + 1u][channel], f0[channel],
+                    1.0e-3, 2.0e-4), "schlick f0 " << index << " ch " << channel
+                    << " gpu " << results[2u * index + 1u][channel] << " cpu " << f0[channel]);
+            }
+        }
+        return gpu->validationErrors() == 0u;
+    }
+
+    // --- dispersion.glsl vs Dispersion.h (M9d D6) ------------------------------
+    bool testDispersionParity() {
+        struct Inputs { float ior, dispersion; int index, count; glm::vec2 pixel;
+            uint32_t sequence; bool cie2015, jitter; };
+        std::vector<Inputs> cases;
+        for (const bool cie2015 : { false, true })
+            for (const bool jitter : { false, true })
+                for (const float ior : { 1.33f, 1.5f, 2.42f })
+                    for (const float dispersion : { 0.0f, 0.33f, 2.0f })
+                        for (const int count : { 1, 4, 8, 64 })
+                            for (const int index : { 0, count / 2, count - 1 })
+                                for (const uint32_t sequence : { 0u, 5u, 1500u })
+                                    cases.push_back({ ior, dispersion, index, count,
+                                        glm::vec2(17.5f + 31.0f * static_cast<float>(index),
+                                            903.5f + static_cast<float>(sequence)),
+                                        sequence, cie2015, jitter });
+        std::vector<glm::vec4> samples;
+        for (const Inputs& value : cases) {
+            samples.emplace_back(value.ior, value.dispersion, static_cast<float>(value.index),
+                static_cast<float>(value.count));
+            samples.emplace_back(value.pixel, static_cast<float>(value.sequence),
+                (value.cie2015 ? 1.0f : 0.0f) + (value.jitter ? 2.0f : 0.0f));
+        }
+        const auto count = static_cast<uint32_t>(cases.size());
+        Buffer input(std::span<const glm::vec4>(samples), StorageUsage);
+        Buffer output(sizeof(glm::vec4) * 2u * count, StorageUsage);
+        HeadlessComputeKernel kernel(*gpu, Iridium::Test::parityShader("dispersion_parity_comp.spv"));
+        kernel.dispatch({ { { 0, 0 }, input.value.buffer },
+            { { 0, 1 }, output.value.buffer } }, bytesOf(count), (count + 63u) / 64u);
+        const glm::vec4* results = output.as<glm::vec4>();
+        for (uint32_t index = 0; index < count; ++index) {
+            const Inputs& value = cases[index];
+            const Iridium::Color::StandardObserver observer = value.cie2015
+                ? Iridium::Color::StandardObserver::Cie2015TwoDegree
+                : Iridium::Color::StandardObserver::Cie1931TwoDegree;
+            const float offset = Iridium::dispersionOffset(value.pixel, value.sequence,
+                value.jitter);
+            // The offset is a hash: compared as a position on the unit circle, so a
+            // value near one end matches its neighbour at the other.
+            const float gap = std::abs(results[2u * index].z - offset);
+            IRIDIUM_CHECK_MSG((std::min)(gap, 1.0f - gap) < 2.0e-3f, "offset " << index
+                << " gpu " << results[2u * index].z << " cpu " << offset);
+            // The rest is compared at the GPU's own offset.
+            const float wavelength = Iridium::dispersionWavelength(value.index, value.count,
+                results[2u * index].z);
+            IRIDIUM_CHECK_MSG(near(results[2u * index].x, wavelength, 1.0e-5, 1.0e-3),
+                "wavelength " << index);
+            IRIDIUM_CHECK_MSG(near(results[2u * index].y, Iridium::dispersionIor(value.ior,
+                value.dispersion, wavelength), 1.0e-5, 1.0e-6), "index " << index);
+            const glm::vec3 weight = Iridium::dispersionWeight(wavelength, value.count, observer);
+            for (int channel = 0; channel < 3; ++channel)
+                IRIDIUM_CHECK_MSG(near(results[2u * index + 1u][channel], weight[channel],
+                    1.0e-3, 1.0e-4 * 64.0 / value.count), "weight " << index << " ch " << channel
+                    << " gpu " << results[2u * index + 1u][channel] << " cpu " << weight[channel]);
+        }
+        return gpu->validationErrors() == 0u;
+    }
+
+    // --- perceived_brightness.glsl vs PerceivedBrightness.h (M9d D7) -----------
+    bool testPerceivedBrightnessParity() {
+        std::vector<glm::vec4> samples;
+        for (const float strength : { 0.0f, 0.5f, 1.0f })
+            for (const float scale : { 1.0e-4f, 0.18f, 40.0f })
+                for (int r = 0; r <= 4; ++r)
+                    for (int g = 0; g <= 4; ++g)
+                        for (int b = 0; b <= 4; ++b)
+                            samples.emplace_back(glm::vec3(r, g, b) * 0.25f * scale, strength);
+        samples.emplace_back(-0.2f, 0.4f, 0.1f, 1.0f);   // a negative component
+        const auto count = static_cast<uint32_t>(samples.size());
+        Buffer input(std::span<const glm::vec4>(samples), StorageUsage);
+        Buffer output(sizeof(glm::vec4) * count, StorageUsage);
+        HeadlessComputeKernel kernel(*gpu,
+            Iridium::Test::parityShader("perceived_brightness_parity_comp.spv"));
+        kernel.dispatch({ { { 0, 0 }, input.value.buffer },
+            { { 0, 1 }, output.value.buffer } }, bytesOf(count), (count + 63u) / 64u);
+        const glm::vec4* results = output.as<glm::vec4>();
+        for (uint32_t index = 0; index < count; ++index) {
+            const glm::vec4& value = samples[index];
+            const double expected = Iridium::Color::perceivedBrightnessFactor(
+                { value.x, value.y, value.z }, value.w);
+            IRIDIUM_CHECK_MSG(near(results[index].x, expected, 2.0e-3, 1.0e-4),
+                "factor " << index << " gpu " << results[index].x << " cpu " << expected);
         }
         return gpu->validationErrors() == 0u;
     }
@@ -653,6 +787,10 @@ int main() {
         { "scene_color.glsl matches SceneColor.h", testSceneColorParity },
         { "direct_lighting.glsl matches LightingReference.h", testDirectLightingParity },
         { "material_bsdf.glsl matches StandardMaterialShading.h", testBsdfParity },
+        { "thin_film.glsl matches ThinFilm.h", testThinFilmParity },
+        { "dispersion.glsl matches Dispersion.h", testDispersionParity },
+        { "perceived_brightness.glsl matches PerceivedBrightness.h",
+            testPerceivedBrightnessParity },
         { "directional_shadow_compact matches the density LOD oracle",
             testDirectionalCompactParity },
         { "spot_shadow_compact matches the projected LOD oracle", testSpotCompactParity },

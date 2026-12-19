@@ -3,6 +3,7 @@
 add_library(iridium_editor STATIC
         CameraGizmoGeometry.cpp
         CoreEditorComponentRegistry.cpp
+        DisplayCalibrationSession.cpp
         EditorAssetDocumentService.cpp
         EditorAssetSettingsTransactionService.cpp
         EditorComponentDrawerRegistry.cpp
@@ -28,6 +29,7 @@ add_library(iridium_editor STATIC
         panels/core/ViewportSceneGizmos.cpp
         panels/core/InspectorCameraDrawer.cpp
         panels/core/InspectorGradingDrawer.cpp
+        panels/core/InspectorLightDrawer.cpp
         ColorLutPicker.cpp
         panels/menus/MenuBarPanel.cpp
         panels/windows/AssetActivityStatusBar.cpp
@@ -39,11 +41,13 @@ add_library(iridium_editor STATIC
         panels/windows/AssetSettingsControls.cpp
         panels/windows/AssetViewerPanel.cpp
         panels/windows/ConsolePanel.cpp
+        panels/windows/DisplayCalibrationPanel.cpp
         panels/windows/MaterialDiagnosticsPanel.cpp
         panels/windows/PreferencesPanel.cpp
         panels/windows/ProfilerPanel.cpp
         panels/windows/ProjectSettingsPanel.cpp
         panels/windows/SpecularAntialiasingEditor.cpp
+        panels/windows/TextureColorSpaceEditor.cpp
         panels/windows/TransparencyPolicyEditor.cpp
 )
 target_link_libraries(iridium_editor PUBLIC

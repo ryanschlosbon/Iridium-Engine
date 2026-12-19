@@ -1643,6 +1643,7 @@ namespace Iridium {
         applyOutputSettings(output);
         ditherStrength_ = output.ditherStrength;   // M9c C6 (per frame)
         ditherFrame_ = output.ditherFrame;
+        calibrationPattern_ = output.calibrationPattern;   // M9d D2c
         debugView_ = frame.debugView;
         // M9 G1: History is keyed by this frame's view before any pass runs.
         renderGraph_.beginViewExecution(frame.history);
@@ -2111,6 +2112,7 @@ namespace Iridium {
             .tanHalfFovX = frameTanHalfFovX_,
             .tanHalfFovY = frameTanHalfFovY_,
             .lensFlare = lensFlare_.contributes(),
+            .calibrationPattern = calibrationPattern_,   // M9d D2c
         });
         // R3c.4 drain point: final-output captures and the retained views.
         const IVulkanEditorUi* editor = editorUi();

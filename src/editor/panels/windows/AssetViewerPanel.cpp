@@ -174,7 +174,8 @@ void AssetViewerPanel::render(void* sceneTextureId, void* glassDepthTextureId,
             "Shadow Cascade", "Shadow Visibility", "Transparency Class",
             "Transparency Fallback", "Transparency Interval",
             "Transparency Pyramid Mip", "Transparency Layers",
-            "Transparency Overflow",
+            "Transparency Overflow", "Motion Vectors", "Shadow Penumbra",
+            "Shadow Texel Density", "Albedo Check",
         };
         ImGui::SetNextItemWidth(150.0f);
         ImGui::Combo("##asset-view-mode", &currentRenderMode,

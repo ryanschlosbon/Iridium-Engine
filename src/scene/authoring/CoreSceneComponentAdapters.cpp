@@ -248,6 +248,9 @@ namespace Iridium {
             data["castsShadows"] = value->castsShadows;
             data["shadowQuality"] = static_cast<int32_t>(value->shadowQuality);
             data["priority"] = value->priority;
+            data["colorMode"] = static_cast<int32_t>(value->colorMode);
+            data["colorTemperatureKelvin"] = value->colorTemperatureKelvin;
+            data["colorTintDuv"] = value->colorTintDuv;
             return true;
         }
 
@@ -268,6 +271,11 @@ namespace Iridium {
             value.shadowQuality = static_cast<LightShadowQuality>(
                 data.value("shadowQuality", int32_t{ 2 }));
             value.priority = data.value("priority", int32_t{ 0 });
+            value.colorMode = static_cast<LightColorMode>(
+                data.value("colorMode", int32_t{ 0 }));
+            value.colorTemperatureKelvin = data.value(
+                "colorTemperatureKelvin", 6'500.0f);
+            value.colorTintDuv = data.value("colorTintDuv", 0.0f);
             return true;
         }
 
@@ -631,6 +639,27 @@ namespace Iridium {
             return true;
         }
 
+        // M9d D4: schema 3 adds the colour mode, temperature and tint. A version 2
+        // light keeps its RGB colour and renders exactly as before, so nothing is
+        // reported.
+        bool migrateLightV2(const SourceJson& input, SourceJson& output,
+            std::vector<SourceMigrationNotice>&, std::string& error) {
+            if (!input.is_object()) {
+                error = "Light v2 data must be an object";
+                return false;
+            }
+            output = input;
+            output["colorMode"] = static_cast<int32_t>(LightColorMode::Rgb);
+            output["colorTemperatureKelvin"] = 6'500.0f;
+            output["colorTintDuv"] = 0.0f;
+            return true;
+        }
+
+        [[nodiscard]] bool validLightColorSource(int32_t mode, float kelvin,
+            float duv) {
+            return LightComponent::validColorSettings(mode, kelvin, duv);
+        }
+
         bool validateLightSource(const SourceJson& data, std::string& error) {
             if (!objectData(data, error)) return false;
             const int32_t type = data.value("type", int32_t{ 0 });
@@ -663,6 +692,12 @@ namespace Iridium {
             const float outer = data.value("outerConeDegrees", 45.0f);
             if (inner < 0.0f || outer < inner || outer > 90.0f) {
                 error = "Light cone angles must satisfy 0 <= inner <= outer <= 90";
+                return false;
+            }
+            if (!validLightColorSource(data.value("colorMode", int32_t{ 0 }),
+                    data.value("colorTemperatureKelvin", 6'500.0f),
+                    data.value("colorTintDuv", 0.0f))) {
+                error = "Light colour mode must be RGB or temperature, with 1000 <= kelvin <= 40000 and |Duv| <= 0.05";
                 return false;
             }
             return true;
@@ -737,7 +772,9 @@ namespace Iridium {
                 std::isfinite(value->outerConeDegrees) &&
                 value->innerConeDegrees >= 0.0f &&
                 value->outerConeDegrees >= value->innerConeDegrees &&
-                value->outerConeDegrees <= 90.0f && quality >= 0 && quality <= 3;
+                value->outerConeDegrees <= 90.0f && quality >= 0 && quality <= 3 &&
+                validLightColorSource(static_cast<int32_t>(value->colorMode),
+                    value->colorTemperatureKelvin, value->colorTintDuv);
         }
         bool validateSkyRuntime(const Registry& registry, Entity entity) {
             const auto* value = component<SkyComponent>(registry, entity);
@@ -914,7 +951,10 @@ namespace Iridium {
                 writer.writeFloat32(value->outerConeDegrees) &&
                 writer.writeBoolean(value->castsShadows) &&
                 writer.writeInt32(static_cast<int32_t>(value->shadowQuality)) &&
-                writer.writeInt32(value->priority);
+                writer.writeInt32(value->priority) &&
+                writer.writeInt32(static_cast<int32_t>(value->colorMode)) &&
+                writer.writeFloat32(value->colorTemperatureKelvin) &&
+                writer.writeFloat32(value->colorTintDuv);
         }
 
         bool decodeLight(Registry& registry, Entity entity,
@@ -924,6 +964,9 @@ namespace Iridium {
             bool castsShadows = true;
             int32_t quality = 0;
             int32_t priority = 0;
+            int32_t colorMode = 0;
+            float kelvin = 0.0f;
+            float duv = 0.0f;
             if (!reader.readInt32(type) ||
                 type < static_cast<int32_t>(LightType::Directional) ||
                 type > static_cast<int32_t>(LightType::Spot)) return false;
@@ -933,7 +976,10 @@ namespace Iridium {
             if (!reader.readBoolean(castsShadows) || !reader.readInt32(quality) ||
                 quality < static_cast<int32_t>(LightShadowQuality::Low) ||
                 quality > static_cast<int32_t>(LightShadowQuality::Ultra) ||
-                !reader.readInt32(priority) || !reader.finish()) return false;
+                !reader.readInt32(priority) || !reader.readInt32(colorMode) ||
+                !reader.readFloat32(kelvin) || !reader.readFloat32(duv) ||
+                !validLightColorSource(colorMode, kelvin, duv) ||
+                !reader.finish()) return false;
             auto& value = registry.addComponent<LightComponent>(entity);
             value.type = static_cast<LightType>(type);
             value.colorLinearRec709 = { fields[0], fields[1], fields[2] };
@@ -946,6 +992,9 @@ namespace Iridium {
             value.castsShadows = castsShadows;
             value.shadowQuality = static_cast<LightShadowQuality>(quality);
             value.priority = priority;
+            value.colorMode = static_cast<LightColorMode>(colorMode);
+            value.colorTemperatureKelvin = kelvin;
+            value.colorTintDuv = duv;
             return true;
         }
 
@@ -1173,8 +1222,9 @@ namespace Iridium {
         };
         sourceCallbacks.mesh.currentSourceVersion = 2;
         sourceCallbacks.mesh.migrations = { { 1, 2, migrateMeshV1 } };
-        sourceCallbacks.light.currentSourceVersion = 2;
-        sourceCallbacks.light.migrations = { { 1, 2, migrateLightV1 } };
+        sourceCallbacks.light.currentSourceVersion = 3;
+        sourceCallbacks.light.migrations = { { 1, 2, migrateLightV1 },
+            { 2, 3, migrateLightV2 } };
         CoreSourceRegistryResult source =
             createSourceComponentSerializerRegistry(runtime.registry,
                 sourceCallbacks);

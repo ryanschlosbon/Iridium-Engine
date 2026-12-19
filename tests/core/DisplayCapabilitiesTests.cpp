@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -52,6 +53,39 @@ namespace {
         return true;
     }
 
+    // M9d D2: the identity is the manufacturer letters, the product code and a hash
+    // of the serials. Different serials give different identities; the serial itself
+    // does not appear.
+    bool buildsDisplayIdentity() {
+        auto edid = makeEdid({ 0x42, 0x10, 0x04 });
+        // "DEL" = (4 << 10) | (5 << 5) | 12 = 0x10AC, product 0xA246 little-endian.
+        edid[8] = 0x10; edid[9] = 0xAC;
+        edid[10] = 0x46; edid[11] = 0xA2;
+        edid[12] = 0x4C; edid[13] = 0x35; edid[14] = 0x31; edid[15] = 0x30;
+        const auto first = Iridium::Platform::parseEdidHdrMetadata(edid.data(), edid.size());
+        CHECK(first.displayId.rfind("DEL-A246-", 0) == 0);
+        CHECK(first.displayId.size() == 17);
+        CHECK(first.displayId.find("4C35") == std::string::npos);
+        // Same monitor, same identity.
+        CHECK(Iridium::Platform::parseEdidHdrMetadata(edid.data(), edid.size()).displayId ==
+            first.displayId);
+        // Another unit of the same model.
+        edid[12] = 0x4D;
+        const auto second = Iridium::Platform::parseEdidHdrMetadata(edid.data(), edid.size());
+        CHECK(second.displayId.rfind("DEL-A246-", 0) == 0);
+        CHECK(second.displayId != first.displayId);
+        // A serial-number string descriptor (tag 0xFF) also counts.
+        edid[90] = edid[91] = edid[92] = 0;
+        edid[93] = 0xFF;
+        const char serial[] = "ABC123\n      ";
+        std::memcpy(edid.data() + 95, serial, 13);
+        const auto third = Iridium::Platform::parseEdidHdrMetadata(edid.data(), edid.size());
+        CHECK(third.displayId != second.displayId);
+        // Too short for the base block: no identity.
+        CHECK(Iridium::Platform::parseEdidHdrMetadata(edid.data(), 100).displayId.empty());
+        return true;
+    }
+
     bool handlesMissingAndShortBlocks() {
         // No HDR block.
         const auto plain = makeEdid({ 0x42, 0x10, 0x04 });
@@ -75,6 +109,7 @@ int main() {
     const std::array tests{
         std::pair{ "parses HDR static metadata", parsesHdrStaticMetadata },
         std::pair{ "handles missing and short blocks", handlesMissingAndShortBlocks },
+        std::pair{ "builds the display identity", buildsDisplayIdentity },
     };
     for (const auto& [name, run] : tests) {
         if (!run()) { std::cerr << "[FAIL] " << name << '\n'; return 1; }

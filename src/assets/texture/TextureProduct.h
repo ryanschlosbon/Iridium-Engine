@@ -3,10 +3,12 @@
 #include "assets/cooker/CookTypes.h"
 #include "core/types/TextureTypes.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -76,6 +78,39 @@ namespace Iridium {
         bool operator==(const TextureRoughnessVarianceSettings&) const = default;
     };
 
+    // M9d D3: the colour gamut (primaries and white point) a colour texture's
+    // RGB is in. Without a tag an image is Rec.709 (the sRGB primaries).
+    enum class TextureColorGamut : uint8_t {
+        Rec709,
+        DisplayP3,   // P3 primaries, D65 white
+        Rec2020,
+        AcesCg,      // AP1 primaries, ACES white
+        // Any other RGB space, given by its matrix (an ICC matrix profile).
+        Custom,
+    };
+
+    struct TextureGamutSettings {
+        // What the source image's RGB means.
+        TextureColorGamut source = TextureColorGamut::Rec709;
+        // Custom only: linear source RGB to CIE XYZ relative to the D50 white (the
+        // colorant columns of an ICC matrix profile), row-major.
+        std::array<float, 9> sourceToXyzD50{};
+        // How the source is encoded, for an sRGB-view texture: 0 is the sRGB curve
+        // (the default), any other value a pure gamma (2.2 for Adobe RGB, 1 for
+        // linear). The cooked texture always uses the sRGB curve.
+        float sourceGamma = 0.0f;
+        // What the cooked texels are in. Rec.709 clips colours outside it. ACEScg
+        // holds every gamut above without clipping, and the material that samples
+        // the texture skips its Rec.709 matrix for it.
+        TextureColorGamut storage = TextureColorGamut::Rec709;
+
+        [[nodiscard]] bool isDefault() const noexcept {
+            return source == TextureColorGamut::Rec709 &&
+                storage == TextureColorGamut::Rec709 && sourceGamma == 0.0f;
+        }
+        bool operator==(const TextureGamutSettings&) const = default;
+    };
+
     struct TextureImportSettings {
         TextureSemantic semantic = TextureSemantic::Color;
         TextureCompressionQuality quality = TextureCompressionQuality::Iteration;
@@ -86,6 +121,13 @@ namespace Iridium {
         bool flipGreen = false;
         bool reconstructNormalZ = true;
         TextureRoughnessVarianceSettings roughnessVariance;
+        // M9d D3: colour textures only. The default leaves the cook unchanged.
+        TextureGamutSettings gamut;
+        // M9d D3e, standalone textures only: when no gamut is set above, use the one
+        // the file declares (TextureSourceColor.h). False reads the file as sRGB
+        // whatever it declares. Images inside a model never look at this: the
+        // model's import settings decide for them.
+        bool useEmbeddedColor = true;
 
         bool operator==(const TextureImportSettings&) const = default;
     };
@@ -111,6 +153,9 @@ namespace Iridium {
         std::string codecId;
         uint32_t codecVersion = 0;
         std::vector<CookedTextureMip> mips;
+        // M9d D3: the gamut the stored colour texels are in: Rec.709, or ACEScg for
+        // a wide-gamut source. Written to the manifest only when it is ACEScg.
+        TextureColorGamut colorGamut = TextureColorGamut::Rec709;
 
         auto operator<=>(const CookedTextureManifest&) const = default;
     };
@@ -127,6 +172,11 @@ namespace Iridium {
 
     [[nodiscard]] TextureSettingsResult canonicalizeTextureSettings(
         const nlohmann::json& source);
+    // The setting name of a gamut ("rec709", "display-p3", "rec2020", "acescg",
+    // "custom"), and its inverse.
+    [[nodiscard]] std::string_view textureColorGamutName(TextureColorGamut gamut) noexcept;
+    [[nodiscard]] std::optional<TextureColorGamut> parseTextureColorGamut(
+        std::string_view name) noexcept;
     [[nodiscard]] TextureFormat selectTextureProductFormat(
         const TextureImportSettings& settings) noexcept;
     [[nodiscard]] std::vector<std::byte> serializeTextureManifest(

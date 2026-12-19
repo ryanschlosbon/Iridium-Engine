@@ -1,0 +1,253 @@
+{
+ "schema_version": 1,
+ "generator": "Iridium M9d thin-film fixture generator (tools/m9d/Generate-ThinFilmAssets.py)",
+ "fixtures": [
+  {
+   "id": "m9d_thin_film_panels_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "thin_film_panels.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_thin_film_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "panels",
+      "node": 0
+     }
+    ]
+   },
+   "lights": [
+    {
+     "type": "directional",
+     "position": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_degrees": [
+      0.0,
+      180.0,
+      0.0
+     ],
+     "color_linear_rec709": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "illuminance_lux": 20000.0,
+     "range_meters": 1.0,
+     "casts_shadows": false,
+     "priority": 0
+    }
+   ],
+   "output_label": "m9d_thin_film_panels_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "thin_film_panels.gltf",
+     "sha256": "0158d7361eedfa7cef0f1f3d58c92833df4b3ff0055495d2ff13338357111492"
+    },
+    {
+     "path": "thin_film_panels.gltf.iridium.meta",
+     "sha256": "b9bcd2c48dd92f2de3750f49904d77b6fd59eb9b271e4b82cf17985eee1736f2"
+    }
+   ],
+   "expected_behavior": [
+    "Twelve film-coated panels, four across and three down, front on at native 4K, lit head-on by one white directional light with a black environment.",
+    "Each panel's highlight, divided by the same capture with thin films off, is the film's reflectance over the base's reflectance."
+   ],
+   "unavailable_capabilities": [],
+   "thin_film_evaluation": {
+    "schema": "iridium.m9d.thin_film_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "camera_position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, in the scene-linear capture. The panels lie in the plane z = 0.",
+    "sidecar": "thin_film_panels.gltf.iridium.meta",
+    "panels": [
+     {
+      "name": "soap_100nm",
+      "rect_px": [
+       160,
+       150,
+       920,
+       670
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 100.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_200nm",
+      "rect_px": [
+       1080,
+       150,
+       1840,
+       670
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 200.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_300nm",
+      "rect_px": [
+       2000,
+       150,
+       2760,
+       670
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 300.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_400nm",
+      "rect_px": [
+       2920,
+       150,
+       3680,
+       670
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 400.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_500nm",
+      "rect_px": [
+       160,
+       820,
+       920,
+       1340
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 500.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_650nm",
+      "rect_px": [
+       1080,
+       820,
+       1840,
+       1340
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 650.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_850nm",
+      "rect_px": [
+       2000,
+       820,
+       2760,
+       1340
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 850.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "soap_1200nm",
+      "rect_px": [
+       2920,
+       820,
+       3680,
+       1340
+      ],
+      "film_ior": 1.33,
+      "thickness_nm": 1200.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "oxide_150nm_metal",
+      "rect_px": [
+       160,
+       1490,
+       920,
+       2010
+      ],
+      "film_ior": 1.8,
+      "thickness_nm": 150.0,
+      "base_f0": 0.8
+     },
+     {
+      "name": "oxide_350nm_metal",
+      "rect_px": [
+       1080,
+       1490,
+       1840,
+       2010
+      ],
+      "film_ior": 1.8,
+      "thickness_nm": 350.0,
+      "base_f0": 0.8
+     },
+     {
+      "name": "dense_400nm",
+      "rect_px": [
+       2000,
+       1490,
+       2760,
+       2010
+      ],
+      "film_ior": 2.2,
+      "thickness_nm": 400.0,
+      "base_f0": 0.04
+     },
+     {
+      "name": "light_250nm",
+      "rect_px": [
+       2920,
+       1490,
+       3680,
+       2010
+      ],
+      "film_ior": 1.2,
+      "thickness_nm": 250.0,
+      "base_f0": 0.04
+     }
+    ]
+   }
+  }
+ ]
+}

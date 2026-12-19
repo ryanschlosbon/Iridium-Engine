@@ -16,6 +16,7 @@
 // after beginFrame because shadow-caster revisions, queried while the frame
 // is extracted, read the slot's published mirror.
 
+#include "renderer/rhi/DisplayCalibrationPattern.h"
 #include "renderer/rhi/PostProcessOverrides.h"
 #include "DrawPacket.h"
 #include "GpuScene.h"
@@ -175,6 +176,9 @@ namespace Iridium {
         // its pattern is keyed by.
         float ditherStrength = 0.0f;
         uint32_t ditherFrame = 0;
+        // M9d D2c: a calibration pattern drawn in place of the output transform
+        // (inactive by default; per frame).
+        DisplayCalibrationPattern calibrationPattern{};
     };
 
     // Stage boundaries reported during submitFrame, in this order.

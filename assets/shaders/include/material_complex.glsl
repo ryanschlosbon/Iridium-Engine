@@ -60,6 +60,8 @@ vec3 materialEvaluateSheen(vec3 color, float perceptualRoughness,
     return color * grazing / MATERIAL_PI;
 }
 
+// The three-cosine tint M9d D5 replaced with include/thin_film.glsl. It remains only
+// as a project diagnostic (packed feature bit 25).
 vec3 materialIridescenceTint(float ior, float thicknessNm, float cosTheta) {
     vec3 wavelengths = vec3(650.0, 510.0, 475.0);
     vec3 phase = 4.0 * MATERIAL_PI * max(ior, 1.0) * max(thicknessNm, 0.0) *

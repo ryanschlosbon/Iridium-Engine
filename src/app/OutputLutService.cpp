@@ -33,6 +33,7 @@ namespace Iridium {
             parameters.referenceWhiteNits = request.referenceWhiteNits;
             parameters.gamutCompressionStart = request.gamutCompressionStart;
             parameters.gamutCompressionFocus = request.gamutCompressionFocus;
+            parameters.adaptation = request.adaptation;
             if (request.hdr) {
                 parameters.peakNits = request.peakNits;
                 parameters.limitingPrimaries = request.limitingPrimaries;
@@ -150,6 +151,10 @@ namespace Iridium {
         if (a.outputOperator == Color::OutputOperator::IridiumNeutral &&
             (a.gamutCompressionStart != b.gamutCompressionStart ||
                 a.gamutCompressionFocus != b.gamutCompressionFocus)) return false;
+        // Settings an operator ignores, or two spellings of the identity, do not
+        // rebake.
+        if (a.appliesAdaptation() != b.appliesAdaptation()) return false;
+        if (a.appliesAdaptation() && !(a.adaptation == b.adaptation)) return false;
         if (!(a.grade == b.grade) || a.gradeLut != b.gradeLut) return false;
         if (!(a.volumeGrade == b.volumeGrade) || a.volumeGradeLut != b.volumeGradeLut)
             return false;
@@ -163,7 +168,12 @@ namespace Iridium {
 
     struct OutputLutService::Bake final : Tasks::TaskSet {
         Bake(const OutputLutRequest& requestIn)
-            : TaskSet(Tasks::TaskPriority::Background, (std::max)(requestIn.lutSize, 2u), 1,
+            // Normal priority, not Background: the frame loop waits for this bake
+            // when the output changes class (SDR to HDR, startup), and a Background
+            // bake queues behind asset cooks. A long cook held every background slot
+            // and the engine froze on the wait until it finished. Normal work is not
+            // gated, and workers take it before any background chunk.
+            : TaskSet(Tasks::TaskPriority::Normal, (std::max)(requestIn.lutSize, 2u), 1,
                   "output_lut.bake"),
               request(requestIn),
               op(Color::makeOutputOperator(requestIn.outputOperator, parametersOf(requestIn))),

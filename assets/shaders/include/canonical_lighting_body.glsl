@@ -9,6 +9,7 @@
 #include "include/spot_shadow.glsl"
 #include "include/point_shadow.glsl"
 #include "include/shadow_diagnostics.glsl"
+#include "include/albedo_plausibility.glsl"
 
 layout(location = 0) in vec2 fragTexCoord;
 layout(location = 0) out vec4 outColor;
@@ -129,6 +130,8 @@ void main() {
             outColor = vec4(0.05, 0.30, 0.08, 1.0);
         else if (push.debugView.x >= 20 && push.debugView.x <= 23)
             outColor = vec4(0.01, 0.01, 0.01, 1.0);
+        else if (push.debugView.x == 27)   // M9d D3: albedo check
+            outColor = vec4(iridiumAlbedoPlausibilityFromGBuffer(diffuse, f0), 1.0);
         else outColor = vec4(vec3(rawDepth), 1.0);
         return;
     }

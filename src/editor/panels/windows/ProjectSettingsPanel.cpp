@@ -394,6 +394,79 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             changed |= Reflection::DrawField("Dither strength (code steps)", dither.strength, 0.0f, 2.0f);
             ImGui::EndDisabled();
         }
+        // M9d D4: the standard observer for spectral colour.
+        {
+            using Iridium::Color::StandardObserver;
+            int observer = outputSettings->colorObserver ==
+                StandardObserver::Cie2015TwoDegree ? 1 : 0;
+            const char* observerItems[] = { "CIE 1931 (standard)", "CIE 2015 (cone fundamentals, default)" };
+            if (ImGui::Combo("Standard observer", &observer, observerItems,
+                    IM_ARRAYSIZE(observerItems))) {
+                outputSettings->colorObserver = observer == 1
+                    ? StandardObserver::Cie2015TwoDegree
+                    : StandardObserver::Cie1931TwoDegree;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("How a light spectrum becomes a colour. It affects colours computed\n"
+                    "from physics: lights and emission set by temperature.\n"
+                    "CIE 1931 is the observer every RGB colour space is defined by.\n"
+                    "CIE 2015 models the eye more accurately; it is aligned to CIE 1931\n"
+                    "so daylight white is the same under both.");
+        }
+        // M9d D5: thin-film interference (iridescence).
+        {
+            changed |= ImGui::Checkbox("Thin-film interference", &outputSettings->thinFilm);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The colours of soap films, oil and coated metal, computed over the\n"
+                    "whole spectrum. Off: materials render without their thin film.");
+            ImGui::BeginDisabled(!outputSettings->thinFilm);
+            changed |= Reflection::DrawField("Thin-film strength",
+                outputSettings->thinFilmStrength, 0.0f, 1.0f);
+            int model = outputSettings->thinFilmLegacyCosine ? 1 : 0;
+            const char* modelItems[] = { "Spectral", "Three-cosine tint (diagnostic)" };
+            if (ImGui::Combo("Thin-film model", &model, modelItems, IM_ARRAYSIZE(modelItems))) {
+                outputSettings->thinFilmLegacyCosine = model == 1;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Spectral is the physical model. The three-cosine tint is what the\n"
+                    "engine used before; it is kept only to compare against.");
+            ImGui::EndDisabled();
+        }
+        // M9d D6: dispersion in glass.
+        {
+            changed |= ImGui::Checkbox("Dispersion", &outputSettings->dispersion);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Glass bends blue light more than red, which puts colour fringes on\n"
+                    "what is seen through it. Only materials authored with dispersion are\n"
+                    "affected. Off: glass bends every colour alike.");
+            ImGui::BeginDisabled(!outputSettings->dispersion);
+            changed |= Reflection::DrawField("Dispersion strength",
+                outputSettings->dispersionStrength, 0.0f, 1.0f);
+            changed |= ImGui::SliderInt("Dispersion samples",
+                &outputSettings->dispersionSamples, 1, 16);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Wavelengths looked up per pixel of dispersive glass when temporal\n"
+                    "anti-aliasing is on. More is smoother in motion and costs more.");
+            changed |= ImGui::SliderInt("Dispersion samples (no TAA)",
+                &outputSettings->dispersionStaticSamples, 1, 32);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Wavelengths looked up per pixel when temporal anti-aliasing is off.\n"
+                    "Too few shows separate coloured copies instead of a smooth fringe.");
+            ImGui::EndDisabled();
+        }
+        // M9d D7: emissive balance.
+        {
+            changed |= Reflection::DrawField("Emissive balance",
+                outputSettings->emissiveBalance, 0.0f, 1.0f);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Saturated glowing surfaces look brighter than white ones of the same\n"
+                    "measured brightness. Toward 1, each emitter is dimmed by how much brighter\n"
+                    "its colour looks, so equally strong signs look equally bright.\n"
+                    "0 leaves every emitter as authored. Emission from temperature and\n"
+                    "emissive textures' own colours are not changed.");
+        }
         if (ImGui::Button("Reset output defaults")) {
             outputSettings->manualExposureEv = 0.0f;
             outputSettings->paperWhiteNits = 203.0f;
@@ -756,6 +829,10 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             slider("Centre weighting", ae.centreWeight, 0.0f, 1.0f, "%.2f",
                 "0 meters the whole frame equally; 1 weights the centre of the view up to 16x, like "
                 "a camera's centre-weighted metering.");
+            slider("Perceived brightness", ae.perceivedBrightness, 0.0f, 1.0f, "%.2f",
+                "0 meters light as a light meter does. Toward 1, saturated colours count for more, "
+                "as they look brighter to the eye than a grey of the same measured brightness, so a "
+                "frame full of saturated colour is exposed a little darker.");
             if (ImGui::TreeNode("Histogram range")) {
                 slider("Histogram min EV100", ae.histogramMinEv100, -16.0f, 10.0f, "%.1f",
                     "The darkest luminance the metering histogram can see.");

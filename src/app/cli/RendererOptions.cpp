@@ -2,12 +2,14 @@
 
 #include "app/ApplicationConfig.h"
 #include "app/cli/CliValueParsers.h"
+#include "app/DisplayCalibrationFile.h"
 #include "app/ProjectSettingsFile.h"
 #include "renderer/color/OutputOperator.h"
 
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -304,6 +306,197 @@ namespace Iridium::AppCli {
             [&c](std::string_view value) {
                 c.neutral.referenceWhiteNits = static_cast<float>(
                     parseLuminance(value, "--reference-white-nits", 80.0, 1000.0));
+                c.displayCommandLine.referenceWhite = true;
+            });
+        addValueOption(registry, owner, "--display-black-nits", "NITS",
+            "Darkest level the display shows, counting room light on the screen "
+            "(default 0: no black-level lift)",
+            "--display-black-nits requires a value",
+            [&c](std::string_view value) {
+                c.displayAdaptation.minimumNits = static_cast<float>(
+                    parseFiniteRange(value, "--display-black-nits", 0.0, 20.0));
+                c.displayCommandLine.black = true;
+            });
+        addValueOption(registry, owner, "--display-full-frame-nits", "NITS",
+            "Brightest full white frame the display holds without dimming; caps the "
+            "reference white (default 0: no cap)",
+            "--display-full-frame-nits requires a value",
+            [&c](std::string_view value) {
+                c.displayFullFrameNits = static_cast<float>(
+                    parseFiniteRange(value, "--display-full-frame-nits", 0.0, 10000.0));
+                c.displayCommandLine.fullFrame = true;
+            });
+        addValueOption(registry, owner, "--display-test-pattern", "BG,PATCH,PLUS,AREA",
+            "Show a neutral test pattern in absolute nits instead of the scene: background, "
+            "centred patch and plus-sign levels, and the patch's share of the screen (0-1)",
+            "--display-test-pattern requires BG,PATCH,PLUS,AREA",
+            [&c](std::string_view value) {
+                std::array<float, 4> numbers{};
+                size_t begin = 0;
+                for (size_t index = 0; index < numbers.size(); ++index) {
+                    const size_t comma = value.find(',', begin);
+                    const bool last = index + 1 == numbers.size();
+                    if ((comma == std::string_view::npos) != last)
+                        throw std::invalid_argument(
+                            "--display-test-pattern requires BG,PATCH,PLUS,AREA");
+                    const std::string_view part = value.substr(begin,
+                        last ? std::string_view::npos : comma - begin);
+                    numbers[index] = static_cast<float>(parseFiniteRange(part,
+                        "--display-test-pattern", 0.0, index == 3 ? 1.0 : 10000.0));
+                    begin = comma + 1;
+                }
+                c.displayTestPattern = { .active = true, .backgroundNits = numbers[0],
+                    .patchNits = numbers[1], .symbolNits = numbers[2],
+                    .patchAreaFraction = numbers[3] };
+            });
+        addValueOption(registry, owner, "--display-profile", "NAME",
+            "Calibration profile for this display: a profile name, or none (default: "
+            "the saved choice, else the profile matching the reported peak)",
+            "--display-profile requires a profile name or none",
+            [&c](std::string_view value) {
+                if (value.empty())
+                    throw std::invalid_argument("--display-profile requires a profile name or none");
+                c.displayProfile = std::string(value);
+            });
+        addValueOption(registry, owner, "--display-calibration-file", "PATH",
+            "Read display calibration from this file (read-only). Interactive runs "
+            "otherwise use display.calibration.json; benchmark and capture runs use none",
+            "--display-calibration-file requires a path",
+            [&c](std::string_view value) {
+                std::string diagnostic;
+                const std::filesystem::path path(value);
+                std::error_code error;
+                if (!std::filesystem::exists(path, error))
+                    throw std::invalid_argument("Cannot open display calibration file " +
+                        std::string(value));
+                if (!loadDisplayCalibration(path, c.displayCalibration, diagnostic))
+                    throw std::invalid_argument(diagnostic);
+                c.displayCalibrationFile = path;
+            });
+        addValueOption(registry, owner, "--surround", "ROOM",
+            "Room the display is viewed in: dark, dim (default: the reference, no change) or bright",
+            "--surround requires dark, dim, or bright",
+            [&c](std::string_view value) {
+                if (value == "dark") c.displayAdaptation.surround = Color::Surround::Dark;
+                else if (value == "dim") c.displayAdaptation.surround = Color::Surround::Dim;
+                else if (value == "bright")
+                    c.displayAdaptation.surround = Color::Surround::Bright;
+                else throw std::invalid_argument("--surround requires dark, dim, or bright");
+                c.displayCommandLine.surround = true;
+            });
+        addValueOption(registry, owner, "--surround-strength", "FRACTION",
+            "How much of the surround change is applied, 0 to 1 (default 1)",
+            "--surround-strength requires a value",
+            [&c](std::string_view value) {
+                c.displayAdaptation.surroundStrength = static_cast<float>(
+                    parseFiniteRange(value, "--surround-strength", 0.0, 1.0));
+                c.displayCommandLine.surroundStrength = true;
+            });
+        addValueOption(registry, owner, "--surround-model", "MODEL",
+            "appearance (default: the appearance model's surround constants) or bt2390 "
+            "(the gentler ITU-R BT.2390 ambient rule)",
+            "--surround-model requires appearance or bt2390",
+            [&c](std::string_view value) {
+                if (value == "appearance")
+                    c.displayAdaptation.surroundModel = Color::SurroundModel::AppearanceModel;
+                else if (value == "bt2390")
+                    c.displayAdaptation.surroundModel = Color::SurroundModel::Bt2390;
+                else throw std::invalid_argument(
+                    "--surround-model requires appearance or bt2390");
+                c.displayCommandLine.surroundModel = true;
+            });
+        addValueOption(registry, owner, "--color-observer", "OBSERVER",
+            "the standard observer that turns spectra into colour: cie2015 (default; CIE "
+            "170-2 cone fundamentals, aligned to CIE 1931 at D65) or cie1931 (the "
+            "observer every RGB colour space is defined by)",
+            "--color-observer requires cie1931 or cie2015",
+            [&c](std::string_view value) {
+                const auto observer = Color::parseStandardObserver(value);
+                if (!observer) throw std::invalid_argument(
+                    "--color-observer requires cie1931 or cie2015");
+                c.colorObserver = *observer;
+            });
+        addValueOption(registry, owner, "--thin-film", "MODE",
+            "thin-film interference (iridescence): on (default) or off",
+            "--thin-film requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.thinFilm = true;
+                else if (value == "off") c.thinFilm = false;
+                else throw std::invalid_argument("--thin-film requires on or off");
+            });
+        addValueOption(registry, owner, "--thin-film-strength", "FRACTION",
+            "thin-film interference strength, 0-1: scales every material's iridescence "
+            "factor (default 1)",
+            "--thin-film-strength requires a value",
+            [&c](std::string_view value) {
+                c.thinFilmStrength = static_cast<float>(
+                    parseFiniteRange(value, "--thin-film-strength", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--thin-film-model", "MODEL",
+            "spectral (default: interference over the whole spectrum) or cosine (the "
+            "three-cosine tint it replaced; a diagnostic)",
+            "--thin-film-model requires spectral or cosine",
+            [&c](std::string_view value) {
+                if (value == "spectral") c.thinFilmLegacyCosine = false;
+                else if (value == "cosine") c.thinFilmLegacyCosine = true;
+                else throw std::invalid_argument(
+                    "--thin-film-model requires spectral or cosine");
+            });
+        addValueOption(registry, owner, "--dispersion", "MODE",
+            "dispersion in glass (colour fringes from refraction): on (default) or off",
+            "--dispersion requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.dispersion = true;
+                else if (value == "off") c.dispersion = false;
+                else throw std::invalid_argument("--dispersion requires on or off");
+            });
+        addValueOption(registry, owner, "--dispersion-strength", "FRACTION",
+            "dispersion strength, 0-1: scales every material's dispersion (default 1)",
+            "--dispersion-strength requires a value",
+            [&c](std::string_view value) {
+                c.dispersionStrength = static_cast<float>(
+                    parseFiniteRange(value, "--dispersion-strength", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--dispersion-samples", "COUNT",
+            "wavelengths looked up per pixel of dispersive glass with temporal "
+            "anti-aliasing, 1-64 (default 8)",
+            "--dispersion-samples requires a count from 1 to 64",
+            [&c](std::string_view value) {
+                const uint64_t count = value.empty() ? 0u
+                    : parseUnsigned(value, "--dispersion-samples");
+                if (count < 1u || count > 64u) throw std::invalid_argument(
+                    "--dispersion-samples requires a count from 1 to 64");
+                c.dispersionSamples = static_cast<int>(count);
+            });
+        addValueOption(registry, owner, "--dispersion-static-samples", "COUNT",
+            "wavelengths looked up per pixel of dispersive glass without temporal "
+            "anti-aliasing, 1-64 (default 8)",
+            "--dispersion-static-samples requires a count from 1 to 64",
+            [&c](std::string_view value) {
+                const uint64_t count = value.empty() ? 0u
+                    : parseUnsigned(value, "--dispersion-static-samples");
+                if (count < 1u || count > 64u) throw std::invalid_argument(
+                    "--dispersion-static-samples requires a count from 1 to 64");
+                c.dispersionStaticSamples = static_cast<int>(count);
+            });
+        addValueOption(registry, owner, "--emissive-balance", "FRACTION",
+            "emissive balance, 0-1: dims each emitter by how much brighter its colour "
+            "looks than a grey of the same luminance (default 0: as authored)",
+            "--emissive-balance requires a value",
+            [&c](std::string_view value) {
+                c.emissiveBalance = static_cast<float>(
+                    parseFiniteRange(value, "--emissive-balance", 0.0, 1.0));
+            });
+        addValueOption(registry, owner, "--exposure-perceived-brightness", "FRACTION",
+            "auto exposure meters perceived brightness, 0-1: saturated colours count "
+            "for more than a grey of the same luminance (default 0: luminance)",
+            "--exposure-perceived-brightness requires a value",
+            [&c](std::string_view value) {
+                AutoExposureSettings settings =
+                    c.autoExposureSettings.value_or(AutoExposureSettings{});
+                settings.perceivedBrightness = static_cast<float>(parseFiniteRange(
+                    value, "--exposure-perceived-brightness", 0.0, 1.0));
+                c.autoExposureSettings = settings;
             });
         addValueOption(registry, owner, "--neutral-gamut-start", "FRACTION",
             "Iridium Neutral: where gamut compression starts, 0-0.99 of the way to the "
@@ -337,6 +530,7 @@ namespace Iridium::AppCli {
             "--peak-nits requires a value",
             [&c](std::string_view value) {
                 c.peakNits = parseLuminance(value, "--peak-nits", 100.0, 10000.0);
+                c.displayCommandLine.peak = true;
             });
         addValueOption(registry, owner, "--debug-view", "NAME",
             "final, base-color, normal, roughness, metallic, emissive, depth, ao, f0, f90, "
@@ -344,7 +538,7 @@ namespace Iridium::AppCli {
             "direct-lighting, shadow-cascade, shadow-visibility, transparency-class, "
             "transparency-fallback, transparency-interval, transparency-pyramid-mip, "
             "transparency-layers, transparency-overflow, motion-vectors, "
-            "shadow-penumbra, or shadow-texel-density",
+            "shadow-penumbra, shadow-texel-density, or albedo-check",
             "--debug-view requires a view name",
             [&c](std::string_view value) {
                 const auto view = parseRenderDebugView(value);

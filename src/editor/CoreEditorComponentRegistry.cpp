@@ -141,6 +141,21 @@ namespace Iridium {
         light.properties.push_back(editorPropertyDescriptor(
             "priority", "Priority", 10, PropertyValueType::Int32,
             &LightComponent::priority, false, false, int32_t{ 0 }));
+        light.properties.push_back(editorPropertyDescriptor(
+            "color_mode", "Colour from", 11, PropertyValueType::Enum,
+            &LightComponent::colorMode, false, false, int32_t{ 0 },
+            std::nullopt, std::nullopt, { "RGB", "Temperature" }));
+        light.properties.push_back(editorPropertyDescriptor(
+            "color_temperature_kelvin", "Temperature (K)", 12,
+            PropertyValueType::Float32,
+            &LightComponent::colorTemperatureKelvin, false, false, 6500.0f,
+            LightComponent::MinimumColorTemperatureKelvin,
+            LightComponent::MaximumColorTemperatureKelvin));
+        light.properties.push_back(editorPropertyDescriptor(
+            "color_tint_duv", "Tint (Duv)", 13, PropertyValueType::Float32,
+            &LightComponent::colorTintDuv, false, false, 0.0f,
+            -LightComponent::MaximumColorTintDuv,
+            LightComponent::MaximumColorTintDuv));
         status = add(std::move(light));
         if (!status) return { std::move(registry), std::move(status) };
 

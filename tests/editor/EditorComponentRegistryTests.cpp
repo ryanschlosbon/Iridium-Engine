@@ -369,7 +369,7 @@ namespace {
         CHECK(descriptors[3].properties[2].id.value() ==
             "maximum_lod_level");
         CHECK(descriptors[4].addable && !descriptors[4].required);
-        CHECK(descriptors[4].properties.size() == 11);
+        CHECK(descriptors[4].properties.size() == 14);
         CHECK(descriptors[4].properties[1].displayName ==
             "Color (linear Rec.709/D65)");
         CHECK(descriptors[4].properties[2].displayName ==
@@ -387,6 +387,15 @@ namespace {
         CHECK(descriptors[4].properties[9].enumLabels ==
             std::vector<std::string>({ "Low", "Medium", "High", "Ultra" }));
         CHECK(descriptors[4].properties[10].id.value() == "priority");
+        // M9d D4: colour from a temperature.
+        CHECK(descriptors[4].properties[11].id.value() == "color_mode");
+        CHECK(descriptors[4].properties[11].enumLabels ==
+            std::vector<std::string>({ "RGB", "Temperature" }));
+        CHECK(descriptors[4].properties[12].id.value() ==
+            "color_temperature_kelvin");
+        CHECK(descriptors[4].properties[12].minimum == 1000.0f);
+        CHECK(descriptors[4].properties[12].maximum == 40000.0f);
+        CHECK(descriptors[4].properties[13].id.value() == "color_tint_duv");
         CHECK(descriptors[6].addable && !descriptors[6].required);
         CHECK(descriptors[6].properties.size() == 3);
         CHECK(descriptors[7].addable && !descriptors[7].required);

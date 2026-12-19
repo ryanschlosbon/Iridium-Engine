@@ -818,9 +818,26 @@ namespace Iridium {
                     light.rotationDegrees = readVec3(
                         lightSource.at("rotation_degrees"),
                         "lights.rotation_degrees");
-                    light.colorLinearRec709 = readVec3(
-                        lightSource.at("color_linear_rec709"),
-                        "lights.color_linear_rec709");
+                    // M9d D4: a temperature light needs no RGB colour.
+                    light.colorTemperatureKelvin = lightSource.value(
+                        "color_temperature_kelvin", 0.0f);
+                    light.colorTintDuv = lightSource.value("color_tint_duv", 0.0f);
+                    const bool temperatureLight =
+                        lightSource.contains("color_temperature_kelvin");
+                    if (!temperatureLight ||
+                        lightSource.contains("color_linear_rec709")) {
+                        light.colorLinearRec709 = readVec3(
+                            lightSource.at("color_linear_rec709"),
+                            "lights.color_linear_rec709");
+                    }
+                    if ((temperatureLight && !(light.colorTemperatureKelvin >= 1'000.0f &&
+                            light.colorTemperatureKelvin <= 40'000.0f)) ||
+                        !(std::abs(light.colorTintDuv) <= 0.05f) ||
+                        (!temperatureLight && light.colorTintDuv != 0.0f)) {
+                        throw std::runtime_error(
+                            "Benchmark light colour temperature must be 1000-40000 K "
+                            "with |Duv| <= 0.05 in fixture: " + fixture.id);
+                    }
                     light.illuminanceLux = lightSource.value(
                         "illuminance_lux", 100'000.0f);
                     light.luminousIntensityCandela = lightSource.value(

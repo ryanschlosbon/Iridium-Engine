@@ -64,6 +64,21 @@ bool packedMaterialHasTexture(PackedMaterial material, uint semantic) {
     return (material.textureMask & (1u << semantic)) != 0u;
 }
 
+// M9d D3: a colour texture cooked from a wide-gamut source is stored in ACEScg, and
+// these bits say so (set when the material is packed). Its texels then skip the
+// Rec.709 matrix, and the Rec.709 factors that multiply them are converted instead.
+bool packedMaterialBaseColorIsAcesCg(PackedMaterial material) {
+    return (material.featureFlags & (1u << 20u)) != 0u;
+}
+
+bool packedMaterialEmissiveIsAcesCg(PackedMaterial material) {
+    return (material.featureFlags & (1u << 21u)) != 0u;
+}
+
+bool packedMaterialDiffuseIsAcesCg(PackedMaterial material) {
+    return (material.featureFlags & (1u << 22u)) != 0u;
+}
+
 bool packedMaterialReconstructNormalZ(
     PackedMaterial material, uint semantic) {
     return semantic == MATERIAL_TEXTURE_NORMAL &&

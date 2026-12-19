@@ -76,6 +76,9 @@ namespace Iridium {
             binding("casts_shadows", "castsShadows"),
             binding("shadow_quality", "shadowQuality"),
             binding("priority", "priority"),
+            binding("color_mode", "colorMode"),
+            binding("color_temperature_kelvin", "colorTemperatureKelvin"),
+            binding("color_tint_duv", "colorTintDuv"),
         }, callbacks.light));
         if (!status) return { std::move(registry), std::move(status) };
         status = add(codec("iridium.component.sky", 5, {

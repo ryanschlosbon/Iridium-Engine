@@ -31,6 +31,11 @@ namespace Iridium::Platform {
         // vendor "True Black 400" profile) and otherwise from this EDID. Monitors do
         // not report their OSD HDR mode: the EDID is per connection, not per mode.
         std::string monitorName;          // EDID display product name
+        // M9d D2: a stable identity for this physical monitor, for per-display
+        // calibration: `MAN-PPPP-hhhhhhhh` from the EDID's manufacturer, product
+        // code and a hash of its serial number (the serial itself is not kept).
+        // Without an EDID it is `device-` plus the device name.
+        std::string displayId;
         bool edidHdrMetadata = false;
         float edidMaxLuminanceNits = 0.0f;
         float edidMaxFrameAverageNits = 0.0f;
@@ -42,6 +47,9 @@ namespace Iridium::Platform {
     // the EDID has no such block. Exposed for tests.
     struct EdidHdrMetadata {
         std::string monitorName;
+        // M9d D2: see DisplayCapabilities::displayId. Empty when the EDID is too
+        // short to hold the identity fields.
+        std::string displayId;
         bool present = false;
         float maxLuminanceNits = 0.0f;
         float maxFrameAverageNits = 0.0f;

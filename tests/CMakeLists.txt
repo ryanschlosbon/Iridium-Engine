@@ -134,6 +134,11 @@ if(TARGET iridium_qualification)
             SOURCES core/EditorPreferencesTests.cpp
             LIBS iridium_qualification)
 
+    # M9d D2: per-machine display calibration (selection, precedence, file).
+    iridium_add_test(DisplayCalibrationTests
+            SOURCES core/DisplayCalibrationTests.cpp
+            LIBS iridium_qualification)
+
     # R2.4 CLI contract: per-flag table written from the 6b000ad parser.
     iridium_add_test(ApplicationCliParityTests
             SOURCES core/ApplicationCliParityTests.cpp
@@ -261,6 +266,26 @@ iridium_add_test(MaterialRuntimeTests
         SOURCES material/MaterialRuntimeTests.cpp
         LIBS iridium_material)
 
+# M9d D5: the thin-film model against its spectral reference, and its settings.
+iridium_add_test(ThinFilmTests
+        SOURCES material/ThinFilmTests.cpp
+        LIBS iridium_material)
+
+# M9d D7: perceived brightness (Helmholtz-Kohlrausch) and emissive balance.
+iridium_add_test(PerceivedBrightnessTests
+        SOURCES material/PerceivedBrightnessTests.cpp
+        LIBS iridium_material)
+
+# M9d D6: the dispersion model (index, colour weights, offsets) and its settings.
+iridium_add_test(DispersionTests
+        SOURCES material/DispersionTests.cpp
+        LIBS iridium_material)
+
+# M9d D3: the albedo check debug view's limits and classification (CPU twin).
+iridium_add_test(AlbedoPlausibilityTests
+        SOURCES material/AlbedoPlausibilityTests.cpp
+        LIBS iridium_material iridium_color)
+
 iridium_add_test(MaterialTextureCompatibilityTests
         SOURCES material/MaterialTextureCompatibilityTests.cpp
         LIBS iridium_material)
@@ -305,6 +330,16 @@ iridium_add_test(SceneColorTests
 # M9c C2: colour-science reference math (CIEDE2000, ICtCp, OKLab, ACEScct).
 iridium_add_test(ColorScienceTests
         SOURCES renderer/ColorScienceTests.cpp
+        LIBS iridium_color)
+
+# M9d D2: black-level lift and surround contrast, alone and inside the operators.
+iridium_add_test(DisplayAdaptationTests
+        SOURCES renderer/DisplayAdaptationTests.cpp
+        LIBS iridium_color)
+
+# M9d D1: spectral foundation (CIE observer tables, Planck, spectrum to ACEScg).
+iridium_add_test(SpectralTests
+        SOURCES renderer/SpectralTests.cpp
         LIBS iridium_color)
 
 # M9c C3 (L-precision): pinned colour-evaluation regressions of the engine ACES 2 and
@@ -669,10 +704,13 @@ foreach(_asset_test IN ITEMS
         GltfModelImporterTests
         GltfModelLodCacheTests
         GltfParsedIntermediateTests
+        MaterialEmissionTests
         MaterialProvenanceTests
         ModelProductTests
         SourceChangeTrackerTests
         SourceFileWatcherTests
+        StandaloneTextureColorTests
+        TextureColorGamutTests
         TextureProductTests)
     iridium_add_test(${_asset_test}
             SOURCES assets/${_asset_test}.cpp
@@ -701,6 +739,7 @@ foreach(_scene_test IN ITEMS
         CoreComponentRegistryTests
         CoreSceneComponentAdaptersTests
         LightComponentV2Tests
+        LightComponentV3Tests
         M4ProductionCutoverTests
         M5FixtureContractTests
         SourceComponentRegistryTests
@@ -748,11 +787,13 @@ set_tests_properties(CookSceneCliTests PROPERTIES LABELS process)
 # --- editor --------------------------------------------------------------------------
 foreach(_editor_test IN ITEMS
         CameraGizmoGeometryTests
+        DisplayCalibrationSessionTests
         EditorAssetDocumentServiceTests
         EditorAssetSettingsTransactionServiceTests
         EditorComponentRegistryTests
         EditorSceneDocumentServiceTests
-        EditorTransactionServiceTests)
+        EditorTransactionServiceTests
+        LightEditTests)
     iridium_add_test(${_editor_test}
             SOURCES editor/${_editor_test}.cpp
             LIBS iridium_editor)

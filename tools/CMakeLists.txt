@@ -70,6 +70,17 @@ target_include_directories(iridium_color_eval_support INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/color")
 target_link_libraries(iridium_color_eval_support INTERFACE iridium_color)
 
+# M9d D2 (owner gate 1): what the black-level lift and the surround setting do, in
+# numbers, for both production operators at 100, 460 and 1,000 nits.
+iridium_add_executable(IridiumDisplayAdaptationEval
+        SOURCES color/DisplayAdaptationEval.cpp
+        LIBS iridium_color)
+
+# M9d D5: the thin-film model and the tint it replaces against the spectral reference.
+iridium_add_executable(IridiumThinFilmEval
+        SOURCES color/ThinFilmEval.cpp
+        LIBS iridium_material)
+
 iridium_add_executable(IridiumColorEval
         SOURCES color/ColorEval.cpp color/ColorEvalOperator.h color/LutPrecision.h
                 color/LutPrecisionStudy.cpp color/LutPrecisionStudy.h

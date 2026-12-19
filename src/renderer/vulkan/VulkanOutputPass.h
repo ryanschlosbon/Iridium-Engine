@@ -47,6 +47,12 @@ namespace Iridium {
             const OutputLutShape& lut = {}, bool gradeLut = false,
             float ditherStrength = 0.0f, uint32_t ditherFrame = 0,
             const Lens::ShaderParameters* lens = nullptr) const;
+        // M9d D2c: draws a calibration pattern in place of the transform; the caller
+        // has begun dynamic rendering on the output target. `transport` is the
+        // output shader's encoding (0 SDR, 1 scRGB, 2 HDR10).
+        void recordCalibration(VkCommandBuffer commandBuffer, VkExtent2D extent,
+            uint32_t transport, float paperWhiteNits,
+            const DisplayCalibrationPattern& pattern) const;
         // M9c C9: whether the device runs the lens variant (its 208 B push block).
         [[nodiscard]] bool lensEffectsSupported() const noexcept {
             return lensPipeline_ != VK_NULL_HANDLE;
@@ -72,6 +78,9 @@ namespace Iridium {
         VkPipeline pipeline_ = VK_NULL_HANDLE;
         VkPipelineLayout lensPipelineLayout_ = VK_NULL_HANDLE;   // M9c C9
         VkPipeline lensPipeline_ = VK_NULL_HANDLE;
+        // M9d D2c: the calibration pattern (display_calibration.frag); shares the
+        // default layout and uses no descriptors.
+        VkPipeline calibrationPipeline_ = VK_NULL_HANDLE;
         void createPipeline(const char* fragmentPath, VkPipelineLayout layout,
             VkFormat outputFormat, VkPipeline& pipeline);
         VkBuffer exposureFallback_ = VK_NULL_HANDLE;

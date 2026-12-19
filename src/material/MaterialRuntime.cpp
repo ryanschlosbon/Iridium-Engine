@@ -1,6 +1,7 @@
 #include "material/MaterialRuntime.h"
 #include "material/TransparencyDiagnostics.h"
 
+#include "renderer/color/PerceivedBrightness.h"
 #include "renderer/color/SceneColor.h"
 #include "utils/Sha256.h"
 
@@ -333,6 +334,101 @@ namespace Iridium {
         return true;
     }
 
+    bool applyMaterialEmissionObserver(PackedGpuMaterial& material,
+        Color::StandardObserver observer) noexcept {
+        if ((material.featureFlags & MaterialFeaturePackedEmissionTemperature) == 0)
+            return false;
+        const bool cie2015 = observer == Color::StandardObserver::Cie2015TwoDegree;
+        if (((material.featureFlags & MaterialFeaturePackedEmissionCie2015) != 0) == cie2015)
+            return false;
+        const Color::Vec3 color = Color::blackbodyAcesCg(
+            static_cast<double>(material.surfaceParameters[2]), observer);
+        material.emissiveFactorStrength[0] = static_cast<float>(color[0]);
+        material.emissiveFactorStrength[1] = static_cast<float>(color[1]);
+        material.emissiveFactorStrength[2] = static_cast<float>(color[2]);
+        if (cie2015) material.featureFlags |= MaterialFeaturePackedEmissionCie2015;
+        else material.featureFlags &= ~static_cast<uint32_t>(MaterialFeaturePackedEmissionCie2015);
+        return true;
+    }
+
+    // M9d D7. The authored strength is kept in surfaceParameters[3] while the
+    // balance is applied, so turning it off restores the packed record exactly.
+    bool applyMaterialEmissiveBalance(PackedGpuMaterial& material, float balance) noexcept {
+        const bool applied = (material.featureFlags & MaterialFeaturePackedEmissiveBalance) != 0;
+        const float authored = applied ? material.surfaceParameters[3]
+            : material.emissiveFactorStrength[3];
+        float divisor = 1.0f;
+        if (std::isfinite(balance) && balance > 0.0f &&
+            (material.featureFlags & MaterialFeaturePackedEmissionTemperature) == 0) {
+            // The factor is authored in linear Rec.709, like every material colour.
+            const Color::Rgb color = Color::linearSrgbToAcesCg({
+                material.emissiveFactorStrength[0], material.emissiveFactorStrength[1],
+                material.emissiveFactorStrength[2] });
+            divisor = static_cast<float>(Color::perceivedBrightnessFactor(
+                Color::toVec3(color), static_cast<double>((std::min)(balance, 1.0f))));
+        }
+        const bool apply = divisor != 1.0f && authored != 0.0f;
+        const float strength = apply ? authored / divisor : authored;
+        const float kept = apply ? authored : 0.0f;
+        if (apply == applied &&
+            std::bit_cast<uint32_t>(strength) ==
+                std::bit_cast<uint32_t>(material.emissiveFactorStrength[3]) &&
+            std::bit_cast<uint32_t>(kept) == std::bit_cast<uint32_t>(material.surfaceParameters[3]))
+            return false;
+        material.emissiveFactorStrength[3] = strength;
+        material.surfaceParameters[3] = kept;
+        if (apply) material.featureFlags |= MaterialFeaturePackedEmissiveBalance;
+        else material.featureFlags &= ~static_cast<uint32_t>(MaterialFeaturePackedEmissiveBalance);
+        return true;
+    }
+
+    bool applyMaterialProjectSettings(PackedGpuMaterial& material,
+        const MaterialProjectSettings& settings) noexcept {
+        bool changed = applyMaterialEmissionObserver(material, settings.observer);
+        changed = applyMaterialEmissiveBalance(material, settings.emissiveBalance) || changed;
+        const bool thinFilm = (material.featureFlags & MaterialFeatureIridescence) != 0;
+        const bool dispersive = (material.featureFlags & MaterialFeatureDispersion) != 0;
+        if (!thinFilm && !dispersive) return changed;
+        uint32_t flags = material.featureFlags &
+            ~static_cast<uint32_t>(MaterialFeaturePackedThinFilmLegacyCosine);
+        if (thinFilm && settings.thinFilmLegacyCosine)
+            flags |= MaterialFeaturePackedThinFilmLegacyCosine;
+        // A material with temperature emission already has bit 24 right.
+        if ((flags & MaterialFeaturePackedEmissionTemperature) == 0) {
+            flags &= ~static_cast<uint32_t>(MaterialFeaturePackedSpectralCie2015);
+            if (settings.observer == Color::StandardObserver::Cie2015TwoDegree)
+                flags |= MaterialFeaturePackedSpectralCie2015;
+        }
+        if (flags != material.featureFlags) {
+            material.featureFlags = flags;
+            changed = true;
+        }
+        const float strength = std::isfinite(settings.thinFilmStrength)
+            ? std::clamp(settings.thinFilmStrength, 0.0f, 1.0f) : 1.0f;
+        const float dispersionStrength = std::isfinite(settings.dispersionStrength)
+            ? std::clamp(settings.dispersionStrength, 0.0f, 1.0f) : 1.0f;
+        const auto set = [&changed](float& slot, float value) {
+            if (std::bit_cast<uint32_t>(value) == std::bit_cast<uint32_t>(slot)) return;
+            slot = value;
+            changed = true;
+        };
+        const uint32_t count = (std::min)(material.complexLobeCount,
+            PackedGpuMaterial::MaxComplexLobes);
+        for (uint32_t index = 0; index < count; ++index) {
+            PackedGpuComplexLobe& lobe = material.complexLobes[index];
+            if (lobe.type == static_cast<uint32_t>(ComplexLobeType::Iridescence))
+                set(lobe.parameters[0], lobe.parameters[4] * strength);
+            else if (lobe.type == static_cast<uint32_t>(ComplexLobeType::Dispersion)) {
+                set(lobe.parameters[0], lobe.parameters[1] * dispersionStrength);
+                set(lobe.parameters[2], static_cast<float>(std::clamp(
+                    settings.dispersionSamples, 1, DispersionMaximumSamples)));
+                set(lobe.parameters[3], static_cast<float>(std::clamp(
+                    settings.dispersionStaticSamples, 1, DispersionMaximumSamples)));
+            }
+        }
+        return changed;
+    }
+
     MaterialPackResult packMaterialInstance(const MaterialInstance& instance,
         const MaterialPackingContext& context) {
         MaterialPackResult result{};
@@ -366,6 +462,19 @@ namespace Iridium {
         packed.emissiveFactorStrength = { values.emissiveFactor.r, values.emissiveFactor.g,
             values.emissiveFactor.b, values.emissiveStrength };
         packed.surfaceParameters = { values.occlusionStrength, values.alphaCutoff, 0.0f, 0.0f };
+        if (!values.emission.isDefault()) {
+            // M9d D4: the factor becomes the blackbody colour in ACEScg and the
+            // strength its scene-linear luminance. The shader reads bit 23.
+            const ResolvedTemperatureEmission emission = resolveTemperatureEmission(
+                values.emission, values.emissiveFactor, values.emissiveStrength,
+                context.observer);
+            packed.emissiveFactorStrength = { emission.colorAcesCg.r,
+                emission.colorAcesCg.g, emission.colorAcesCg.b, emission.strength };
+            packed.surfaceParameters[2] = values.emission.temperatureKelvin;
+            packed.featureFlags |= MaterialFeaturePackedEmissionTemperature;
+            if (context.observer == Color::StandardObserver::Cie2015TwoDegree)
+                packed.featureFlags |= MaterialFeaturePackedEmissionCie2015;
+        }
 
         uint32_t reconstructNormalZMask = 0;
         for (const CompiledTextureOperation& operation : compiled.textureOperations) {
@@ -386,6 +495,16 @@ namespace Iridium {
             packed.textureIndices[semantic] = binding.texture.getIndex();
             if (binding.reconstructNormalZ) {
                 reconstructNormalZMask |= 1u << semantic;
+            }
+            // M9d D3: only the inputs whose shader code can take ACEScg texels. The
+            // importer stores other colour inputs in Rec.709.
+            if (binding.acesCgColor) {
+                if (operation.semantic == SourceTextureSemantic::BaseColor)
+                    packed.featureFlags |= MaterialFeaturePackedBaseColorAcesCg;
+                else if (operation.semantic == SourceTextureSemantic::Emissive)
+                    packed.featureFlags |= MaterialFeaturePackedEmissiveAcesCg;
+                else if (operation.semantic == SourceTextureSemantic::Diffuse)
+                    packed.featureFlags |= MaterialFeaturePackedDiffuseAcesCg;
             }
             PackedGpuTextureUse& use = packed.textureUses[semantic];
             use.semantic = static_cast<uint8_t>(semantic);
@@ -438,8 +557,11 @@ namespace Iridium {
                     }
                     else if constexpr (std::is_same_v<T, IridescenceLobe>) {
                         destination.textureMask = data.textureMask;
+                        // [4] keeps the authored factor: [0] is scaled by the
+                        // project's thin-film strength (applyMaterialProjectSettings).
                         destination.parameters = { data.factor, data.ior,
-                            data.thicknessMinimumNm, data.thicknessMaximumNm, 0.0f, 0.0f };
+                            data.thicknessMinimumNm, data.thicknessMaximumNm,
+                            data.factor, 0.0f };
                     }
                     else if constexpr (std::is_same_v<T, ThinTransmissionLobe>) {
                         destination.textureMask = data.textureMask;
@@ -452,8 +574,14 @@ namespace Iridium {
                             data.attenuationColor.r, data.attenuationColor.g,
                             data.attenuationColor.b, 0.0f };
                     }
-                    else if constexpr (std::is_same_v<T, DispersionLobe>)
-                        destination.parameters[0] = data.dispersion;
+                    else if constexpr (std::is_same_v<T, DispersionLobe>) {
+                        // [1] keeps the authored value: [0] is scaled by the project's
+                        // dispersion strength, [2] and [3] are its sample counts
+                        // (applyMaterialProjectSettings).
+                        destination.parameters = { data.dispersion, data.dispersion,
+                            static_cast<float>(DispersionDefaultSamples),
+                            static_cast<float>(DispersionDefaultStaticSamples), 0.0f, 0.0f };
+                    }
                     else if constexpr (std::is_same_v<T, DiffuseTransmissionLobe>) {
                         destination.textureMask = data.textureMask;
                         destination.parameters = { data.factor, data.color.r, data.color.g,
@@ -493,7 +621,9 @@ namespace Iridium {
             material.specularGlossinessFactorGloss.data());
         result.values.glossinessFactor = material.specularGlossinessFactorGloss[3];
         result.values.emissiveFactor = glm::make_vec3(material.emissiveFactorStrength.data());
-        result.values.emissiveStrength = material.emissiveFactorStrength[3];
+        result.values.emissiveStrength =
+            (material.featureFlags & MaterialFeaturePackedEmissiveBalance) != 0
+                ? material.surfaceParameters[3] : material.emissiveFactorStrength[3];
         result.values.occlusionStrength = material.surfaceParameters[0];
         result.values.alphaCutoff = material.surfaceParameters[1];
         result.textureIndices = material.textureIndices;

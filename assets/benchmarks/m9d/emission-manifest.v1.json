@@ -1,0 +1,313 @@
+{
+ "schema_version": 1,
+ "generator": "Iridium M9d temperature emission fixture generator (tools/m9d/Generate-EmissionAssets.py)",
+ "fixtures": [
+  {
+   "id": "m9d_emission_panels_v1",
+   "revision": 1,
+   "required": true,
+   "source_asset": "emission_panels.gltf",
+   "environment": {
+    "kind": "procedural_constant",
+    "constant_linear_rgb": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "camera": {
+    "id": "m9d_emission_cam_v1",
+    "position": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "target": [
+     0.0,
+     0.0,
+     4.0
+    ],
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "vertical_fov_degrees": 40.0,
+    "near": 0.05,
+    "far": 100.0
+   },
+   "scene_factory": {
+    "kind": "composition",
+    "entities": [
+     {
+      "id": "panels",
+      "node": 0
+     }
+    ]
+   },
+   "lights": [],
+   "output_label": "m9d_emission_panels_v1",
+   "warmup_frames": 16,
+   "measured_frames": 8,
+   "content_files": [
+    {
+     "path": "emission_panels.gltf",
+     "sha256": "940adc5809e9d4be8b220bb9fc4164c6ac701df1150f65852a02c4b0133589e8"
+    },
+    {
+     "path": "emission_panels.gltf.iridium.meta",
+     "sha256": "b24d7260e5a2bc96f024223e1d722c69a47b2943824404ff20e171d24467539d"
+    },
+    {
+     "path": "emission_panels.off.sidecar.json",
+     "sha256": "88019a616bffe01a49c46e4087d539bf6dde00a10e555e7ea445afca0f9542e3"
+    }
+   ],
+   "expected_behavior": [
+    "Twelve emissive panels, four across and three down, front on at native 4K, with no lights: the scene-linear capture is each panel's emission.",
+    "With the emission edits: rows 1 and 3 take a blackbody's hue at the authored brightness, row 2 the luminance of a body at that temperature; an emissive texture scales by its luminance; the last panel is as authored.",
+    "Without the edits: every panel is its authored emission."
+   ],
+   "unavailable_capabilities": [],
+   "emission_evaluation": {
+    "schema": "iridium.m9d.emission_fixture.v1",
+    "resolution": [
+     3840,
+     2160
+    ],
+    "nits_to_scene": 0.0001,
+    "convention": "Pixel rectangles are [x0, y0, x1, y1), origin top-left, in the scene-linear capture. Mode 0 is as authored, 1 colour only, 2 physical.",
+    "sidecars": {
+     "on": "emission_panels.gltf.iridium.meta",
+     "off": "emission_panels.off.sidecar.json"
+    },
+    "panels": [
+     {
+      "name": "colour_1500k",
+      "rect_px": [
+       160,
+       150,
+       920,
+       670
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 1,
+      "kelvin": 1500.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "colour_2700k",
+      "rect_px": [
+       1080,
+       150,
+       1840,
+       670
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 1,
+      "kelvin": 2700.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "colour_5600k",
+      "rect_px": [
+       2000,
+       150,
+       2760,
+       670
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 1,
+      "kelvin": 5600.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "colour_12000k",
+      "rect_px": [
+       2920,
+       150,
+       3680,
+       670
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 1,
+      "kelvin": 12000.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "physical_1000k",
+      "rect_px": [
+       160,
+       820,
+       920,
+       1340
+      ],
+      "authored_factor_linear_rec709": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 2,
+      "kelvin": 1000.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "physical_1500k",
+      "rect_px": [
+       1080,
+       820,
+       1840,
+       1340
+      ],
+      "authored_factor_linear_rec709": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 2,
+      "kelvin": 1500.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "physical_2042k_half",
+      "rect_px": [
+       2000,
+       820,
+       2760,
+       1340
+      ],
+      "authored_factor_linear_rec709": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 2,
+      "kelvin": 2042.0,
+      "emissivity": 0.5
+     },
+     {
+      "name": "physical_3200k_2pct",
+      "rect_px": [
+       2920,
+       820,
+       3680,
+       1340
+      ],
+      "authored_factor_linear_rec709": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 2,
+      "kelvin": 3200.0,
+      "emissivity": 0.02
+     },
+     {
+      "name": "colour_2700k_orange_x4",
+      "rect_px": [
+       160,
+       1490,
+       920,
+       2010
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       0.5,
+       0.25
+      ],
+      "authored_strength": 4.0,
+      "mode": 1,
+      "kelvin": 2700.0,
+      "emissivity": 1.0
+     },
+     {
+      "name": "colour_2700k_orange_mask",
+      "rect_px": [
+       1080,
+       1490,
+       1840,
+       2010
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "authored_strength": 2.0,
+      "mode": 1,
+      "kelvin": 2700.0,
+      "emissivity": 1.0,
+      "texture_srgb": [
+       255,
+       128,
+       0
+      ]
+     },
+     {
+      "name": "physical_1500k_grey_mask",
+      "rect_px": [
+       2000,
+       1490,
+       2760,
+       2010
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "authored_strength": 1.0,
+      "mode": 2,
+      "kelvin": 1500.0,
+      "emissivity": 1.0,
+      "texture_srgb": [
+       128,
+       128,
+       128
+      ]
+     },
+     {
+      "name": "authored_orange_x2",
+      "rect_px": [
+       2920,
+       1490,
+       3680,
+       2010
+      ],
+      "authored_factor_linear_rec709": [
+       1.0,
+       0.5,
+       0.25
+      ],
+      "authored_strength": 2.0,
+      "mode": 0
+     }
+    ]
+   }
+  }
+ ]
+}
