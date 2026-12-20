@@ -1,6 +1,6 @@
 # Iridium Engine Project Context
 
-## Current direction (2026-12-17, read first)
+## Current direction (2026-12-19, read first)
 
 Claude Code took over from Codex on 2026-10-02.
 
@@ -14,6 +14,17 @@ Claude Code took over from Codex on 2026-10-02.
   grading; dither; motion blur, depth of field and lens effects, all off by default, with
   Optimized as the default quality and their own budget lines (`FRAME_BUDGET.md`). Every
   visual effect has a switch and a strength; true camera settings are off by default.
+- **M9d is accepted** (2026-12-19, branch `m9d-colour-fidelity`, on `main`; completion
+  report in `docs/milestones/M9d-colour-fidelity.md`; hand-off
+  `docs/milestones/M9d-to-M8-handoff.md`). ADR-0018 decision 7 is complete: one spectral
+  foundation (CIE 1931 and CIE 2015 observers; **CIE 2015 is the product default**);
+  per-machine display calibration and room surround in gitignored
+  `display.calibration.json`; wide-gamut textures honoured at import and an albedo check
+  view; Kelvin lights (light schema 3, cooked scenes recook) and emission from
+  temperature; spectral thin film and raster dispersion on by default (8 wavelengths);
+  perceived-brightness metering and emissive balance built but **off by default** (owner).
+  RGB lights are now normalised by luminance. Frozen baselines:
+  `out/m7r/captures/m9d-d4-vis` and `m9d-d4-gb`.
 - **The opaque default is the indexed visibility path** (`--opaque-path auto`; packed
   deferred `gbuffer` is the fallback; ADR-0006 "M7.11 outcome"). Opaque, shadow and
   probe commands compact on the GPU; transparent work is frustum-culled; edits recook
@@ -23,8 +34,9 @@ Claude Code took over from Codex on 2026-10-02.
   Textures, `--texture-anisotropy`, changeable between frames), and since M9c Iridium
   Neutral with a generated table at the display's peak. Measurement tools pin
   `--anti-aliasing none --exposure manual --bloom off --texture-anisotropy 1`, the Academy
-  ACES 2 SDR table, dither off and every M9c effect off through `Get-M7REngineBaseArgs`;
-  viewing runs must not use those pins (`tools/m9c/Run-EyeCheck.ps1`).
+  ACES 2 SDR table, dither off and every M9c effect off through `Get-M7REngineBaseArgs`, and since M9d the
+  identity display adaptation, the CIE 1931 observer and fixed thin-film and dispersion
+  settings; viewing runs must not use those pins (`tools/m9d/Run-EyeCheck.ps1`).
 - **Timing protocol:** hidden-window presentation costs about 2.2 ms a frame on the
   reference machine, so timing uses a visible borderless window. The AW3225QF OLED is the
   only display now (`-WindowMonitor 0`); ask the owner before covering it. Admissions
@@ -34,15 +46,15 @@ Claude Code took over from Codex on 2026-10-02.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **Next:** M9d colour fidelity (Ready; entry hand-off
-  `docs/milestones/M9c-to-M9d-handoff.md`; lead prompt
-  `docs/milestones/M9d-task-lead-prompt.md`), then M8, resumed
-  M7.8 Virtual Shadow Maps, M10b, M10, M9b and M11 (ROADMAP program schedule). ADR-0018
-  (HDR-referenced colour): HDR is the colour reference; M9d takes calibration and
-  surround, perceived brightness, input accuracy and the spectral light and material
-  items.
-- **Watch:** files nearest the 2,500-line cap: `RenderExtractor.cpp` 2,445,
-  `AssetBrowserPanel.cpp` 2,425, `InspectorPanel.cpp` 2,375.
+- **Next:** M8 meshlet cooker and mesh-shader path (Ready; entry hand-off
+  `docs/milestones/M9d-to-M8-handoff.md`), then resumed M7.8 Virtual Shadow Maps, M10b,
+  M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
+  the colour reference.
+- **Shared-shader rule from M9d gate 4:** a branch added to a shared material shader is
+  timed on a route that does not take it; a constant-bound loop there was unrolled by the
+  GPU compiler and slowed all glass by 37% until it got a run-time bound.
+- **Watch:** files nearest the 2,500-line cap: `GltfModelImporterTests.cpp` 2,463,
+  `RenderExtractor.cpp` 2,445, `AssetBrowserPanel.cpp` 2,432.
 - Evidence tiers, the 6.94 ms budget, the M7R CPU baseline, the M9 admission and the M7
   completion outcome are in `docs/performance/FRAME_BUDGET.md`.
 - Third-party content is never committed; it lives in the local asset library
