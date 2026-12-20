@@ -48,6 +48,7 @@ namespace Iridium {
         // M8: --geometry-error-pixels (the virtualized path's quality level)
         // and --geometry-debug triangles.
         float geometryErrorPixels = 1.0f;
+        bool geometryOcclusion = true;   // --geometry-occlusion on|off
         bool geometryTriangleDebug = false;
         bool showHelp = false;
         bool windowVisible = true;

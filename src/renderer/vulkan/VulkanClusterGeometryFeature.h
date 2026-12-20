@@ -7,9 +7,18 @@
 //
 // Per frame: plan() splits the submission and writes one work item per
 // clustered primitive; the "vgeo.select" compute pass tests every cluster of
-// those primitives (frustum and level-of-detail cut) and fills one visible
-// list per pipeline class with no readback; recordRaster() issues one
-// indirect mesh draw per class inside the visibility raster.
+// those primitives (level-of-detail cut, frustum, last frame's occlusion
+// pyramid) and fills one visible list per pipeline class with no readback;
+// recordRaster() issues one indirect mesh draw per class inside the
+// visibility raster.
+//
+// M8.4, two-pass occlusion: clusters hidden behind last frame's depth are not
+// drawn in the first pass. "vgeo.reselect" then builds this frame's pyramid
+// from the first pass's depth (indexed geometry included), retests those
+// clusters against it, and "vgeo.raster.late" draws the ones that became
+// visible. The pyramid of one frame is the history of the next; a frame
+// without valid history (first frame, resize, camera cut) draws everything
+// in the first pass.
 //
 // Off (the default) the feature creates nothing and the graph does not
 // declare its pass.
@@ -42,14 +51,21 @@ namespace Iridium {
             uint32_t visibleCapacity = 1u << 19u;
             // Clustered primitives drawn per frame.
             uint32_t itemCapacity = 1u << 16u;
+            // Two-pass occlusion culling of clusters.
+            bool occlusion = true;
         };
 
         // The feature's counters as the GPU left them the last time a frame
         // slot was reused (two frames old), for reports and tests.
         struct Statistics {
-            std::array<uint32_t, 4> visibleClusters{};
-            std::array<uint32_t, 4> overflowClusters{};
+            // Lists 0-3: first pass per class; 4-7: late pass per class.
+            std::array<uint32_t, 8> visibleClusters{};
+            std::array<uint32_t, 8> overflowClusters{};
+            // Passed the level-of-detail cut and the frustum.
             uint32_t selectedClusters = 0;
+            // Hidden by last frame's depth, so retested; and still hidden.
+            uint32_t retestedClusters = 0;
+            uint32_t occludedClusters = 0;
             uint32_t items = 0;
             uint64_t candidateClusters = 0;
         };
@@ -73,6 +89,10 @@ namespace Iridium {
         // Inside the visibility raster's rendering scope, viewport and scissor
         // set: the cluster draws of this frame's plan.
         void recordRaster(VkCommandBuffer commandBuffer, uint32_t frame);
+        // The scene's temporal state this frame (ViewTransportRecord::
+        // temporalInfo.y, turns since the last cut): zero invalidates the
+        // occlusion history.
+        void setTurnsSinceCut(uint32_t turns) noexcept { turnsSinceCut_ = turns; }
         // True when this frame's plan has cluster work (the payload needs
         // resolving even if the indexed path drew nothing).
         [[nodiscard]] bool drawsThisFrame(uint32_t frame) const noexcept {
@@ -90,14 +110,27 @@ namespace Iridium {
             uint32_t geometryIndex = 0;
         };
         static_assert(sizeof(Item) == 32);
+        static constexpr uint32_t ListCount = 8;
         struct Counters {
-            uint32_t visible[4];
-            uint32_t overflow[4];
-            uint32_t drawArguments[12];
+            uint32_t visible[ListCount];
+            uint32_t overflow[ListCount];
+            uint32_t drawArguments[ListCount * 3];
             uint32_t selected;
-            uint32_t reserved[3];
+            uint32_t retest;
+            uint32_t lateDispatch[3];
+            uint32_t occluded;
+            uint32_t reserved[2];
         };
-        static_assert(sizeof(Counters) == 96);
+        static_assert(sizeof(Counters) == 192);
+        // The occlusion depth pyramid: farthest depth, level 0 at half
+        // resolution, kept in GENERAL layout.
+        struct Pyramid {
+            VulkanImageResource image;
+            std::vector<VkImageView> levelViews;
+            VkExtent2D extent{};
+            uint64_t builtSerial = 0;
+            bool general = false;
+        };
         struct Parameters {
             float errorPixels;
             float viewportHeight;
@@ -105,17 +138,32 @@ namespace Iridium {
             uint32_t totalChunks;
             uint32_t capacity;
             uint32_t classIndex;
-            uint32_t debugMode;
-            uint32_t reserved;
+            uint32_t mode;
+            uint32_t occlusion;
+        };
+        struct PyramidParameters {
+            int32_t sourceSize[2];
+            int32_t destinationSize[2];
+            int32_t sourceLevel;
         };
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
         static constexpr uint32_t ClassCount = 4;
 
         static bool selectActive(void* owner, const VulkanFrameRecordContext& frame);
+        static bool lateActive(void* owner, const VulkanFrameRecordContext& frame);
         static void executeSelect(void* owner, VulkanPassContext& context);
+        static void executeReselect(void* owner, VulkanPassContext& context);
+        static void executeLateRaster(void* owner, VulkanPassContext& context);
         void recordSelect(VkCommandBuffer commandBuffer, uint32_t frame);
+        void recordReselect(VkCommandBuffer commandBuffer, uint32_t frame);
+        void recordLists(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t firstList);
+        void bindCompute(VkCommandBuffer commandBuffer, uint32_t frame, VkDescriptorSet set);
+        void ensurePyramids(VkExtent2D extent);
+        void destroyPyramid(Pyramid& pyramid, bool deferred) noexcept;
+        void writeSets(uint32_t frame);
         [[nodiscard]] VkShaderModule loadShader(const char* path) const;
-        [[nodiscard]] VkPipeline createComputePipeline(const char* path) const;
+        [[nodiscard]] VkPipeline createComputePipeline(const char* path,
+            VkPipelineLayout layout) const;
         [[nodiscard]] VkPipeline createMeshPipeline(VkShaderModule mesh,
             VkShaderModule fragment, bool twoSided) const;
         [[nodiscard]] Parameters parameters(uint32_t classIndex) const noexcept;
@@ -128,6 +176,17 @@ namespace Iridium {
         VkPipelineLayout layout_ = VK_NULL_HANDLE;
         VkPipeline selectPipeline_ = VK_NULL_HANDLE;
         VkPipeline finalizePipeline_ = VK_NULL_HANDLE;
+        VkPipeline reselectPipeline_ = VK_NULL_HANDLE;
+        VkDescriptorSetLayout pyramidSetLayout_ = VK_NULL_HANDLE;
+        VkPipelineLayout pyramidLayout_ = VK_NULL_HANDLE;
+        VkPipeline pyramidPipeline_ = VK_NULL_HANDLE;
+        VkSampler sampler_ = VK_NULL_HANDLE;
+        std::array<Pyramid, 2> pyramids_{};
+        std::array<VulkanBufferResource, FrameCount> retest_{};
+        // Per slot: the late pass's set (this frame's pyramid) and the
+        // pyramid build's sets, one per level.
+        std::array<VkDescriptorSet, FrameCount> lateSets_{};
+        std::array<std::vector<VkDescriptorSet>, FrameCount> pyramidSets_{};
         std::array<VkPipeline, ClassCount> rasterPipelines_{};
         std::array<VulkanBufferResource, FrameCount> items_{};
         std::array<VulkanBufferResource, FrameCount> counters_{};
@@ -137,7 +196,10 @@ namespace Iridium {
             uint32_t, uint32_t) = nullptr;
 
         RenderGraph::PassId selectPass_{};
+        RenderGraph::PassId reselectPass_{};
+        RenderGraph::PassId lateRasterPass_{};
         RenderGraph::GraphResourceId drawArguments_{};
+        RenderGraph::GraphResourceId depth_{};
 
         // This frame's plan.
         std::vector<uint32_t> indexedOrder_;
@@ -147,6 +209,11 @@ namespace Iridium {
         uint32_t plannedFrame_ = UINT32_MAX;
         VkDescriptorSet globalSet_ = VK_NULL_HANDLE;
         VkExtent2D extent_{};
+        uint64_t serial_ = 0;
+        uint32_t turnsSinceCut_ = 0;
+        uint32_t currentPyramid_ = 0;
+        bool occlusionThisFrame_ = false;
+        bool historyValid_ = false;
     };
 
 } // namespace Iridium

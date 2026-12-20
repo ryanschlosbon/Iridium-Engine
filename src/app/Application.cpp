@@ -264,6 +264,7 @@ namespace Iridium {
             .opaquePath = config_.opaquePath,
             .geometryPath = config_.geometryPath,
             .geometryErrorPixels = config_.geometryErrorPixels,
+            .geometryOcclusion = config_.geometryOcclusion,
             .geometryTriangleDebug = config_.geometryTriangleDebug,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,

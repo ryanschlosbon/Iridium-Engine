@@ -41,12 +41,13 @@ namespace Iridium {
         return module;
     }
 
-    VkPipeline VulkanClusterGeometryFeature::createComputePipeline(const char* path) const {
+    VkPipeline VulkanClusterGeometryFeature::createComputePipeline(const char* path,
+        VkPipelineLayout layout) const {
         const VkShaderModule shader = loadShader(path);
         VkComputePipelineCreateInfo info{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
         info.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
             VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", nullptr };
-        info.layout = layout_;
+        info.layout = layout;
         VkPipeline pipeline = VK_NULL_HANDLE;
         const VkResult result = vkCreateComputePipelines(context_->device,
             context_->pipelineCache, 1, &info, nullptr, &pipeline);
@@ -138,10 +139,12 @@ namespace Iridium {
         if (drawMeshTasksIndirect_ == nullptr || settings_.visibleCapacity == 0)
             throw std::runtime_error("Virtualized geometry: mesh draw entry point missing");
 
-        std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
-            bindings[binding] = { binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u,
-                kFeatureStages, nullptr };
+            bindings[binding] = { binding, binding == 3u
+                    ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                    : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                1u, kFeatureStages, nullptr };
         }
         VkDescriptorSetLayoutCreateInfo setInfo{
             VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
@@ -174,8 +177,45 @@ namespace Iridium {
         require(vkCreatePipelineLayout(context.device, &layoutInfo, nullptr, &layout_),
             "pipeline layout creation failed");
 
-        selectPipeline_ = createComputePipeline("assets/shaders/vgeo_select_comp.spv");
-        finalizePipeline_ = createComputePipeline("assets/shaders/vgeo_finalize_comp.spv");
+        selectPipeline_ = createComputePipeline("assets/shaders/vgeo_select_comp.spv", layout_);
+        finalizePipeline_ =
+            createComputePipeline("assets/shaders/vgeo_finalize_comp.spv", layout_);
+        reselectPipeline_ =
+            createComputePipeline("assets/shaders/vgeo_reselect_comp.spv", layout_);
+
+        // The pyramid build: a source sampler and one destination level.
+        const std::array pyramidBindings{
+            VkDescriptorSetLayoutBinding{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+                VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+            VkDescriptorSetLayoutBinding{ 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
+                VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        };
+        VkDescriptorSetLayoutCreateInfo pyramidSetInfo{
+            VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
+        pyramidSetInfo.bindingCount = static_cast<uint32_t>(pyramidBindings.size());
+        pyramidSetInfo.pBindings = pyramidBindings.data();
+        require(vkCreateDescriptorSetLayout(context.device, &pyramidSetInfo, nullptr,
+            &pyramidSetLayout_), "set layout creation failed");
+        const VkPushConstantRange pyramidPush{ VK_SHADER_STAGE_COMPUTE_BIT, 0,
+            sizeof(PyramidParameters) };
+        VkPipelineLayoutCreateInfo pyramidLayoutInfo{
+            VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        pyramidLayoutInfo.setLayoutCount = 1;
+        pyramidLayoutInfo.pSetLayouts = &pyramidSetLayout_;
+        pyramidLayoutInfo.pushConstantRangeCount = 1;
+        pyramidLayoutInfo.pPushConstantRanges = &pyramidPush;
+        require(vkCreatePipelineLayout(context.device, &pyramidLayoutInfo, nullptr,
+            &pyramidLayout_), "pipeline layout creation failed");
+        pyramidPipeline_ =
+            createComputePipeline("assets/shaders/vgeo_pyramid_comp.spv", pyramidLayout_);
+        VkSamplerCreateInfo samplerInfo{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
+        samplerInfo.minFilter = samplerInfo.magFilter = VK_FILTER_NEAREST;
+        samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        samplerInfo.addressModeU = samplerInfo.addressModeV = samplerInfo.addressModeW =
+            VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
+        require(vkCreateSampler(context.device, &samplerInfo, nullptr, &sampler_),
+            "sampler creation failed");
         const VkShaderModule mesh = loadShader("assets/shaders/vgeo_raster_mesh.spv");
         const VkShaderModule opaque = loadShader("assets/shaders/visibility_frag.spv");
         const VkShaderModule masked =
@@ -206,53 +246,168 @@ namespace Iridium {
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                 hostMemory, true, ProfileMemoryCategory::GpuScene);
             visible_[frame] = context.allocator.createBuffer(
-                static_cast<VkDeviceSize>(settings_.visibleCapacity) * ClassCount *
+                static_cast<VkDeviceSize>(settings_.visibleCapacity) * ListCount *
                     2u * sizeof(uint32_t),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                 false, ProfileMemoryCategory::GpuScene);
+            retest_[frame] = context.allocator.createBuffer(
+                static_cast<VkDeviceSize>(settings_.visibleCapacity) * 2u * sizeof(uint32_t),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                false, ProfileMemoryCategory::GpuScene);
             Counters initial{};
-            for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
-                initial.drawArguments[classIndex * 3u + 1u] = 1u;
-                initial.drawArguments[classIndex * 3u + 2u] = 1u;
+            for (uint32_t list = 0; list < ListCount; ++list) {
+                initial.drawArguments[list * 3u + 1u] = 1u;
+                initial.drawArguments[list * 3u + 2u] = 1u;
             }
+            initial.lateDispatch[1] = initial.lateDispatch[2] = 1u;
             std::memcpy(counters_[frame].mapped, &initial, sizeof(initial));
-
             sets_[frame] = context.descriptors.allocate(setLayout_);
-            const std::array<VkDescriptorBufferInfo, 3> buffers{
-                VkDescriptorBufferInfo{ items_[frame].buffer, 0, VK_WHOLE_SIZE },
-                VkDescriptorBufferInfo{ counters_[frame].buffer, 0, VK_WHOLE_SIZE },
-                VkDescriptorBufferInfo{ visible_[frame].buffer, 0, VK_WHOLE_SIZE },
-            };
-            std::array<VkWriteDescriptorSet, 3> writes{};
-            for (uint32_t binding = 0; binding < writes.size(); ++binding) {
-                writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-                writes[binding].dstSet = sets_[frame];
-                writes[binding].dstBinding = binding;
-                writes[binding].descriptorCount = 1;
-                writes[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                writes[binding].pBufferInfo = &buffers[binding];
-            }
-            vkUpdateDescriptorSets(context.device, static_cast<uint32_t>(writes.size()),
-                writes.data(), 0, nullptr);
+            lateSets_[frame] = context.descriptors.allocate(setLayout_);
         }
         indexedOrder_.reserve(4096);
     }
 
     void VulkanClusterGeometryFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
         selectPass_ = ids.vgeoSelect;
+        reselectPass_ = ids.vgeoReselect;
+        lateRasterPass_ = ids.vgeoLateRaster;
         drawArguments_ = ids.vgeoDrawArguments;
+        depth_ = ids.depth;
         if (!settings_.enabled || !drawArguments_.isValid()) return;
         for (uint32_t frame = 0; frame < FrameCount; ++frame) {
             context_->graph.bindExternalBuffer(frame, drawArguments_,
                 counters_[frame].buffer, counters_[frame].size);
         }
+        // Targets may have been recreated: this frame has no history.
+        pyramids_[0].builtSerial = pyramids_[1].builtSerial = 0;
     }
 
     void VulkanClusterGeometryFeature::registerPasses(VulkanRenderGraphExecutor& graph) {
-        if (settings_.enabled && selectPass_.isValid()) {
-            graph.registerPass(selectPass_, { this, &selectActive, &executeSelect,
-                "gpu.vgeo.select" });
+        if (!settings_.enabled || !selectPass_.isValid()) return;
+        graph.registerPass(selectPass_, { this, &selectActive, &executeSelect,
+            "gpu.vgeo.select" });
+        if (reselectPass_.isValid())
+            graph.registerPass(reselectPass_, { this, &lateActive, &executeReselect,
+                "gpu.vgeo.reselect" });
+        if (lateRasterPass_.isValid())
+            graph.registerPass(lateRasterPass_, { this, &lateActive, &executeLateRaster,
+                "gpu.vgeo.raster.late", GpuRangePlacement::BeforeBarriers, true });
+    }
+
+    void VulkanClusterGeometryFeature::destroyPyramid(Pyramid& pyramid, bool deferred) noexcept {
+        if (pyramid.image.image == VK_NULL_HANDLE) return;
+        for (const VkImageView view : pyramid.levelViews) {
+            if (deferred) context_->scheduler.retireImageView(view);
+            else vkDestroyImageView(context_->device, view, nullptr);
         }
+        if (deferred) context_->scheduler.retire(pyramid.image);
+        else context_->allocator.destroy(pyramid.image);
+        pyramid = {};
+    }
+
+    void VulkanClusterGeometryFeature::ensurePyramids(VkExtent2D extent) {
+        const VkExtent2D pyramidExtent{ (std::max)(1u, (extent.width + 1u) / 2u),
+            (std::max)(1u, (extent.height + 1u) / 2u) };
+        if (pyramids_[0].extent.width == pyramidExtent.width &&
+            pyramids_[0].extent.height == pyramidExtent.height) return;
+        // Vulkan mip sizes halve rounding down.
+        uint32_t levels = 1;
+        for (uint32_t size = (std::max)(pyramidExtent.width, pyramidExtent.height);
+                size > 1u; size >>= 1u) ++levels;
+        for (Pyramid& pyramid : pyramids_) {
+            destroyPyramid(pyramid, true);
+            pyramid.image = context_->allocator.createImage2D(pyramidExtent,
+                VK_FORMAT_R32_SFLOAT,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+                VK_IMAGE_ASPECT_COLOR_BIT, ProfileMemoryCategory::GpuScene, levels);
+            pyramid.extent = pyramidExtent;
+            pyramid.levelViews.resize(levels);
+            for (uint32_t level = 0; level < levels; ++level) {
+                VkImageViewCreateInfo view{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+                view.image = pyramid.image.image;
+                view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+                view.format = VK_FORMAT_R32_SFLOAT;
+                view.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, level, 1u, 0u, 1u };
+                require(vkCreateImageView(context_->device, &view, nullptr,
+                    &pyramid.levelViews[level]), "pyramid view creation failed");
+            }
+        }
+        // The per-level build sets follow the level count.
+        for (uint32_t frame = 0; frame < FrameCount; ++frame) {
+            for (const VkDescriptorSet set : pyramidSets_[frame])
+                context_->scheduler.retireDescriptorSet(context_->descriptors, set);
+            pyramidSets_[frame].assign(levels, VK_NULL_HANDLE);
+            for (VkDescriptorSet& set : pyramidSets_[frame])
+                set = context_->descriptors.allocate(pyramidSetLayout_);
+        }
+    }
+
+    // Points the slot's sets at this frame's buffers and pyramids. The slot's
+    // fence has retired, so its sets are free to rewrite.
+    void VulkanClusterGeometryFeature::writeSets(uint32_t frame) {
+        const Pyramid& current = pyramids_[currentPyramid_];
+        const Pyramid& previous = pyramids_[currentPyramid_ ^ 1u];
+        const std::array<VkDescriptorBufferInfo, 4> buffers{
+            VkDescriptorBufferInfo{ items_[frame].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ counters_[frame].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ visible_[frame].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ retest_[frame].buffer, 0, VK_WHOLE_SIZE },
+        };
+        const std::array<VkDescriptorImageInfo, 2> pyramidImages{
+            VkDescriptorImageInfo{ sampler_, previous.image.view, VK_IMAGE_LAYOUT_GENERAL },
+            VkDescriptorImageInfo{ sampler_, current.image.view, VK_IMAGE_LAYOUT_GENERAL },
+        };
+        std::vector<VkWriteDescriptorSet> writes;
+        writes.reserve(10u + current.levelViews.size() * 2u);
+        const auto bufferWrite = [&](VkDescriptorSet set, uint32_t binding, uint32_t buffer) {
+            VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+            write.dstSet = set;
+            write.dstBinding = binding;
+            write.descriptorCount = 1;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            write.pBufferInfo = &buffers[buffer];
+            writes.push_back(write);
+        };
+        const auto imageWrite = [&](VkDescriptorSet set, uint32_t binding,
+            VkDescriptorType type, const VkDescriptorImageInfo* image) {
+            VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+            write.dstSet = set;
+            write.dstBinding = binding;
+            write.descriptorCount = 1;
+            write.descriptorType = type;
+            write.pImageInfo = image;
+            writes.push_back(write);
+        };
+        for (uint32_t pass = 0; pass < 2u; ++pass) {
+            const VkDescriptorSet set = pass == 0u ? sets_[frame] : lateSets_[frame];
+            bufferWrite(set, 0u, 0u);
+            bufferWrite(set, 1u, 1u);
+            bufferWrite(set, 2u, 2u);
+            imageWrite(set, 3u, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                &pyramidImages[pass]);
+            bufferWrite(set, 4u, 3u);
+        }
+        // Pyramid build: level 0 reads the scene depth, level n reads the
+        // pyramid itself (level n - 1) and writes level n.
+        std::vector<VkDescriptorImageInfo> levelImages(current.levelViews.size() * 2u);
+        const VkImageView depthView = depth_.isValid()
+            ? context_->graph.image(frame, depth_).view : VK_NULL_HANDLE;
+        for (size_t level = 0; level < current.levelViews.size(); ++level) {
+            levelImages[level * 2u] = level == 0u
+                ? VkDescriptorImageInfo{ sampler_, depthView,
+                    VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL }
+                : VkDescriptorImageInfo{ sampler_, current.image.view,
+                    VK_IMAGE_LAYOUT_GENERAL };
+            levelImages[level * 2u + 1u] = { VK_NULL_HANDLE, current.levelViews[level],
+                VK_IMAGE_LAYOUT_GENERAL };
+            if (level == 0u && depthView == VK_NULL_HANDLE) continue;
+            imageWrite(pyramidSets_[frame][level], 0u,
+                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &levelImages[level * 2u]);
+            imageWrite(pyramidSets_[frame][level], 1u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                &levelImages[level * 2u + 1u]);
+        }
+        vkUpdateDescriptorSets(context_->device, static_cast<uint32_t>(writes.size()),
+            writes.data(), 0, nullptr);
     }
 
     void VulkanClusterGeometryFeature::destroy() noexcept {
@@ -261,37 +416,50 @@ namespace Iridium {
             std::cout << "IRIDIUM_VGEO_STATS {\"items\":" << statistics_.items
                 << ",\"candidate_clusters\":" << statistics_.candidateClusters
                 << ",\"selected_clusters\":" << statistics_.selectedClusters
-                << ",\"visible\":[" << statistics_.visibleClusters[0] << ','
-                << statistics_.visibleClusters[1] << ',' << statistics_.visibleClusters[2]
-                << ',' << statistics_.visibleClusters[3] << "],\"overflow\":["
-                << statistics_.overflowClusters[0] << ',' << statistics_.overflowClusters[1]
-                << ',' << statistics_.overflowClusters[2] << ','
-                << statistics_.overflowClusters[3] << "]}" << std::endl;
+                << ",\"retested_clusters\":" << statistics_.retestedClusters
+                << ",\"occluded_clusters\":" << statistics_.occludedClusters
+                << ",\"visible\":[";
+            for (uint32_t list = 0; list < ListCount; ++list)
+                std::cout << (list != 0u ? "," : "") << statistics_.visibleClusters[list];
+            std::cout << "],\"overflow\":[";
+            for (uint32_t list = 0; list < ListCount; ++list)
+                std::cout << (list != 0u ? "," : "") << statistics_.overflowClusters[list];
+            std::cout << "]}" << std::endl;
         }
         const VkDevice device = context_->device;
+        for (Pyramid& pyramid : pyramids_) destroyPyramid(pyramid, false);
         for (uint32_t frame = 0; frame < FrameCount; ++frame) {
             context_->allocator.destroy(items_[frame]);
             context_->allocator.destroy(counters_[frame]);
             context_->allocator.destroy(visible_[frame]);
+            context_->allocator.destroy(retest_[frame]);
             items_[frame] = {};
             counters_[frame] = {};
             visible_[frame] = {};
+            retest_[frame] = {};
+            pyramidSets_[frame].clear();
         }
         for (VkPipeline& pipeline : rasterPipelines_) {
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
-        if (selectPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(device, selectPipeline_, nullptr);
-        if (finalizePipeline_ != VK_NULL_HANDLE)
-            vkDestroyPipeline(device, finalizePipeline_, nullptr);
-        if (layout_ != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, layout_, nullptr);
-        if (setLayout_ != VK_NULL_HANDLE)
-            vkDestroyDescriptorSetLayout(device, setLayout_, nullptr);
-        if (emptySetLayout_ != VK_NULL_HANDLE)
-            vkDestroyDescriptorSetLayout(device, emptySetLayout_, nullptr);
-        selectPipeline_ = finalizePipeline_ = VK_NULL_HANDLE;
-        layout_ = VK_NULL_HANDLE;
-        setLayout_ = emptySetLayout_ = VK_NULL_HANDLE;
+        for (VkPipeline* pipeline : { &selectPipeline_, &finalizePipeline_,
+                 &reselectPipeline_, &pyramidPipeline_ }) {
+            if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
+            *pipeline = VK_NULL_HANDLE;
+        }
+        if (sampler_ != VK_NULL_HANDLE) vkDestroySampler(device, sampler_, nullptr);
+        for (VkPipelineLayout* layout : { &layout_, &pyramidLayout_ }) {
+            if (*layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, *layout, nullptr);
+            *layout = VK_NULL_HANDLE;
+        }
+        for (VkDescriptorSetLayout* layout : { &setLayout_, &emptySetLayout_,
+                 &pyramidSetLayout_ }) {
+            if (*layout != VK_NULL_HANDLE)
+                vkDestroyDescriptorSetLayout(device, *layout, nullptr);
+            *layout = VK_NULL_HANDLE;
+        }
+        sampler_ = VK_NULL_HANDLE;
         context_ = nullptr;
     }
 
@@ -303,21 +471,28 @@ namespace Iridium {
         totalChunks_ = 0;
         classMask_ = 0;
         if (!settings_.enabled || layout_ == VK_NULL_HANDLE) return submission.order;
+        ++serial_;
 
         // The slot's counters are two frames old and its fence has retired:
         // read them for the statistics, then reset them for this frame.
         Counters* const counters = static_cast<Counters*>(counters_[frame].mapped);
-        for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
-            statistics_.visibleClusters[classIndex] = counters->visible[classIndex];
-            statistics_.overflowClusters[classIndex] = counters->overflow[classIndex];
-            counters->visible[classIndex] = 0;
-            counters->overflow[classIndex] = 0;
-            counters->drawArguments[classIndex * 3u] = 0;
-            counters->drawArguments[classIndex * 3u + 1u] = 1;
-            counters->drawArguments[classIndex * 3u + 2u] = 1;
+        for (uint32_t list = 0; list < ListCount; ++list) {
+            statistics_.visibleClusters[list] = counters->visible[list];
+            statistics_.overflowClusters[list] = counters->overflow[list];
+            counters->visible[list] = 0;
+            counters->overflow[list] = 0;
+            counters->drawArguments[list * 3u] = 0;
+            counters->drawArguments[list * 3u + 1u] = 1;
+            counters->drawArguments[list * 3u + 2u] = 1;
         }
         statistics_.selectedClusters = counters->selected;
+        statistics_.retestedClusters = counters->retest;
+        statistics_.occludedClusters = counters->occluded;
         counters->selected = 0;
+        counters->retest = 0;
+        counters->occluded = 0;
+        counters->lateDispatch[0] = 0;
+        counters->lateDispatch[1] = counters->lateDispatch[2] = 1;
 
         const uint32_t primitiveCount = scene.published.primitives;
         const uint32_t geometryCount = scene.published.geometries;
@@ -371,6 +546,17 @@ namespace Iridium {
         plannedFrame_ = frame;
         globalSet_ = globalSet;
         extent_ = extent;
+
+        // This frame builds into the pyramid the last frame did not; the
+        // other one is the history when it was built last frame for the same
+        // view (no cut since).
+        ensurePyramids(extent);
+        currentPyramid_ ^= 1u;
+        occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 &&
+            reselectPass_.isValid() && lateRasterPass_.isValid() && depth_.isValid();
+        historyValid_ = occlusionThisFrame_ && turnsSinceCut_ != 0u &&
+            pyramids_[currentPyramid_ ^ 1u].builtSerial + 1u == serial_;
+        writeSets(frame);
         return indexedOrder_;
     }
 
@@ -383,8 +569,8 @@ namespace Iridium {
             .totalChunks = totalChunks_,
             .capacity = settings_.visibleCapacity,
             .classIndex = classIndex,
-            .debugMode = 0,
-            .reserved = 0,
+            .mode = 0,
+            .occlusion = (occlusionThisFrame_ ? 1u : 0u) | (historyValid_ ? 2u : 0u),
         };
     }
 
@@ -394,13 +580,41 @@ namespace Iridium {
         return self.plannedFrame_ == frame.frameIndex && self.itemCount_ != 0;
     }
 
+    bool VulkanClusterGeometryFeature::lateActive(void* owner,
+        const VulkanFrameRecordContext& frame) {
+        const auto& self = *static_cast<const VulkanClusterGeometryFeature*>(owner);
+        return self.plannedFrame_ == frame.frameIndex && self.itemCount_ != 0 &&
+            self.occlusionThisFrame_;
+    }
+
     void VulkanClusterGeometryFeature::executeSelect(void* owner, VulkanPassContext& context) {
         static_cast<VulkanClusterGeometryFeature*>(owner)->recordSelect(
             context.commandBuffer, context.frame.frameIndex);
     }
 
-    void VulkanClusterGeometryFeature::recordSelect(VkCommandBuffer cmd, uint32_t frame) {
-        const auto bufferBarrier = [&](const VulkanBufferResource& buffer,
+    void VulkanClusterGeometryFeature::executeReselect(void* owner,
+        VulkanPassContext& context) {
+        static_cast<VulkanClusterGeometryFeature*>(owner)->recordReselect(
+            context.commandBuffer, context.frame.frameIndex);
+    }
+
+    void VulkanClusterGeometryFeature::executeLateRaster(void* owner,
+        VulkanPassContext& context) {
+        auto& self = *static_cast<VulkanClusterGeometryFeature*>(owner);
+        VulkanRenderingOverrides rendering{};
+        rendering.renderArea = { { 0, 0 }, self.extent_ };
+        context.beginRendering(rendering);
+        const VkViewport viewport{ 0.0f, 0.0f, static_cast<float>(self.extent_.width),
+            static_cast<float>(self.extent_.height), 0.0f, 1.0f };
+        vkCmdSetViewport(context.commandBuffer, 0, 1, &viewport);
+        vkCmdSetScissor(context.commandBuffer, 0, 1, &rendering.renderArea);
+        self.recordLists(context.commandBuffer, context.frame.frameIndex, ClassCount);
+        context.endRendering();
+    }
+
+    namespace {
+
+        VkBufferMemoryBarrier bufferBarrier(const VulkanBufferResource& buffer,
             VkAccessFlags source, VkAccessFlags destination) {
             VkBufferMemoryBarrier barrier{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
             barrier.srcAccessMask = source;
@@ -410,40 +624,143 @@ namespace Iridium {
             barrier.buffer = buffer.buffer;
             barrier.size = VK_WHOLE_SIZE;
             return barrier;
-        };
-        // Host writes (work items, reset counters) before the compute reads.
-        const std::array hostBarriers{
-            bufferBarrier(items_[frame], VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
-            bufferBarrier(counters_[frame], VK_ACCESS_HOST_WRITE_BIT,
-                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT),
-        };
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
-            static_cast<uint32_t>(hostBarriers.size()), hostBarriers.data(), 0, nullptr);
+        }
 
+        constexpr VkAccessFlags kShaderReadWrite =
+            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+
+    } // namespace
+
+    void VulkanClusterGeometryFeature::bindCompute(VkCommandBuffer cmd, uint32_t frame,
+        VkDescriptorSet set) {
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0u, 1u,
             &globalSet_, 0u, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 4u, 1u,
             &gpuSceneSet, 0u, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 5u, 1u,
-            &sets_[frame], 0u, nullptr);
-        const Parameters push = parameters(0);
-        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+            &set, 0u, nullptr);
+    }
 
+    void VulkanClusterGeometryFeature::recordSelect(VkCommandBuffer cmd, uint32_t frame) {
+        // Host writes (work items, reset counters) before the compute reads.
+        const std::array hostBarriers{
+            bufferBarrier(items_[frame], VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(counters_[frame], VK_ACCESS_HOST_WRITE_BIT, kShaderReadWrite),
+        };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+            static_cast<uint32_t>(hostBarriers.size()), hostBarriers.data(), 0, nullptr);
+
+        // A pyramid that was never built is still bound (and not read): give
+        // it its layout.
+        for (Pyramid& pyramid : pyramids_) {
+            if (pyramid.general || pyramid.image.image == VK_NULL_HANDLE) continue;
+            VkImageMemoryBarrier image{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+            image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            image.image = pyramid.image.image;
+            image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u,
+                static_cast<uint32_t>(pyramid.levelViews.size()), 0u, 1u };
+            image.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            image.dstAccessMask = kShaderReadWrite;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+            pyramid.general = true;
+        }
+
+        bindCompute(cmd, frame, sets_[frame]);
+        Parameters push = parameters(0);
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, selectPipeline_);
         vkCmdDispatch(cmd, (std::min)(totalChunks_, kDispatchWidth),
             (totalChunks_ + kDispatchWidth - 1u) / kDispatchWidth, 1u);
 
         const VkBufferMemoryBarrier countersReady = bufferBarrier(counters_[frame],
-            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+            VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
         vkCmdDispatch(cmd, 1u, 1u, 1u);
 
-        // The mesh stage reads the visible lists; the draw reads its
-        // arguments (the executor also orders the declared arguments buffer).
+        // The mesh stage reads the visible lists, the draws read their
+        // arguments, and the late pass reads the retest list and the counters
+        // (the executor also orders the declared arguments buffer).
+        const std::array drawBarriers{
+            bufferBarrier(visible_[frame], VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(retest_[frame], VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(counters_[frame], VK_ACCESS_SHADER_WRITE_BIT,
+                VK_ACCESS_INDIRECT_COMMAND_READ_BIT | kShaderReadWrite),
+        };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
+            drawBarriers.data(), 0, nullptr);
+    }
+
+    // After the first raster pass: builds this frame's pyramid from its depth
+    // (the executor has made the depth readable), then retests the clusters
+    // the first pass found occluded and writes the late draws' arguments.
+    void VulkanClusterGeometryFeature::recordReselect(VkCommandBuffer cmd, uint32_t frame) {
+        Pyramid& pyramid = pyramids_[currentPyramid_];
+        const uint32_t levels = static_cast<uint32_t>(pyramid.levelViews.size());
+        VkImageMemoryBarrier image{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+        image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        image.image = pyramid.image.image;
+        image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, levels, 0u, 1u };
+        // The previous contents are replaced whole; GENERAL from here on.
+        image.oldLayout = image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        image.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        image.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidPipeline_);
+        VkExtent2D source = extent_;
+        VkExtent2D destination = pyramid.extent;
+        for (uint32_t level = 0; level < levels; ++level) {
+            const PyramidParameters push{
+                .sourceSize = { static_cast<int32_t>(source.width),
+                    static_cast<int32_t>(source.height) },
+                .destinationSize = { static_cast<int32_t>(destination.width),
+                    static_cast<int32_t>(destination.height) },
+                .sourceLevel = level == 0u ? 0 : static_cast<int32_t>(level - 1u),
+            };
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidLayout_, 0u,
+                1u, &pyramidSets_[frame][level], 0u, nullptr);
+            vkCmdPushConstants(cmd, pyramidLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0u,
+                sizeof(push), &push);
+            vkCmdDispatch(cmd, (destination.width + 7u) / 8u, (destination.height + 7u) / 8u,
+                1u);
+            // The level just written is the next level's source.
+            image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, level, 1u, 0u, 1u };
+            image.oldLayout = image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            image.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            image.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+            source = destination;
+            destination = { (std::max)(1u, destination.width >> 1u),
+                (std::max)(1u, destination.height >> 1u) };
+        }
+        pyramid.builtSerial = serial_;
+
+        bindCompute(cmd, frame, lateSets_[frame]);
+        Parameters push = parameters(0);
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, reselectPipeline_);
+        vkCmdDispatchIndirect(cmd, counters_[frame].buffer, offsetof(Counters, lateDispatch));
+
+        const VkBufferMemoryBarrier countersReady = bufferBarrier(counters_[frame],
+            VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
+        push.mode = 1u;
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
+        vkCmdDispatch(cmd, 1u, 1u, 1u);
+
         const std::array drawBarriers{
             bufferBarrier(visible_[frame], VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
             bufferBarrier(counters_[frame], VK_ACCESS_SHADER_WRITE_BIT,
@@ -457,6 +774,11 @@ namespace Iridium {
 
     void VulkanClusterGeometryFeature::recordRaster(VkCommandBuffer cmd, uint32_t frame) {
         if (plannedFrame_ != frame || itemCount_ == 0) return;
+        recordLists(cmd, frame, 0u);
+    }
+
+    void VulkanClusterGeometryFeature::recordLists(VkCommandBuffer cmd, uint32_t frame,
+        uint32_t firstList) {
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0u, 1u,
             &globalSet_, 0u, nullptr);
@@ -467,12 +789,13 @@ namespace Iridium {
             &sets_[frame], 0u, nullptr);
         for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
             if ((classMask_ & (1u << classIndex)) == 0u) continue;
+            const uint32_t list = firstList + classIndex;
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 rasterPipelines_[classIndex]);
-            const Parameters push = parameters(classIndex);
+            const Parameters push = parameters(list);
             vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
             drawMeshTasksIndirect_(cmd, counters_[frame].buffer,
-                offsetof(Counters, drawArguments) + classIndex * 3u * sizeof(uint32_t),
+                offsetof(Counters, drawArguments) + list * 3u * sizeof(uint32_t),
                 1u, 3u * sizeof(uint32_t));
         }
     }

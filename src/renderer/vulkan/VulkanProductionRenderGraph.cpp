@@ -525,8 +525,22 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
                 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
         depth = graph.write(visibilityRaster, depth, Access::DepthAttachmentWrite,
             LoadOp::Clear, StoreOp::Store, farDepth);
-        if (virtualizedGeometry)
+        if (virtualizedGeometry) {
             graph.read(visibilityRaster, vgeoDrawArguments, Access::IndirectRead);
+            // M8.4, two-pass occlusion: "vgeo.reselect" builds this frame's
+            // depth pyramid from the first pass's depth and retests the
+            // clusters last frame's depth hid; "vgeo.raster.late" draws the
+            // ones that became visible into the same payload and depth.
+            const RenderGraph::PassHandle reselect = graph.addPass("vgeo.reselect",
+                RenderGraph::QueueClass::Compute);
+            graph.read(reselect, depth, Access::SampledRead);
+            vgeoDrawArguments = graph.write(reselect, vgeoDrawArguments,
+                Access::StorageReadWrite);
+            const RenderGraph::PassHandle late = graph.addPass("vgeo.raster.late");
+            graph.read(late, vgeoDrawArguments, Access::IndirectRead);
+            payload = graph.write(late, payload, Access::ColorAttachment, LoadOp::Load);
+            depth = graph.write(late, depth, Access::DepthAttachmentWrite, LoadOp::Load);
+        }
         gbuffer = graph.addPass("gbuffer");
         graph.read(gbuffer, opaqueCommands, Access::IndirectRead);
         graph.read(gbuffer, opaqueCounts, Access::IndirectRead);
@@ -1290,6 +1304,8 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.opaqueIndirect = producer("gpu-scene.opaque");
     ids.vgeoSelect = pass("vgeo.select");
     ids.vgeoDrawArguments = resource("vgeo.draw-arguments");
+    ids.vgeoReselect = pass("vgeo.reselect");
+    ids.vgeoLateRaster = pass("vgeo.raster.late");
     ids.visibilityRaster = pass("visibility.raster");
     ids.gbuffer = pass("gbuffer");
     ids.probeCluster = pass("lighting.probe-cluster");

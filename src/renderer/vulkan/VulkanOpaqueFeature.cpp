@@ -294,6 +294,8 @@ namespace Iridium {
         if (clusterGeometry_ != nullptr && clusterGeometry_->enabled() &&
             visibilityEnabled() && !inputs.wireframe) {
             const uint32_t frame = context_->scheduler.currentFrameIndex();
+            clusterGeometry_->setTurnsSinceCut(
+                context_->gpuScene.views()[frame].temporalInfo.y);
             staged_.opaque.order = clusterGeometry_->plan(frame, inputs.opaque,
                 context_->gpuScene.indirectScene(frame), inputs.globalSet,
                 context_->frameTargets.extent());

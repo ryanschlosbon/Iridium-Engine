@@ -1,0 +1,33 @@
+#version 460
+
+// M8.4: one level of the occlusion depth pyramid: each texel is the farthest
+// depth (largest value: depth is 0 near, 1 far) of the source texels it
+// covers. Three by three taps, clamped: with an odd source size the last
+// texel covers three source texels, and the extra taps elsewhere only make
+// the result more conservative. The source is the scene depth for level 0
+// and the previous level otherwise.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D destination;
+
+layout(push_constant) uniform Parameters {
+    ivec2 sourceSize;
+    ivec2 destinationSize;
+    int sourceLevel;
+} parameters;
+
+void main() {
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, parameters.destinationSize))) return;
+    float farthest = 0.0;
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 3; ++x) {
+            ivec2 sourceTexel = min(texel * 2 + ivec2(x, y), parameters.sourceSize - 1);
+            farthest = max(farthest,
+                texelFetch(source, sourceTexel, parameters.sourceLevel).r);
+        }
+    }
+    imageStore(destination, texel, vec4(farthest));
+}

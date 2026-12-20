@@ -25,7 +25,9 @@ REPO = Path(__file__).resolve().parents[2]
 OUTPUT = REPO / "assets" / "m8-dense-manifest.v1.json"
 
 # (key, source glTF, extra pinned files, notes, cameras). A camera is
-# (view, position, target); None derives far/mid/close from the POSITION bounds.
+# (view, position, target[, camera_motion]); None derives far/mid/close from the
+# POSITION bounds. MOTION adds moving-camera views to an asset (M8.4: they
+# exercise the two-pass occlusion's late pass and its history reset).
 ASSETS = [
     ("terrain", "generated/m8/dense_terrain.gltf", ["generated/m8/dense_terrain.bin"],
      "Procedural 40 m terrain, 4,193,408 triangles (tools/m8/Generate-DenseFixtures.py).",
@@ -44,6 +46,10 @@ ASSETS = [
      ["models/smithsonian_washington/washington.bin"],
      "Smithsonian George Washington scan (CC0), 16,860,930 triangles, local-only content.",
      None),
+    ("mammoth", "models/smithsonian_mammoth/mammoth.gltf",
+     ["models/smithsonian_mammoth/mammoth.bin"],
+     "Smithsonian woolly mammoth scan (CC0), 35,159,242 triangles, local-only content.",
+     None),
     ("intel_sponza", "models/intel_sponza/NewSponza_Main_glTF_003.gltf", [],
      "Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
      [("far", [10.5311, 7.3530, 1.5283], [-3.1591, 7.6630, -0.1992]),
@@ -55,6 +61,24 @@ ASSETS = [
       ("mid", [-1.0, 12.0, 17.0], [-7.1, 10.8, 0.9]),
       ("close", [-5.0, 9.5, 5.5], [-8.5, 9.0, 1.0])]),
 ]
+
+
+MOTION = {
+    # The camera strafes past the statue: parts of it are revealed every frame.
+    "washington": [
+        ("strafe", [0.9, 2.4, 4.6], [0.27, 2.0, 0.13],
+         {"velocity_per_frame": [0.08, 0.0, 0.0]}),
+        ("cut", [0.9, 2.4, 4.6], [0.27, 2.0, 0.13],
+         {"cut": {"frame": 15, "position": [-3.5, 2.6, -3.0], "target": [0.27, 2.0, 0.13]}}),
+    ],
+    # A walk along the nave: columns hide and reveal the walls behind them.
+    "intel_sponza": [
+        ("walk", [-8.8074, 1.5922, -0.8583], [-3.0042, 2.7621, 0.2374],
+         {"velocity_per_frame": [0.12, 0.0, 0.03]}),
+        ("cut", [-8.8074, 1.5922, -0.8583], [-3.0042, 2.7621, 0.2374],
+         {"cut": {"frame": 15, "position": [8.0, 6.0, 1.0], "target": [-3.0, 3.0, 0.0]}}),
+    ],
+}
 
 
 def local_asset_root():
@@ -109,7 +133,7 @@ def derived_cameras(gltf_path):
     return [("far", at(24.0), centre), ("mid", at(3.2), centre), ("close", at(1.35), centre)]
 
 
-def fixture(key, source, view, position, target, pins, note):
+def fixture(key, source, view, position, target, pins, note, motion=None):
     name = f"m8_dense_{key}_{view}"
     distance = sum((position[a] - target[a]) ** 2 for a in range(3)) ** 0.5
     return {
@@ -126,7 +150,8 @@ def fixture(key, source, view, position, target, pins, note):
             "far": 500.0,
         },
         "scene_factory": {"kind": "instanced_grid", "instance_grid": [1, 1, 1],
-                          "instance_spacing": [0.0, 0.0, 0.0]},
+                          "instance_spacing": [0.0, 0.0, 0.0],
+                          **({"camera_motion": motion} if motion else {})},
         "lights": [{
             "type": "directional", "position": [0.0, 0.0, 0.0],
             "rotation_degrees": [50.0, 35.0, 0.0],
@@ -157,6 +182,8 @@ def main():
         pins = [{"path": p, "sha256": sha256(root / p)} for p in paths]
         for view, position, target in cameras or derived_cameras(root / source):
             fixtures.append(fixture(key, source, view, position, target, pins, note))
+        for view, position, target, motion in MOTION.get(key, []):
+            fixtures.append(fixture(key, source, view, position, target, pins, note, motion))
         print(f"{key}: {len(cameras or [0, 0, 0])} views")
     text = json.dumps({
         "schema_version": 1,

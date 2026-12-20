@@ -208,6 +208,14 @@ namespace Iridium::AppCli {
                     throw std::invalid_argument("geometry error pixels out of range");
                 c.geometryErrorPixels = pixels;
             });
+        addValueOption(registry, owner, "--geometry-occlusion", "STATE",
+            "on (default) or off: two-pass occlusion culling of virtualized geometry",
+            "--geometry-occlusion requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryOcclusion = true;
+                else if (value == "off") c.geometryOcclusion = false;
+                else throw std::invalid_argument("unknown geometry occlusion state");
+            });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",
             "--geometry-debug requires off or triangles",

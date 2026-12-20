@@ -1131,6 +1131,498 @@
       ]
     },
     {
+      "id": "m8_dense_washington_strafe_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_washington/washington.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_washington_strafe_camera_v1",
+        "position": [
+          0.9,
+          2.4,
+          4.6
+        ],
+        "target": [
+          0.27,
+          2.0,
+          0.13
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "camera_motion": {
+          "velocity_per_frame": [
+            0.08,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_washington_strafe",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_washington/washington.gltf",
+          "sha256": "24d496204c597ffe7d32c53ddf4776d3421eaf6d5693cc02bd604aa4b3975dda"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.bin",
+          "sha256": "620a0b7de2404cf42d9a75103c73d9c594d1547af77af078e15832c2454ade0c"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.gltf.iridium.meta",
+          "sha256": "ca5723458e86c3db489c19ce53599bca45c13304a9c9c8c6610f7ded35d03d3f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, strafe view. Smithsonian George Washington scan (CC0), 16,860,930 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_washington_cut_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_washington/washington.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_washington_cut_camera_v1",
+        "position": [
+          0.9,
+          2.4,
+          4.6
+        ],
+        "target": [
+          0.27,
+          2.0,
+          0.13
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "camera_motion": {
+          "cut": {
+            "frame": 15,
+            "position": [
+              -3.5,
+              2.6,
+              -3.0
+            ],
+            "target": [
+              0.27,
+              2.0,
+              0.13
+            ]
+          }
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_washington_cut",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_washington/washington.gltf",
+          "sha256": "24d496204c597ffe7d32c53ddf4776d3421eaf6d5693cc02bd604aa4b3975dda"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.bin",
+          "sha256": "620a0b7de2404cf42d9a75103c73d9c594d1547af77af078e15832c2454ade0c"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.gltf.iridium.meta",
+          "sha256": "ca5723458e86c3db489c19ce53599bca45c13304a9c9c8c6610f7ded35d03d3f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, cut view. Smithsonian George Washington scan (CC0), 16,860,930 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_mammoth_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_mammoth/mammoth.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_mammoth_far_camera_v1",
+        "position": [
+          21.342,
+          15.2447,
+          60.9775
+        ],
+        "target": [
+          -0.0001,
+          0.0003,
+          -0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_mammoth_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_mammoth/mammoth.gltf",
+          "sha256": "5b2247083760de78f9bfcacafadaff4921ee65476d91c9789bff3e9558cd7401"
+        },
+        {
+          "path": "models/smithsonian_mammoth/mammoth.bin",
+          "sha256": "9d27feb9ed3218a3dfc01a3f813cae68b3ee46f47b65265155c76195d0bdb6e1"
+        },
+        {
+          "path": "models/smithsonian_mammoth/mammoth.gltf.iridium.meta",
+          "sha256": "0193d5320f88f20f9ee61846b30d7d574f21cbe19835daa5895b7e992dfcaa28"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Smithsonian woolly mammoth scan (CC0), 35,159,242 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_mammoth_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_mammoth/mammoth.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_mammoth_mid_camera_v1",
+        "position": [
+          2.8455,
+          2.0329,
+          8.1303
+        ],
+        "target": [
+          -0.0001,
+          0.0003,
+          -0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_mammoth_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_mammoth/mammoth.gltf",
+          "sha256": "5b2247083760de78f9bfcacafadaff4921ee65476d91c9789bff3e9558cd7401"
+        },
+        {
+          "path": "models/smithsonian_mammoth/mammoth.bin",
+          "sha256": "9d27feb9ed3218a3dfc01a3f813cae68b3ee46f47b65265155c76195d0bdb6e1"
+        },
+        {
+          "path": "models/smithsonian_mammoth/mammoth.gltf.iridium.meta",
+          "sha256": "0193d5320f88f20f9ee61846b30d7d574f21cbe19835daa5895b7e992dfcaa28"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Smithsonian woolly mammoth scan (CC0), 35,159,242 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_mammoth_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_mammoth/mammoth.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_mammoth_close_camera_v1",
+        "position": [
+          1.2004,
+          0.8578,
+          3.43
+        ],
+        "target": [
+          -0.0001,
+          0.0003,
+          -0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_mammoth_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_mammoth/mammoth.gltf",
+          "sha256": "5b2247083760de78f9bfcacafadaff4921ee65476d91c9789bff3e9558cd7401"
+        },
+        {
+          "path": "models/smithsonian_mammoth/mammoth.bin",
+          "sha256": "9d27feb9ed3218a3dfc01a3f813cae68b3ee46f47b65265155c76195d0bdb6e1"
+        },
+        {
+          "path": "models/smithsonian_mammoth/mammoth.gltf.iridium.meta",
+          "sha256": "0193d5320f88f20f9ee61846b30d7d574f21cbe19835daa5895b7e992dfcaa28"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Smithsonian woolly mammoth scan (CC0), 35,159,242 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
       "id": "m8_dense_intel_sponza_far_v1",
       "revision": 1,
       "required": false,
@@ -1397,6 +1889,208 @@
       ],
       "expected_behavior": [
         "M8 dense geometry, close view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_sponza_walk_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_sponza_walk_camera_v1",
+        "position": [
+          -8.8074,
+          1.5922,
+          -0.8583
+        ],
+        "target": [
+          -3.0042,
+          2.7621,
+          0.2374
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "camera_motion": {
+          "velocity_per_frame": [
+            0.12,
+            0.0,
+            0.03
+          ]
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_sponza_walk",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+          "sha256": "b23b042e719e4b0d37a5ccdcc23a1ef7dbdb7140f08380b4cd68de29c559fbb8"
+        },
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf.iridium.meta",
+          "sha256": "9dd1e89e6636b5b1c328666d5615696a129cd8f8416d34f55bb997320c31df99"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, walk view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_sponza_cut_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_sponza_cut_camera_v1",
+        "position": [
+          -8.8074,
+          1.5922,
+          -0.8583
+        ],
+        "target": [
+          -3.0042,
+          2.7621,
+          0.2374
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "camera_motion": {
+          "cut": {
+            "frame": 15,
+            "position": [
+              8.0,
+              6.0,
+              1.0
+            ],
+            "target": [
+              -3.0,
+              3.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_sponza_cut",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+          "sha256": "b23b042e719e4b0d37a5ccdcc23a1ef7dbdb7140f08380b4cd68de29c559fbb8"
+        },
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf.iridium.meta",
+          "sha256": "9dd1e89e6636b5b1c328666d5615696a129cd8f8416d34f55bb997320c31df99"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, cut view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
         "One shadowed directional light and a constant environment."
       ]
     },

@@ -65,6 +65,8 @@ namespace Iridium {
         RenderGraph::PassId probeCapture;
         VulkanIndirectProducerGraphIds opaqueIndirect;
         RenderGraph::PassId vgeoSelect;         // M8.3 (invalid without it)
+        RenderGraph::PassId vgeoReselect;       // M8.4
+        RenderGraph::PassId vgeoLateRaster;     // M8.4
         RenderGraph::PassId visibilityRaster;   // M7.11b (invalid without it)
         RenderGraph::PassId gbuffer;
         RenderGraph::PassId probeCluster;

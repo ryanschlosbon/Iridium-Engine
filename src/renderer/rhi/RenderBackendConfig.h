@@ -365,6 +365,8 @@ namespace Iridium {
         GeometryPath geometryPath = GeometryPath::Indexed;
         // The virtualized path's level-of-detail cut, in pixels of error.
         float geometryErrorPixels = 1.0f;
+        // Two-pass occlusion culling of clusters (virtualized path).
+        bool geometryOcclusion = true;
         // Colours every opaque triangle in the visibility resolve (both paths).
         bool geometryTriangleDebug = false;
         uint32_t clusterTileSize = 32;

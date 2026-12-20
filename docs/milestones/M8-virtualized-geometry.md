@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 first virtualized draws working; M8.4 selection and occlusion next)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 done; M8.4 two-pass occlusion done, hierarchy traversal and cluster view open; gate 2 material ready)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -628,6 +628,60 @@ throughout; turning the virtualized path off restores today's renderer exactly.
   - Gate 2 material so far (local, not committed): `out/m8/keep/` holds the
     virtualized-versus-indexed sheet for all 18 fixtures and a triangle-view sheet
     (Washington far and mid, Intel Sponza, terrain).
+- 2026-12-20 — **(unattended) M8.4b: two-pass occlusion culling of clusters.**
+  - **Design.** The feature owns two half-resolution depth pyramids (farthest
+    depth, R32F, kept in GENERAL layout) that alternate: one is built this frame,
+    the other is last frame's.
+    1. "vgeo.select" (first pass): after the level-of-detail cut and the frustum,
+       each cluster is tested against last frame's pyramid at the place it was last
+       frame (the instance's previous transform, the previous view-projection).
+       Visible: drawn in "visibility.raster". Hidden: appended to a retest list.
+    2. "vgeo.reselect": builds this frame's pyramid from the depth after the first
+       raster pass (indexed geometry included), retests the retest list against it
+       with the current view, and writes the late draws' arguments
+       (`vkCmdDispatchIndirect`, still no readback).
+    3. "vgeo.raster.late": draws the clusters that became visible into the same
+       payload and depth (load, not clear), before "gbuffer" resolves.
+    The pyramid built in step 2 lacks the late pass's own clusters; as next
+    frame's history that only makes it more conservative. Without valid history
+    (first frame, resize, graph rebuild, camera cut via the view's
+    turns-since-cut) everything is drawn in the first pass.
+  - **Why not reuse the M7 depth pyramid:** it is built once at the end of the
+    frame and rejected on any camera movement; this path needs a mid-frame build
+    and reprojection through previous transforms. Converging the two is a
+    candidate for M8.5/M8.8.
+  - **Test:** sphere projected to a screen rectangle with a conservative bound
+    (radius x (focal scale + |ndc|) / nearest w), four taps at the mip where the
+    rectangle spans at most two texels, compared with the sphere's nearest depth.
+    Near-plane crossings and non-perspective views are never culled.
+  - **Switch:** `--geometry-occlusion on|off` (default on). Turning it off must
+    not change the image; that is the correctness check below.
+  - **Result:** sphere and Washington are byte-identical with occlusion on and
+    off. Clusters hidden by occlusion (not drawn at all): sphere mid 5,191 of
+    14,253 selected; Washington close 1,328 of 5,729; Intel Sponza far 1,444 of
+    7,740. Validation clean.
+  - **Finding: virtualized images are not bit-reproducible where surfaces
+    coincide.** Intel Sponza differs between two identical runs in about 0.001% of
+    pixels, with occlusion on or off: visible clusters are appended with atomic
+    counters, so their draw order is a race, and exactly coincident triangles in
+    different clusters (Intel Sponza has some) resolve by draw order. The frozen
+    set already has a `depth-tie` tolerance class for GPU-compacted order; the
+    virtualized captures belong to it. A deterministic compaction (per-chunk
+    counts and a prefix sum instead of atomics) would remove it and is a candidate
+    for M8.8.
+  - **Moving camera and cut** (four fixtures added to the dense manifest, now 25
+    with the mammoth's three): Washington strafe, the late pass draws 33 revealed
+    clusters and the image is **byte-identical** to occlusion off; Washington cut,
+    the history is discarded (nothing retested) and the image is byte-identical;
+    Intel Sponza walk and cut, the late pass draws 50 clusters and the images
+    differ from occlusion off only at the depth-tie level above (0.001 to 0.002%).
+  - The mammoth (35.2M triangles) is in the manifest again: it cooks in 70 s
+    indexed and 141 s with clusters, and draws 215 (far), 2,071 (mid) and 5,294
+    (close) clusters out of 575,720.
+  - All 21 static fixtures with occlusion on: validation clean. Frozen set
+    `m8-4b-vis` identical to `m9d-d4-vis`. Tests 158 of 160 (the two known).
+  - **Not yet covered:** moving objects (only the camera moved), and occlusion of
+    indexed geometry by clusters.
 
 ## Completion report
 

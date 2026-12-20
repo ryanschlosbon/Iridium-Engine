@@ -8,9 +8,14 @@
 // Set 5 belongs to the feature:
 //   0  work items: one per clustered primitive drawn this frame, ordered by
 //      firstChunk (a chunk is 64 consecutive clusters of one primitive)
-//   1  counters and mesh draw arguments, per pipeline class
-//   2  visible clusters, `capacity` entries per class: (item, cluster)
-// Pipeline classes: bit 0 alpha-masked, bit 1 two-sided.
+//   1  counters, mesh draw arguments and the late pass's dispatch size
+//   2  visible clusters, `capacity` entries per list: (item, cluster)
+//   3  the occlusion depth pyramid (farthest depth per texel, mip 0 is half
+//      resolution): last frame's for the first pass, this frame's for the late
+//      pass
+//   4  clusters the first pass found occluded, retested by the late pass
+// Pipeline classes: bit 0 alpha-masked, bit 1 two-sided. Lists 0-3 are the
+// first pass's classes, lists 4-7 the late pass's.
 
 struct VgeoItem {
     uint primitiveIndex;
@@ -23,6 +28,7 @@ struct VgeoItem {
 };
 
 const uint VgeoClassCount = 4u;
+const uint VgeoListCount = 8u;
 const uint VgeoChunkClusters = 64u;
 const uint VgeoDispatchWidth = 1024u;
 const uint VgeoHeaderWords = 4u;
@@ -38,10 +44,53 @@ layout(push_constant) uniform VgeoParameters {
     uint itemCount;
     uint totalChunks;
     uint capacity;
-    uint classIndex;
-    uint debugMode;
-    uint reserved;
+    uint classIndex;       // raster: the list drawn
+    uint mode;             // finalize: 0 after the first pass, 1 after the late pass
+    uint occlusion;        // bit 0: test against the pyramid; bit 1: history valid
 } vgeo;
+
+#define VGEO_COUNTERS \
+    layout(std430, set = 5, binding = 1) buffer VgeoCounters { \
+        uint visibleCount[VgeoListCount]; \
+        uint overflowCount[VgeoListCount]; \
+        uint drawArguments[VgeoListCount * 3u]; \
+        uint selectedClusters; \
+        uint retestCount; \
+        uint lateDispatch[3]; \
+        uint occludedClusters; \
+        uint reserved[2]; \
+    } vgeoCounters
+
+// True when a world-space sphere is behind everything the pyramid recorded.
+// Conservative: any doubt (near-plane crossing, orthographic view, off-screen)
+// answers false. `projection` supplies the depth mapping and focal scales;
+// `viewProjection` is the matrix the pyramid's depth was rendered with.
+bool vgeoOccluded(sampler2D pyramid, mat4 viewProjection, mat4 projection,
+        vec3 centre, float radius) {
+    if (projection[2][3] == 0.0) return false;
+    vec4 clip = viewProjection * vec4(centre, 1.0);
+    float nearestW = clip.w - radius;
+    if (nearestW <= 1.0e-3) return false;
+    vec2 ndc = clip.xy / clip.w;
+    vec2 halfExtent = radius * (abs(vec2(projection[0][0], projection[1][1])) + abs(ndc)) /
+        nearestW;
+    vec2 lowUv = clamp((ndc - halfExtent) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+    vec2 highUv = clamp((ndc + halfExtent) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+    if (any(greaterThanEqual(lowUv, highUv))) return false;
+    vec2 size = vec2(textureSize(pyramid, 0));
+    vec2 texels = (highUv - lowUv) * size;
+    float mip = ceil(log2(max(max(texels.x, texels.y), 1.0)));
+    mip = min(mip, float(textureQueryLevels(pyramid) - 1));
+    // At this mip the rectangle spans at most two texels each way.
+    float farthest = max(
+        max(textureLod(pyramid, lowUv, mip).r, textureLod(pyramid, highUv, mip).r),
+        max(textureLod(pyramid, vec2(lowUv.x, highUv.y), mip).r,
+            textureLod(pyramid, vec2(highUv.x, lowUv.y), mip).r));
+    // ndc z of a point at clip w: z = P22 / P23 + P32 / w (clip.w = P23 * view z).
+    float nearestDepth = projection[2][2] / projection[2][3] +
+        projection[3][2] / nearestW;
+    return nearestDepth > farthest;
+}
 
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer
     VgeoWords { uint values[]; };
