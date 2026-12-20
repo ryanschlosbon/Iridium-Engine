@@ -90,14 +90,30 @@ namespace Iridium {
             uint64_t candidateClusters = 0;
         };
 
-        // M8.7: a shadow view updated this frame (a directional cascade).
+        // M8.7: a shadow view updated this frame: a directional cascade
+        // (orthographic: worldUnitsPerTexel set), a spot light or one face of
+        // a point light (perspective: viewPosition and texelsAtUnitDistance).
         struct ShadowView {
             float worldToClip[16]{};
             float worldUnitsPerTexel = 0.0f;
-            // The owner's name for the view (the cascade's layer).
+            float viewPosition[3]{};
+            // Half the view's resolution times its focal scale.
+            float texelsAtUnitDistance = 0.0f;
+            // The owner's name for the view (cascade layer, spot slot, face).
             uint32_t key = 0;
         };
-        static constexpr uint32_t ShadowViewCapacity = 8;
+        // A perspective shadow view from its world-to-clip matrix (column
+        // major, 16 floats) and resolution in texels.
+        [[nodiscard]] static ShadowView perspectiveShadowView(const float* worldToClip,
+            float resolution, uint32_t key) noexcept;
+        // One caster set per shadow owner; each has its own lists, so the
+        // three owners can plan and draw in the same frame.
+        enum class ShadowSetKind : uint32_t { Directional, Spot, Point };
+        static constexpr uint32_t ShadowSetCount = 3;
+        [[nodiscard]] static constexpr uint32_t shadowViewCapacity(ShadowSetKind kind) noexcept {
+            return kind == ShadowSetKind::Directional ? 8u
+                : kind == ShadowSetKind::Spot ? 64u : 192u;
+        }
         struct ShadowStatistics {
             uint32_t items = 0;
             uint32_t views = 0;
@@ -105,8 +121,8 @@ namespace Iridium {
             uint32_t selectedClusters = 0;
             uint32_t overflowClusters = 0;
         };
-        [[nodiscard]] const ShadowStatistics& shadowStatistics() const noexcept {
-            return shadowStatistics_;
+        [[nodiscard]] const ShadowStatistics& shadowStatistics(ShadowSetKind kind) const noexcept {
+            return shadowSets_[static_cast<uint32_t>(kind)].statistics;
         }
         [[nodiscard]] bool shadowCastersEnabled() const noexcept {
             return settings_.enabled && settings_.shadowCasters && shadowLayout_ != VK_NULL_HANDLE;
@@ -115,21 +131,24 @@ namespace Iridium {
         [[nodiscard]] bool clustered(const VulkanIndirectScene& scene,
             uint32_t primitiveIndex) const;
         // Splits a shadow caster list: clustered primitives become this
-        // frame's cluster casters and leave the list. Returns the list the
-        // indexed caster path draws. `views` are the shadow views updated
-        // this frame (at most ShadowViewCapacity; more disables the split).
-        [[nodiscard]] std::span<const uint32_t> planShadowCasters(uint32_t frame,
-            std::span<const uint32_t> primitives, const VulkanIndirectScene& scene,
-            std::span<const ShadowView> views);
-        [[nodiscard]] bool shadowWork(uint32_t frame) const noexcept {
-            return shadowPlannedFrame_ == frame && shadowItemCount_ != 0 && shadowViewCount_ != 0;
+        // frame's cluster casters of the set and leave the list. Returns the
+        // list the indexed caster path draws. `views` are the set's shadow
+        // views updated this frame (more than its capacity disables the split).
+        [[nodiscard]] std::span<const uint32_t> planShadowCasters(ShadowSetKind kind,
+            uint32_t frame, std::span<const uint32_t> primitives,
+            const VulkanIndirectScene& scene, std::span<const ShadowView> views);
+        [[nodiscard]] bool shadowWork(ShadowSetKind kind, uint32_t frame) const noexcept {
+            const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+            return set.plannedFrame == frame && set.itemCount != 0 && !set.views.empty();
         }
-        // Outside rendering, before the shadow raster: selects every view's
-        // clusters.
-        void recordShadowSelect(VkCommandBuffer commandBuffer, uint32_t frame);
+        // Outside rendering, before the set's shadow raster: selects every
+        // view's clusters.
+        void recordShadowSelect(ShadowSetKind kind, VkCommandBuffer commandBuffer,
+            uint32_t frame);
         // Inside the rendering scope of the view named `key`, with the
         // owner's viewport, scissor and depth bias set: its cluster draws.
-        void recordShadowView(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t key);
+        void recordShadowView(ShadowSetKind kind, VkCommandBuffer commandBuffer,
+            uint32_t frame, uint32_t key);
 
         void configure(const Settings& settings) noexcept { settings_ = settings; }
         [[nodiscard]] bool enabled() const noexcept { return settings_.enabled; }
@@ -217,16 +236,6 @@ namespace Iridium {
             int32_t destinationSize[2];
             int32_t sourceLevel;
         };
-        static constexpr uint32_t ShadowListCount = ShadowViewCapacity * 4;
-        struct ShadowCounters {
-            uint32_t visible[ShadowListCount];
-            uint32_t overflow[ShadowListCount];
-            uint32_t drawArguments[ShadowListCount * 3];
-            uint32_t tested;
-            uint32_t selected;
-            uint32_t reserved[2];
-        };
-        static_assert(sizeof(ShadowCounters) == 656);
         struct ShadowParameters {
             float worldToClip[16];
             float errorTexels;
@@ -236,9 +245,12 @@ namespace Iridium {
             uint32_t capacity;
             uint32_t listBase;
             uint32_t classIndex;
-            uint32_t reserved;
+            uint32_t listCount;
+            float viewPositionScale[4];
         };
-        static_assert(sizeof(ShadowParameters) == 96);
+        static_assert(sizeof(ShadowParameters) == 112);
+        // Counter words before the per-list arrays (tested, selected, spare).
+        static constexpr uint32_t ShadowHeaderWords = 4;
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
         static constexpr uint32_t ClassCount = 4;
 
@@ -261,8 +273,10 @@ namespace Iridium {
             VkShaderModule fragment, bool twoSided) const;
         [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule mesh,
             VkShaderModule fragment) const;
+        struct ShadowSet;
         void createShadowResources();
-        [[nodiscard]] ShadowParameters shadowParameters(uint32_t view,
+        void ensureShadowSet(ShadowSet& set, ShadowSetKind kind);
+        [[nodiscard]] ShadowParameters shadowParameters(const ShadowSet& set, uint32_t view,
             uint32_t classIndex) const noexcept;
         [[nodiscard]] Parameters parameters(uint32_t classIndex) const noexcept;
 
@@ -303,22 +317,28 @@ namespace Iridium {
         RenderGraph::GraphResourceId depth_{};
 
         // M8.7 cluster casters.
-        ShadowStatistics shadowStatistics_{};
         VkPipelineLayout shadowLayout_ = VK_NULL_HANDLE;
         VkPipeline shadowSelectPipeline_ = VK_NULL_HANDLE;
         VkPipeline shadowFinalizePipeline_ = VK_NULL_HANDLE;
         std::array<VkPipeline, ClassCount> shadowPipelines_{};
-        std::array<VulkanBufferResource, FrameCount> shadowItems_{};
-        std::array<VulkanBufferResource, FrameCount> shadowCounters_{};
-        std::array<VulkanBufferResource, FrameCount> shadowVisible_{};
-        std::array<VkDescriptorSet, FrameCount> shadowSets_{};
-        std::vector<uint32_t> shadowIndexed_;
-        std::array<ShadowView, ShadowViewCapacity> shadowViews_{};
-        uint32_t shadowViewCount_ = 0;
-        uint32_t shadowItemCount_ = 0;
-        uint32_t shadowChunks_ = 0;
-        uint32_t shadowClassMask_ = 0;
-        uint32_t shadowPlannedFrame_ = UINT32_MAX;
+        struct ShadowSet {
+            uint32_t viewCapacity = 0;
+            uint32_t listCapacity = 0;
+            uint32_t listCount = 0;   // viewCapacity x pipeline classes
+            bool created = false;
+            std::array<VulkanBufferResource, FrameCount> items{};
+            std::array<VulkanBufferResource, FrameCount> counters{};
+            std::array<VulkanBufferResource, FrameCount> visible{};
+            std::array<VkDescriptorSet, FrameCount> sets{};
+            std::vector<uint32_t> indexed;
+            std::vector<ShadowView> views;
+            uint32_t itemCount = 0;
+            uint32_t chunks = 0;
+            uint32_t classMask = 0;
+            uint32_t plannedFrame = UINT32_MAX;
+            ShadowStatistics statistics{};
+        };
+        std::array<ShadowSet, ShadowSetCount> shadowSets_{};
 
         // This frame's plan.
         std::vector<uint32_t> indexedOrder_;

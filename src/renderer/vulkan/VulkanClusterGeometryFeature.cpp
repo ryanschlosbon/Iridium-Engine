@@ -9,6 +9,7 @@
 #include "utils/File.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -382,34 +383,52 @@ namespace Iridium {
         vkDestroyShaderModule(context.device, mesh, nullptr);
         vkDestroyShaderModule(context.device, masked, nullptr);
 
+        const uint32_t listCapacities[ShadowSetCount]{ settings_.shadowListCapacity,
+            8192u, 4096u };
+        for (uint32_t kind = 0; kind < ShadowSetCount; ++kind) {
+            ShadowSet& set = shadowSets_[kind];
+            set.viewCapacity = shadowViewCapacity(static_cast<ShadowSetKind>(kind));
+            set.listCapacity = (std::min)(listCapacities[kind],
+                context.vk.maxMeshWorkGroupCount());
+            set.listCount = set.viewCapacity * ClassCount;
+        }
+    }
+
+    // A set's buffers are created the first time its owner has cluster
+    // casters (a scene without spot or point lights never pays for theirs).
+    void VulkanClusterGeometryFeature::ensureShadowSet(ShadowSet& set, ShadowSetKind) {
+        if (set.created) return;
+        const VulkanFeatureContext& context = *context_;
         const VkMemoryPropertyFlags hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        const VkDeviceSize counterBytes =
+            (ShadowHeaderWords + set.listCount * 5u) * sizeof(uint32_t);
         for (uint32_t frame = 0; frame < FrameCount; ++frame) {
-            shadowItems_[frame] = context.allocator.createBuffer(
+            set.items[frame] = context.allocator.createBuffer(
                 static_cast<VkDeviceSize>(settings_.itemCapacity) * sizeof(Item),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostMemory, true,
                 ProfileMemoryCategory::GpuScene);
-            shadowCounters_[frame] = context.allocator.createBuffer(sizeof(ShadowCounters),
+            set.counters[frame] = context.allocator.createBuffer(counterBytes,
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                 hostMemory, true, ProfileMemoryCategory::GpuScene);
-            shadowVisible_[frame] = context.allocator.createBuffer(
-                static_cast<VkDeviceSize>(settings_.shadowListCapacity) * ShadowListCount *
+            set.visible[frame] = context.allocator.createBuffer(
+                static_cast<VkDeviceSize>(set.listCapacity) * set.listCount *
                     2u * sizeof(uint32_t),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                 false, ProfileMemoryCategory::GpuScene);
-            std::memset(shadowCounters_[frame].mapped, 0, sizeof(ShadowCounters));
+            std::memset(set.counters[frame].mapped, 0, static_cast<size_t>(counterBytes));
             // Bindings 3 to 6 (pyramid, retest list, node queues) are not
             // used by the shadow shaders and stay unwritten.
-            shadowSets_[frame] = context.descriptors.allocate(setLayout_);
+            set.sets[frame] = context.descriptors.allocate(setLayout_);
             const std::array<VkDescriptorBufferInfo, 3> buffers{
-                VkDescriptorBufferInfo{ shadowItems_[frame].buffer, 0, VK_WHOLE_SIZE },
-                VkDescriptorBufferInfo{ shadowCounters_[frame].buffer, 0, VK_WHOLE_SIZE },
-                VkDescriptorBufferInfo{ shadowVisible_[frame].buffer, 0, VK_WHOLE_SIZE },
+                VkDescriptorBufferInfo{ set.items[frame].buffer, 0, VK_WHOLE_SIZE },
+                VkDescriptorBufferInfo{ set.counters[frame].buffer, 0, VK_WHOLE_SIZE },
+                VkDescriptorBufferInfo{ set.visible[frame].buffer, 0, VK_WHOLE_SIZE },
             };
             std::array<VkWriteDescriptorSet, 3> writes{};
             for (uint32_t binding = 0; binding < writes.size(); ++binding) {
                 writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-                writes[binding].dstSet = shadowSets_[frame];
+                writes[binding].dstSet = set.sets[frame];
                 writes[binding].dstBinding = binding;
                 writes[binding].descriptorCount = 1;
                 writes[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -418,7 +437,42 @@ namespace Iridium {
             vkUpdateDescriptorSets(context.device, static_cast<uint32_t>(writes.size()),
                 writes.data(), 0, nullptr);
         }
-        shadowIndexed_.reserve(4096);
+        set.indexed.reserve(4096);
+        set.views.reserve(set.viewCapacity);
+        set.created = true;
+    }
+
+    VulkanClusterGeometryFeature::ShadowView VulkanClusterGeometryFeature::perspectiveShadowView(
+        const float* m, float resolution, uint32_t key) noexcept {
+        ShadowView view;
+        std::memcpy(view.worldToClip, m, sizeof(view.worldToClip));
+        view.key = key;
+        // Clip rows of the column-major matrix: row r is (m[r], m[4+r], m[8+r], m[12+r]).
+        const auto row = [m](int r) {
+            return std::array<float, 4>{ m[r], m[4 + r], m[8 + r], m[12 + r] };
+        };
+        const std::array<float, 4> x = row(0), y = row(1), w = row(3);
+        // The view position is where clip x, y and w are all zero: solve the
+        // 3x3 system (Cramer's rule).
+        const auto det3 = [](const float a[3], const float b[3], const float c[3]) {
+            return a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
+                a[2] * (b[0] * c[1] - b[1] * c[0]);
+        };
+        const float determinant = det3(x.data(), y.data(), w.data());
+        if (std::abs(determinant) > 1.0e-20f) {
+            const float rhs[3]{ -x[3], -y[3], -w[3] };
+            for (int axis = 0; axis < 3; ++axis) {
+                float a[3]{ x[0], x[1], x[2] }, b[3]{ y[0], y[1], y[2] }, c[3]{ w[0], w[1], w[2] };
+                a[axis] = rhs[0];
+                b[axis] = rhs[1];
+                c[axis] = rhs[2];
+                view.viewPosition[axis] = det3(a, b, c) / determinant;
+            }
+        }
+        const float focal = std::sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]) /
+            (std::max)(std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]), 1.0e-20f);
+        view.texelsAtUnitDistance = 0.5f * resolution * focal;
+        return view;
     }
 
     bool VulkanClusterGeometryFeature::clustered(const VulkanIndirectScene& scene,
@@ -430,46 +484,51 @@ namespace Iridium {
             scene.geometries[primitive.binding.y].storage.x).clusterCount != 0;
     }
 
-    std::span<const uint32_t> VulkanClusterGeometryFeature::planShadowCasters(uint32_t frame,
-        std::span<const uint32_t> primitives, const VulkanIndirectScene& scene,
-        std::span<const ShadowView> views) {
-        shadowPlannedFrame_ = UINT32_MAX;
-        shadowItemCount_ = 0;
-        shadowChunks_ = 0;
-        shadowClassMask_ = 0;
-        shadowViewCount_ = 0;
-        if (!shadowCastersEnabled() || views.empty() || views.size() > ShadowViewCapacity)
+    std::span<const uint32_t> VulkanClusterGeometryFeature::planShadowCasters(
+        ShadowSetKind kind, uint32_t frame, std::span<const uint32_t> primitives,
+        const VulkanIndirectScene& scene, std::span<const ShadowView> views) {
+        ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+        set.plannedFrame = UINT32_MAX;
+        set.itemCount = 0;
+        set.chunks = 0;
+        set.classMask = 0;
+        set.views.clear();
+        if (!shadowCastersEnabled() || views.empty() || views.size() > set.viewCapacity)
             return primitives;
+        // Nothing clustered among the casters: leave the set uncreated.
+        if (!set.created && std::none_of(primitives.begin(), primitives.end(),
+                [&](uint32_t primitive) { return clustered(scene, primitive); }))
+            return primitives;
+        ensureShadowSet(set, kind);
 
         // As plan(): the slot's counters are from its previous use.
-        ShadowCounters* const counters =
-            static_cast<ShadowCounters*>(shadowCounters_[frame].mapped);
-        shadowStatistics_.testedClusters = counters->tested;
-        shadowStatistics_.selectedClusters = counters->selected;
-        shadowStatistics_.overflowClusters = 0;
-        for (uint32_t list = 0; list < ShadowListCount; ++list) {
-            shadowStatistics_.overflowClusters += counters->overflow[list];
-            counters->visible[list] = 0;
-            counters->overflow[list] = 0;
-            counters->drawArguments[list * 3u] = 0;
-            counters->drawArguments[list * 3u + 1u] = 1;
-            counters->drawArguments[list * 3u + 2u] = 1;
+        uint32_t* const counters = static_cast<uint32_t*>(set.counters[frame].mapped);
+        set.statistics.testedClusters = counters[0];
+        set.statistics.selectedClusters = counters[1];
+        set.statistics.overflowClusters = 0;
+        for (uint32_t list = 0; list < set.listCount; ++list)
+            set.statistics.overflowClusters += counters[ShadowHeaderWords + set.listCount + list];
+        std::memset(counters, 0,
+            (ShadowHeaderWords + set.listCount * 2u) * sizeof(uint32_t));
+        for (uint32_t list = 0; list < set.listCount; ++list) {
+            uint32_t* const draw =
+                counters + ShadowHeaderWords + set.listCount * 2u + list * 3u;
+            draw[0] = 0;
+            draw[1] = draw[2] = 1;
         }
-        counters->tested = 0;
-        counters->selected = 0;
 
-        Item* const items = static_cast<Item*>(shadowItems_[frame].mapped);
-        shadowIndexed_.clear();
+        Item* const items = static_cast<Item*>(set.items[frame].mapped);
+        set.indexed.clear();
         uint32_t resolvedHandle = UINT32_MAX;
         VulkanGeometryClusterAddress resolved{};
         for (const uint32_t entry : primitives) {
             if (entry >= scene.published.primitives) {
-                shadowIndexed_.push_back(entry);
+                set.indexed.push_back(entry);
                 continue;
             }
             const GpuScenePrimitiveRecord& primitive = scene.primitives[entry];
             if (primitive.binding.y >= scene.published.geometries) {
-                shadowIndexed_.push_back(entry);
+                set.indexed.push_back(entry);
                 continue;
             }
             const GpuSceneGeometryRecord& geometry = scene.geometries[primitive.binding.y];
@@ -478,55 +537,58 @@ namespace Iridium {
                 resolved = context_->resources.geometryClusters(resolvedHandle);
             }
             const uint32_t chunks = (resolved.clusterCount + kChunkClusters - 1u) / kChunkClusters;
-            if (resolved.clusterCount == 0 || shadowItemCount_ == settings_.itemCapacity ||
-                chunks > UINT32_MAX - shadowChunks_) {
-                shadowIndexed_.push_back(entry);
+            if (resolved.clusterCount == 0 || set.itemCount == settings_.itemCapacity ||
+                chunks > UINT32_MAX - set.chunks) {
+                set.indexed.push_back(entry);
                 continue;
             }
             // As the indexed caster path (VulkanIndirectViewCuller): a caster's
-            // alpha mode and sidedness are its material's, which can differ
-            // from the primitive's flags.
+            // alpha mode is its material's. Sidedness does not matter here:
+            // cluster casters cull no faces.
             uint32_t classIndex =
-                ((primitive.state.y & GpuScenePrimitiveAlphaMask) != 0u ? 1u : 0u) |
-                ((primitive.state.y & GpuScenePrimitiveTwoSided) != 0u ? 2u : 0u);
+                (primitive.state.y & GpuScenePrimitiveAlphaMask) != 0u ? 1u : 0u;
             if (const VulkanMaterialPayload* material = context_->resources.materials().get(
                     MaterialHandle{ primitive.binding.z })) {
-                classIndex = (material->packed.alphaMode == 1u ? 1u : 0u) |
-                    (material->packed.doubleSided != 0u ? 2u : 0u);
+                classIndex = material->packed.alphaMode == 1u ? 1u : 0u;
             }
-            items[shadowItemCount_++] = {
+            items[set.itemCount++] = {
                 .primitiveIndex = entry,
-                .firstChunk = shadowChunks_,
+                .firstChunk = set.chunks,
                 .clusterData = resolved.data,
                 .clusterCount = resolved.clusterCount,
                 .classIndex = classIndex,
                 .baseVertex = geometry.draw.z,
                 .geometryIndex = primitive.binding.y,
             };
-            shadowChunks_ += chunks;
-            shadowClassMask_ |= 1u << classIndex;
+            set.chunks += chunks;
+            set.classMask |= 1u << classIndex;
         }
-        std::copy(views.begin(), views.end(), shadowViews_.begin());
-        shadowViewCount_ = static_cast<uint32_t>(views.size());
-        shadowStatistics_.items = shadowItemCount_;
-        shadowStatistics_.views = shadowViewCount_;
-        shadowPlannedFrame_ = frame;
-        return shadowIndexed_;
+        set.views.assign(views.begin(), views.end());
+        set.statistics.items = set.itemCount;
+        set.statistics.views = static_cast<uint32_t>(views.size());
+        set.plannedFrame = frame;
+        return set.indexed;
     }
 
     VulkanClusterGeometryFeature::ShadowParameters
-        VulkanClusterGeometryFeature::shadowParameters(uint32_t view,
+        VulkanClusterGeometryFeature::shadowParameters(const ShadowSet& set, uint32_t view,
             uint32_t classIndex) const noexcept {
+        const ShadowView& source = set.views[view];
         ShadowParameters parameters{};
-        std::memcpy(parameters.worldToClip, shadowViews_[view].worldToClip,
+        std::memcpy(parameters.worldToClip, source.worldToClip,
             sizeof(parameters.worldToClip));
         parameters.errorTexels = settings_.shadowErrorTexels;
-        parameters.worldUnitsPerTexel = shadowViews_[view].worldUnitsPerTexel;
-        parameters.itemCount = shadowItemCount_;
-        parameters.totalChunks = shadowChunks_;
-        parameters.capacity = settings_.shadowListCapacity;
+        parameters.worldUnitsPerTexel = source.worldUnitsPerTexel;
+        parameters.itemCount = set.itemCount;
+        parameters.totalChunks = set.chunks;
+        parameters.capacity = set.listCapacity;
         parameters.listBase = view * ClassCount;
         parameters.classIndex = classIndex;
+        parameters.listCount = set.listCount;
+        parameters.viewPositionScale[0] = source.viewPosition[0];
+        parameters.viewPositionScale[1] = source.viewPosition[1];
+        parameters.viewPositionScale[2] = source.viewPosition[2];
+        parameters.viewPositionScale[3] = source.texelsAtUnitDistance;
         return parameters;
     }
 
@@ -695,13 +757,15 @@ namespace Iridium {
             std::cout << "],\"overflow\":[";
             for (uint32_t list = 0; list < ListCount; ++list)
                 std::cout << (list != 0u ? "," : "") << statistics_.overflowClusters[list];
-            std::cout << "],\"shadow\":{\"items\":" << shadowStatistics_.items
-                << ",\"views\":" << shadowStatistics_.views
-                << ",\"tested\":" << shadowStatistics_.testedClusters
-                << ",\"selected\":" << shadowStatistics_.selectedClusters
-                << ",\"overflow\":" << shadowStatistics_.overflowClusters
-                << "}}"
-                << std::endl;
+            std::cout << "],\"shadow\":[";
+            for (uint32_t kind = 0; kind < ShadowSetCount; ++kind) {
+                const ShadowStatistics& shadow = shadowSets_[kind].statistics;
+                std::cout << (kind != 0u ? "," : "") << "{\"items\":" << shadow.items
+                    << ",\"views\":" << shadow.views << ",\"tested\":"
+                    << shadow.testedClusters << ",\"selected\":" << shadow.selectedClusters
+                    << ",\"overflow\":" << shadow.overflowClusters << "}";
+            }
+            std::cout << "]}" << std::endl;
         }
         const VkDevice device = context_->device;
         for (Pyramid& pyramid : pyramids_) destroyPyramid(pyramid, false);
@@ -710,12 +774,14 @@ namespace Iridium {
             context_->allocator.destroy(counters_[frame]);
             context_->allocator.destroy(visible_[frame]);
             context_->allocator.destroy(retest_[frame]);
-            context_->allocator.destroy(shadowItems_[frame]);
-            context_->allocator.destroy(shadowCounters_[frame]);
-            context_->allocator.destroy(shadowVisible_[frame]);
-            shadowItems_[frame] = {};
-            shadowCounters_[frame] = {};
-            shadowVisible_[frame] = {};
+            for (ShadowSet& set : shadowSets_) {
+                context_->allocator.destroy(set.items[frame]);
+                context_->allocator.destroy(set.counters[frame]);
+                context_->allocator.destroy(set.visible[frame]);
+                set.items[frame] = {};
+                set.counters[frame] = {};
+                set.visible[frame] = {};
+            }
             for (VulkanBufferResource& queue : queues_[frame]) {
                 context_->allocator.destroy(queue);
                 queue = {};
@@ -1151,12 +1217,14 @@ namespace Iridium {
         }
     }
 
-    void VulkanClusterGeometryFeature::recordShadowSelect(VkCommandBuffer cmd, uint32_t frame) {
-        if (!shadowWork(frame)) return;
+    void VulkanClusterGeometryFeature::recordShadowSelect(ShadowSetKind kind,
+        VkCommandBuffer cmd, uint32_t frame) {
+        if (!shadowWork(kind, frame)) return;
+        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
         const std::array hostBarriers{
-            bufferBarrier(shadowItems_[frame], VK_ACCESS_HOST_WRITE_BIT,
+            bufferBarrier(set.items[frame], VK_ACCESS_HOST_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT),
-            bufferBarrier(shadowCounters_[frame], VK_ACCESS_HOST_WRITE_BIT, kShaderReadWrite),
+            bufferBarrier(set.counters[frame], VK_ACCESS_HOST_WRITE_BIT, kShaderReadWrite),
         };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
@@ -1166,25 +1234,25 @@ namespace Iridium {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 4u, 1u,
             &gpuSceneSet, 0u, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 5u, 1u,
-            &shadowSets_[frame], 0u, nullptr);
+            &set.sets[frame], 0u, nullptr);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowSelectPipeline_);
         ShadowParameters push{};
-        for (uint32_t view = 0; view < shadowViewCount_; ++view) {
-            push = shadowParameters(view, 0);
+        for (uint32_t view = 0; view < set.views.size(); ++view) {
+            push = shadowParameters(set, view, 0);
             vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
-            vkCmdDispatch(cmd, (std::min)(shadowChunks_, kDispatchWidth),
-                (shadowChunks_ + kDispatchWidth - 1u) / kDispatchWidth, 1u);
+            vkCmdDispatch(cmd, (std::min)(set.chunks, kDispatchWidth),
+                (set.chunks + kDispatchWidth - 1u) / kDispatchWidth, 1u);
         }
-        const VkBufferMemoryBarrier countersReady = bufferBarrier(shadowCounters_[frame],
+        const VkBufferMemoryBarrier countersReady = bufferBarrier(set.counters[frame],
             VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowFinalizePipeline_);
         vkCmdDispatch(cmd, 1u, 1u, 1u);
         const std::array drawBarriers{
-            bufferBarrier(shadowVisible_[frame], VK_ACCESS_SHADER_WRITE_BIT,
+            bufferBarrier(set.visible[frame], VK_ACCESS_SHADER_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT),
-            bufferBarrier(shadowCounters_[frame], VK_ACCESS_SHADER_WRITE_BIT,
+            bufferBarrier(set.counters[frame], VK_ACCESS_SHADER_WRITE_BIT,
                 VK_ACCESS_INDIRECT_COMMAND_READ_BIT),
         };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -1193,28 +1261,29 @@ namespace Iridium {
             drawBarriers.data(), 0, nullptr);
     }
 
-    void VulkanClusterGeometryFeature::recordShadowView(VkCommandBuffer cmd, uint32_t frame,
-        uint32_t key) {
-        if (!shadowWork(frame)) return;
+    void VulkanClusterGeometryFeature::recordShadowView(ShadowSetKind kind,
+        VkCommandBuffer cmd, uint32_t frame, uint32_t key) {
+        if (!shadowWork(kind, frame)) return;
+        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
         uint32_t view = 0;
-        while (view < shadowViewCount_ && shadowViews_[view].key != key) ++view;
-        if (view == shadowViewCount_) return;
+        while (view < set.views.size() && set.views[view].key != key) ++view;
+        if (view == set.views.size()) return;
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
-        if ((shadowClassMask_ & 0b1010u) != 0u)
+        if ((set.classMask & 0b1010u) != 0u)
             context_->resources.bindMaterialDescriptors(cmd, frame, shadowLayout_);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowLayout_, 4u, 1u,
             &gpuSceneSet, 0u, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowLayout_, 5u, 1u,
-            &shadowSets_[frame], 0u, nullptr);
+            &set.sets[frame], 0u, nullptr);
         for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
-            if ((shadowClassMask_ & (1u << classIndex)) == 0u) continue;
+            if ((set.classMask & (1u << classIndex)) == 0u) continue;
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                 shadowPipelines_[classIndex]);
-            const ShadowParameters push = shadowParameters(view, classIndex);
+            const ShadowParameters push = shadowParameters(set, view, classIndex);
             vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
-            drawMeshTasksIndirect_(cmd, shadowCounters_[frame].buffer,
-                offsetof(ShadowCounters, drawArguments) +
-                    (view * ClassCount + classIndex) * 3u * sizeof(uint32_t),
+            drawMeshTasksIndirect_(cmd, set.counters[frame].buffer,
+                (ShadowHeaderWords + set.listCount * 2u +
+                    (view * ClassCount + classIndex) * 3u) * sizeof(uint32_t),
                 1u, 3u * sizeof(uint32_t));
         }
     }

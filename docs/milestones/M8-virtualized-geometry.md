@@ -338,7 +338,7 @@ the short list. Every item can be reversed.
 | M8.3 mesh-shader raster | done (first virtualized images) |
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
-| M8.7 cluster casters | directional shadows done; spot, point and probes not started |
+| M8.7 cluster casters | directional, spot and point shadows done; reflection probes not started |
 | M8.5 indexed follow-ups, M8.6 software rasterizer, M8.8 candidates, M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
@@ -898,6 +898,28 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   **Pre-existing finding:** an opaque instance with a mirroring transform renders
   inside-out (dark) on the indexed path as well; the opaque paths have no mirrored
   pipeline (only the transparent ones do). The virtualized path inherits it.
+- 2026-12-20 — **(unattended) M8.7b: cluster casters for spot and point shadows.**
+  - The caster code is now three independent sets (directional, spot, point), each
+    with its own work items, counters and visible lists, created the first time
+    its owner has a clustered caster: 8, 64 and 192 views, with 65,536, 8,192 and
+    4,096 clusters per (view, pipeline class) list. Overflow is counted and the
+    clusters dropped; the local-light capacities are a first guess to revisit with
+    timing and real scenes.
+  - `VulkanLocalShadowFeature` hands its caster list over as the directional owner
+    does: a view per updated spot tile, or per face of an updated point light.
+    Selection runs in "shadow.spot.compact" and "shadow.point.compact"; the draws
+    run inside each tile's or face's scope after the indexed ones.
+  - Perspective views cut by distance from the light, as the main view does
+    (error x scale x half the resolution x the focal scale / distance to the group
+    sphere, in texels); the view position and focal scale are derived from the
+    view's world-to-clip matrix. The clip test also rejects clusters behind the
+    light.
+  - Test content: the M7 Alfa shadow fixtures run through
+    `tools/m8/Run-DenseCaptures.ps1 -ManifestFile <manifest> -Clusters`. Validation
+    clean. Cluster casters against full-detail indexed casters (more than 8/255):
+    spot 0.000%, point 0.000%, the three-light warm-motion fixture 0.009%.
+  - Still indexed for clustered models: reflection-probe captures (a shaded
+    colour pass with its own layout, not a depth-only view).
 
 ## Completion report
 

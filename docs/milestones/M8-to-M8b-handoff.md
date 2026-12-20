@@ -37,8 +37,9 @@ nodes, group ranges). Whole-model residency: **everything is resident**.
   stage.
 - "vgeo.reselect" and "vgeo.raster.late": this frame's pyramid, the retest of
   clusters hidden last frame, and their draws (two-pass occlusion).
-- Directional shadows: cluster casters selected per cascade inside
-  "shadow.directional.compact" and drawn depth-only in each cascade's scope.
+- Shadows (directional cascades, spot tiles, point faces): cluster casters selected
+  per view inside each owner's compaction pass and drawn depth-only, two-sided, in
+  each view's scope.
 
 **Switches** (all on the command line): `--geometry-path indexed|virtualized`
 (default `indexed`), `--geometry-error-pixels`, `--geometry-occlusion`,
@@ -82,8 +83,8 @@ Each has a decision-log entry with the evidence.
    patches on Intel Sponza that the indexed casters shadow. Cause not found.
 3. **Draw order is a race** (atomic appends), so images vary by about 0.001% of
    pixels where surfaces coincide. A prefix-sum compaction would fix it.
-4. **Spot, point and reflection-probe views** still draw clustered models through
-   their indexed paths at full detail.
+4. **Reflection-probe captures** still draw clustered models through their
+   indexed path at full detail (spot and point shadows use cluster casters).
 5. **Shadow selection is brute force** (every cluster per cascade), without
    occlusion.
 6. **Hierarchy nodes are not frustum- or occlusion-culled**; only clusters are.

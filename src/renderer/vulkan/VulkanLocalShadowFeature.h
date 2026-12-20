@@ -10,6 +10,7 @@
 // its owner (VulkanDeferredLightingFeature, R3c.8), which reads them through
 // spot()/point().
 
+#include "VulkanClusterGeometryFeature.h"
 #include "VulkanFeatureContext.h"
 #include "VulkanFrameScheduler.h"
 #include "VulkanIndirectViewCuller.h"
@@ -30,6 +31,11 @@ namespace Iridium {
 
     class VulkanLocalShadowFeature final : public IVulkanFeature {
     public:
+        // M8.7: the virtualized-geometry feature (cluster casters for spot
+        // and point shadows). Null: all casters indexed.
+        void setClusterGeometry(VulkanClusterGeometryFeature* clusters) noexcept {
+            clusterGeometry_ = clusters;
+        }
         VulkanLocalShadowFeature() = default;
         VulkanLocalShadowFeature(const VulkanLocalShadowFeature&) = delete;
         VulkanLocalShadowFeature& operator=(const VulkanLocalShadowFeature&) = delete;
@@ -84,6 +90,7 @@ namespace Iridium {
 
         [[nodiscard]] bool planCuller(VulkanIndirectViewCuller& culler,
             const ShadowCasterSubmission& casters,
+            std::span<const uint32_t> primitiveIndices,
             const IndirectWorkEnumeration& work, uint32_t frameIndex);
 
         const VulkanFeatureContext* context_ = nullptr;
@@ -91,6 +98,8 @@ namespace Iridium {
         std::array<uint32_t, 3> pointPoolCapacities_{};
         VulkanIndirectViewSettings settings_{};
         VulkanCasterScratch* scratch_ = nullptr;
+        VulkanClusterGeometryFeature* clusterGeometry_ = nullptr;
+        std::vector<VulkanClusterGeometryFeature::ShadowView> clusterViews_;
         VulkanIndirectViewSetup setup_{};
         VulkanSpotShadowAtlas spot_;
         VulkanPointShadowPools point_;
@@ -109,7 +118,12 @@ namespace Iridium {
             bool compact = false;
             bool draw = false;
             bool indirectValid = false;
+            // M8.7: this frame has cluster casters to select and draw.
+            bool clusters = false;
         };
+        [[nodiscard]] std::span<const uint32_t> splitClusterCasters(
+            VulkanClusterGeometryFeature::ShadowSetKind kind,
+            const ShadowCasterSubmission& casters, uint32_t frameIndex, Staged& staged);
         std::span<const SpotShadowFramePacket> stagedSpot_{};
         std::span<const PointShadowFramePacket> stagedPoint_{};
         Staged spotStaged_{};

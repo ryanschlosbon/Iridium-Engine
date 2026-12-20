@@ -63,8 +63,27 @@ layout(push_constant) uniform VgeoShadowParameters {
     uint capacity;             // entries per visible list
     uint listBase;             // this view's first list (one per pipeline class)
     uint classIndex;           // raster: the class drawn
-    uint reserved;
+    uint listCount;            // lists in the counters buffer (views x classes)
+    // Perspective views: xyz the view position, w texels per world unit at
+    // unit distance (half the resolution times the focal scale).
+    vec4 viewPositionScale;
 } vgeoShadow;
+
+// The shadow counters: four header words (tested, selected, two spare), then
+// listCount visible counts, listCount overflow counts and listCount draw
+// arguments of three words each.
+#define VGEO_SHADOW_COUNTERS \
+    layout(std430, set = 5, binding = 1) buffer VgeoShadowCounters { \
+        uint values[]; \
+    } vgeoCounters
+const uint VgeoShadowHeaderWords = 4u;
+uint vgeoShadowVisibleWord(uint list) { return VgeoShadowHeaderWords + list; }
+uint vgeoShadowOverflowWord(uint list) {
+    return VgeoShadowHeaderWords + vgeoShadow.listCount + list;
+}
+uint vgeoShadowDrawWord(uint list) {
+    return VgeoShadowHeaderWords + 2u * vgeoShadow.listCount + list * 3u;
+}
 #endif
 
 #define VGEO_COUNTERS \

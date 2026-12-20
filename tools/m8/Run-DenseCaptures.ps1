@@ -10,6 +10,8 @@ param(
     [string] $Exe = 'out/build/x64-release/bin/IridiumEngine.exe',
     [string] $Cook = 'out/build/x64-release/bin/IridiumCookAsset.exe',
     [string[]] $Only = @(),
+    # Another benchmark manifest (single-model fixtures), e.g. an M7 shadow manifest.
+    [string] $ManifestFile = 'assets/m8-dense-manifest.v1.json',
     [string[]] $Points = @('final-sdr'),
     [string[]] $ExtraArgs = @(),
     [switch] $Validation,
@@ -29,7 +31,7 @@ Push-Location $root
 try {
     $exePath = (Resolve-Path $Exe).Path
     $cookPath = (Resolve-Path $Cook).Path
-    $manifestPath = Join-Path $root 'assets/m8-dense-manifest.v1.json'
+    $manifestPath = Join-Path $root $ManifestFile
     $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
     $ddc = Join-Path $root 'out/m8/ddc'
     $outDir = Join-Path $root "out/m8/captures/$Label"

@@ -19,6 +19,11 @@
 
 namespace Iridium {
 
+    namespace {
+        constexpr auto kClusterCasters =
+            VulkanClusterGeometryFeature::ShadowSetKind::Directional;
+    }
+
     void VulkanShadowFeature::initVirtualShadows(VkDevice device,
         VkPipelineCache pipelineCache, VulkanResourceAllocator& allocator,
         const VkPhysicalDeviceLimits& limits,
@@ -193,7 +198,7 @@ namespace Iridium {
         std::span<const uint32_t> indexedCasters = casters.gpuScenePrimitiveIndices;
         if (clusterGeometry_ != nullptr && clusterGeometry_->shadowCastersEnabled()) {
             std::array<VulkanClusterGeometryFeature::ShadowView,
-                VulkanClusterGeometryFeature::ShadowViewCapacity> views{};
+                kDirectionalShadowLayerCount> views{};
             uint32_t viewCount = 0;
             for (const DirectionalShadowFramePacket& shadow : shadows) {
                 for (uint32_t cascade = 0; cascade < kDirectionalShadowCascadeCount;
@@ -208,10 +213,10 @@ namespace Iridium {
                     view.key = shadow.shadowIndex * kDirectionalShadowCascadeCount + cascade;
                 }
             }
-            indexedCasters = clusterGeometry_->planShadowCasters(frameIndex,
+            indexedCasters = clusterGeometry_->planShadowCasters(kClusterCasters, frameIndex,
                 casters.gpuScenePrimitiveIndices, scene,
                 std::span(views.data(), viewCount));
-            if (clusterGeometry_->shadowWork(frameIndex)) {
+            if (clusterGeometry_->shadowWork(kClusterCasters, frameIndex)) {
                 std::erase_if(scratch_->casters, [&](const VulkanResolvedCaster& caster) {
                     return caster.gpuScenePrimitiveIndex != InvalidGpuSceneIndex &&
                         clusterGeometry_->clustered(scene, caster.gpuScenePrimitiveIndex);
@@ -236,7 +241,7 @@ namespace Iridium {
             counters.shadowDirectionalMembershipCacheHit = 1u;
         stagedCompact_ = stagedIndirectValid_;
         stagedClusterSelect_ = clusterGeometry_ != nullptr &&
-            clusterGeometry_->shadowWork(frameIndex);
+            clusterGeometry_->shadowWork(kClusterCasters, frameIndex);
         stagedDraw_ = true;
         context_->graph.drainRegisteredThrough(drawPass_);
     }
@@ -277,7 +282,8 @@ namespace Iridium {
         }
         // M8.7: every updated cascade's cluster selection.
         if (self.stagedClusterSelect_)
-            self.clusterGeometry_->recordShadowSelect(context.commandBuffer, frame);
+            self.clusterGeometry_->recordShadowSelect(kClusterCasters,
+                context.commandBuffer, frame);
     }
 
     bool VulkanShadowFeature::drawActive(void* owner, const VulkanFrameRecordContext&) {
@@ -394,7 +400,8 @@ namespace Iridium {
                 // M8.7: this cascade's cluster casters, last (they bind their
                 // own layout).
                 if (self.stagedClusterSelect_)
-                    self.clusterGeometry_->recordShadowView(cmd, frameIndex, layer);
+                    self.clusterGeometry_->recordShadowView(kClusterCasters, cmd,
+                        frameIndex, layer);
                 context.endRendering();
             }
         }

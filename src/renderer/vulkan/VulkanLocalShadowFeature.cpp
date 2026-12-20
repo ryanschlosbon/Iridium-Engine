@@ -103,10 +103,11 @@ namespace Iridium {
     }
 
     bool VulkanLocalShadowFeature::planCuller(VulkanIndirectViewCuller& culler,
-        const ShadowCasterSubmission& casters, const IndirectWorkEnumeration& work,
+        const ShadowCasterSubmission& casters,
+        std::span<const uint32_t> primitiveIndices, const IndirectWorkEnumeration& work,
         uint32_t frameIndex) {
         return culler.plan({
-            .primitiveIndices = casters.gpuScenePrimitiveIndices,
+            .primitiveIndices = primitiveIndices,
             .membershipRevision = casters.membershipRevision,
             .lodErrorThreshold = settings_.lodErrorThreshold,
             .lodMaximumLevel = settings_.lodMaximumLevel,
@@ -115,6 +116,26 @@ namespace Iridium {
             .scene = context_->gpuScene.indirectScene(frameIndex),
             .assets = vulkanIndirectAssets(*context_),
         }, work, frameIndex);
+    }
+
+    // M8.7: clustered primitives leave the indexed caster list (and the
+    // direct-fallback scratch) and become the set's cluster casters.
+    std::span<const uint32_t> VulkanLocalShadowFeature::splitClusterCasters(
+        VulkanClusterGeometryFeature::ShadowSetKind kind,
+        const ShadowCasterSubmission& casters, uint32_t frameIndex, Staged& staged) {
+        if (clusterGeometry_ == nullptr || !clusterGeometry_->shadowCastersEnabled())
+            return casters.gpuScenePrimitiveIndices;
+        const VulkanIndirectScene scene = context_->gpuScene.indirectScene(frameIndex);
+        const std::span<const uint32_t> indexed = clusterGeometry_->planShadowCasters(kind,
+            frameIndex, casters.gpuScenePrimitiveIndices, scene, clusterViews_);
+        staged.clusters = clusterGeometry_->shadowWork(kind, frameIndex);
+        if (staged.clusters) {
+            std::erase_if(scratch_->casters, [&](const VulkanResolvedCaster& caster) {
+                return caster.gpuScenePrimitiveIndex != InvalidGpuSceneIndex &&
+                    clusterGeometry_->clustered(scene, caster.gpuScenePrimitiveIndex);
+            });
+        }
+        return indexed;
     }
 
     void VulkanLocalShadowFeature::submitSpot(const ShadowCasterSubmission& casters,
@@ -148,7 +169,17 @@ namespace Iridium {
         resolveCasters(context_->gpuScene.indirectScene(frameIndex), casters,
             GpuSceneConsumerShadow, *scratch_);
         auto& counters = context_->telemetry.counters();
-        spotStaged_.indirectValid = planCuller(spotCuller_, casters,
+        clusterViews_.clear();
+        for (const SpotShadowFramePacket& shadow : shadows) {
+            if (!shadow.update) continue;
+            clusterViews_.push_back(VulkanClusterGeometryFeature::perspectiveShadowView(
+                &shadow.worldToShadowClip[0][0], static_cast<float>(shadow.tileSize),
+                shadow.shadowDataSlot));
+        }
+        const std::span<const uint32_t> spotIndexed = splitClusterCasters(
+            VulkanClusterGeometryFeature::ShadowSetKind::Spot, casters, frameIndex,
+            spotStaged_);
+        spotStaged_.indirectValid = planCuller(spotCuller_, casters, spotIndexed,
             spotShadowWork(shadows), frameIndex);
         counters.shadowSpotIndirectFallbackReason =
             static_cast<uint32_t>(spotCuller_.fallbackReason());
@@ -190,7 +221,19 @@ namespace Iridium {
         resolveCasters(context_->gpuScene.indirectScene(frameIndex), casters,
             GpuSceneConsumerShadow, *scratch_);
         auto& counters = context_->telemetry.counters();
-        pointStaged_.indirectValid = planCuller(pointCuller_, casters,
+        clusterViews_.clear();
+        for (const PointShadowFramePacket& shadow : shadows) {
+            if (!shadow.update) continue;
+            for (uint32_t face = 0; face < 6u; ++face) {
+                clusterViews_.push_back(VulkanClusterGeometryFeature::perspectiveShadowView(
+                    &shadow.worldToShadowClip[face][0][0],
+                    static_cast<float>(shadow.resolution), shadow.shadowDataSlot * 6u + face));
+            }
+        }
+        const std::span<const uint32_t> pointIndexed = splitClusterCasters(
+            VulkanClusterGeometryFeature::ShadowSetKind::Point, casters, frameIndex,
+            pointStaged_);
+        pointStaged_.indirectValid = planCuller(pointCuller_, casters, pointIndexed,
             pointShadowWork(shadows), frameIndex);
         counters.shadowPointIndirectFallbackReason =
             static_cast<uint32_t>(pointCuller_.fallbackReason());
@@ -203,18 +246,24 @@ namespace Iridium {
 
     bool VulkanLocalShadowFeature::spotCompactActive(void* owner,
         const VulkanFrameRecordContext&) {
-        return static_cast<const VulkanLocalShadowFeature*>(owner)->spotStaged_.compact;
+        const auto& staged = static_cast<const VulkanLocalShadowFeature*>(owner)->spotStaged_;
+        return staged.compact || staged.clusters;
     }
 
     void VulkanLocalShadowFeature::executeSpotCompact(void* owner,
         VulkanPassContext& context) {
         auto& self = *static_cast<VulkanLocalShadowFeature*>(owner);
         const uint32_t frame = context.frame.frameIndex;
-        self.context_->telemetry.counters().dispatchRecorded +=
-            self.spotCuller_.recordCompaction(context.commandBuffer, frame, {
-                .set0 = self.spot_.renderDescriptor(frame),
-                .gpuScene = self.context_->gpuScene.descriptorSets()[frame],
-            });
+        if (self.spotStaged_.compact) {
+            self.context_->telemetry.counters().dispatchRecorded +=
+                self.spotCuller_.recordCompaction(context.commandBuffer, frame, {
+                    .set0 = self.spot_.renderDescriptor(frame),
+                    .gpuScene = self.context_->gpuScene.descriptorSets()[frame],
+                });
+        }
+        if (self.spotStaged_.clusters)
+            self.clusterGeometry_->recordShadowSelect(
+                VulkanClusterGeometryFeature::ShadowSetKind::Spot, context.commandBuffer, frame);
     }
 
     bool VulkanLocalShadowFeature::spotDrawActive(void* owner,
@@ -319,24 +368,35 @@ namespace Iridium {
                 .drawCounter = &counters.drawShadowSpot,
                 .alphaMaskCounter = &counters.drawShadowSpotAlphaMask,
             }, materialDescriptorsBound);
+            // M8.7: this tile's cluster casters, last (their own layout).
+            if (self.spotStaged_.clusters)
+                self.clusterGeometry_->recordShadowView(
+                    VulkanClusterGeometryFeature::ShadowSetKind::Spot, cmd, frameIndex,
+                    shadow.shadowDataSlot);
         }
         context.endRendering();
     }
 
     bool VulkanLocalShadowFeature::pointCompactActive(void* owner,
         const VulkanFrameRecordContext&) {
-        return static_cast<const VulkanLocalShadowFeature*>(owner)->pointStaged_.compact;
+        const auto& staged = static_cast<const VulkanLocalShadowFeature*>(owner)->pointStaged_;
+        return staged.compact || staged.clusters;
     }
 
     void VulkanLocalShadowFeature::executePointCompact(void* owner,
         VulkanPassContext& context) {
         auto& self = *static_cast<VulkanLocalShadowFeature*>(owner);
         const uint32_t frame = context.frame.frameIndex;
-        self.context_->telemetry.counters().dispatchRecorded +=
-            self.pointCuller_.recordCompaction(context.commandBuffer, frame, {
-                .set0 = self.point_.renderDescriptor(frame),
-                .gpuScene = self.context_->gpuScene.descriptorSets()[frame],
-            });
+        if (self.pointStaged_.compact) {
+            self.context_->telemetry.counters().dispatchRecorded +=
+                self.pointCuller_.recordCompaction(context.commandBuffer, frame, {
+                    .set0 = self.point_.renderDescriptor(frame),
+                    .gpuScene = self.context_->gpuScene.descriptorSets()[frame],
+                });
+        }
+        if (self.pointStaged_.clusters)
+            self.clusterGeometry_->recordShadowSelect(
+                VulkanClusterGeometryFeature::ShadowSetKind::Point, context.commandBuffer, frame);
     }
 
     bool VulkanLocalShadowFeature::pointDrawActive(void* owner,
@@ -448,6 +508,11 @@ namespace Iridium {
                     .drawCounter = &counters.drawShadowPoint,
                     .alphaMaskCounter = &counters.drawShadowPointAlphaMask,
                 }, materialDescriptorsBound);
+                // M8.7: this face's cluster casters, last (their own layout).
+                if (self.pointStaged_.clusters)
+                    self.clusterGeometry_->recordShadowView(
+                        VulkanClusterGeometryFeature::ShadowSetKind::Point, cmd, frameIndex,
+                        faceSlot);
                 context.endRendering();
             }
         }
