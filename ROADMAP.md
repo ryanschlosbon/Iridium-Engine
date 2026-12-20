@@ -1058,10 +1058,28 @@ Acceptance gate: each item passes its evidence tier with HDR-first image evidenc
 thin film and blackbody match spectral references within stated error; dispersion is
 temporally stable under TAA and costs nothing on non-dispersive materials.
 
-### M8 - Meshlet cooker and mesh-shader path
+### M8 - Virtualized geometry: cluster DAG and mesh-shader path
 
-Status: `Ready` (2026-12-19, after M9d's acceptance). Entry hand-off
-`docs/milestones/M9d-to-M8-handoff.md`.
+Status: `Ready` (2026-12-20). Entry hand-off `docs/milestones/M9d-to-M8-handoff.md`; lead
+prompt `docs/milestones/M8-task-lead-prompt.md`; execution plan to be written by the lead
+as `docs/milestones/M8-virtualized-geometry.md`.
+
+Owner decisions (2026-12-20):
+
+- **Nanite-class virtualized geometry, aiming to surpass it** rather than per-LOD
+  meshlets: a cooked hierarchical cluster DAG with crack-free, per-cluster LOD selected
+  on the GPU every frame. Take what UE5 does right and prefer newer approaches where
+  measured evidence shows better quality or performance.
+- **meshoptimizer (MIT, v1.3+) with its `clusterlod` builder** cooks the DAG.
+- **RTX Mega Geometry compatibility:** the cooked cluster format is CLAS-ready from day
+  one (cluster limits, local indices, positions, per-triangle geometry IDs, stable
+  cluster IDs) so M11 builds ray-tracing acceleration structures from the same
+  clusters without a recook.
+- M7's visibility follow-ups join M8: Hi-Z occlusion on by default, device-local count
+  bins, removal of the R5c.4e CPU classification; the fused raster/resolve path and a
+  compact vertex format (own ADR) are measured candidates.
+- High-poly CC0/CC-BY scans and dense scenes are downloaded to the local asset library
+  for evaluation (never committed).
 
 Dependencies: M3, M7.
 
@@ -1079,7 +1097,26 @@ Deliverables:
 - Benchmarks against indexed indirect rendering for both packed-deferred and
   visibility-buffer workloads; select the faster path per workload/capability.
 
+- Hybrid rasterization measured: mesh shaders for large clusters and a compute
+  software rasterizer for small and micro triangles, both writing the existing
+  visibility payload.
+- Cluster streaming hooks (page/group granularity in the cooked format); the full
+  streamer is M8b.
+
 Acceptance gate: mesh shaders produce matching images and visibility identities and a measured benefit on appropriate high-geometry scenes without becoming a mandatory regression for small meshes.
+
+### M8b - Cluster streaming and geometry follow-ups
+
+Status: `Proposed` (2026-12-20; director proposal, placement to be confirmed by the owner:
+after M8, before resumed M7.8 Virtual Shadow Maps)
+
+Dependencies: M8 cluster DAG and format hooks, M7.9 residency and publication.
+
+- Demand-driven cluster/page streaming with bounded memory, last-known-good parents
+  as fallbacks, and no visible popping.
+- Measured candidates deferred from M8: programmable displacement/tessellation on the
+  DAG, voxel or assembly fallbacks for foliage, and any software-raster work not
+  admitted in M8.
 
 ### M9 - Temporal rendering and reconstruction
 
@@ -1349,6 +1386,12 @@ Deliverables:
 - Reference/photo-mode path tracer for visual validation, spectral (hero-wavelength
   sampling) so RGB approximations, the sky and the output pipeline can be measured
   against a physical reference (ADR-0018, owner 2026-12-14).
+- RTX Mega Geometry class acceleration structures behind an RHI capability: cluster
+  acceleration structures built from the M8 cluster DAG and partitioned TLAS updates
+  (`VK_NV_cluster_acceleration_structure` / `VK_NV_partitioned_acceleration_structure`
+  today; a cross-vendor successor is expected after the 2026-10 DXR clustered-geometry
+  preview). Static content uses conventional fast-trace BLAS unless measurement says
+  otherwise.
 - Ray-traced dispersion and transmission for physically complete gem and crystal
   rendering (the raster approximation is M9d).
 
@@ -1442,6 +1485,14 @@ Deliverables:
   graphics and display settings, logging and crash reporting, version stamping, and a
   clean-machine install layout.
 
+- **Texture codec evaluation (candidate):** neural texture compression in
+  inference-on-load mode (decode to BC7 at load; shading and hardware filtering
+  unchanged) against Basis Universal (UASTC/XUBC7 + supercompression) for disk and
+  I/O size. Inference-on-sample is not a raster default (per-sample cost and stochastic
+  filtering); it may later be an optional high-detail tier for the RT/reconstruction
+  mode. Track `VK_EXT_cooperative_vector` (ratified 2026-11-30) for a vendor-neutral
+  decode. NVIDIA SDK licence terms need owner review before adoption.
+
 Acceptance gate: a sample game packages deterministically into a folder that runs on
 a clean machine without the editor, sources or DDC; the shipped binary contains no
 editor, importer or qualification code; and package size, cook time and startup time
@@ -1471,7 +1522,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M8b (proposed) -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14

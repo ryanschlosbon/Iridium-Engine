@@ -46,8 +46,11 @@ Claude Code took over from Codex on 2026-10-02.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **Next:** M8 meshlet cooker and mesh-shader path (Ready; entry hand-off
-  `docs/milestones/M9d-to-M8-handoff.md`), then resumed M7.8 Virtual Shadow Maps, M10b,
+- **Next:** M8 virtualized geometry (Ready; entry hand-off
+  `docs/milestones/M9d-to-M8-handoff.md`; lead prompt `docs/milestones/M8-task-lead-prompt.md`):
+  a cooked cluster DAG (meshoptimizer clusterlod), GPU per-cluster LOD and culling, mesh
+  shaders plus a measured software rasterizer, CLAS-ready for M11. Then M8b (proposed
+  cluster streaming), resumed M7.8 Virtual Shadow Maps, M10b,
   M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
   the colour reference.
 - **Shared-shader rule from M9d gate 4:** a branch added to a shared material shader is
