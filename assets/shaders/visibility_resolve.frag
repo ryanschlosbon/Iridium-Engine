@@ -165,6 +165,21 @@ void resolvePixel(uvec4 payload) {
 
     CanonicalSurface surface = canonicalEvaluateSurface(material, color, normal,
         tangent, iridiumVisibilityFrontFacing(payload));
+    // M8 --geometry-debug triangles: each triangle gets a colour from its
+    // three vertex indices, lit as a plain diffuse surface, so triangle size
+    // (and with it the level of detail) is visible on either geometry path.
+    if ((ubo.renderInfo.w & 2u) != 0u) {
+        uint hash = vertices.x * 0x9e3779b1u ^ vertices.y * 0x85ebca77u ^
+            vertices.z * 0xc2b2ae3du;
+        hash ^= hash >> 15u;
+        hash *= 0x2c1b3c6du;
+        hash ^= hash >> 12u;
+        surface.diffuse = 0.15 + 0.75 * vec3(float(hash & 0xffu),
+            float((hash >> 8u) & 0xffu), float((hash >> 16u) & 0xffu)) / 255.0;
+        surface.f0 = vec3(0.04);
+        surface.roughness = 1.0;
+        surface.emissive = vec3(0.0);
+    }
 
     // Motion from the same instance's current and previous transforms.
     mat4 currentViewProjection = ubo.proj * ubo.view;

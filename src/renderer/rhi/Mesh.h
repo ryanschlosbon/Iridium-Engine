@@ -24,6 +24,8 @@ namespace Iridium {
 
     inline constexpr uint32_t ViewTransportRefractionPyramidsAvailable =
         1u << 0u;
+    // M8: the visibility resolve colours each triangle (--geometry-debug).
+    inline constexpr uint32_t ViewTransportGeometryTriangleDebug = 1u << 1u;
     inline constexpr uint32_t ViewTransportDebugViewShift = 8u;
     inline constexpr uint32_t ViewTransportDebugViewMask =
         0xffu << ViewTransportDebugViewShift;

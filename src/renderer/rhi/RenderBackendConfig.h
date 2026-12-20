@@ -363,6 +363,10 @@ namespace Iridium {
         OpaquePath opaquePath = OpaquePath::Auto;
         // M8: cluster DAG geometry through mesh shaders, or indexed draws only.
         GeometryPath geometryPath = GeometryPath::Indexed;
+        // The virtualized path's level-of-detail cut, in pixels of error.
+        float geometryErrorPixels = 1.0f;
+        // Colours every opaque triangle in the visibility resolve (both paths).
+        bool geometryTriangleDebug = false;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

@@ -614,6 +614,20 @@ throughout; turning the virtualized path off restores today's renderer exactly.
     CLI option for the error threshold, the cluster and LOD visualisation for gate
     2, shader ABI and graph contract tests for the new pass, and the candidate
     software rasterizer (M8.6).
+- 2026-12-20 — **(unattended) Quality control and triangle view added.**
+  - `--geometry-error-pixels <0.25..16>` (default 1): the virtualized path's quality
+    level, per the owner's rule that every feature has a strength control.
+  - `--geometry-debug triangles`: the visibility resolve colours each triangle from
+    its three vertex indices and lights it as plain diffuse, on either geometry
+    path. It rides in a spare bit of the view block (`renderInfo.w` bit 1), not in
+    the debug-view enum. Limits: a model the indexed path draws directly (fewer than
+    eight commands, e.g. a single-primitive scan) bypasses the resolve and shows no
+    colours there; and it colours triangles, not clusters or DAG levels, because the
+    payload has no room for a cluster id. A true cluster and level view needs a
+    debug side channel and is still owed for gate 2.
+  - Gate 2 material so far (local, not committed): `out/m8/keep/` holds the
+    virtualized-versus-indexed sheet for all 18 fixtures and a triangle-view sheet
+    (Washington far and mid, Intel Sponza, terrain).
 
 ## Completion report
 

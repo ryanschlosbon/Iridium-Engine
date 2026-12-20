@@ -45,6 +45,10 @@ namespace Iridium {
         OpaquePath opaquePath = OpaquePath::Auto;
         // M8: --geometry-path indexed|virtualized (indexed until admitted).
         GeometryPath geometryPath = GeometryPath::Indexed;
+        // M8: --geometry-error-pixels (the virtualized path's quality level)
+        // and --geometry-debug triangles.
+        float geometryErrorPixels = 1.0f;
+        bool geometryTriangleDebug = false;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

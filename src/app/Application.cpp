@@ -263,6 +263,8 @@ namespace Iridium {
             .gBufferLayout = config_.gBufferLayout,
             .opaquePath = config_.opaquePath,
             .geometryPath = config_.geometryPath,
+            .geometryErrorPixels = config_.geometryErrorPixels,
+            .geometryTriangleDebug = config_.geometryTriangleDebug,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,
             .directionalShadowResolution =

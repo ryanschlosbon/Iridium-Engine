@@ -199,6 +199,23 @@ namespace Iridium::AppCli {
                 if (!path) throw std::invalid_argument("unknown geometry path");
                 c.geometryPath = *path;
             });
+        addValueOption(registry, owner, "--geometry-error-pixels", "PIXELS",
+            "Virtualized geometry detail: allowed error in pixels, 0.25 to 16 (default 1)",
+            "--geometry-error-pixels requires a value in [0.25,16]",
+            [&c](std::string_view value) {
+                const float pixels = std::stof(std::string(value));
+                if (!(pixels >= 0.25f && pixels <= 16.0f))
+                    throw std::invalid_argument("geometry error pixels out of range");
+                c.geometryErrorPixels = pixels;
+            });
+        addValueOption(registry, owner, "--geometry-debug", "NAME",
+            "off (default) or triangles (colour every opaque triangle)",
+            "--geometry-debug requires off or triangles",
+            [&c](std::string_view value) {
+                if (value == "triangles") c.geometryTriangleDebug = true;
+                else if (value == "off") c.geometryTriangleDebug = false;
+                else throw std::invalid_argument("unknown geometry debug view");
+            });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",
             "--exposure-ev requires a value",
