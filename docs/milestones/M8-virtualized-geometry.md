@@ -1,0 +1,332 @@
+# M8 — Virtualized geometry: cluster DAG and mesh-shader path
+
+- Status: **Proposed — awaiting owner approval** (no implementation slice started)
+- Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
+- ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
+- Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
+- Entry: `docs/milestones/M9d-to-M8-handoff.md`, `M7-to-M9c-handoff.md` section 6,
+  `docs/milestones/M8-task-lead-prompt.md`
+- Last updated: 2026-12-20
+
+## Objective and user-visible outcome
+
+Film-quality assets with millions of triangles render at native 4K with no visible LOD
+steps, at a cost that fits the 1.20 ms "visibility, depth and surface data" row, while
+small meshes are no slower than today. Concretely, when M8 is accepted:
+
+1. The owner can edit materials on every local asset (M8.0).
+2. A model can be cooked into a cluster DAG and drawn through a virtualized path that
+   picks detail per cluster on the GPU each frame, culls hidden clusters, and writes the
+   same visibility payload the resolve already reads.
+3. The virtualized path is a per-workload, per-capability choice with a switch and a
+   quality level; with it off, images are byte-identical to today.
+4. Hidden geometry is no longer drawn by default on either opaque path (two-pass Hi-Z).
+5. The cooked clusters are ready for M11 cluster acceleration structures, M8b streaming
+   and M7.8 Virtual Shadow Maps without a recook.
+
+## Current context (audited 2026-12-20, `main` at `94cca43`)
+
+Renderer:
+
+- Visibility payload: one `R32G32B32A32_UINT` texel; `x` = dense primitive index
+  (bit 31 = front-facing), `yzw` = three vertex indices in the primitive's vertex stream;
+  empty = all ones (`rhi/VisibilityPayload.h`, `include/visibility_payload.glsl`). The
+  indexed raster gets vertex indices through `pervertexEXT`. The resolve fetches 72-byte
+  vertices by buffer device address from the LOD0 geometry's address-table entry, which
+  serves every LOD because LODs share the stream, and derives velocity from current and
+  previous instance transforms.
+- GPU scene ABI 2 (`rhi/GpuScene.h`): instance, primitive, geometry records; discrete
+  LOD is a chain of geometry records. Tables are set-4 storage buffers visible to
+  vertex, fragment and compute stages only.
+- Culling: `VulkanOpaqueIndirectCuller` (deterministic bin compaction, CPU plan and CPU
+  expected counts) and `VulkanIndirectViewCuller` (shadow and probe, independent regions
+  per work item). Commands and counts are in host-visible memory.
+- Hi-Z: single pass on last frame's depth, CLI-only (`--experimental-depth-*`), and
+  history is accepted only when the camera and the occluder content are exactly
+  unchanged. It cannot be a default as it stands.
+- R5c.4e: `RenderExtractor::classifyMainView` feeds forward-opaque packets, the
+  selection queue, the culler's expected counts and the direct fallback.
+- No mesh-shader code, no 64-bit atomics or `shaderInt64`, and the shader glob,
+  descriptor stage flags, push ranges and graph access stages do not know task or mesh
+  stages. Vulkan 1.3 instance.
+
+Assets:
+
+- Importer `iridium.gltf-model` is at version 8; frozen legacy version 7 is still
+  registered. Cooking uses the sidecar's recorded version; import and "Apply and
+  reimport" already move a version 7 sidecar to 8 keeping the asset GUID, settings and
+  matched subasset GUIDs; plain "Reimport" does not. There is no explicit upgrade
+  action. Sidecar writes are temp-file plus atomic replace, with no backup.
+- Material editing is disabled below importer 8 in one place
+  (`AssetImportSettingsEditor.cpp:140-150`).
+- Cooked model schemas: 6 (legacy v7 output), 7 (v8), 8 (v8 with texture children);
+  5 is read-only. `CookedModelPrimitive::meshletSection` is serialized and never used.
+- `ModelLodGenerator` is hand-written; **meshoptimizer is not in the build.**
+- Child products: `CookProduct.children`, feature suffix `+child-artifacts-v1`,
+  `ModelTextureChildren`; the per-primitive LOD cache keys on primitive GUID, content
+  hashes, generator ABI and settings.
+
+Corrections to the lead prompt (source is authoritative):
+
+| Prompt says | Found |
+|---|---|
+| Cooked model is schema 7 | 7 and 8 are current; the v7 sidecars cook schema 6 |
+| `BenchmarkManifestTests` pins manifest hashes | It re-checks content hashes inside manifests; a mismatch stops the manifest loading. About 17 manifests pin the Alfa sidecar, 2 the Carrera, 1 Sponza |
+| `m3-owner-check` is at v3 and upgradable | Its sidecar is misnamed (`m3labowner.iridium.meta` for `m3labowner.gltf`), reported as missing source, and importer 3 is not registered |
+| Stanford Lucy was not downloaded | It is in `_incoming/stanford_lucy`, marked owner-approved for local testing only |
+| Hi-Z needs only a default flip | Its history rule rejects any camera motion; default-on needs the two-pass design |
+
+## Invariants
+
+- One GPU scene and identity model (ADR-0003, ADR-0014). Cluster data extends the
+  geometry tables; no mesh-shader-only scene database. Cluster and primitive identity
+  are stable; GPU slots are transient.
+- Every emitter writes the same visibility payload. The resolve's outputs, deferred
+  lighting and every G-buffer consumer are unchanged.
+- Velocity from every opaque writer; a LOD change must not create motion. Alpha is
+  revealage (1). No jitter in culling, LOD or Hi-Z.
+- Packed material records and shared includes only; new shared-shader branches are
+  timed on a route that does not take them; loops get run-time bounds.
+- The virtualized path is off on the pinned measurement route until admitted
+  (`Get-M7REngineBaseArgs` pins it off); disabled is byte-identical to absent.
+- Declared graph passes and resources only; no blocking uploads or
+  `waitForAllFrames`; zero steady-frame allocations on timing routes.
+- New code in feature owners; files under 2,500 lines; no test hooks in core
+  interfaces; shipping preset clean.
+- Cooks stay byte-deterministic and thread-count independent. Old products are
+  rejected and recooked, never guessed.
+- Timing is batched to gate 4. Third-party content never enters the repository.
+
+## Scope and non-goals
+
+In scope: opaque and alpha-masked geometry; the M8.0 upgrade; the cooked DAG; mesh-shader
+raster; GPU selection and culling; two-pass Hi-Z on both paths; the software rasterizer as
+a measured candidate; cluster caster submission for existing shadow and probe consumers;
+the M7 follow-ups (device-local count bins, R5c.4e removal, fused path, compact vertex).
+
+Not in scope: cluster streaming, displacement, tessellation, foliage fallbacks (M8b);
+Virtual Shadow Maps (M7.8); CLAS, partitioned TLAS and ray tracing (M11); transparent
+clustering; M9b, M10, M10b; neural texture compression (M14); the carried TAA items and
+the Porsche mixed-class glass defect. Not adopted: GPU work graphs, displaced micro-meshes.
+
+## Design and data flow
+
+### D1. Sidecar upgrade (M8.0)
+
+A named action, `upgradeAssetImporter(source)`, in the asset library, exposed as
+"Upgrade importer" in the Asset Browser (shown when a sidecar is below the current
+version) and as `IridiumImportAsset --upgrade <source> | --upgrade-all <root>
+[--dry-run]`. It reuses the existing import path (GUID, settings and subasset matching
+are already preserved there) and adds what is missing for a transaction:
+
+- write `<sidecar>.bak-v<old>` before replacing; restore it if the import, the subasset
+  match, or the follow-up cook fails;
+- refuse and report on an ambiguous subasset fingerprint instead of half-upgrading;
+- report what changed (version, added subassets, dropped settings keys: none expected);
+- refresh the catalog so material records pick up the new version.
+
+`m3-owner-check` gets a repair step: rename the sidecar to the expected name, then a
+fresh import that keeps its asset GUID (importer 3 has no registered recipe).
+
+Pins: after the upgrade, re-pin every manifest that names the three sidecars in one
+pass (the generators for the m7c manifests, a small re-pin script for the m7 ones), and
+run the frozen set on both opaque paths to state whether any image changed. Expectation,
+to be verified: none, because the v7 and v8 recipes produce identical geometry and
+material sections.
+
+### D2. One re-pin, not two
+
+The DAG does **not** bump the glTF importer version. Clusters are child products with
+their own cook key, and the parent's cooked schema advances; neither is recorded in a
+sidecar. Sidecars change only when an asset opts in through a new, optional import
+setting, and a sidecar without that key keeps its bytes. Benchmark fixtures that need
+clusters use out-of-tree metadata copies (the `New-LodMetadata.py` precedent). So M8.0's
+re-pin is the only one the existing manifests need.
+
+### D3. Cooked cluster DAG (M8.2)
+
+- **Builder:** meshoptimizer (MIT, v1.3 or later, pinned by commit through
+  FetchContent) and `clusterlod.h` (MIT single header, vendored under `src/vendor` with
+  any modification recorded). Pipeline per the director decision: spatial meshlets,
+  `meshopt_partitionClusters`, border-locked attribute-aware simplification,
+  re-clustering, monotonic error with merged sphere bounds, and the per-level hierarchy
+  for traversal. The exact `clusterlod` API and its options are read from the pinned
+  source at integration, not from memory.
+- **Shared vertex stream.** Simplification is configured to keep original vertices
+  (no new or moved vertices), so every DAG level indexes the primitive's existing
+  vertex stream. This is the key design choice: the visibility payload, the resolve,
+  velocity and the address table need no change, and vertices are not duplicated per
+  level. If the pinned builder cannot guarantee it, that is a decision-log entry and an
+  ADR-0006 amendment before M8.3, not a silent change.
+- **Per cluster (CLAS-ready):** at most 128 triangles and 128 vertices (64/64 is the
+  M8.8 alternative); `uint8` local indices; a cluster-local vertex list referencing the
+  stream (a `uint32` per cluster vertex), which gives M11 a per-cluster vertex range
+  with fp32 positions gathered from it; a per-triangle material or geometry id (one
+  per cluster while a primitive has one material, widened only if needed); bounding
+  sphere, normal cone, own error and parent-group error and bounds; a stable cluster id
+  (ordinal within the primitive's product, never `0xFFFFFFFF`); group and page ids for
+  M8b.
+- **Product layout:** each primitive's DAG is a child artifact keyed by primitive GUID,
+  vertex and index content hashes, builder ABI version, settings and a feature string,
+  like the LOD cache. The parent model schema advances to 9 and carries a cluster
+  reference section (the texture-reference pattern). `meshletSection` becomes the
+  per-primitive index into it. Readers reject schemas they do not write for this path;
+  `AssetManager::geometryIdentityOf` includes the new section. A material-only edit
+  rebuilds no clusters.
+- **Opt-in:** import setting `generate_clusters` (off / on / auto by triangle count),
+  with the triangle limit as the quality knob. Discrete LOD chains stay for the indexed
+  path; whether the DAG can serve it is decided in M8.8 and recorded.
+- **Determinism:** fixed seeds, index-ordered job results (`runCookJobs`), no
+  thread-count dependence; tested in-process, across processes and at 1, 8 and 32
+  threads.
+
+### D4. GPU representation and residency
+
+Cluster records, hierarchy nodes, local indices and vertex-reference lists upload into
+per-model buffers through the existing staged, 4 MiB-part geometry path, with their
+addresses added to the geometry address table. The geometry record gains a cluster-root
+reference (GPU scene ABI 3). Whole-model residency in M8; the page ids exist so M8b can
+make it partial.
+
+### D5. Selection and culling (M8.4)
+
+Compute passes in a new `VulkanClusterFeature`, declared in the graph:
+
+1. Instance cull (frustum, then occlusion) seeds a node queue.
+2. Hierarchy traversal in a fixed number of multi-pass steps with indirect dispatch:
+   test node bounds; descend where the projected error is above the threshold.
+3. Cluster test: draw when own error is at or below the threshold and the parent
+   group's is above it (crack-free by the DAG's monotonic error), then frustum,
+   normal-cone and occlusion tests. Output is a visible-cluster list and a count,
+   device-local.
+4. **Two-pass occlusion:** pass one tests against last frame's pyramid using previous
+   transforms and draws; the pyramid is rebuilt from this frame's depth; pass two
+   re-tests what pass one rejected and draws the newly visible. Nothing is hidden for a
+   frame after a camera move, so the "camera unchanged" restriction goes. Fail-visible
+   rules stay (invalid bounds, missing history, cuts, near-plane crossings draw).
+
+The error threshold is the quality level (pixels of error, default 1.0 at output
+resolution, so a swap is sub-pixel). Main, shadow and probe views run selection
+independently with their own thresholds. No readback anywhere; telemetry uses the
+existing device counters. Debug views: cluster id, LOD level, triangle density,
+occlusion pass.
+
+### D6. Rasterization (M8.3, M8.6)
+
+- **Mesh shaders:** `VK_EXT_mesh_shader` behind a capability bit
+  (`hasMeshShader`); draws by `vkCmdDrawMeshTasksIndirectCountEXT` from the
+  visible-cluster list. The mesh shader emits positions and, per vertex, the stream
+  vertex index; the existing `visibility.frag` logic writes the unchanged payload,
+  including alpha-mask clipping. Required plumbing: `.mesh`/`.task` in the shader glob,
+  task and mesh stage flags on the global, GPU-scene and push ranges, and graph storage
+  access stages.
+- **Software rasterizer (candidate):** a compute pass for clusters whose triangles are
+  near or below pixel size, writing depth and id with 64-bit atomic min into a storage
+  buffer or `R64_UINT` image. How that joins the payload is the M8.6 decision, measured
+  between (a) a merge pass that expands id to the four-word payload and writes depth,
+  and (b) a resolve that reads the 64-bit target directly. Recorded as an ADR-0006
+  amendment or a new ADR at gate 3. Admitted per workload only if the whole path wins.
+- **Selection of path:** project setting and CLI `--geometry-path indexed | virtualized
+  | auto`; `auto` uses the virtualized path for primitives that have clusters when the
+  device has mesh shaders. The measurement route pins `indexed`.
+
+### D7. Indexed-path follow-ups (M8.5)
+
+Two-pass Hi-Z on the indexed culler with the same pyramid and rules, default on;
+counts in device-local memory with a small copy-back for telemetry; forward-opaque and
+the selection highlight move to GPU visibility, after which `classifyMainView` and the
+CPU expected-count check are removed (the check moves to the qualification harness).
+
+### D8. Shadows and probes (M8.7)
+
+`VulkanIndirectViewCuller` consumers gain a cluster work kind: per-view selection with
+shadow and probe thresholds, position-only mesh-shader pipelines, the same independent
+regions per cascade, tile and face. The interface is the visible-cluster list plus a
+per-view page request hook, which is what resumed M7.8 will consume.
+
+## Vertical slices
+
+Each slice: plain-language explanation first, then implementation; build stays green;
+correctness evidence only until gate 4; commit and push on acceptance; prune evidence.
+
+| Slice | Content | Evidence and completion |
+|---|---|---|
+| **M8.0** Asset-format upgrade | D1; upgrade all local assets; re-pin; decide the Porsche 930 pin (open question 3) | Unit tests for upgrade, rollback, ambiguous match; frozen set on both paths with a stated image verdict; `BenchmarkManifestTests` green. **Gate 1:** owner edits a material on the Alfa |
+| **M8.1** Audit, content, baselines | Fixture pipeline for `_incoming`; procedural dense fixtures (committed); licence check inside the Intel zips; baselines `m9d-d4-vis` / `m9d-d4-gb` reconfirmed | Fixture manifest; triangle counts; baseline hashes |
+| **M8.2** DAG cook | D2, D3; dependency, notices | Determinism and recook tests; DAG validity checks (monotonic error, closed cuts, limits); cook time and size on the dense scans |
+| **M8.3** Mesh-shader raster | Capability, plumbing, full-detail (leaf) cluster raster into the payload | Payload identity against the indexed path at full detail (byte-identical payload expected up to triangle order ties); validation clean; fallback on devices without the extension |
+| **M8.4** GPU selection and culling | D5, debug views, quality setting | Cut correctness against a CPU oracle in the harness; no cracks (edge-mismatch check); image comparisons by error threshold. **Gate 2:** dense scans and Sponza beside the indexed path, with LOD views |
+| **M8.5** Indexed follow-ups | D7 | Frozen identity where occlusion removes nothing; occlusion fixtures (motion, disocclusion, cuts); selection and forward-opaque parity |
+| **M8.6** Software rasterizer | D6 candidate and payload ADR | Coverage and depth agreement with hardware raster within stated rules; identity of resolved images. **Gate 3:** mesh-only versus hybrid |
+| **M8.7** Cluster casters | D8 | Shadow and probe image comparisons against indexed casters; independent-visibility tests |
+| **M8.8** Candidates | Fused raster/resolve; compact vertex (ADR, fidelity-gated); 64 versus 128; DAG for the indexed path | Each classified: admitted, selectable, rejected or deferred, with evidence |
+| **M8.9** Qualification | After **gate 4** (timing go-ahead): trimmed protocol timing, LOD-transition stability under TAA with the M9 motion tools, both opaque paths, frozen identity with the path off, memory | Completion report; ROADMAP, FRAME_BUDGET, PROJECT_CONTEXT; `M8-to-M8b-handoff.md` |
+
+Order note: M8.5 does not depend on M8.3–M8.4 beyond the shared two-pass pyramid work,
+so it may move earlier if that helps; only one slice is in progress at a time.
+
+## Delegation and integration
+
+The lead owns integration and all shared surfaces: GPU-scene and RHI headers, the
+visibility and resolve shaders, the model product schema, the graph and executor, and
+CMake. Subagents do read-only audits, the cook and determinism harnesses, fixture
+generation and isolated shaders; any parallel writer gets its own worktree, and at most
+two lane worktrees exist. The branch worktree is `.claude/worktrees/m8`; the owner's
+checkout is never switched or cleaned.
+
+## Verification
+
+- Builds: `x64-debug` and `x64-release` through `tools/m7r/Enter-DevShell.ps1`; full
+  `ctest` per slice. Known worktree-only failures (CRLF fixtures, MAX_PATH) and the two
+  timing-sensitive tests are reported, not hidden.
+- Vulkan validation clean on every new route.
+- Identity: `Run-FrozenCaptures.ps1` / `Compare-FrozenCaptures.ps1` with the
+  virtualized path off, on both opaque paths, at every slice that touches shared code.
+- Virtualized correctness: payload identity at full detail; CPU cut oracle; crack
+  check; error-threshold image series; TAA motion evaluation at gate 4.
+- Cook: determinism (in-process, cross-process, thread counts), recook matrix
+  (material edit rebuilds no clusters), time and size.
+- Timing (after gate 4 only): 3 processes per side, 300 + 2,000 frames, visible window
+  on the AW3225QF with the owner's permission each time, run-time estimate first.
+- Memory: persistent cluster bytes per asset, transient graph memory, VRAM.
+
+## Risks, fallback and rollback
+
+| Risk | Mitigation |
+|---|---|
+| The builder cannot keep every level on the original vertex stream | Verified first in M8.2; fallback is a per-cluster vertex block with a payload amendment (ADR) before any raster work |
+| Simplification stalls on scans with poor topology or many material borders | Report stuck clusters at cook time; the DAG stays valid with coarser levels simply larger |
+| Two-pass Hi-Z costs more than it saves on open scenes | Per-workload switch; default decided with gate 4 numbers |
+| 64-bit atomics or mesh shaders missing on a device | Capability bits; mesh-only or indexed fallback |
+| Dense scans exceed memory without streaming | M8 uses whole-model residency; scan fixtures sized to fit; streaming is M8b |
+| Shared-shader edits slow untouched routes | Unused-route timing at gate 4; new stages kept in their own shaders |
+| Disk | Dense cooks and evidence pruned per slice; C: 270 GB and D: 235 GB free at start |
+
+The indexed path remains the fallback, the comparator and the small-mesh choice
+throughout; turning the virtualized path off restores today's renderer exactly.
+
+## Open questions for the owner
+
+1. **Plan approval**, including the "no importer bump for clusters" approach (D2).
+2. **Conversion tool** for the non-glTF content (needed from M8.1, not for M8.0):
+   - Scans (OBJ): proposed is a small in-house `IridiumObjToGltf` tool, no new
+     dependency (OBJ is a simple text format; the tool writes a glTF with a binary
+     buffer).
+   - Bistro (FBX): proposed is Blender's command line as an external tool, run by hand
+     once, never linked or shipped (Blender is GPL; using it as a separate program
+     places no licence terms on the engine or on the converted files). The alternative
+     is linking assimp (BSD-3-Clause), which adds a large dependency for one asset.
+3. **Porsche 930 sidecar:** its pin has differed from the owner's edited sidecar since
+   M9d. Re-pin it to the edited file in the M8.0 pass (the `T-PC2-glass` routes load
+   again, and their images change to the edited materials), or leave it.
+4. **Stanford Lucy** is present and marked local-testing only; confirm it may be used
+   as a research-only fixture.
+
+## Decision log
+
+- 2026-12-20 — Plan drafted from the audit; corrections to the lead prompt recorded
+  above. No ADR change yet.
+
+## Completion report
+
+To be written at acceptance.
