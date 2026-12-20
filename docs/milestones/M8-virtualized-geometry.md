@@ -322,6 +322,67 @@ throughout; turning the virtualized path off restores today's renderer exactly.
 4. **Stanford Lucy** is present and marked local-testing only; confirm it may be used
    as a research-only fixture.
 
+## Unattended session summary (2026-12-20, for the owner's return)
+
+The owner left the lead to work through M8 alone and asked for the decisions to be
+recorded. The detail is in the decision log entries marked **(unattended)**; this is
+the short list. Every item can be reversed.
+
+**Where M8 stands**
+
+| Slice | State |
+|---|---|
+| M8.0 format upgrade | accepted (gate 1 passed) |
+| M8.1 dense content and baselines | done |
+| M8.2 cooked cluster DAG | done |
+| M8.3 mesh-shader raster | done (first virtualized images) |
+| M8.4 GPU selection and culling | level-of-detail cut, frustum and two-pass occlusion done; hierarchical traversal and a cluster/level view not done |
+| Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
+| M8.5 indexed follow-ups, M8.6 software rasterizer, M8.7 cluster casters, M8.8 candidates, M8.9 qualification | not started |
+
+Nothing has been timed (owner rule). The default geometry path is still `indexed`.
+
+**Decisions taken without the owner**
+
+1. *Slow cooks.* The 5.5-hour mammoth cook was the importer's triangle-order
+   optimiser, not the LOD generator. Rewritten to give the same order in near-linear
+   time; cooked bytes are unchanged (checked against the old code and on seven real
+   models).
+2. *Cooked format.* One cluster-DAG child artifact per primitive, model schema 9 with
+   a reference section, opt-in `generate_clusters` setting with no importer bump.
+   `auto` mode and the 64-triangle knob are deferred.
+3. *clusterlod.h* is used from the pinned meshoptimizer checkout, not vendored.
+4. *GPU data.* Clusters are a fourth stream of the model's geometry arena; the
+   GPU-scene ABI was **not** bumped to 3 (the plan said it would be).
+5. *Switches.* `--geometry-path indexed|virtualized` (no `auto` yet),
+   `--geometry-error-pixels` (default 1), `--geometry-occlusion on|off` (default on),
+   `--geometry-debug triangles`.
+6. *Selection is brute force for now:* every cluster of every clustered primitive in
+   view is tested each frame. Correct, simple, and the first thing to replace with
+   hierarchical traversal once timing is allowed.
+7. *Occlusion* uses its own half-resolution depth pyramids rather than the M7 one.
+8. *Raster state* for cluster draws is fixed per class (opaque or masked, one- or
+   two-sided), not taken from each material's pipeline record.
+9. *Porsche 930 sidecar* was left as the owner's editor session changed it; its pin
+   was not updated, so the M7C owner-case manifest does not load and one test fails.
+10. *Intel Sponza* is used for local testing under its actual licence (personal and
+    educational use), which is not the CC-BY the library note claims.
+11. *Deterministic draw order* was not pursued: virtualized images vary by about
+    0.001% of pixels between runs where surfaces coincide (depth-tie class).
+
+**Needs the owner**
+
+- **Gate 2:** look at `out/m8/keep/` (virtualized next to indexed for every fixture,
+  and the triangle view), or run
+  `tools/m8/Run-DenseCaptures.ps1 -Label <name> -Clusters`. Known weak point: the
+  thin-detail (grass-like) fixture loses coverage at distance.
+- Porsche 930: re-pin to the current sidecar, or restore the old settings.
+- Alfa: the owner's gate-1 edit is saved beside the sidecar as
+  `…meta.owner-edit-2026-12-20`; the pinned sidecar is back in place.
+- Open questions 2 (Bistro conversion tool) and 4 (Lucy as a research-only fixture).
+- Whether cluster and DAG-level colouring is wanted for gate 2 (it needs a debug side
+  channel; only triangle colouring exists).
+
 ## Decision log
 
 - 2026-12-20 — Plan drafted from the audit; corrections to the lead prompt recorded
