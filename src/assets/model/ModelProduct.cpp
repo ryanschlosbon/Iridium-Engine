@@ -1,5 +1,7 @@
 #include "assets/model/ModelProduct.h"
 
+#include "assets/model/ModelClusterProduct.h"
+
 #include "renderer/rhi/GeometryArena.h"
 #include "utils/Sha256.h"
 
@@ -574,7 +576,7 @@ namespace Iridium {
             !readInteger(bytes, 60, transparencyExecutionMode) ||
             !readInteger(bytes, 64, stringTableOffset) ||
             (schema != kCookedModelSchemaVersion &&
-                schema != kReferencedCookedModelSchemaVersion &&
+                !referencesChildArtifacts(schema) &&
                 schema != kPreviousCookedModelSchemaVersion &&
                 schema != kLegacyCookedModelSchemaVersion) ||
             headerSize != kManifestHeaderSize ||
@@ -1333,6 +1335,28 @@ namespace Iridium {
             addError(diagnostics, "MODEL_SCHEMA", "/schema",
                 "Cooked model schema or canonical vertex stride is unsupported.");
         }
+        for (size_t index = 0; index < manifest.primitives.size(); ++index) {
+            const uint32_t section = manifest.primitives[index].meshletSection;
+            if (section != kNoModelSection &&
+                (section >= data.clusterReferences.size() ||
+                    data.clusterReferences[section].primitiveIndex != index)) {
+                addError(diagnostics, "MODEL_CLUSTER_REFERENCE",
+                    "/primitives/" + std::to_string(index),
+                    "Primitive cluster section does not name its own reference.");
+            }
+        }
+        for (size_t index = 0; index < data.clusterReferences.size(); ++index) {
+            const CookedModelClusterReference& reference = data.clusterReferences[index];
+            if (reference.primitiveIndex >= manifest.primitives.size() ||
+                manifest.primitives[reference.primitiveIndex].meshletSection != index ||
+                reference.clusterCount == 0 || reference.groupCount == 0 ||
+                reference.levelCount == 0 || !isCookKeyText(reference.cookKey) ||
+                !isCookKeyText(reference.artifactHash)) {
+                addError(diagnostics, "MODEL_CLUSTER_REFERENCE",
+                    "/cluster_references/" + std::to_string(index),
+                    "Cluster reference is invalid or not linked from its primitive.");
+            }
+        }
         if (manifest.vertexCount != data.vertices.size() ||
             manifest.indexCount != data.indices.size() ||
             manifest.rtPositionCount != data.rtPositions.size() ||
@@ -1758,8 +1782,9 @@ namespace Iridium {
     CookProduct makeCookedModelProduct(const CookedModelProductData& data,
         uint32_t outputSchemaVersion,
         std::span<const CookedModelTextureChild> textureChildren) {
-        const bool referenced =
-            outputSchemaVersion == kReferencedCookedModelSchemaVersion;
+        const bool referenced = referencesChildArtifacts(outputSchemaVersion);
+        const bool clustered =
+            outputSchemaVersion == kClusteredCookedModelSchemaVersion;
         CookProduct product{
             .artifactType = "iridium.model",
             .artifactSchemaVersion = outputSchemaVersion,
@@ -1771,7 +1796,12 @@ namespace Iridium {
             (outputSchemaVersion == kPreviousCookedModelSchemaVersion &&
                 !data.lodChains.empty())) {
             addError(product.diagnostics, "MODEL_OUTPUT_SCHEMA", "/schema",
-                "Only schemas 6, 7 and 8 can be written; LOD chains require schema 7 or 8.");
+                "Only schemas 6 to 9 can be written; LOD chains require schema 7 or later.");
+        }
+        if (clustered != !data.clusterReferences.empty()) {
+            addError(product.diagnostics, "MODEL_OUTPUT_CLUSTER_REFERENCES",
+                "/cluster_references",
+                "Schema 9 is written exactly when the model has cluster references.");
         }
         if (referenced
                 ? textureChildren.size() != data.textureViews.size()
@@ -1870,6 +1900,14 @@ namespace Iridium {
                 .bytes = serializeModelLodChains(data.lodChains),
             });
         }
+        if (clustered) {
+            product.sections.push_back({
+                .id = kCookedModelClusterReferenceSection,
+                .schemaVersion = kCookedModelClusterReferenceSectionSchemaVersion,
+                .alignment = 8,
+                .bytes = serializeModelClusterReferences(data.clusterReferences),
+            });
+        }
         return product;
     }
 
@@ -1877,8 +1915,10 @@ namespace Iridium {
         const CookedArtifact& artifact,
         const CookedArtifactResolver* resolver) {
         CookedModelReadResult result;
-        const bool referencedArtifact = artifact.artifactSchemaVersion ==
-            kReferencedCookedModelSchemaVersion;
+        const bool referencedArtifact =
+            referencesChildArtifacts(artifact.artifactSchemaVersion);
+        const bool clusteredArtifact = artifact.artifactSchemaVersion ==
+            kClusteredCookedModelSchemaVersion;
         const bool legacyArtifact = artifact.artifactSchemaVersion ==
             kLegacyCookedModelSchemaVersion;
         const bool previousArtifact = artifact.artifactSchemaVersion ==
@@ -1914,6 +1954,8 @@ namespace Iridium {
         const CookSection* rtIndexSection =
             section(kCookedModelRtIndexSection);
         const CookSection* lodSection = section(kCookedModelLodSection);
+        const CookSection* clusterSection =
+            section(kCookedModelClusterReferenceSection);
         if (!manifestSection || !materialSection ||
             !textureViewSection ||
             !vertexSection || !indexSection ||
@@ -1938,7 +1980,10 @@ namespace Iridium {
             rtIndexSection->schemaVersion != 1 ||
             ((legacyArtifact || previousArtifact) && lodSection) ||
             (lodSection && lodSection->schemaVersion !=
-                kCookedModelLodSectionSchemaVersion)) {
+                kCookedModelLodSectionSchemaVersion) ||
+            clusteredArtifact != (clusterSection != nullptr) ||
+            (clusterSection && clusterSection->schemaVersion !=
+                kCookedModelClusterReferenceSectionSchemaVersion)) {
             addError(result.diagnostics, "MODEL_SECTION_SCHEMA", "/",
                 "Cooked model section schema is unsupported.");
             return result;
@@ -1987,9 +2032,15 @@ namespace Iridium {
                 ? readModelLodChains(lodSection->bytes, result.diagnostics)
                 : std::optional<std::vector<CookedModelLodChain>>(
                     std::vector<CookedModelLodChain>{});
+        std::optional<std::vector<CookedModelClusterReference>> clusterReferences =
+            clusterSection
+                ? readModelClusterReferences(clusterSection->bytes, result.diagnostics)
+                : std::optional<std::vector<CookedModelClusterReference>>(
+                    std::vector<CookedModelClusterReference>{});
         if (!manifest || !materials || !textureViews ||
             !vertices || !indices || !rtPositions ||
-            !rtIndices || !lodChains || hasCookErrors(result.diagnostics)) {
+            !rtIndices || !lodChains || !clusterReferences ||
+            hasCookErrors(result.diagnostics)) {
             return result;
         }
         CookedModelProductData data{
@@ -2001,8 +2052,9 @@ namespace Iridium {
             .rtPositions = std::move(*rtPositions),
             .rtIndices = std::move(*rtIndices),
             .lodChains = std::move(*lodChains),
+            .clusterReferences = std::move(*clusterReferences),
         };
-        // Schema 8 is a container form of schema 7 data.
+        // Schemas 8 and 9 are container forms of schema 7 data.
         if (legacyArtifact || previousArtifact || referencedArtifact)
             data.manifest.schemaVersion = kCookedModelSchemaVersion;
         if (legacyArtifact) {

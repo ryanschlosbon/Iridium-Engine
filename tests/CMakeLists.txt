@@ -708,6 +708,7 @@ foreach(_asset_test IN ITEMS
         GltfParsedIntermediateTests
         MaterialEmissionTests
         ModelClusterBuilderTests
+        TriangleOrderEquivalenceTests
         MaterialProvenanceTests
         ModelProductTests
         SourceChangeTrackerTests

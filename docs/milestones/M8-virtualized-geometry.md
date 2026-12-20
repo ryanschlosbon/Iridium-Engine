@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 in progress: builder done, cooked product next)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 mesh-shader raster next)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -437,6 +437,94 @@ throughout; turning the virtualized path off restores today's renderer exactly.
     The mammoth, which the old LOD stage did not finish in 5.5 hours, builds in 70
     seconds. Sizes are the in-memory structs, about 12 bytes per source triangle; the
     cooked layout will pack tighter.
+- 2026-12-20 — **Owner away; lead decides and records.** The owner asked the lead to
+  keep working through M8 unattended, make the best decisions available and record
+  them. Entries marked **(unattended)** below are those decisions; each is open to
+  reversal on the owner's return.
+- 2026-12-20 — **Alfa sidecar restored** (owner decision). The owner's gate-1 edit is
+  kept beside it as `alfa_romeo.gltf.iridium.meta.owner-edit-2026-12-20`; the pinned
+  file was reproduced by restore plus upgrade (hash `82cf84fb…` again).
+- 2026-12-20 — **(unattended) Porsche 930 sidecar left as it is.** It also changed
+  during the owner's editor session (04:29, after the M8.0 pin check passed). It was
+  already importer v8, so no backup exists and the pinned file cannot be reproduced.
+  Decision: do not re-pin (that would silently change the owner-case and gate
+  baselines); the M7C owner-case manifest does not load and
+  `BenchmarkManifestTests` fails its owner-case contract until the owner chooses
+  between re-pinning to the current file and recreating the old settings. A copy of
+  the current file is kept as `…meta.as-of-2026-12-20-0429`. The frozen set (F1 to
+  F7) does not use the 930 and is unaffected.
+- 2026-12-20 — **(unattended) Real cause of the slow and hung cooks found and fixed.**
+  It was not the LOD generator (LODs were off for those cooks). The importer's
+  opaque triangle-order optimiser (`optimizeOpaqueTriangleOrder`,
+  `GltfTriangleTopology.cpp`) scanned its whole candidate frontier for every triangle
+  it emitted; on a large connected mesh the frontier grows without bound (115 s for a
+  2M-triangle sphere, hours for the 35M-triangle mammoth). The scan is replaced by
+  per-triangle hit counts kept up to date as vertices enter and leave the simulated
+  cache, with one min-heap of candidates per hit count. **The order produced is
+  identical**, so cooked bytes, cook keys and the importer version do not change.
+  `TriangleOrderEquivalenceTests` keeps the old algorithm as an oracle and compares 29
+  cases (grids, strips, fans, random soups with duplicates and degenerate triangles,
+  subsets). The earlier log entry blaming `ModelLodGenerator.cpp` was wrong.
+- 2026-12-20 — **(unattended) M8.2b design choices: cooked cluster product.**
+  - One child artifact per clustered primitive (`iridium.model-clusters`, schema 1,
+    section `MCD1`), keyed by primitive GUID, vertex and index content hashes, the
+    builder settings and `ModelClusterBuilderAbiVersion`. A material or texture edit
+    reuses every DAG.
+  - Parent model **schema 9** = schema 8 plus an `MCR1` section of cluster references
+    (child key and hash plus the counts a consumer needs to size buffers).
+    `CookedModelPrimitive::meshletSection` is the primitive's index into it. Schema 9
+    is written only when clusters were generated, so every existing cook is unchanged.
+  - The parent does not resolve cluster children when it is read (unlike textures);
+    a consumer fetches a DAG with `resolveModelClusterDag` when it needs it, and a
+    missing child means "use the indexed path", not a failed load.
+  - Opt-in import setting `generate_clusters` (boolean, absent by default so cook keys
+    do not move). The `auto` mode and the triangle-limit knob from D3 are deferred to
+    M8.8; the builder already takes 64/64.
+  - Eligible primitives: opaque or alpha-masked triangle lists that are not LOD
+    children. Transparent primitives keep the indexed path.
+  - A cook without child artifacts ignores the setting with a warning.
+  - Cluster-cook variants of a sidecar are made by `tools/m8/New-ClusterMetadata.py`
+    into `out/m8/meta`, like the M7 LOD variants, so library sidecars and the indexed
+    comparators stay as they are.
+  - Payload is the builder's structs written raw (little-endian, fixed layout,
+    asserted); decoding validates every offset and index so a decoded DAG is safe to
+    upload.
+- 2026-12-20 — **(unattended) M8.2 done: cooked cluster DAG.**
+  - Cooks with `generate_clusters` on (release, fresh cache, fixed optimiser):
+
+    | Asset | Cook | Clustered primitives | Clusters | Levels | Cluster payload |
+    |---|---:|---:|---:|---:|---:|
+    | dense_sphere | 7.4 s (was 143 s) | 1 | 34,268 | 15 | 26 MB |
+    | dense_terrain | 15.0 s (was 155 s) | 1 | 68,522 | 16 | 52 MB |
+    | thin_detail | 7.6 s | 1 | 34,225 | 16 | 25 MB |
+    | Washington | 65 s (was 199 s) | 1 | 279,678 | 18 | 213 MB |
+    | Intel Sponza | 55 s | 401 | 62,780 | 12 | 47 MB |
+    | Intel ivy | 21 s | 2 | 88,645 | 18 | 69 MB |
+    | Khronos Sponza | 4.5 s | 103 | 4,895 | 11 | 3.7 MB |
+    | Alfa Romeo | 2.8 s | 113 | 6,214 | 9 | 4.6 MB |
+    | mammoth | **143 s** (did not finish before) | 1 | 575,720 | 19 | 434 MB |
+
+    The cluster payload is about 12 bytes per source triangle (all levels together
+    hold twice the source triangles). Packing it tighter is M8.8 work.
+  - **Identity checks.** The seven models cooked with both the old and the new
+    triangle-order optimiser have the same parent artifact hash, so the optimiser fix
+    changes no cooked byte on real content; the same comparison is a cross-process
+    determinism check for the cluster children (the parent stores each child's hash).
+    `IridiumInspectCookedModel` now fetches and validates every cluster child.
+  - Tests: `ModelClusterBuilderTests` (7 cases, adds payload round trip, corrupt
+    payload rejection, eight-thread identical child, key sensitivity, reference
+    section), `TriangleOrderEquivalenceTests` (29), `ModelProductTests` updated (10 is
+    now the unknown schema). Full suite 157 of 159; the two failures are the Porsche
+    930 pin (see above) and `CookSceneCliTests` (worktree long path).
+  - Frozen set `m8-2-vis` against `m9d-d4-vis`: every fixture identical.
+  - Not done in M8.2, deliberately: an importer-level unit test of `generate_clusters`
+    (covered by the real cooks and the inspect tool for now), the `auto` setting and
+    the 64/64 knob in the importer, parallel cluster builds across primitives (Intel
+    Sponza's 401 primitives build serially), and editor UI for the setting.
+  - Finding for M8.3: the visibility payload's three vertex indices are indices into
+    the model's whole arena vertex buffer (primitive-local index plus the primitive's
+    base vertex, `draw.z`), not primitive-local. The mesh shader adds `draw.z` to each
+    cluster vertex reference. D3 is otherwise unchanged.
 
 ## Completion report
 

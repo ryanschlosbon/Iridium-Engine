@@ -46,6 +46,7 @@ add_library(iridium_assets STATIC
         model/GltfParsedIntermediate.cpp
         model/GltfRoughnessVariance.cpp
         model/ModelClusterBuilder.cpp
+        model/ModelClusterProduct.cpp
         model/ModelLodGenerator.cpp
         model/ModelProduct.cpp
         model/ModelTextureChildren.cpp

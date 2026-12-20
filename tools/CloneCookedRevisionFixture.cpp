@@ -41,8 +41,7 @@ int main(int argc, char** argv) {
         // parent is exported in the self-contained schema 7 form, with its
         // texture children (resolved beside the input) embedded again.
         if (decoded.artifact->artifactType == "iridium.model" &&
-            decoded.artifact->artifactSchemaVersion ==
-                kReferencedCookedModelSchemaVersion) {
+            referencesChildArtifacts(decoded.artifact->artifactSchemaVersion)) {
             const std::optional<DirectoryArtifactResolver> children =
                 siblingArtifactResolver(inputPath, oldCookKey);
             const CookedModelReadResult model = readCookedModelProduct(

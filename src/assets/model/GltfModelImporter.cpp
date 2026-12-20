@@ -1,4 +1,6 @@
 #include "assets/model/GltfModelImporter.h"
+
+#include "assets/model/ModelClusterProduct.h"
 #include "assets/model/GltfImageColorSpace.h"
 #include "assets/model/GltfImporterInternal.h"
 #include "assets/model/GltfParsedIntermediate.h"
@@ -417,6 +419,7 @@ namespace Iridium {
         std::set<std::string> known{
             "bake_node_transforms",
             "generate_lods",
+            "generate_clusters",
             "lod_allow_boundary_collapse",
             "lod_split_boundary_fans",
             "lod_transactional_orientation",
@@ -437,6 +440,7 @@ namespace Iridium {
             known.erase("material_overrides");
             result.values.erase("generate_lods");
             known.erase("generate_lods");
+            known.erase("generate_clusters");
             known.erase("lod_allow_boundary_collapse");
             known.erase("lod_split_boundary_fans");
             known.erase("lod_transactional_orientation");
@@ -1833,6 +1837,73 @@ namespace Iridium {
                             std::to_string(lodCache->misses()) + " generated)"
                         : std::string("Opaque LOD candidate generation complete"));
             }
+            // M8.2: opt-in cluster DAGs, one child artifact per opaque or
+            // alpha-masked triangle primitive. Absent or false leaves the
+            // product and its cook key exactly as before.
+            std::vector<CookChildArtifact> clusterChildren;
+            if (settings.values.value("generate_clusters", false)) {
+                if (!referenceTextures) {
+                    addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Warning,
+                        "GLTF_CLUSTERS_NEED_CHILD_ARTIFACTS", "/generate_clusters",
+                        "Cluster DAGs are child artifacts; this cook does not emit "
+                        "children, so none were generated.");
+                } else {
+                    const std::vector<bool> lodChildren = makeCookedModelLodChildMask(data);
+                    std::vector<uint32_t> eligible;
+                    for (uint32_t index = 0; index < data.manifest.primitives.size(); ++index) {
+                        const CookedModelPrimitive& primitive = data.manifest.primitives[index];
+                        if (primitive.topology == ModelPrimitiveTopology::Triangles &&
+                            (primitive.coverage == ModelCoverage::Opaque ||
+                                primitive.coverage == ModelCoverage::Masked) &&
+                            primitive.indexCount != 0 && !lodChildren[index]) {
+                            eligible.push_back(index);
+                        }
+                    }
+                    reportCookProgress(context, "geometry-clusters", 0, eligible.size(),
+                        "Building cluster hierarchies");
+                    uint64_t reused = 0;
+                    uint64_t clusterCount = 0;
+                    std::vector<uint32_t> localIndices;
+                    for (size_t item = 0; item < eligible.size(); ++item) {
+                        cancelled();
+                        CookedModelPrimitive& primitive =
+                            data.manifest.primitives[eligible[item]];
+                        localIndices.resize(static_cast<size_t>(primitive.indexCount));
+                        for (size_t corner = 0; corner < localIndices.size(); ++corner) {
+                            localIndices[corner] = static_cast<uint32_t>(
+                                data.indices[static_cast<size_t>(primitive.firstIndex) + corner] -
+                                primitive.firstVertex);
+                        }
+                        ModelClusterChildResult built = buildModelClusterChild(
+                            context.derivedDataCache, target, primitive.primitiveGuid,
+                            std::span<const CookedModelVertex>(data.vertices).subspan(
+                                static_cast<size_t>(primitive.firstVertex),
+                                static_cast<size_t>(primitive.vertexCount)),
+                            localIndices, ModelClusterBuildSettings{}, stopToken);
+                        cancelled();
+                        if (built.reference.cookKey.empty()) {
+                            throw std::runtime_error("Cluster build produced no clusters.");
+                        }
+                        built.reference.primitiveIndex = eligible[item];
+                        primitive.meshletSection =
+                            static_cast<uint32_t>(data.clusterReferences.size());
+                        clusterCount += built.reference.clusterCount;
+                        reused += built.cacheHit ? 1u : 0u;
+                        data.clusterReferences.push_back(std::move(built.reference));
+                        clusterChildren.push_back(std::move(built.child));
+                        reportCookProgress(context, "geometry-clusters", item + 1,
+                            eligible.size(), "Cluster hierarchies for " +
+                                std::to_string(item + 1) + " of " +
+                                std::to_string(eligible.size()) + " primitives");
+                    }
+                    addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Info,
+                        "GLTF_CLUSTERS_GENERATED", "/cluster_references",
+                        "Built cluster hierarchies for " + std::to_string(eligible.size()) +
+                        " primitives (" + std::to_string(clusterCount) + " clusters, " +
+                        std::to_string(reused) + " reused from the cache).");
+                }
+            }
+            const bool clustered = !data.clusterReferences.empty();
             reportCookProgress(context, "model-product", 0, 1,
                 "Serializing model sections");
             std::vector<CookedModelTextureChild> textureReferences;
@@ -1849,12 +1920,17 @@ namespace Iridium {
                 makeCookedModelProduct(data,
                     revision_ == GltfModelImporterRevision::LegacyLod0V7
                         ? kPreviousCookedModelSchemaVersion
+                        : clustered
+                            ? kClusteredCookedModelSchemaVersion
                         : referenceTextures
                             ? kReferencedCookedModelSchemaVersion
                             : kCookedModelSchemaVersion,
                     textureReferences);
             if (referenceTextures && !hasCookErrors(product.diagnostics)) {
                 product.children = std::move(textureChildren);
+                for (CookChildArtifact& child : clusterChildren) {
+                    product.children.push_back(std::move(child));
+                }
             }
             product.diagnostics.insert(
                 product.diagnostics.end(),

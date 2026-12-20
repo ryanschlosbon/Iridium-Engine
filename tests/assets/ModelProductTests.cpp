@@ -425,7 +425,7 @@ namespace {
         CHECK(hasCookErrors(diagnostics));
 
         auto badSchema = bytes;
-        badSchema[8] = std::byte{ 9 };
+        badSchema[8] = std::byte{ 10 };
         diagnostics.clear();
         CHECK(!readModelManifest(badSchema, diagnostics));
         CHECK(hasCookErrors(diagnostics));

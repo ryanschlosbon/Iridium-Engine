@@ -1572,8 +1572,8 @@ namespace Iridium {
                     sourceRecord->metadataPath;
             sourceContext->target =
                 baselineArtifact.artifact->target;
-            if (baselineArtifact.artifact->artifactSchemaVersion ==
-                kReferencedCookedModelSchemaVersion) {
+            if (referencesChildArtifacts(
+                    baselineArtifact.artifact->artifactSchemaVersion)) {
                 sourceContext->cookerFeatureVersion = withChildArtifacts(
                     sourceContext->cookerFeatureVersion);
             }

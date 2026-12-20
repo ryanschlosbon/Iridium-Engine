@@ -2,6 +2,7 @@
 // its finest level, is deterministic, has monotonic error, and every cut
 // through it on a closed mesh is closed (no cracks).
 #include "assets/model/ModelClusterBuilder.h"
+#include "assets/model/ModelClusterProduct.h"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +12,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <stop_token>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -295,6 +297,87 @@ namespace {
         return true;
     }
 
+    bool testEncodingRoundTrip() {
+        const Mesh mesh = makeTorus(96, 64);
+        const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices);
+        CHECK(isValidModelClusterDag(dag, mesh.vertices.size()));
+        const std::vector<std::byte> bytes = encodeModelClusterDag(dag);
+        const std::optional<ModelClusterDag> decoded =
+            decodeModelClusterDag(bytes, mesh.vertices.size());
+        CHECK(decoded && *decoded == dag);
+        // A vertex stream that is too short, a truncated payload and trailing
+        // bytes are all rejected.
+        CHECK(!decodeModelClusterDag(bytes, mesh.vertices.size() - 1u));
+        CHECK(!decodeModelClusterDag(std::span(bytes).first(bytes.size() - 1u),
+            mesh.vertices.size()));
+        std::vector<std::byte> longer = bytes;
+        longer.push_back(std::byte{ 0 });
+        CHECK(!decodeModelClusterDag(longer, mesh.vertices.size()));
+        ModelClusterDag broken = dag;
+        broken.clusters.front().group = static_cast<uint32_t>(dag.groups.size());
+        CHECK(!isValidModelClusterDag(broken, mesh.vertices.size()));
+        return true;
+    }
+
+    bool testChildAndReferences() {
+        const Mesh mesh = makeTorus(96, 64);
+        AssetGuid::Bytes guidBytes{};
+        guidBytes[0] = 0x4d;
+        guidBytes[15] = 0x08;
+        const AssetGuid guid(guidBytes);
+        const CookTarget target{};
+        const ModelClusterChildResult first = buildModelClusterChild(nullptr, target, guid,
+            mesh.vertices, mesh.indices, {});
+        CHECK(!first.reference.cookKey.empty());
+        CHECK(first.reference.cookKey == first.child.cookKey);
+        CHECK(first.reference.artifactHash == first.child.artifactHash);
+        CHECK(!first.cacheHit && !first.child.alreadyStored);
+
+        // The same child from eight threads at once: the builder has no
+        // thread-count dependence.
+        std::vector<ModelClusterChildResult> results(8);
+        {
+            std::vector<std::jthread> threads;
+            for (ModelClusterChildResult& result : results) {
+                threads.emplace_back([&] {
+                    result = buildModelClusterChild(nullptr, target, guid,
+                        mesh.vertices, mesh.indices, {});
+                });
+            }
+        }
+        for (const ModelClusterChildResult& result : results) {
+            CHECK(result.child.bytes == first.child.bytes);
+            CHECK(result.child.artifactHash == first.child.artifactHash);
+        }
+
+        // Settings and geometry are part of the key.
+        ModelClusterBuildSettings smaller;
+        smaller.maxTriangles = 64;
+        smaller.maxVertices = 64;
+        CHECK(modelClusterCookKey(guid, mesh.vertices, mesh.indices, smaller, target)
+            != first.reference.cookKey);
+        Mesh moved = mesh;
+        moved.vertices.front().position[0] += 0.5f;
+        CHECK(modelClusterCookKey(guid, moved.vertices, moved.indices, {}, target)
+            != first.reference.cookKey);
+        // Attributes the builder does not read still change the key, because
+        // the whole vertex is hashed; a material edit changes no vertex.
+        CHECK(modelClusterCookKey(guid, mesh.vertices, mesh.indices, {}, target)
+            == first.reference.cookKey);
+
+        CookedModelClusterReference reference = first.reference;
+        reference.primitiveIndex = 3;
+        const std::vector<CookedModelClusterReference> references{ reference, first.reference };
+        std::vector<CookDiagnostic> diagnostics;
+        const auto read = readModelClusterReferences(
+            serializeModelClusterReferences(references), diagnostics);
+        CHECK(read && *read == references && diagnostics.empty());
+        std::vector<std::byte> truncated = serializeModelClusterReferences(references);
+        truncated.pop_back();
+        CHECK(!readModelClusterReferences(truncated, diagnostics));
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -305,6 +388,8 @@ int main() {
         { "64-triangle clusters", testSmallerClusters },
         { "determinism", testDeterminism },
         { "empty, malformed and stopped builds", testEdgeCases },
+        { "payload encoding round trip", testEncodingRoundTrip },
+        { "child artifact and reference section", testChildAndReferences },
     };
     int failures = 0;
     for (const Test& test : tests) {
