@@ -1,0 +1,68 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.4: one step of the hierarchy traversal. Each thread takes a node from
+// the input queue. If nothing below the node can still be too coarse (its
+// worst-case error projects at or below the threshold) the subtree is done.
+// Otherwise an internal node puts its children into the output queue, and a
+// leaf tests its group's clusters (include/vgeo_cluster_test.glsl). The two
+// queues swap every step; the CPU issues a fixed number of steps, and a step
+// with an empty queue dispatches nothing.
+//
+// Compiled twice: IRIDIUM_VGEO_QUEUE_INPUT 0 reads queue 0 and writes queue
+// 1, and 1 the reverse.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/view_uniforms.glsl"
+#include "include/gpu_scene_records.glsl"
+#include "include/vgeo_common.glsl"
+
+VGEO_COUNTERS;
+#include "include/vgeo_cluster_test.glsl"
+
+#ifndef IRIDIUM_VGEO_QUEUE_INPUT
+#define IRIDIUM_VGEO_QUEUE_INPUT 0
+#endif
+#if IRIDIUM_VGEO_QUEUE_INPUT == 0
+layout(std430, set = 5, binding = 5) readonly buffer VgeoQueueInput { uvec2 values[]; } queueInput;
+layout(std430, set = 5, binding = 6) writeonly buffer VgeoQueueOutput { uvec2 values[]; } queueOutput;
+const uint InputQueue = 0u;
+#else
+layout(std430, set = 5, binding = 6) readonly buffer VgeoQueueInput { uvec2 values[]; } queueInput;
+layout(std430, set = 5, binding = 5) writeonly buffer VgeoQueueOutput { uvec2 values[]; } queueOutput;
+const uint InputQueue = 1u;
+#endif
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= min(vgeoCounters.queueCount[InputQueue], vgeo.totalChunks)) return;
+    uvec2 entry = queueInput.values[index];
+    VgeoItem item = vgeoItems.values[entry.x];
+    VgeoWords words = VgeoWords(item.clusterData);
+    VgeoNode node = vgeoReadNode(words, entry.y);
+    atomicAdd(vgeoCounters.visitedNodes, 1u);
+
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    GpuSceneInstance instance = instances.values[primitive.binding.x];
+    GpuSceneTransform transform = transforms.values[instance.references.x];
+    float scale = vgeoTransformScale(transform);
+    if (!(vgeoProjectedError(node.sphere, node.error, transform, scale) > vgeo.errorPixels))
+        return;
+
+    if (node.group == 0xffffffffu) {
+        uint first = atomicAdd(vgeoCounters.queueCount[1u - InputQueue], node.childCount);
+        for (uint child = 0u; child < node.childCount; ++child) {
+            if (first + child >= vgeo.totalChunks) {
+                atomicAdd(vgeoCounters.queueOverflow, 1u);
+                return;
+            }
+            queueOutput.values[first + child] = uvec2(entry.x, node.firstChild + child);
+        }
+        return;
+    }
+    uvec2 range = vgeoReadGroup(words, node.group);
+    for (uint cluster = range.x; cluster < range.x + range.y; ++cluster)
+        vgeoTestCluster(entry.x, item, cluster, instance, transform, scale);
+}

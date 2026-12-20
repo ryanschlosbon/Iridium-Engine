@@ -139,7 +139,7 @@ namespace Iridium {
         if (drawMeshTasksIndirect_ == nullptr || settings_.visibleCapacity == 0)
             throw std::runtime_error("Virtualized geometry: mesh draw entry point missing");
 
-        std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
             bindings[binding] = { binding, binding == 3u
                     ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
@@ -182,6 +182,11 @@ namespace Iridium {
             createComputePipeline("assets/shaders/vgeo_finalize_comp.spv", layout_);
         reselectPipeline_ =
             createComputePipeline("assets/shaders/vgeo_reselect_comp.spv", layout_);
+        seedPipeline_ = createComputePipeline("assets/shaders/vgeo_seed_comp.spv", layout_);
+        traversePipelines_[0] =
+            createComputePipeline("assets/shaders/vgeo_traverse_comp.spv", layout_);
+        traversePipelines_[1] =
+            createComputePipeline("assets/shaders/vgeo_traverse_odd_comp.spv", layout_);
 
         // The pyramid build: a source sampler and one destination level.
         const std::array pyramidBindings{
@@ -254,6 +259,12 @@ namespace Iridium {
                 static_cast<VkDeviceSize>(settings_.visibleCapacity) * 2u * sizeof(uint32_t),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                 false, ProfileMemoryCategory::GpuScene);
+            for (VulkanBufferResource& queue : queues_[frame]) {
+                queue = context.allocator.createBuffer(
+                    static_cast<VkDeviceSize>(settings_.queueCapacity) * 2u * sizeof(uint32_t),
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                    false, ProfileMemoryCategory::GpuScene);
+            }
             Counters initial{};
             for (uint32_t list = 0; list < ListCount; ++list) {
                 initial.drawArguments[list * 3u + 1u] = 1u;
@@ -347,18 +358,20 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::writeSets(uint32_t frame) {
         const Pyramid& current = pyramids_[currentPyramid_];
         const Pyramid& previous = pyramids_[currentPyramid_ ^ 1u];
-        const std::array<VkDescriptorBufferInfo, 4> buffers{
+        const std::array<VkDescriptorBufferInfo, 6> buffers{
             VkDescriptorBufferInfo{ items_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ counters_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ visible_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ retest_[frame].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ queues_[frame][0].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ queues_[frame][1].buffer, 0, VK_WHOLE_SIZE },
         };
         const std::array<VkDescriptorImageInfo, 2> pyramidImages{
             VkDescriptorImageInfo{ sampler_, previous.image.view, VK_IMAGE_LAYOUT_GENERAL },
             VkDescriptorImageInfo{ sampler_, current.image.view, VK_IMAGE_LAYOUT_GENERAL },
         };
         std::vector<VkWriteDescriptorSet> writes;
-        writes.reserve(10u + current.levelViews.size() * 2u);
+        writes.reserve(14u + current.levelViews.size() * 2u);
         const auto bufferWrite = [&](VkDescriptorSet set, uint32_t binding, uint32_t buffer) {
             VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
             write.dstSet = set;
@@ -386,6 +399,8 @@ namespace Iridium {
             imageWrite(set, 3u, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                 &pyramidImages[pass]);
             bufferWrite(set, 4u, 3u);
+            bufferWrite(set, 5u, 4u);
+            bufferWrite(set, 6u, 5u);
         }
         // Pyramid build: level 0 reads the scene depth, level n reads the
         // pyramid itself (level n - 1) and writes level n.
@@ -418,6 +433,9 @@ namespace Iridium {
                 << ",\"selected_clusters\":" << statistics_.selectedClusters
                 << ",\"retested_clusters\":" << statistics_.retestedClusters
                 << ",\"occluded_clusters\":" << statistics_.occludedClusters
+                << ",\"tested_clusters\":" << statistics_.testedClusters
+                << ",\"visited_nodes\":" << statistics_.visitedNodes
+                << ",\"queue_overflow\":" << statistics_.queueOverflow
                 << ",\"visible\":[";
             for (uint32_t list = 0; list < ListCount; ++list)
                 std::cout << (list != 0u ? "," : "") << statistics_.visibleClusters[list];
@@ -433,6 +451,10 @@ namespace Iridium {
             context_->allocator.destroy(counters_[frame]);
             context_->allocator.destroy(visible_[frame]);
             context_->allocator.destroy(retest_[frame]);
+            for (VulkanBufferResource& queue : queues_[frame]) {
+                context_->allocator.destroy(queue);
+                queue = {};
+            }
             items_[frame] = {};
             counters_[frame] = {};
             visible_[frame] = {};
@@ -444,7 +466,8 @@ namespace Iridium {
             pipeline = VK_NULL_HANDLE;
         }
         for (VkPipeline* pipeline : { &selectPipeline_, &finalizePipeline_,
-                 &reselectPipeline_, &pyramidPipeline_ }) {
+                 &reselectPipeline_, &pyramidPipeline_, &seedPipeline_,
+                 &traversePipelines_[0], &traversePipelines_[1] }) {
             if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
             *pipeline = VK_NULL_HANDLE;
         }
@@ -488,6 +511,15 @@ namespace Iridium {
         statistics_.selectedClusters = counters->selected;
         statistics_.retestedClusters = counters->retest;
         statistics_.occludedClusters = counters->occluded;
+        statistics_.testedClusters = counters->tested;
+        statistics_.visitedNodes = counters->visitedNodes;
+        statistics_.queueOverflow = counters->queueOverflow;
+        counters->tested = 0;
+        counters->visitedNodes = 0;
+        counters->queueOverflow = 0;
+        counters->queueCount[0] = counters->queueCount[1] = 0;
+        counters->traverseDispatch[0] = 0;
+        counters->traverseDispatch[1] = counters->traverseDispatch[2] = 1;
         counters->selected = 0;
         counters->retest = 0;
         counters->occluded = 0;
@@ -671,15 +703,59 @@ namespace Iridium {
 
         bindCompute(cmd, frame, sets_[frame]);
         Parameters push = parameters(0);
-        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, selectPipeline_);
-        vkCmdDispatch(cmd, (std::min)(totalChunks_, kDispatchWidth),
-            (totalChunks_ + kDispatchWidth - 1u) / kDispatchWidth, 1u);
-
         const VkBufferMemoryBarrier countersReady = bufferBarrier(counters_[frame],
             VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
+        const auto syncCounters = [&] {
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady,
+                0, nullptr);
+        };
+        if (settings_.traversal) {
+            // Walk each primitive's hierarchy: seed the roots, then a fixed
+            // number of steps, each sized on the GPU from the queue the
+            // previous step filled.
+            push.totalChunks = settings_.queueCapacity;
+            vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, seedPipeline_);
+            vkCmdDispatch(cmd, (itemCount_ + 63u) / 64u, 1u, 1u);
+            for (uint32_t step = 0; step < TraversalSteps; ++step) {
+                const uint32_t input = step & 1u;
+                const std::array stepBarriers{
+                    countersReady,
+                    bufferBarrier(queues_[frame][input], VK_ACCESS_SHADER_WRITE_BIT,
+                        VK_ACCESS_SHADER_READ_BIT),
+                    bufferBarrier(queues_[frame][input ^ 1u], VK_ACCESS_SHADER_READ_BIT,
+                        VK_ACCESS_SHADER_WRITE_BIT),
+                };
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                    static_cast<uint32_t>(stepBarriers.size()), stepBarriers.data(),
+                    0, nullptr);
+                push.mode = 2u;
+                push.classIndex = input;
+                vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
+                vkCmdDispatch(cmd, 1u, 1u, 1u);
+                const VkBufferMemoryBarrier dispatchReady = bufferBarrier(counters_[frame],
+                    VK_ACCESS_SHADER_WRITE_BIT,
+                    kShaderReadWrite | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                    0, 0, nullptr, 1, &dispatchReady, 0, nullptr);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                    traversePipelines_[input]);
+                vkCmdDispatchIndirect(cmd, counters_[frame].buffer,
+                    offsetof(Counters, traverseDispatch));
+            }
+            push = parameters(0);
+            vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+        } else {
+            vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, selectPipeline_);
+            vkCmdDispatch(cmd, (std::min)(totalChunks_, kDispatchWidth),
+                (totalChunks_ + kDispatchWidth - 1u) / kDispatchWidth, 1u);
+        }
+        syncCounters();
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
         vkCmdDispatch(cmd, 1u, 1u, 1u);
 

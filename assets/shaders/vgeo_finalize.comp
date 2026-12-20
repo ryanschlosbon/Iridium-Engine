@@ -5,7 +5,8 @@
 // M8.3/M8.4: turns the selection counters into the mesh draws' arguments (one
 // VkDrawMeshTasksIndirectCommandEXT per visible list, clamped to the list's
 // capacity). Mode 0, after the first pass: lists 0-3 and the late pass's
-// dispatch size. Mode 1, after the late pass: lists 4-7.
+// dispatch size. Mode 1, after the late pass: lists 4-7. Mode 2, before a
+// hierarchy traversal step: that step's dispatch size.
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
@@ -14,6 +15,17 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 VGEO_COUNTERS;
 
 void main() {
+    if (vgeo.mode == 2u) {
+        // Before a traversal step: size it from the input queue (classIndex)
+        // and empty the output queue.
+        uint queue = vgeo.classIndex & 1u;
+        vgeoCounters.traverseDispatch[0] =
+            (min(vgeoCounters.queueCount[queue], vgeo.totalChunks) + 63u) / 64u;
+        vgeoCounters.traverseDispatch[1] = 1u;
+        vgeoCounters.traverseDispatch[2] = 1u;
+        vgeoCounters.queueCount[1u - queue] = 0u;
+        return;
+    }
     uint first = vgeo.mode == 0u ? 0u : VgeoClassCount;
     for (uint list = first; list < first + VgeoClassCount; ++list) {
         vgeoCounters.drawArguments[list * 3u] =

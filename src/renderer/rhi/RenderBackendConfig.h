@@ -367,6 +367,8 @@ namespace Iridium {
         float geometryErrorPixels = 1.0f;
         // Two-pass occlusion culling of clusters (virtualized path).
         bool geometryOcclusion = true;
+        // Hierarchical cluster selection; off tests every cluster (reference).
+        bool geometryTraversal = true;
         // Colours every opaque triangle in the visibility resolve (both paths).
         bool geometryTriangleDebug = false;
         uint32_t clusterTileSize = 32;

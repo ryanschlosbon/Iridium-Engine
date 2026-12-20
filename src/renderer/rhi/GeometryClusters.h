@@ -5,10 +5,16 @@
 // (assets/shaders/include/vgeo_common.glsl mirrors these structs).
 //
 //   GeometryClusterHeader
-//   GeometryClusterRecord[clusterCount]
+//   GeometryClusterRecord[clusterCount]   a group's clusters are contiguous
 //   uint32 vertexRefs[]     primitive-local vertex indices; the mesh shader
 //                           adds the primitive's base vertex
 //   uint8  localIndices[]   three per triangle, padded to four bytes
+//   GeometryClusterNode[nodeCount]        traversal hierarchy
+//   GeometryClusterGroup[groupCount]      each group's cluster range
+//
+// Traversal: nodes [0, levelCount) are the roots of one tree per DAG level.
+// Descend into a node while its error projects above the threshold; a leaf
+// names a group, whose clusters are then tested individually.
 //
 // Selection for a pixel threshold t: draw a cluster when the projected
 // parentError is above t and the projected refinedError is at or below t.
@@ -19,7 +25,7 @@
 
 namespace Iridium {
 
-    inline constexpr uint32_t GeometryClusterAbiVersion = 1;
+    inline constexpr uint32_t GeometryClusterAbiVersion = 2;
     // parentError of a cluster whose group was not simplified further.
     inline constexpr float GeometryClusterRootError = 3.0e38f;
 
@@ -29,8 +35,12 @@ namespace Iridium {
         uint32_t vertexRefOffset = 0;
         uint32_t localIndexOffset = 0;
         uint32_t abiVersion = GeometryClusterAbiVersion;
+        uint32_t nodeOffset = 0;
+        uint32_t nodeCount = 0;
+        uint32_t levelCount = 0;
+        uint32_t groupOffset = 0;
     };
-    static_assert(sizeof(GeometryClusterHeader) == 16);
+    static_assert(sizeof(GeometryClusterHeader) == 32);
 
     struct GeometryClusterRecord {
         // Centre and radius of the cluster's own triangles (culling).
@@ -54,5 +64,22 @@ namespace Iridium {
         uint32_t reserved[2]{};
     };
     static_assert(sizeof(GeometryClusterRecord) == 96);
+
+    struct GeometryClusterNode {
+        // Bounds and worst-case error of every group below this node.
+        float sphere[4]{};
+        float error = 0.0f;
+        // Leaf: the group (else 0xFFFFFFFF). Internal: its children.
+        uint32_t group = 0xffffffffu;
+        uint32_t firstChild = 0;
+        uint32_t childCount = 0;
+    };
+    static_assert(sizeof(GeometryClusterNode) == 32);
+
+    struct GeometryClusterGroup {
+        uint32_t firstCluster = 0;
+        uint32_t clusterCount = 0;
+    };
+    static_assert(sizeof(GeometryClusterGroup) == 8);
 
 } // namespace Iridium

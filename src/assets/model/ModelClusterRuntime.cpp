@@ -27,8 +27,10 @@ namespace Iridium {
         const uint64_t recordBytes = dag.clusters.size() * sizeof(GeometryClusterRecord);
         const uint64_t vertexRefBytes = dag.vertexRefs.size() * sizeof(uint32_t);
         const uint64_t localIndexBytes = (dag.localIndices.size() + 3u) & ~uint64_t{ 3 };
+        const uint64_t nodeBytes = dag.nodes.size() * sizeof(GeometryClusterNode);
+        const uint64_t groupBytes = dag.groups.size() * sizeof(GeometryClusterGroup);
         const uint64_t size = (sizeof(GeometryClusterHeader) + recordBytes +
-            vertexRefBytes + localIndexBytes + 15u) & ~uint64_t{ 15 };
+            vertexRefBytes + localIndexBytes + nodeBytes + groupBytes + 15u) & ~uint64_t{ 15 };
         if (size > std::numeric_limits<uint32_t>::max()) {
             throw std::length_error("Cluster data of one primitive exceeds 4 GiB.");
         }
@@ -41,7 +43,28 @@ namespace Iridium {
         header.vertexRefOffset =
             static_cast<uint32_t>(sizeof(GeometryClusterHeader) + recordBytes);
         header.localIndexOffset = static_cast<uint32_t>(header.vertexRefOffset + vertexRefBytes);
+        header.nodeOffset = static_cast<uint32_t>(header.localIndexOffset + localIndexBytes);
+        header.nodeCount = static_cast<uint32_t>(dag.nodes.size());
+        header.levelCount = dag.levelCount;
+        header.groupOffset = static_cast<uint32_t>(header.nodeOffset + nodeBytes);
         std::memcpy(base, &header, sizeof(header));
+        for (size_t index = 0; index < dag.nodes.size(); ++index) {
+            const ModelClusterNode& source = dag.nodes[index];
+            GeometryClusterNode node;
+            copySphere(node.sphere, source.bounds);
+            node.error = source.bounds.error >= FLT_MAX
+                ? GeometryClusterRootError : source.bounds.error;
+            node.group = source.group;
+            node.firstChild = source.firstChild;
+            node.childCount = source.childCount;
+            std::memcpy(base + header.nodeOffset + index * sizeof(node), &node, sizeof(node));
+        }
+        for (size_t index = 0; index < dag.groups.size(); ++index) {
+            const GeometryClusterGroup group{ dag.groups[index].firstCluster,
+                dag.groups[index].clusterCount };
+            std::memcpy(base + header.groupOffset + index * sizeof(group), &group,
+                sizeof(group));
+        }
 
         for (size_t index = 0; index < dag.clusters.size(); ++index) {
             const ModelCluster& cluster = dag.clusters[index];
@@ -87,6 +110,8 @@ namespace Iridium {
         uint64_t reserve = 0;
         for (const CookedModelClusterReference& reference : data.clusterReferences) {
             reserve += sizeof(GeometryClusterHeader) + 16u +
+                uint64_t{ reference.nodeCount } * sizeof(GeometryClusterNode) +
+                uint64_t{ reference.groupCount } * sizeof(GeometryClusterGroup) +
                 uint64_t{ reference.clusterCount } * sizeof(GeometryClusterRecord) +
                 uint64_t{ reference.vertexRefCount } * sizeof(uint32_t) +
                 reference.localIndexCount + 4u;

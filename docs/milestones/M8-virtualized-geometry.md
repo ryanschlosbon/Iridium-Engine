@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 done; M8.4 two-pass occlusion done, hierarchy traversal and cluster view open; gate 2 material ready)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; gate 2 material ready)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -336,7 +336,7 @@ the short list. Every item can be reversed.
 | M8.1 dense content and baselines | done |
 | M8.2 cooked cluster DAG | done |
 | M8.3 mesh-shader raster | done (first virtualized images) |
-| M8.4 GPU selection and culling | level-of-detail cut, frustum and two-pass occlusion done; hierarchical traversal and a cluster/level view not done |
+| M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
 | M8.5 indexed follow-ups, M8.6 software rasterizer, M8.7 cluster casters, M8.8 candidates, M8.9 qualification | not started |
 
@@ -357,9 +357,9 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
 5. *Switches.* `--geometry-path indexed|virtualized` (no `auto` yet),
    `--geometry-error-pixels` (default 1), `--geometry-occlusion on|off` (default on),
    `--geometry-debug triangles`.
-6. *Selection is brute force for now:* every cluster of every clustered primitive in
-   view is tested each frame. Correct, simple, and the first thing to replace with
-   hierarchical traversal once timing is allowed.
+6. *Selection* walks each model's cluster hierarchy on the GPU (multi-pass, no
+   readback). The original brute-force pass is kept behind
+   `--geometry-traversal off` as the reference; both give identical images.
 7. *Occlusion* uses its own half-resolution depth pyramids rather than the M7 one.
 8. *Raster state* for cluster draws is fixed per class (opaque or masked, one- or
    two-sided), not taken from each material's pipeline record.
@@ -760,6 +760,37 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   - Kept from the experiment: `ModelClusterBuildSettings::sloppyFallback` and
     `sloppyErrorFactor` (defaults unchanged; they are part of the child key, so the
     existing cluster children rebuild once).
+- 2026-12-20 — **(unattended) M8.4c: hierarchical cluster selection.**
+  - The GPU cluster layout (ABI 2) now carries the traversal nodes and each group's
+    cluster range. Selection walks them: `vgeo_seed.comp` queues the root of each
+    level tree per clustered primitive, then a fixed 16 steps of
+    `vgeo_traverse.comp` alternate between two node queues; each step is sized on
+    the GPU from the queue the previous step filled (`vkCmdDispatchIndirect`, no
+    readback), and a step with an empty queue dispatches nothing. A node whose
+    worst-case error projects at or below the threshold ends its subtree; an
+    internal node queues its children; a leaf tests its group's clusters with the
+    same code as before (`include/vgeo_cluster_test.glsl`).
+  - `--geometry-traversal on|off` (default on). Off keeps the brute-force pass as
+    the reference: both must select the same clusters.
+  - **Result:** identical `selected`, `retested` and `occluded` counts and
+    **byte-identical images** with traversal on and off on every scan fixture
+    (sphere, Washington five views, mammoth three views). Work saved:
+
+    | View | Clusters in model | Tested, brute force | Tested, traversal | Nodes visited |
+    |---|---:|---:|---:|---:|
+    | mammoth far | 575,720 | 575,720 | 432 | 57 |
+    | mammoth close | 575,720 | 575,720 | 10,971 | 1,353 |
+    | Washington far | 279,678 | 279,678 | 560 | 78 |
+    | Washington close | 279,678 | 279,678 | 12,722 | 1,887 |
+    | Intel Sponza mid | 36,620 | 36,620 | 15,006 | 2,314 |
+    | dense sphere mid | 34,268 | 34,268 | 29,493 | 2,360 |
+
+  - The traversal does not frustum- or occlusion-cull nodes yet (a node's sphere is
+    its level-of-detail bound, not a geometric bound): only the per-cluster tests
+    do. Node-level culling needs geometric bounds per node and is a candidate for
+    M8.8. Queue capacity is 1,048,576 nodes per step (overflow counted).
+  - Validation clean; tests 158 of 160 (the two known); frozen set `m8-4c-vis`
+    identical to `m9d-d4-vis`.
 
 ## Completion report
 

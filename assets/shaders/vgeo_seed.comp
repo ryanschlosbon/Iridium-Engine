@@ -1,0 +1,30 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.4: starts the hierarchy traversal: one thread per clustered primitive
+// puts the root node of each of its level trees into node queue 0.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/vgeo_common.glsl"
+
+VGEO_COUNTERS;
+layout(std430, set = 5, binding = 5) writeonly buffer VgeoQueue0 {
+    uvec2 values[];
+} vgeoQueue0;
+
+void main() {
+    uint itemIndex = gl_GlobalInvocationID.x;
+    if (itemIndex >= vgeo.itemCount) return;
+    VgeoWords words = VgeoWords(vgeoItems.values[itemIndex].clusterData);
+    uint levels = words.values[6];
+    uint first = atomicAdd(vgeoCounters.queueCount[0], levels);
+    for (uint level = 0u; level < levels; ++level) {
+        if (first + level >= vgeo.totalChunks) {
+            atomicAdd(vgeoCounters.queueOverflow, 1u);
+            return;
+        }
+        vgeoQueue0.values[first + level] = uvec2(itemIndex, level);
+    }
+}

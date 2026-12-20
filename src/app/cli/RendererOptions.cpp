@@ -216,6 +216,15 @@ namespace Iridium::AppCli {
                 else if (value == "off") c.geometryOcclusion = false;
                 else throw std::invalid_argument("unknown geometry occlusion state");
             });
+        addValueOption(registry, owner, "--geometry-traversal", "STATE",
+            "on (default) or off: select clusters through the hierarchy, or test every "
+            "cluster (the reference; same result)",
+            "--geometry-traversal requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryTraversal = true;
+                else if (value == "off") c.geometryTraversal = false;
+                else throw std::invalid_argument("unknown geometry traversal state");
+            });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",
             "--geometry-debug requires off or triangles",

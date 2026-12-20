@@ -400,6 +400,19 @@ namespace {
         CHECK(header.localIndexOffset ==
             header.vertexRefOffset + dag.vertexRefs.size() * sizeof(uint32_t));
         CHECK(offset + header.localIndexOffset + dag.localIndices.size() <= stream.size());
+        CHECK(header.nodeCount == dag.nodes.size() && header.levelCount == dag.levelCount);
+        CHECK(header.nodeOffset >= header.localIndexOffset + dag.localIndices.size());
+        CHECK(header.groupOffset ==
+            header.nodeOffset + dag.nodes.size() * sizeof(GeometryClusterNode));
+        CHECK(offset + header.groupOffset +
+            dag.groups.size() * sizeof(GeometryClusterGroup) <= stream.size());
+        std::vector<GeometryClusterGroup> groups(dag.groups.size());
+        std::memcpy(groups.data(), stream.data() + offset + header.groupOffset,
+            groups.size() * sizeof(GeometryClusterGroup));
+        for (size_t index = 0; index < groups.size(); ++index) {
+            CHECK(groups[index].firstCluster == dag.groups[index].firstCluster);
+            CHECK(groups[index].clusterCount == dag.groups[index].clusterCount);
+        }
         CHECK(std::memcmp(stream.data() + offset + header.vertexRefOffset,
             dag.vertexRefs.data(), dag.vertexRefs.size() * sizeof(uint32_t)) == 0);
         CHECK(std::memcmp(stream.data() + offset + header.localIndexOffset,

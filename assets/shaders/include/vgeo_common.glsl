@@ -14,6 +14,7 @@
 //      resolution): last frame's for the first pass, this frame's for the late
 //      pass
 //   4  clusters the first pass found occluded, retested by the late pass
+//   5, 6  the hierarchy traversal's two node queues: (item, node)
 // Pipeline classes: bit 0 alpha-masked, bit 1 two-sided. Lists 0-3 are the
 // first pass's classes, lists 4-7 the late pass's.
 
@@ -31,7 +32,7 @@ const uint VgeoClassCount = 4u;
 const uint VgeoListCount = 8u;
 const uint VgeoChunkClusters = 64u;
 const uint VgeoDispatchWidth = 1024u;
-const uint VgeoHeaderWords = 4u;
+const uint VgeoHeaderWords = 8u;
 const uint VgeoRecordWords = 24u;
 
 layout(std430, set = 5, binding = 0) readonly buffer VgeoItems {
@@ -42,10 +43,11 @@ layout(push_constant) uniform VgeoParameters {
     float errorPixels;
     float viewportHeight;
     uint itemCount;
-    uint totalChunks;
+    uint totalChunks;      // traversal: the node queues' capacity instead
     uint capacity;
-    uint classIndex;       // raster: the list drawn
-    uint mode;             // finalize: 0 after the first pass, 1 after the late pass
+    uint classIndex;       // raster: the list drawn; traversal: the input queue
+    uint mode;             // finalize: 0 after the first pass, 1 after the late
+                           // pass, 2 before a traversal step
     uint occlusion;        // bit 0: test against the pyramid; bit 1: history valid
 } vgeo;
 
@@ -59,6 +61,11 @@ layout(push_constant) uniform VgeoParameters {
         uint lateDispatch[3]; \
         uint occludedClusters; \
         uint reserved[2]; \
+        uint queueCount[2]; \
+        uint traverseDispatch[3]; \
+        uint testedClusters; \
+        uint queueOverflow; \
+        uint visitedNodes; \
     } vgeoCounters
 
 // True when a world-space sphere is behind everything the pyramid recorded.
@@ -130,6 +137,31 @@ VgeoCluster vgeoReadCluster(VgeoWords words, uint cluster) {
     result.vertexCount = (counts >> 8u) & 0xffu;
     result.level = words.values[base + 21u];
     return result;
+}
+
+struct VgeoNode {
+    vec4 sphere;
+    float error;
+    uint group;        // 0xFFFFFFFF for an internal node
+    uint firstChild;
+    uint childCount;
+};
+
+VgeoNode vgeoReadNode(VgeoWords words, uint node) {
+    uint base = (words.values[4] >> 2u) + node * 8u;
+    VgeoNode result;
+    result.sphere = vgeoSphere(words, base);
+    result.error = uintBitsToFloat(words.values[base + 4u]);
+    result.group = words.values[base + 5u];
+    result.firstChild = words.values[base + 6u];
+    result.childCount = words.values[base + 7u];
+    return result;
+}
+
+// x: first cluster, y: cluster count.
+uvec2 vgeoReadGroup(VgeoWords words, uint group) {
+    uint base = (words.values[7] >> 2u) + group * 2u;
+    return uvec2(words.values[base], words.values[base + 1u]);
 }
 
 #endif

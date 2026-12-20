@@ -62,6 +62,7 @@ namespace Iridium {
             .enabled = config.geometryPath == GeometryPath::Virtualized,
             .errorPixels = config.geometryErrorPixels,
             .occlusion = config.geometryOcclusion,
+            .traversal = config.geometryTraversal,
         });
         geometryTriangleDebug_ = config.geometryTriangleDebug;
         oit_.configure(config.weightedOitOrderSeed);

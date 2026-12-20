@@ -53,6 +53,11 @@ namespace Iridium {
             uint32_t itemCapacity = 1u << 16u;
             // Two-pass occlusion culling of clusters.
             bool occlusion = true;
+            // Select through each model's cluster hierarchy (the default)
+            // instead of testing every cluster. Both select the same clusters.
+            bool traversal = true;
+            // Hierarchy nodes waiting per traversal step.
+            uint32_t queueCapacity = 1u << 20u;
         };
 
         // The feature's counters as the GPU left them the last time a frame
@@ -66,6 +71,11 @@ namespace Iridium {
             // Hidden by last frame's depth, so retested; and still hidden.
             uint32_t retestedClusters = 0;
             uint32_t occludedClusters = 0;
+            // Clusters whose test ran, and hierarchy nodes visited (zero when
+            // every cluster is tested).
+            uint32_t testedClusters = 0;
+            uint32_t visitedNodes = 0;
+            uint32_t queueOverflow = 0;
             uint32_t items = 0;
             uint64_t candidateClusters = 0;
         };
@@ -120,8 +130,16 @@ namespace Iridium {
             uint32_t lateDispatch[3];
             uint32_t occluded;
             uint32_t reserved[2];
+            uint32_t queueCount[2];
+            uint32_t traverseDispatch[3];
+            uint32_t tested;
+            uint32_t queueOverflow;
+            uint32_t visitedNodes;
         };
-        static_assert(sizeof(Counters) == 192);
+        static_assert(sizeof(Counters) == 224);
+        // More steps than any hierarchy is deep (eight children per node:
+        // sixteen levels cover 2^48 groups); an empty step dispatches nothing.
+        static constexpr uint32_t TraversalSteps = 16;
         // The occlusion depth pyramid: farthest depth, level 0 at half
         // resolution, kept in GENERAL layout.
         struct Pyramid {
@@ -177,6 +195,9 @@ namespace Iridium {
         VkPipeline selectPipeline_ = VK_NULL_HANDLE;
         VkPipeline finalizePipeline_ = VK_NULL_HANDLE;
         VkPipeline reselectPipeline_ = VK_NULL_HANDLE;
+        VkPipeline seedPipeline_ = VK_NULL_HANDLE;
+        std::array<VkPipeline, 2> traversePipelines_{};
+        std::array<std::array<VulkanBufferResource, 2>, FrameCount> queues_{};
         VkDescriptorSetLayout pyramidSetLayout_ = VK_NULL_HANDLE;
         VkPipelineLayout pyramidLayout_ = VK_NULL_HANDLE;
         VkPipeline pyramidPipeline_ = VK_NULL_HANDLE;

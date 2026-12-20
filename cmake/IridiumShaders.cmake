@@ -147,6 +147,11 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material.vert"
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
         "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_masked_frag.spv"
         -DIRIDIUM_VISIBILITY_ALPHA_MASK=1)
+# M8.4: the hierarchy traversal step reading node queue 1 (the globbed build
+# reads queue 0).
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_traverse.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_traverse_odd_comp.spv"
+        --target-env=vulkan1.2 -DIRIDIUM_VGEO_QUEUE_INPUT=1)
 # M8.3: the alpha-clipped visibility stage for cluster draws (material from
 # the primitive record).
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
