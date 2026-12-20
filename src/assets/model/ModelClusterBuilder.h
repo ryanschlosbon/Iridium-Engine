@@ -43,6 +43,13 @@ namespace Iridium {
         uint32_t maxVertices = kModelClusterMaxVertices;
         // Children per node of the traversal hierarchy.
         uint32_t hierarchyWidth = 8;
+        // When ordinary simplification cannot reduce a group (thin or
+        // disconnected geometry), fall back to "sloppy" simplification, which
+        // ignores topology. It keeps hierarchies shallow but can thin out
+        // coverage; its error is multiplied by sloppyErrorFactor so such
+        // levels are chosen later. 0 disables the fallback.
+        uint32_t sloppyFallback = 1;
+        float sloppyErrorFactor = 2.0f;
 
         bool operator==(const ModelClusterBuildSettings&) const = default;
     };

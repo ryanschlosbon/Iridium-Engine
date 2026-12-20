@@ -743,6 +743,23 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     `m8-4b-vis` identical to `m9d-d4-vis`. Tests 158 of 160 (the two known).
   - **Not yet covered:** moving objects (only the camera moved), and occlusion of
     indexed geometry by clusters.
+- 2026-12-20 — **(unattended) Thin-detail coverage loss: cause narrowed, not fixed.**
+  - The builder's "sloppy" fallback is **not** the cause: with it disabled the
+    grass-like fixture's hierarchy is almost the same (level 1 keeps 724 thousand
+    triangles instead of 635 thousand). The reduction comes from *permissive*
+    simplification, which collapses across disconnected blades with a small
+    geometric error; the error measures distance moved, not area removed.
+  - Why it is structural: a field of thin, disconnected blades cannot lose
+    triangles without losing covered area unless the survivors grow. clusterlod's
+    remedy (border dilation) moves vertex positions per level, which contradicts
+    the shared vertex stream of D3. Options for M8.8, in the order the lead would
+    try them: (a) leave such primitives indexed (an importer rule or per-material
+    opt-out), (b) per-level positions for flagged primitives only, with the payload
+    naming a level-specific vertex range, (c) an area-aware error so thin levels
+    are chosen much later.
+  - Kept from the experiment: `ModelClusterBuildSettings::sloppyFallback` and
+    `sloppyErrorFactor` (defaults unchanged; they are part of the child key, so the
+    existing cluster children rebuild once).
 
 ## Completion report
 

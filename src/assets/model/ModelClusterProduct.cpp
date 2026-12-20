@@ -94,9 +94,11 @@ namespace Iridium {
             put(bytes, settings.maxTriangles);
             put(bytes, settings.maxVertices);
             put(bytes, settings.hierarchyWidth);
+            put(bytes, settings.sloppyFallback);
+            put(bytes, settings.sloppyErrorFactor);
             return bytes;
         }
-        static_assert(sizeof(ModelClusterBuildSettings) == 3 * sizeof(uint32_t),
+        static_assert(sizeof(ModelClusterBuildSettings) == 5 * sizeof(uint32_t),
             "ModelClusterBuildSettings changed: update canonicalSettings()");
 
         CookedModelClusterReference describe(const ModelClusterDag& dag,

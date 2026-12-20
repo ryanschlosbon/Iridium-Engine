@@ -3,7 +3,8 @@
 // its size, shape and build time. Used to check the builder at scan scale
 // without a full cook. Not a general glTF reader.
 //
-//   IridiumClusterDagProbe <model.gltf> [--max-triangles 64]
+//   IridiumClusterDagProbe <model.gltf> [--max-triangles 64] [--sloppy 0|1]
+//       [--sloppy-factor 2]
 #include "assets/model/ModelClusterBuilder.h"
 
 #include <nlohmann/json.hpp>
@@ -69,6 +70,10 @@ int main(int argc, char** argv) {
                 settings.maxTriangles = static_cast<uint32_t>(std::stoul(argv[argument + 1]));
                 settings.maxVertices = settings.maxTriangles;
             }
+            if (std::strcmp(argv[argument], "--sloppy") == 0)
+                settings.sloppyFallback = static_cast<uint32_t>(std::stoul(argv[argument + 1]));
+            if (std::strcmp(argv[argument], "--sloppy-factor") == 0)
+                settings.sloppyErrorFactor = std::stof(argv[argument + 1]);
         }
         const std::filesystem::path path = argv[1];
         const std::vector<char> text = readFile(path);

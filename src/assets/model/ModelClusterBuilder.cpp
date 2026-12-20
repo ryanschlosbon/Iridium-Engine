@@ -48,7 +48,8 @@ namespace Iridium {
             settings.maxTriangles > kModelClusterMaxTriangles ||
             settings.maxVertices < 4 ||
             settings.maxVertices > kModelClusterMaxVertices ||
-            settings.hierarchyWidth < 2 || settings.hierarchyWidth > 32) {
+            settings.hierarchyWidth < 2 || settings.hierarchyWidth > 32 ||
+            !(settings.sloppyErrorFactor >= 1.0f && settings.sloppyErrorFactor <= 1024.0f)) {
             throw std::invalid_argument("Cluster build settings are out of range.");
         }
         if (localTriangleIndices.size() % 3u != 0u) {
@@ -68,6 +69,8 @@ namespace Iridium {
         clodConfig config = clodDefaultConfig(settings.maxTriangles);
         config.max_vertices = settings.maxVertices;
         config.optimize_bounds = true;
+        config.simplify_fallback_sloppy = settings.sloppyFallback != 0u;
+        config.simplify_error_factor_sloppy = settings.sloppyErrorFactor;
 
         clodMesh mesh{};
         mesh.indices = localTriangleIndices.data();
