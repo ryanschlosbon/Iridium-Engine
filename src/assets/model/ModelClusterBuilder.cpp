@@ -71,6 +71,8 @@ namespace Iridium {
         config.optimize_bounds = true;
         config.simplify_fallback_sloppy = settings.sloppyFallback != 0u;
         config.simplify_error_factor_sloppy = settings.sloppyErrorFactor;
+        config.simplify_preserve_folds = settings.preserveFolds != 0u;
+        config.simplify_permissive = settings.permissive != 0u;
 
         clodMesh mesh{};
         mesh.indices = localTriangleIndices.data();

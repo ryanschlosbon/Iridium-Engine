@@ -64,6 +64,7 @@ namespace Iridium {
             .occlusion = config.geometryOcclusion,
             .traversal = config.geometryTraversal,
             .shadowCasters = config.geometryShadowCasters,
+            .shadowErrorTexels = config.geometryShadowErrorTexels,
         });
         geometryTriangleDebug_ = config.geometryTriangleDebug;
         oit_.configure(config.weightedOitOrderSeed);

@@ -31,7 +31,7 @@ namespace Iridium {
 
     // Part of every cooked cluster product's key. Advance on any change to the
     // builder, its configuration or the pinned meshoptimizer revision.
-    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 1;
+    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 2;
 
     inline constexpr uint32_t kNoModelClusterGroup = 0xffffffffu;
     inline constexpr uint32_t kModelClusterMaxTriangles = 128;
@@ -50,6 +50,14 @@ namespace Iridium {
         // levels are chosen later. 0 disables the fallback.
         uint32_t sloppyFallback = 1;
         float sloppyErrorFactor = 2.0f;
+        // Keep fold lines between opposite-facing triangles (surfaces modelled
+        // as coincident back-to-back sheets, leaves). Without it a
+        // simplified level can lose one of the two sides at zero error.
+        uint32_t preserveFolds = 0;
+        // "Permissive" simplification collapses across attribute seams
+        // (protected UV seams excepted), the library's default; off keeps
+        // every seam.
+        uint32_t permissive = 1;
 
         bool operator==(const ModelClusterBuildSettings&) const = default;
     };

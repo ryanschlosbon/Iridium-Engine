@@ -46,8 +46,10 @@ void main() {
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
         uint streamIndex = words.values[vertexRefBase + vertex] + item.baseVertex;
         IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        // The same expression as directional_shadow_gpu_scene*.vert, so a
+        // caster's depth does not depend on which path drew it.
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
-            (renderMatrix * vec4(source.position, 1.0));
+            renderMatrix * vec4(source.position, 1.0);
         fragColor[vertex] = source.color;
         fragTexCoord0[vertex] = source.uv0;
         fragTexCoord1[vertex] = source.uv1;

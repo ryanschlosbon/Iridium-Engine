@@ -280,7 +280,7 @@ namespace Iridium {
     }
 
     VkPipeline VulkanClusterGeometryFeature::createShadowPipeline(VkShaderModule mesh,
-        VkShaderModule fragment, bool twoSided) const {
+        VkShaderModule fragment) const {
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{
             VkPipelineShaderStageCreateInfo{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
@@ -293,13 +293,16 @@ namespace Iridium {
             VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
         viewport.viewportCount = 1;
         viewport.scissorCount = 1;
-        // As VulkanDirectionalShadowMap's pipelines: clockwise front faces,
-        // back faces culled unless two-sided, dynamic depth bias, depth
-        // LessOrEqual.
+        // As VulkanDirectionalShadowMap's pipelines (dynamic depth bias, depth
+        // LessOrEqual) except that no face is culled: with back-face culling
+        // the cluster casters left lit patches under Intel Sponza's vaults
+        // that the full-detail indexed casters shadow, for a reason not yet
+        // found; drawing both faces matches the indexed result on every
+        // fixture and cannot leak light.
         VkPipelineRasterizationStateCreateInfo raster{
             VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
         raster.polygonMode = VK_POLYGON_MODE_FILL;
-        raster.cullMode = twoSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
+        raster.cullMode = VK_CULL_MODE_NONE;
         raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
         raster.depthBiasEnable = VK_TRUE;
         raster.lineWidth = 1.0f;
@@ -369,8 +372,7 @@ namespace Iridium {
         try {
             for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
                 shadowPipelines_[classIndex] = createShadowPipeline(mesh,
-                    (classIndex & 1u) != 0u ? masked : VK_NULL_HANDLE,
-                    (classIndex & 2u) != 0u);
+                    (classIndex & 1u) != 0u ? masked : VK_NULL_HANDLE);
             }
         } catch (...) {
             vkDestroyShaderModule(context.device, mesh, nullptr);
@@ -481,9 +483,17 @@ namespace Iridium {
                 shadowIndexed_.push_back(entry);
                 continue;
             }
-            const uint32_t classIndex =
+            // As the indexed caster path (VulkanIndirectViewCuller): a caster's
+            // alpha mode and sidedness are its material's, which can differ
+            // from the primitive's flags.
+            uint32_t classIndex =
                 ((primitive.state.y & GpuScenePrimitiveAlphaMask) != 0u ? 1u : 0u) |
                 ((primitive.state.y & GpuScenePrimitiveTwoSided) != 0u ? 2u : 0u);
+            if (const VulkanMaterialPayload* material = context_->resources.materials().get(
+                    MaterialHandle{ primitive.binding.z })) {
+                classIndex = (material->packed.alphaMode == 1u ? 1u : 0u) |
+                    (material->packed.doubleSided != 0u ? 2u : 0u);
+            }
             items[shadowItemCount_++] = {
                 .primitiveIndex = entry,
                 .firstChunk = shadowChunks_,
@@ -689,7 +699,8 @@ namespace Iridium {
                 << ",\"views\":" << shadowStatistics_.views
                 << ",\"tested\":" << shadowStatistics_.testedClusters
                 << ",\"selected\":" << shadowStatistics_.selectedClusters
-                << ",\"overflow\":" << shadowStatistics_.overflowClusters << "}}"
+                << ",\"overflow\":" << shadowStatistics_.overflowClusters
+                << "}}"
                 << std::endl;
         }
         const VkDevice device = context_->device;

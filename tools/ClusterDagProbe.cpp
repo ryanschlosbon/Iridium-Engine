@@ -72,6 +72,8 @@ int main(int argc, char** argv) {
             }
             if (std::strcmp(argv[argument], "--sloppy") == 0)
                 settings.sloppyFallback = static_cast<uint32_t>(std::stoul(argv[argument + 1]));
+            if (std::strcmp(argv[argument], "--preserve-folds") == 0)
+                settings.preserveFolds = static_cast<uint32_t>(std::stoul(argv[argument + 1]));
             if (std::strcmp(argv[argument], "--sloppy-factor") == 0)
                 settings.sloppyErrorFactor = std::stof(argv[argument + 1]);
         }

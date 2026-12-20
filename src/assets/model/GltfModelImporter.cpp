@@ -420,6 +420,9 @@ namespace Iridium {
             "bake_node_transforms",
             "generate_lods",
             "generate_clusters",
+            // Derived below from the cluster builder; a stored value (a
+            // sidecar written from normalized settings) is replaced.
+            "cluster_builder",
             "lod_allow_boundary_collapse",
             "lod_split_boundary_fans",
             "lod_transactional_orientation",
@@ -441,6 +444,7 @@ namespace Iridium {
             result.values.erase("generate_lods");
             known.erase("generate_lods");
             known.erase("generate_clusters");
+            known.erase("cluster_builder");
             known.erase("lod_allow_boundary_collapse");
             known.erase("lod_split_boundary_fans");
             known.erase("lod_transactional_orientation");
@@ -691,12 +695,28 @@ namespace Iridium {
                 result.values[key] = std::move(normalized);
                 continue;
             }
+            if (key == "cluster_builder") continue;
             if (!value.is_boolean()) {
                 addError(result.diagnostics, "GLTF_SETTINGS_TYPE",
                     "/" + key, "glTF model setting must be boolean.");
                 continue;
             }
             result.values[key] = value;
+        }
+        // M8.2: a clustered cook depends on the cluster builder, so its
+        // revision and default settings are part of the settings the parent's
+        // CookKey hashes. Not an authored setting: it is derived here.
+        if (result.values.value("generate_clusters", false)) {
+            const ModelClusterBuildSettings defaults{};
+            result.values["cluster_builder"] = "abi" +
+                std::to_string(ModelClusterBuilderAbiVersion) + "/" +
+                std::to_string(defaults.maxTriangles) + "/" +
+                std::to_string(defaults.maxVertices) + "/" +
+                std::to_string(defaults.hierarchyWidth) + "/" +
+                std::to_string(defaults.sloppyFallback) + "/" +
+                std::to_string(defaults.sloppyErrorFactor) + "/" +
+                std::to_string(defaults.preserveFolds) + "/" +
+                std::to_string(defaults.permissive);
         }
         if (result.values["bake_node_transforms"] != true ||
             result.values["preserve_rt_geometry"] != true) {

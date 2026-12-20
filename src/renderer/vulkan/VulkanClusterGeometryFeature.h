@@ -260,7 +260,7 @@ namespace Iridium {
         [[nodiscard]] VkPipeline createMeshPipeline(VkShaderModule mesh,
             VkShaderModule fragment, bool twoSided) const;
         [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule mesh,
-            VkShaderModule fragment, bool twoSided) const;
+            VkShaderModule fragment) const;
         void createShadowResources();
         [[nodiscard]] ShadowParameters shadowParameters(uint32_t view,
             uint32_t classIndex) const noexcept;

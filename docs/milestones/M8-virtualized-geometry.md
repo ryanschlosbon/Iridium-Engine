@@ -853,6 +853,32 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     detail; hierarchy traversal for shadow views; the lead's `IRIDIUM_VGEO_STATS`
     shadow counters read zero in static captures because the last frames
     re-render no cascade.
+- 2026-12-20 — **(unattended) M8.7a follow-up: cluster casters draw both faces;
+  the cook key now covers the cluster builder.**
+  - **Shadow difference investigated.** Intel Sponza's 0.26% difference against
+    full-detail indexed casters was not level of detail: it was the same at 0.25
+    and 1 texel, without the clip test, with the same vertex expression as the
+    indexed shader, with fold preservation, and with non-permissive
+    simplification. The source has only 16 back-to-back coincident triangle pairs,
+    and material and primitive sidedness agree for all 401 casters. Flipping the
+    front face made the other fixtures worse, so the facing is right. Drawing the
+    cluster casters **without face culling** removes the difference (0.004%, noise
+    level) and matches indexed on every fixture (at most 0.007%, thin detail 0.19%
+    from its level of detail). **Decision:** cluster casters cull no faces. It
+    cannot leak light and costs some extra shadow raster. **Why the single-sided
+    cluster draw differs from the single-sided indexed draw on that one scene is
+    not explained**; it is an open item for whoever next works on casters (start
+    by drawing one Intel Sponza primitive both ways into one cascade).
+  - `--geometry-shadow-error-texels <0.1..16>` (default 1) added.
+  - **Cook key bug fixed.** A clustered parent's CookKey did not depend on the
+    cluster builder, so changing builder settings returned the cached parent with
+    its old children. The normalized settings now carry a derived
+    `cluster_builder` value (builder ABI and default settings) whenever
+    `generate_clusters` is on; unclustered cooks are unaffected.
+    `ModelClusterBuilderAbiVersion` is 2.
+  - Builder settings added while investigating, defaults as the library's:
+    `preserveFolds` (off) and `permissive` (on).
+  - All 28 fixtures validate with the final code; tests 158 of 160 (the two known).
 
 ## Completion report
 

@@ -234,6 +234,16 @@ namespace Iridium::AppCli {
                 else if (value == "off") c.geometryShadowCasters = false;
                 else throw std::invalid_argument("unknown geometry shadow caster state");
             });
+        addValueOption(registry, owner, "--geometry-shadow-error-texels", "TEXELS",
+            "Virtualized shadow caster detail: allowed error in shadow texels, 0.1 to 16 "
+            "(default 1)",
+            "--geometry-shadow-error-texels requires a value in [0.1,16]",
+            [&c](std::string_view value) {
+                const float texels = std::stof(std::string(value));
+                if (!(texels >= 0.1f && texels <= 16.0f))
+                    throw std::invalid_argument("geometry shadow error texels out of range");
+                c.geometryShadowErrorTexels = texels;
+            });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",
             "--geometry-debug requires off or triangles",
