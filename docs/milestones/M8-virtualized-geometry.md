@@ -372,10 +372,13 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
 
 **Needs the owner**
 
-- **Gate 2:** look at `out/m8/keep/` (virtualized next to indexed for every fixture,
-  and the triangle view), or run
-  `tools/m8/Run-DenseCaptures.ps1 -Label <name> -Clusters`. Known weak point: the
-  thin-detail (grass-like) fixture loses coverage at distance.
+- **Gate 2:** run `powershell -File tools/m8/Run-EyeCheck.ps1` (it covers one
+  monitor: each fixture live at 4K in HDR, indexed, then virtualized, then the
+  triangle views, with a dialog before each; `-WindowMonitor` picks the screen).
+  Stills are in `out/m8/keep/` (virtualized next to indexed, and the triangle
+  view); `tools/m8/Run-DenseCaptures.ps1 -Label <name> -Clusters` captures the
+  whole set. Known weak point: the thin-detail (grass-like) fixture loses coverage
+  at distance.
 - Porsche 930: re-pin to the current sidecar, or restore the old settings.
 - Alfa: the owner's gate-1 edit is saved beside the sidecar as
   `…meta.owner-edit-2026-12-20`; the pinned sidecar is back in place.
@@ -809,6 +812,13 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   differ from indexed by more than 8/255), and a 4 x 4 grid of the dense sphere (16
   work items sharing one cluster stream; 36,373 clusters drawn, 8,548 hidden by
   occlusion). Validation clean on both.
+- 2026-12-20 — **(unattended) Gate 2 eye-check script.** `tools/m8/Run-EyeCheck.ps1`
+  (after `tools/m9d/Run-EyeCheck.ps1`): eight fixtures by default, four ways each.
+  Smoke-run hidden for three fixtures (`-SmokeFrames 40`): all twelve cases exit
+  cleanly on the product route (HDR10, TAA), the first run of the virtualized path
+  with temporal jitter. With jitter the first pass hides a few clusters that the
+  late pass then draws (48 of 44,921 on the sphere grid), as designed. The lead has
+  not run it on a visible screen (owner rule: ask before covering a screen).
 
 ## Completion report
 
