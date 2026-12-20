@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved by the owner 2026-12-20; M8.0 implemented, awaiting gate 1)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 next)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -361,6 +361,51 @@ throughout; turning the virtualized path off restores today's renderer exactly.
     a new `m8_0ImporterUpgradeSupersession` section and test link record them.
   - Until this branch merges, `main`'s manifests pin the pre-upgrade sidecars and
     will not load for the Alfa, Carrera and Sponza fixtures.
+- 2026-12-20 — **Gate 1 passed.** The owner confirmed material editing works on the
+  upgraded Alfa. M8.0 accepted. Open question 3 is moot: the Porsche 930 pin already
+  matched.
+- 2026-12-20 — **M8.1 done: dense content pipeline and indexed baselines.**
+  - Tools: `IridiumObjToGltf` (`tools/ObjToGltf.cpp`, in-house, no dependency: welds
+    OBJ corners, optional `--recompute-normals`, `--ignore-texture-coordinates`,
+    `--scale`); `tools/m8/Generate-DenseFixtures.py` (deterministic procedural
+    fixtures, hashes reproduce across runs); `tools/m8/Generate-DenseManifest.py`
+    (writes `assets/m8-dense-manifest.v1.json`, 18 fixtures: far, mid and close views
+    per asset); `tools/m8/Run-DenseCaptures.ps1` (cook with a 15-minute cap, then 4K
+    hidden-window captures).
+  - Fixtures (all local-only, in the local asset library, none committed):
+
+    | Asset | Triangles | Licence | Cook (hand-written LOD generator) |
+    |---|---:|---|---:|
+    | `generated/m8/dense_terrain` | 4,193,408 | generated | 118.8 s |
+    | `generated/m8/dense_sphere` (welded) | 2,096,688 | generated | 114.7 s |
+    | `generated/m8/thin_detail` (double-sided) | 1,302,400 | generated | 3.8 s |
+    | `models/smithsonian_washington` | 16,860,930 | CC0 | 150.5 s (geometry 132 s) |
+    | `models/intel_sponza` | 3,747,018 | Intel: personal and educational use | 79.2 s |
+    | `models/intel_sponza_ivy` (alpha-masked) | 5,065,558 | Intel, same terms | 16.8 s |
+    | `models/smithsonian_mammoth` | 35,159,242 | CC0 | **did not finish** |
+
+  - **Mammoth cook:** stopped by the owner after more than 5.5 hours in the geometry
+    stage (the lead had launched it with no time limit; `Run-DenseCaptures.ps1` now
+    caps cooks). Cause not measured; the per-vertex fan analysis in
+    `ModelLodGenerator.cpp` is the suspect. Owner decision: leave it for M8.2, where
+    meshoptimizer replaces that stage. The mammoth is converted and imported but not
+    in the manifest; M8.2 must cook it, with a time limit, as its scale test.
+  - Washington's OBJ has per-corner normals and a per-triangle atlas (50.6M vertices
+    as authored). It is converted with recomputed normals and no UVs (9.02M welded
+    vertices), so its texture is not used.
+  - **Intel Sponza licence:** `credits_license.txt` in the zip says personal and
+    educational use, limited commercial use for marketing and print. It is not CC-BY
+    as the library's `SOURCE.txt` says. Local testing only; never redistribute. One
+    material's emissive factor (1.00000012) is clamped in the local copy so the
+    importer accepts it; the original is kept as `.gltf.orig`.
+  - Khronos transparent samples are in the library but not imported (transparent
+    content is out of M8's scope). Bistro (FBX) is not converted: open question 2.
+  - Indexed-path smoke captures (visibility path, validation on, 0 messages, 0
+    failures): all 18 fixtures render; hashes in `out/m8/captures/m8-1-indexed` and
+    `m8-1-indexed-ivy` (pruned to summaries). These are the comparators for gate 2.
+    The frozen-set baselines `m9d-d4-vis` / `m9d-d4-gb` were reconfirmed
+    byte-identical in M8.0 and no engine code changed in M8.1.
+  - Disk: `out/m8/ddc` is 3.8 GB for these six cooks.
 
 ## Completion report
 

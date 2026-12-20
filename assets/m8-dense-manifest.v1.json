@@ -1,0 +1,1674 @@
+{
+  "schema_version": 1,
+  "generator": "M8.1 dense-geometry fixtures (tools/m8/Generate-DenseManifest.py)",
+  "fixtures": [
+    {
+      "id": "m8_dense_terrain_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_terrain.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_terrain_far_camera_v1",
+        "position": [
+          0.0,
+          30.0,
+          62.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_terrain_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_terrain.gltf",
+          "sha256": "3607c858c7e4b1d553bc657dee3bf83a5c7ee019e58c9c7d39cf554fcea24cab"
+        },
+        {
+          "path": "generated/m8/dense_terrain.bin",
+          "sha256": "5192a32d2fbde4dd7ce377bb4785457d2e8859cfb02437402f16571607337cbe"
+        },
+        {
+          "path": "generated/m8/dense_terrain.gltf.iridium.meta",
+          "sha256": "473c0fcefa682abf3a6b806d0154413a9dcb95d1fadff06659b48fbcb8d66916"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Procedural 40 m terrain, 4,193,408 triangles (tools/m8/Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_terrain_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_terrain.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_terrain_mid_camera_v1",
+        "position": [
+          0.0,
+          9.0,
+          24.0
+        ],
+        "target": [
+          0.0,
+          0.5,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_terrain_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_terrain.gltf",
+          "sha256": "3607c858c7e4b1d553bc657dee3bf83a5c7ee019e58c9c7d39cf554fcea24cab"
+        },
+        {
+          "path": "generated/m8/dense_terrain.bin",
+          "sha256": "5192a32d2fbde4dd7ce377bb4785457d2e8859cfb02437402f16571607337cbe"
+        },
+        {
+          "path": "generated/m8/dense_terrain.gltf.iridium.meta",
+          "sha256": "473c0fcefa682abf3a6b806d0154413a9dcb95d1fadff06659b48fbcb8d66916"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Procedural 40 m terrain, 4,193,408 triangles (tools/m8/Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_terrain_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_terrain.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_terrain_close_camera_v1",
+        "position": [
+          3.0,
+          4.2,
+          6.0
+        ],
+        "target": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_terrain_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_terrain.gltf",
+          "sha256": "3607c858c7e4b1d553bc657dee3bf83a5c7ee019e58c9c7d39cf554fcea24cab"
+        },
+        {
+          "path": "generated/m8/dense_terrain.bin",
+          "sha256": "5192a32d2fbde4dd7ce377bb4785457d2e8859cfb02437402f16571607337cbe"
+        },
+        {
+          "path": "generated/m8/dense_terrain.gltf.iridium.meta",
+          "sha256": "473c0fcefa682abf3a6b806d0154413a9dcb95d1fadff06659b48fbcb8d66916"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Procedural 40 m terrain, 4,193,408 triangles (tools/m8/Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_sphere_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_sphere.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_sphere_far_camera_v1",
+        "position": [
+          9.4045,
+          6.7498,
+          26.8615
+        ],
+        "target": [
+          -0.0054,
+          0.0285,
+          -0.0239
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_sphere_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_sphere.gltf",
+          "sha256": "58e300cbd1950601d422103cf351fa850d3c347cddba899eac6ae3a2ac71bff7"
+        },
+        {
+          "path": "generated/m8/dense_sphere.bin",
+          "sha256": "a5fee94d7c86866604eee8a4588d15bdd4493bbbfd92503130c8e3920db3fa91"
+        },
+        {
+          "path": "generated/m8/dense_sphere.gltf.iridium.meta",
+          "sha256": "1da27231a555e95f1adc9d7e2b8a8d2dc149cda65e0146080c0a7b0dd23449e8"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Procedural displaced sphere, 2,096,688 triangles, welded (Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_sphere_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_sphere.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_sphere_mid_camera_v1",
+        "position": [
+          1.2493,
+          0.9247,
+          3.5608
+        ],
+        "target": [
+          -0.0054,
+          0.0285,
+          -0.0239
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_sphere_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_sphere.gltf",
+          "sha256": "58e300cbd1950601d422103cf351fa850d3c347cddba899eac6ae3a2ac71bff7"
+        },
+        {
+          "path": "generated/m8/dense_sphere.bin",
+          "sha256": "a5fee94d7c86866604eee8a4588d15bdd4493bbbfd92503130c8e3920db3fa91"
+        },
+        {
+          "path": "generated/m8/dense_sphere.gltf.iridium.meta",
+          "sha256": "1da27231a555e95f1adc9d7e2b8a8d2dc149cda65e0146080c0a7b0dd23449e8"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Procedural displaced sphere, 2,096,688 triangles, welded (Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_sphere_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_sphere.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_sphere_close_camera_v1",
+        "position": [
+          0.5239,
+          0.4066,
+          1.4884
+        ],
+        "target": [
+          -0.0054,
+          0.0285,
+          -0.0239
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_sphere_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_sphere.gltf",
+          "sha256": "58e300cbd1950601d422103cf351fa850d3c347cddba899eac6ae3a2ac71bff7"
+        },
+        {
+          "path": "generated/m8/dense_sphere.bin",
+          "sha256": "a5fee94d7c86866604eee8a4588d15bdd4493bbbfd92503130c8e3920db3fa91"
+        },
+        {
+          "path": "generated/m8/dense_sphere.gltf.iridium.meta",
+          "sha256": "1da27231a555e95f1adc9d7e2b8a8d2dc149cda65e0146080c0a7b0dd23449e8"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Procedural displaced sphere, 2,096,688 triangles, welded (Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_thin_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/thin_detail.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_thin_far_camera_v1",
+        "position": [
+          0.0,
+          9.0,
+          26.0
+        ],
+        "target": [
+          0.0,
+          0.5,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_thin_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/thin_detail.gltf",
+          "sha256": "98912aa43503ff9822154ff3098af5909decace64a6a28b8af09d9a38744f996"
+        },
+        {
+          "path": "generated/m8/thin_detail.bin",
+          "sha256": "82212152581f70be3f4632b56e1c7243739502e4480e84af6bfa88c1184e98d9"
+        },
+        {
+          "path": "generated/m8/thin_detail.gltf.iridium.meta",
+          "sha256": "6865214af3721438c7a7e432420b48f23444d973705bbd855e9b7a4d6fe4d893"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Procedural thin detail: 150,000 blades and 200 rods, 1,302,400 triangles, double-sided.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_thin_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/thin_detail.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_thin_mid_camera_v1",
+        "position": [
+          0.0,
+          3.0,
+          9.0
+        ],
+        "target": [
+          0.0,
+          0.5,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_thin_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/thin_detail.gltf",
+          "sha256": "98912aa43503ff9822154ff3098af5909decace64a6a28b8af09d9a38744f996"
+        },
+        {
+          "path": "generated/m8/thin_detail.bin",
+          "sha256": "82212152581f70be3f4632b56e1c7243739502e4480e84af6bfa88c1184e98d9"
+        },
+        {
+          "path": "generated/m8/thin_detail.gltf.iridium.meta",
+          "sha256": "6865214af3721438c7a7e432420b48f23444d973705bbd855e9b7a4d6fe4d893"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Procedural thin detail: 150,000 blades and 200 rods, 1,302,400 triangles, double-sided.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_thin_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/thin_detail.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_thin_close_camera_v1",
+        "position": [
+          0.6,
+          0.9,
+          1.8
+        ],
+        "target": [
+          0.0,
+          0.5,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_thin_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/thin_detail.gltf",
+          "sha256": "98912aa43503ff9822154ff3098af5909decace64a6a28b8af09d9a38744f996"
+        },
+        {
+          "path": "generated/m8/thin_detail.bin",
+          "sha256": "82212152581f70be3f4632b56e1c7243739502e4480e84af6bfa88c1184e98d9"
+        },
+        {
+          "path": "generated/m8/thin_detail.gltf.iridium.meta",
+          "sha256": "6865214af3721438c7a7e432420b48f23444d973705bbd855e9b7a4d6fe4d893"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Procedural thin detail: 150,000 blades and 200 rods, 1,302,400 triangles, double-sided.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_washington_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_washington/washington.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_washington_far_camera_v1",
+        "position": [
+          15.7165,
+          13.0264,
+          44.2475
+        ],
+        "target": [
+          0.2744,
+          1.9963,
+          0.1271
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_washington_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_washington/washington.gltf",
+          "sha256": "24d496204c597ffe7d32c53ddf4776d3421eaf6d5693cc02bd604aa4b3975dda"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.bin",
+          "sha256": "620a0b7de2404cf42d9a75103c73d9c594d1547af77af078e15832c2454ade0c"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.gltf.iridium.meta",
+          "sha256": "ca5723458e86c3db489c19ce53599bca45c13304a9c9c8c6610f7ded35d03d3f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Smithsonian George Washington scan (CC0), 16,860,930 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_washington_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_washington/washington.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_washington_mid_camera_v1",
+        "position": [
+          2.3334,
+          3.467,
+          6.0098
+        ],
+        "target": [
+          0.2744,
+          1.9963,
+          0.1271
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_washington_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_washington/washington.gltf",
+          "sha256": "24d496204c597ffe7d32c53ddf4776d3421eaf6d5693cc02bd604aa4b3975dda"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.bin",
+          "sha256": "620a0b7de2404cf42d9a75103c73d9c594d1547af77af078e15832c2454ade0c"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.gltf.iridium.meta",
+          "sha256": "ca5723458e86c3db489c19ce53599bca45c13304a9c9c8c6610f7ded35d03d3f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Smithsonian George Washington scan (CC0), 16,860,930 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_washington_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/smithsonian_washington/washington.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_washington_close_camera_v1",
+        "position": [
+          1.143,
+          2.6167,
+          2.6089
+        ],
+        "target": [
+          0.2744,
+          1.9963,
+          0.1271
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_washington_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/smithsonian_washington/washington.gltf",
+          "sha256": "24d496204c597ffe7d32c53ddf4776d3421eaf6d5693cc02bd604aa4b3975dda"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.bin",
+          "sha256": "620a0b7de2404cf42d9a75103c73d9c594d1547af77af078e15832c2454ade0c"
+        },
+        {
+          "path": "models/smithsonian_washington/washington.gltf.iridium.meta",
+          "sha256": "ca5723458e86c3db489c19ce53599bca45c13304a9c9c8c6610f7ded35d03d3f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Smithsonian George Washington scan (CC0), 16,860,930 triangles, local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_sponza_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_sponza_far_camera_v1",
+        "position": [
+          10.5311,
+          7.353,
+          1.5283
+        ],
+        "target": [
+          -3.1591,
+          7.663,
+          -0.1992
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_sponza_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+          "sha256": "b23b042e719e4b0d37a5ccdcc23a1ef7dbdb7140f08380b4cd68de29c559fbb8"
+        },
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf.iridium.meta",
+          "sha256": "9dd1e89e6636b5b1c328666d5615696a129cd8f8416d34f55bb997320c31df99"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_sponza_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_sponza_mid_camera_v1",
+        "position": [
+          -8.8074,
+          1.5922,
+          -0.8583
+        ],
+        "target": [
+          -3.0042,
+          2.7621,
+          0.2374
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_sponza_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+          "sha256": "b23b042e719e4b0d37a5ccdcc23a1ef7dbdb7140f08380b4cd68de29c559fbb8"
+        },
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf.iridium.meta",
+          "sha256": "9dd1e89e6636b5b1c328666d5615696a129cd8f8416d34f55bb997320c31df99"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_sponza_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_sponza_close_camera_v1",
+        "position": [
+          -2.2371,
+          0.7441,
+          2.3608
+        ],
+        "target": [
+          6.9657,
+          3.3236,
+          -2.2177
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_sponza_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf",
+          "sha256": "b23b042e719e4b0d37a5ccdcc23a1ef7dbdb7140f08380b4cd68de29c559fbb8"
+        },
+        {
+          "path": "models/intel_sponza/NewSponza_Main_glTF_003.gltf.iridium.meta",
+          "sha256": "9dd1e89e6636b5b1c328666d5615696a129cd8f8416d34f55bb997320c31df99"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_ivy_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_ivy_far_camera_v1",
+        "position": [
+          8.0,
+          16.0,
+          46.0
+        ],
+        "target": [
+          -7.1,
+          10.8,
+          0.9
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_ivy_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf",
+          "sha256": "22039080d6de24569f377210b8ebbe59194b5d44de777679d9d87b69ffda2c1e"
+        },
+        {
+          "path": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf.iridium.meta",
+          "sha256": "485818c1bc3f24b6fd726a623e48845aac5fdde0e5ebf842d1eeddac1138ff85"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Intel Sponza ivy add-on alone (alpha-masked foliage), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_ivy_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_ivy_mid_camera_v1",
+        "position": [
+          -1.0,
+          12.0,
+          17.0
+        ],
+        "target": [
+          -7.1,
+          10.8,
+          0.9
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_ivy_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf",
+          "sha256": "22039080d6de24569f377210b8ebbe59194b5d44de777679d9d87b69ffda2c1e"
+        },
+        {
+          "path": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf.iridium.meta",
+          "sha256": "485818c1bc3f24b6fd726a623e48845aac5fdde0e5ebf842d1eeddac1138ff85"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Intel Sponza ivy add-on alone (alpha-masked foliage), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_intel_ivy_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_intel_ivy_close_camera_v1",
+        "position": [
+          -5.0,
+          9.5,
+          5.5
+        ],
+        "target": [
+          -8.5,
+          9.0,
+          1.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_intel_ivy_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf",
+          "sha256": "22039080d6de24569f377210b8ebbe59194b5d44de777679d9d87b69ffda2c1e"
+        },
+        {
+          "path": "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf.iridium.meta",
+          "sha256": "485818c1bc3f24b6fd726a623e48845aac5fdde0e5ebf842d1eeddac1138ff85"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Intel Sponza ivy add-on alone (alpha-masked foliage), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    }
+  ]
+}
