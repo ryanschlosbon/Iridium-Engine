@@ -888,6 +888,16 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   After the builder change every fixture was recooked from an empty cache and
   recaptured on both paths (28 fixtures, validation clean); the sheet is
   `out/m8/keep/m8-7-virtualized-vs-indexed-all.png`.
+- 2026-12-20 — **(unattended) Transforms and moving objects** (fixture
+  `m8_dense_sphere_transforms_v1`, manifest now 29): five instances of the dense
+  sphere, uniformly scaled and rotated, non-uniformly scaled, mirrored, spinning,
+  and travelling. The default path (traversal, cone test, two-pass occlusion) is
+  **byte-identical** to the reference with all three off, with moving objects in
+  frame (4,085 clusters retested, 72 drawn late). Validation clean. Against indexed
+  0.65% of pixels differ by more than 8/255, mostly on the mirrored instance.
+  **Pre-existing finding:** an opaque instance with a mirroring transform renders
+  inside-out (dark) on the indexed path as well; the opaque paths have no mirrored
+  pipeline (only the transparent ones do). The virtualized path inherits it.
 
 ## Completion report
 

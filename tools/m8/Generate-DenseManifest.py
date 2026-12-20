@@ -77,9 +77,28 @@ MOTION = {
          {"cut": {"frame": 15, "position": [-3.5, 2.6, -3.0], "target": [0.27, 2.0, 0.13]}}),
     ],
     # Sixteen instances of one clustered model (many work items, one cluster
-    # stream), seen from above the grid.
+    # stream), seen from above the grid; then:
+    # Five instances under different transforms, two of them moving: uniform
+    # and non-uniform scale, a rotation, a mirror, a spin and a travel. They
+    # test the level-of-detail scale, the back-face cone's guards and the
+    # occlusion pass's use of previous transforms.
     "sphere": [
         ("grid", [4.5, 9.0, 16.0], [4.5, 0.0, 4.5], {"grid": [4, 1, 4], "spacing": [3.0, 0.0, 3.0]}),
+        ("transforms", [0.0, 3.5, 13.0], [0.0, 0.5, 0.0], {"composition": [
+            {"id": "big", "transform": {"translation": [-5.0, 0.0, 0.0],
+                                        "rotation_degrees": [0.0, 40.0, 20.0],
+                                        "scale": [2.0, 2.0, 2.0]}},
+            {"id": "squashed", "transform": {"translation": [-1.5, 0.0, 0.0],
+                                             "scale": [1.0, 0.4, 1.6]}},
+            {"id": "mirrored", "transform": {"translation": [1.5, 0.0, 0.0],
+                                             "scale": [-1.0, 1.0, 1.0]}},
+            {"id": "spinning", "transform": {"translation": [4.5, 0.0, 0.0]},
+             "motion": {"kind": "rotation", "axis": [0.0, 1.0, 0.0],
+                        "degrees_per_frame": 3.0}},
+            {"id": "travelling", "transform": {"translation": [-6.0, 0.0, 3.5],
+                                               "scale": [0.6, 0.6, 0.6]},
+             "motion": {"kind": "linear", "velocity_per_frame": [0.3, 0.0, 0.0]}},
+        ]}),
     ],
     # A walk along the nave: columns hide and reveal the walls behind them.
     "intel_sponza": [
@@ -147,6 +166,7 @@ def fixture(key, source, view, position, target, pins, note, motion=None):
     motion = dict(motion) if motion else None
     grid = motion.pop("grid", [1, 1, 1]) if motion else [1, 1, 1]
     spacing = motion.pop("spacing", [0.0, 0.0, 0.0]) if motion else [0.0, 0.0, 0.0]
+    composition = motion.pop("composition", None) if motion else None
     name = f"m8_dense_{key}_{view}"
     distance = sum((position[a] - target[a]) ** 2 for a in range(3)) ** 0.5
     return {
@@ -162,9 +182,11 @@ def fixture(key, source, view, position, target, pins, note, motion=None):
             "near": 0.02 if distance < 4.0 else 0.05,
             "far": 500.0,
         },
-        "scene_factory": {"kind": "instanced_grid", "instance_grid": grid,
-                          "instance_spacing": spacing,
-                          **({"camera_motion": motion} if motion else {})},
+        "scene_factory": ({"kind": "composition", "entities": composition}
+                          if composition else
+                          {"kind": "instanced_grid", "instance_grid": grid,
+                           "instance_spacing": spacing,
+                           **({"camera_motion": motion} if motion else {})}),
         "lights": [{
             "type": "directional", "position": [0.0, 0.0, 0.0],
             "rotation_degrees": [50.0, 35.0, 0.0],

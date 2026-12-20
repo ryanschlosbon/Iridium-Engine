@@ -98,7 +98,9 @@ Each has a decision-log entry with the evidence.
 11. **Not started:** M8.5 indexed follow-ups, M8.6 software rasterizer and the payload
     ADR, M8.8 candidates (64-triangle clusters, compact vertices, fused raster and
     resolve, tighter cluster records), M8.9 qualification, and all timing.
-12. **Local content state:** the Porsche 930 sidecar pin mismatch (see the plan).
+12. **Mirrored opaque instances** render inside-out on both geometry paths
+    (pre-existing: no mirrored pipeline for opaque draws).
+13. **Local content state:** the Porsche 930 sidecar pin mismatch (see the plan).
 
 ## 4. How to check the work
 

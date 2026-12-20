@@ -661,6 +661,184 @@
       ]
     },
     {
+      "id": "m8_dense_sphere_transforms_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_sphere.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_sphere_transforms_camera_v1",
+        "position": [
+          0.0,
+          3.5,
+          13.0
+        ],
+        "target": [
+          0.0,
+          0.5,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "composition",
+        "entities": [
+          {
+            "id": "big",
+            "transform": {
+              "translation": [
+                -5.0,
+                0.0,
+                0.0
+              ],
+              "rotation_degrees": [
+                0.0,
+                40.0,
+                20.0
+              ],
+              "scale": [
+                2.0,
+                2.0,
+                2.0
+              ]
+            }
+          },
+          {
+            "id": "squashed",
+            "transform": {
+              "translation": [
+                -1.5,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                1.0,
+                0.4,
+                1.6
+              ]
+            }
+          },
+          {
+            "id": "mirrored",
+            "transform": {
+              "translation": [
+                1.5,
+                0.0,
+                0.0
+              ],
+              "scale": [
+                -1.0,
+                1.0,
+                1.0
+              ]
+            }
+          },
+          {
+            "id": "spinning",
+            "transform": {
+              "translation": [
+                4.5,
+                0.0,
+                0.0
+              ]
+            },
+            "motion": {
+              "kind": "rotation",
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "degrees_per_frame": 3.0
+            }
+          },
+          {
+            "id": "travelling",
+            "transform": {
+              "translation": [
+                -6.0,
+                0.0,
+                3.5
+              ],
+              "scale": [
+                0.6,
+                0.6,
+                0.6
+              ]
+            },
+            "motion": {
+              "kind": "linear",
+              "velocity_per_frame": [
+                0.3,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_sphere_transforms",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_sphere.gltf",
+          "sha256": "58e300cbd1950601d422103cf351fa850d3c347cddba899eac6ae3a2ac71bff7"
+        },
+        {
+          "path": "generated/m8/dense_sphere.bin",
+          "sha256": "a5fee94d7c86866604eee8a4588d15bdd4493bbbfd92503130c8e3920db3fa91"
+        },
+        {
+          "path": "generated/m8/dense_sphere.gltf.iridium.meta",
+          "sha256": "1da27231a555e95f1adc9d7e2b8a8d2dc149cda65e0146080c0a7b0dd23449e8"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, transforms view. Procedural displaced sphere, 2,096,688 triangles, welded (Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
       "id": "m8_dense_thin_far_v1",
       "revision": 1,
       "required": false,
