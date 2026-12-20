@@ -791,6 +791,18 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     M8.8. Queue capacity is 1,048,576 nodes per step (overflow counted).
   - Validation clean; tests 158 of 160 (the two known); frozen set `m8-4c-vis`
     identical to `m9d-d4-vis`.
+- 2026-12-20 — **(unattended) M8.4d: back-face cone culling per cluster.**
+  A one-sided cluster whose every triangle faces away from the camera is dropped in
+  the cluster test (the cone cooked in M8.2; used only under a rotation with
+  uniform, unmirrored scale). The engine's front faces are the reverse of the
+  winding meshoptimizer computes the cone for, so the axis is negated; the first
+  attempt without the negation removed visible clusters and was caught by the
+  reference comparison. The reference mode (`--geometry-traversal off`) skips this
+  test as well, so on-versus-off checks both shortcuts: **byte-identical on all 14
+  scan and terrain views**. It removes few clusters at these sizes (Washington
+  close 424 of 5,729; sphere close 816 of 12,084), because a 128-triangle cluster on
+  a bumpy surface rarely faces wholly away; most hidden clusters are caught by
+  occlusion instead.
 
 ## Completion report
 

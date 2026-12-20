@@ -76,6 +76,8 @@ namespace Iridium {
             uint32_t testedClusters = 0;
             uint32_t visitedNodes = 0;
             uint32_t queueOverflow = 0;
+            // Dropped because every triangle faces away from the camera.
+            uint32_t backfaceClusters = 0;
             uint32_t items = 0;
             uint64_t candidateClusters = 0;
         };
@@ -135,8 +137,10 @@ namespace Iridium {
             uint32_t tested;
             uint32_t queueOverflow;
             uint32_t visitedNodes;
+            uint32_t backface;
+            uint32_t reserved2[3];
         };
-        static_assert(sizeof(Counters) == 224);
+        static_assert(sizeof(Counters) == 240);
         // More steps than any hierarchy is deep (eight children per node:
         // sixteen levels cover 2^48 groups); an empty step dispatches nothing.
         static constexpr uint32_t TraversalSteps = 16;

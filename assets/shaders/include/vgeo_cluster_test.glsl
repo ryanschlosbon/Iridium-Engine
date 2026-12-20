@@ -68,6 +68,34 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
     float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
     if (clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
         abs(clip.y) - clip.w > sideY) return;
+
+    // Back faces: when every triangle of a one-sided cluster faces away from
+    // the camera nothing of it can be drawn. The cone is in object space, so
+    // this is used only under a rotation with uniform, unmirrored scale;
+    // anything else keeps the cluster.
+    if ((vgeo.occlusion & 4u) != 0u && (item.classIndex & 2u) == 0u &&
+            record.coneAxisCutoff.w < 1.0) {
+        vec3 column0 = vec3(transform.row0.x, transform.row1.x, transform.row2.x);
+        vec3 column1 = vec3(transform.row0.y, transform.row1.y, transform.row2.y);
+        vec3 column2 = vec3(transform.row0.z, transform.row1.z, transform.row2.z);
+        vec3 lengths = vec3(length(column0), length(column1), length(column2));
+        float largest = max(lengths.x, max(lengths.y, lengths.z));
+        float smallest = min(lengths.x, min(lengths.y, lengths.z));
+        if (largest - smallest <= 1.0e-4 * largest && smallest > 0.0 &&
+                dot(cross(column0, column1), column2) > 0.0) {
+            // The engine's front faces are the reverse of the winding the
+            // cone was computed for, so the axis is negated.
+            vec3 axis = -(column0 * record.coneAxisCutoff.x +
+                column1 * record.coneAxisCutoff.y +
+                column2 * record.coneAxisCutoff.z) / largest;
+            vec3 toCluster = centre - ubo.cameraPosition.xyz;
+            if (dot(toCluster, axis) >=
+                    record.coneAxisCutoff.w * length(toCluster) + radius) {
+                atomicAdd(vgeoCounters.backfaceClusters, 1u);
+                return;
+            }
+        }
+    }
     atomicAdd(vgeoCounters.selectedClusters, 1u);
 
     // Occlusion against last frame's pyramid, where the cluster was last

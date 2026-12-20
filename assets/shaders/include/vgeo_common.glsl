@@ -48,7 +48,8 @@ layout(push_constant) uniform VgeoParameters {
     uint classIndex;       // raster: the list drawn; traversal: the input queue
     uint mode;             // finalize: 0 after the first pass, 1 after the late
                            // pass, 2 before a traversal step
-    uint occlusion;        // bit 0: test against the pyramid; bit 1: history valid
+    uint occlusion;        // bit 0: test against the pyramid; bit 1: history valid;
+                           // bit 2: back-face cone culling
 } vgeo;
 
 #define VGEO_COUNTERS \
@@ -66,6 +67,8 @@ layout(push_constant) uniform VgeoParameters {
         uint testedClusters; \
         uint queueOverflow; \
         uint visitedNodes; \
+        uint backfaceClusters; \
+        uint reserved2[3]; \
     } vgeoCounters
 
 // True when a world-space sphere is behind everything the pyramid recorded.
@@ -106,6 +109,7 @@ struct VgeoCluster {
     vec4 boundsSphere;
     vec4 refinedSphere;
     vec4 parentSphere;
+    vec4 coneAxisCutoff;   // back-face cone; cutoff 1 means no usable cone
     float refinedError;
     float parentError;
     uint vertexRefStart;
@@ -128,6 +132,7 @@ VgeoCluster vgeoReadCluster(VgeoWords words, uint cluster) {
     result.boundsSphere = vgeoSphere(words, base);
     result.refinedSphere = vgeoSphere(words, base + 4u);
     result.parentSphere = vgeoSphere(words, base + 8u);
+    result.coneAxisCutoff = vgeoSphere(words, base + 12u);
     result.refinedError = uintBitsToFloat(words.values[base + 16u]);
     result.parentError = uintBitsToFloat(words.values[base + 17u]);
     result.vertexRefStart = words.values[base + 18u];

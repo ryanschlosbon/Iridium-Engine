@@ -436,6 +436,7 @@ namespace Iridium {
                 << ",\"tested_clusters\":" << statistics_.testedClusters
                 << ",\"visited_nodes\":" << statistics_.visitedNodes
                 << ",\"queue_overflow\":" << statistics_.queueOverflow
+                << ",\"backface_clusters\":" << statistics_.backfaceClusters
                 << ",\"visible\":[";
             for (uint32_t list = 0; list < ListCount; ++list)
                 std::cout << (list != 0u ? "," : "") << statistics_.visibleClusters[list];
@@ -514,6 +515,8 @@ namespace Iridium {
         statistics_.testedClusters = counters->tested;
         statistics_.visitedNodes = counters->visitedNodes;
         statistics_.queueOverflow = counters->queueOverflow;
+        statistics_.backfaceClusters = counters->backface;
+        counters->backface = 0;
         counters->tested = 0;
         counters->visitedNodes = 0;
         counters->queueOverflow = 0;
@@ -602,7 +605,10 @@ namespace Iridium {
             .capacity = settings_.visibleCapacity,
             .classIndex = classIndex,
             .mode = 0,
-            .occlusion = (occlusionThisFrame_ ? 1u : 0u) | (historyValid_ ? 2u : 0u),
+            // The reference selection (traversal off) also skips the
+            // back-face cone test, so on-versus-off checks both shortcuts.
+            .occlusion = (occlusionThisFrame_ ? 1u : 0u) | (historyValid_ ? 2u : 0u) |
+                (settings_.traversal ? 4u : 0u),
         };
     }
 
