@@ -803,6 +803,12 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   close 424 of 5,729; sphere close 816 of 12,084), because a 128-triangle cluster on
   a bumpy surface rarely faces wholly away; most hidden clusters are caught by
   occlusion instead.
+- 2026-12-20 — **(unattended) More coverage fixtures** (dense manifest now 28):
+  Khronos Sponza, whose alpha-masked plants and two-sided cloth exercise the masked
+  cluster class (103 masked two-sided clusters in the nave view; 0.02% of pixels
+  differ from indexed by more than 8/255), and a 4 x 4 grid of the dense sphere (16
+  work items sharing one cluster stream; 36,373 clusters drawn, 8,548 hidden by
+  occlusion). Validation clean on both.
 
 ## Completion report
 

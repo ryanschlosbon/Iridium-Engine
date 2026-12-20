@@ -55,6 +55,11 @@ ASSETS = [
      [("far", [10.5311, 7.3530, 1.5283], [-3.1591, 7.6630, -0.1992]),
       ("mid", [-8.8074, 1.5922, -0.8583], [-3.0042, 2.7621, 0.2374]),
       ("close", [-2.2371, 0.7441, 2.3608], [6.9657, 3.3236, -2.2177])]),
+    ("khronos_sponza", "models/Sponza/Sponza.gltf", [],
+     "Khronos Sponza (local-only content): its plants are alpha-masked, the masked "
+     "cluster classes' coverage.",
+     [("nave", [0.0, 1.8, 0.0], [-12.0, 2.6, 0.0]),
+      ("plants", [-9.5, 1.2, 0.6], [-12.5, 0.9, -0.4])]),
     ("intel_ivy", "models/intel_sponza_ivy/NewSponza_IvyGrowth_glTF.gltf", [],
      "Intel Sponza ivy add-on alone (alpha-masked foliage), local-only content.",
      [("far", [8.0, 16.0, 46.0], [-7.1, 10.8, 0.9]),
@@ -70,6 +75,11 @@ MOTION = {
          {"velocity_per_frame": [0.08, 0.0, 0.0]}),
         ("cut", [0.9, 2.4, 4.6], [0.27, 2.0, 0.13],
          {"cut": {"frame": 15, "position": [-3.5, 2.6, -3.0], "target": [0.27, 2.0, 0.13]}}),
+    ],
+    # Sixteen instances of one clustered model (many work items, one cluster
+    # stream), seen from above the grid.
+    "sphere": [
+        ("grid", [4.5, 9.0, 16.0], [4.5, 0.0, 4.5], {"grid": [4, 1, 4], "spacing": [3.0, 0.0, 3.0]}),
     ],
     # A walk along the nave: columns hide and reveal the walls behind them.
     "intel_sponza": [
@@ -134,6 +144,9 @@ def derived_cameras(gltf_path):
 
 
 def fixture(key, source, view, position, target, pins, note, motion=None):
+    motion = dict(motion) if motion else None
+    grid = motion.pop("grid", [1, 1, 1]) if motion else [1, 1, 1]
+    spacing = motion.pop("spacing", [0.0, 0.0, 0.0]) if motion else [0.0, 0.0, 0.0]
     name = f"m8_dense_{key}_{view}"
     distance = sum((position[a] - target[a]) ** 2 for a in range(3)) ** 0.5
     return {
@@ -149,8 +162,8 @@ def fixture(key, source, view, position, target, pins, note, motion=None):
             "near": 0.02 if distance < 4.0 else 0.05,
             "far": 500.0,
         },
-        "scene_factory": {"kind": "instanced_grid", "instance_grid": [1, 1, 1],
-                          "instance_spacing": [0.0, 0.0, 0.0],
+        "scene_factory": {"kind": "instanced_grid", "instance_grid": grid,
+                          "instance_spacing": spacing,
                           **({"camera_motion": motion} if motion else {})},
         "lights": [{
             "type": "directional", "position": [0.0, 0.0, 0.0],

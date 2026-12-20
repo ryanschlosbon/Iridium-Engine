@@ -567,6 +567,100 @@
       ]
     },
     {
+      "id": "m8_dense_sphere_grid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "generated/m8/dense_sphere.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_sphere_grid_camera_v1",
+        "position": [
+          4.5,
+          9.0,
+          16.0
+        ],
+        "target": [
+          4.5,
+          0.0,
+          4.5
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          4,
+          1,
+          4
+        ],
+        "instance_spacing": [
+          3.0,
+          0.0,
+          3.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_sphere_grid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "generated/m8/dense_sphere.gltf",
+          "sha256": "58e300cbd1950601d422103cf351fa850d3c347cddba899eac6ae3a2ac71bff7"
+        },
+        {
+          "path": "generated/m8/dense_sphere.bin",
+          "sha256": "a5fee94d7c86866604eee8a4588d15bdd4493bbbfd92503130c8e3920db3fa91"
+        },
+        {
+          "path": "generated/m8/dense_sphere.gltf.iridium.meta",
+          "sha256": "1da27231a555e95f1adc9d7e2b8a8d2dc149cda65e0146080c0a7b0dd23449e8"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, grid view. Procedural displaced sphere, 2,096,688 triangles, welded (Generate-DenseFixtures.py).",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
       "id": "m8_dense_thin_far_v1",
       "revision": 1,
       "required": false,
@@ -2091,6 +2185,186 @@
       ],
       "expected_behavior": [
         "M8 dense geometry, cut view. Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_khronos_sponza_nave_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/Sponza/Sponza.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_khronos_sponza_nave_camera_v1",
+        "position": [
+          0.0,
+          1.8,
+          0.0
+        ],
+        "target": [
+          -12.0,
+          2.6,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_khronos_sponza_nave",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/Sponza/Sponza.gltf",
+          "sha256": "646c10cbc8fab990ca29f363e90e2d65155f3a3569506852eb1434a9465b9501"
+        },
+        {
+          "path": "models/Sponza/Sponza.gltf.iridium.meta",
+          "sha256": "c706561ff1ece972441afc5d4dfa677f2653840354e849aa1cc6c9eeb8b6951f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, nave view. Khronos Sponza (local-only content): its plants are alpha-masked, the masked cluster classes' coverage.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_khronos_sponza_plants_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/Sponza/Sponza.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_khronos_sponza_plants_camera_v1",
+        "position": [
+          -9.5,
+          1.2,
+          0.6
+        ],
+        "target": [
+          -12.5,
+          0.9,
+          -0.4
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_khronos_sponza_plants",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/Sponza/Sponza.gltf",
+          "sha256": "646c10cbc8fab990ca29f363e90e2d65155f3a3569506852eb1434a9465b9501"
+        },
+        {
+          "path": "models/Sponza/Sponza.gltf.iridium.meta",
+          "sha256": "c706561ff1ece972441afc5d4dfa677f2653840354e849aa1cc6c9eeb8b6951f"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, plants view. Khronos Sponza (local-only content): its plants are alpha-masked, the masked cluster classes' coverage.",
         "One shadowed directional light and a constant environment."
       ]
     },
