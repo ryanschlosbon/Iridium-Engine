@@ -398,6 +398,8 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
 - Open questions 2 (Bistro conversion tool) and 4 (Lucy as a research-only fixture).
 - Whether cluster and DAG-level colouring is wanted for gate 2 (it needs a debug side
   channel; only triangle colouring exists).
+- ADR-0019 (Proposed): the software rasterizer's design, to accept or change before
+  M8.6 is built.
 
 ## Decision log
 
@@ -931,6 +933,15 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     spot 0.000%, point 0.000%, the three-light warm-motion fixture 0.009%.
   - Still indexed for clustered models: reflection-probe captures (a shaded
     colour pass with its own layout, not a depth-only view).
+- 2026-12-20 — **(unattended) M8.6 not started; its design is written down.**
+  `docs/architecture/ADR-0019-software-rasterized-cluster-visibility.md`
+  (**Proposed**, not implemented): a compute rasterizer writes depth and a triangle
+  name into a 64-bit per-pixel buffer with `atomicMin`; a full-screen merge draw
+  inside the visibility raster passes expands it to the unchanged ADR-0006 payload
+  under the normal depth test. The lead chose not to start the implementation at
+  the end of a long unattended session: it is several hundred lines of intricate
+  shader work whose value can only be judged with timing, which is not allowed
+  yet. It needs the owner's acceptance of the ADR, then the build, then gate 3.
 
 ## Completion report
 
