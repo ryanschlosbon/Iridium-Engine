@@ -879,6 +879,15 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   - Builder settings added while investigating, defaults as the library's:
     `preserveFolds` (off) and `permissive` (on).
   - All 28 fixtures validate with the final code; tests 158 of 160 (the two known).
+- 2026-12-20 — **(unattended) Editor-prepared models load clusters.** The editor's
+  model preparation service now also asks for cluster children when the geometry
+  path is virtualized (`AssetModelPreparationService::setLoadClusters`), so a
+  schema 9 model opened through the catalog is drawn as clusters. **Compiled and
+  unit-tested only: not exercised in the live editor.** There is still no editor
+  control for the `generate_clusters` import setting; it is set in the sidecar.
+  After the builder change every fixture was recooked from an empty cache and
+  recaptured on both paths (28 fixtures, validation clean); the sheet is
+  `out/m8/keep/m8-7-virtualized-vs-indexed-all.png`.
 
 ## Completion report
 

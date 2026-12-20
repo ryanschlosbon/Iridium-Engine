@@ -87,8 +87,8 @@ Each has a decision-log entry with the evidence.
 5. **Shadow selection is brute force** (every cluster per cascade), without
    occlusion.
 6. **Hierarchy nodes are not frustum- or occlusion-culled**; only clusters are.
-7. **Editor-loaded models** (catalog preparation service) do not get clusters; only
-   the benchmark route's `--cooked-model-artifact` does. No editor UI for
+7. **Editor:** catalog-loaded models request clusters since the last M8.7 commit,
+   but that path has not been run in the live editor, and there is no editor UI for
    `generate_clusters`.
 8. **No cluster or DAG-level colour view** (the payload has no room); only triangle
    colouring.

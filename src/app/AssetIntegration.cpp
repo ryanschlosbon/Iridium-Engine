@@ -280,6 +280,7 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
+            assetModelPreparationService_->setLoadClusters(clusterGeometryEnabled_);
             assetCatalogService_->setActivityTracker(&assetActivity_);
             assetModelPreparationService_->setActivityTracker(&assetActivity_);
             assetEnvironmentPreparationService_ =

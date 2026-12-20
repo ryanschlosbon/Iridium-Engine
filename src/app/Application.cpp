@@ -305,6 +305,8 @@ namespace Iridium {
         // serialized LegacyTwoBucket values remain readable but never select it.
         const TransparencyExecutionMode runtimeTransparencyExecutionMode =
             TransparencyExecutionMode::Classified;
+        assets_.setClusterGeometryEnabled(
+            config_.geometryPath == GeometryPath::Virtualized);
         AssetManager& assetManager = assets_.createAssetManager(
             *renderBackend, editorBridge_.get(),
             runtimeTransparencyExecutionMode,
