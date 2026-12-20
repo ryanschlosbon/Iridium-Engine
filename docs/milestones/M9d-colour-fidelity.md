@@ -1138,6 +1138,195 @@ perceived brightness off.
   `MATERIAL_IRIDESCENCE_M2_APPROXIMATION` or `MATERIAL_DISPERSION_TRANSPORT_DEFERRED_M6`:
   both described behaviour M9d replaced.
 
+- **2026-12-19, gate 4 (owner: timing go-ahead) and the thin-film loop fix.**
+  - *Protocol.* `tools/m9d/Run-CostTiming.ps1` (new) drives
+    `tools/m9/Run-FeatureAdmission.ps1` once per effect: 3 fresh native-4K Release
+    processes per side (A,B,B,A,A,B), 300 + 2,000 frames, `-RequireQuiet`, visible window
+    on the AW3225QF (the Kamvas is not connected; owner approved), display held awake.
+    54 processes, 7.5 minutes, every exit 0, 0 steady-frame allocations and 0 drains in
+    every run. The runner gained `-FixtureId`/`-FixtureManifest`/`-ModelArtifactA|B` (any
+    fixture as the one route, a cooked model per side). The glass route is `T-TF-glass`:
+    `T-PC2-glass-*` cannot load while the owner's edited Porsche 930 sidecar differs from
+    its pinned hash.
+  - *Effect costs*, GPU frame median, ms (A → B, B − A; B slower in 3/3 pairs except
+    surround):
+
+    | Effect (route) | A | B | B − A |
+    |---|---|---|---|
+    | Dispersion off → 8 wavelengths, TAA (`m9d_dispersion_pan_v1`) | 1.576 | 2.200 | +0.624 |
+    | Dispersion 4 → 8 wavelengths | 1.914 | 2.199 | +0.285 |
+    | Thin film off → spectral (`m9d_thin_film_panels_v1`) | 0.907 | 1.131 | +0.224 |
+    | Colour emission → temperature emission (`m9d_emission_panels_v1`) | 0.929 | 0.939 | +0.010 |
+    | Metering by luminance → perceived brightness (`m9d_hk_signs_v1`, histogram pass +0.007) | 1.124 | 1.133 | +0.009 |
+    | Reference output → bright surround, black 0.5 nits (T-F1-all) | 1.028 | 1.027 | −0.001 (persistent memory +28 MB) |
+
+    The dispersion and thin-film fixtures fill much of the screen with that material, so
+    these are near the worst case: dispersion costs about 0.07 ms per wavelength there
+    (off → 4: +0.34, 4 → 8: +0.29), all in the transparent forward pass.
+  - *M9d against pre-M9d* (`730ad4e`, worktree `C:\ir-base-m9d`), measurement route, GPU
+    frame: T-F1-all 0.813 → 0.830 (+0.017, all in the complex opaque forward pass);
+    T-F5-hetero 0.995 → 0.998 (+0.003); **T-TF-glass 3.215 → 3.509 (+0.294)**, of which
+    the transparent forward pass 0.694 → 0.949 (+37%). That glass has no film and no
+    dispersion.
+  - *Cause* (bisected with hidden GPU-timer runs, which rank passes correctly): D5
+    (`6e18c81`), not D6. The dispersion branch (K9 deviation) costs nothing when untaken:
+    pre-D6 and current match within 0.001 ms. The thin-film function summed its nine
+    Gaussians in a constant-bound loop; the GPU compiler unrolled it, and the nine copies
+    slowed every material sharing the shader although the branch is never taken (stubbing
+    the call, or one Gaussian instead of nine, restored 0.69 ms; `[[dont_flatten]]` and
+    `[[dont_unroll]]` alone did not).
+  - *Fix.* The term count is a run-time value: the packed iridescence lobe's
+    `parameters[5]` (`ThinFilmData::GaussianCount`, written when the lobe is packed), passed
+    to `iridiumThinFilmReflectance(..., gaussians)`. The film is evaluated once after the
+    lobe loop, behind `[[dont_flatten]]`. Hidden GPU timers, transparent forward pass on
+    T-TF-glass: 0.941 → 0.699 (pre-M9d 0.691).
+  - *Checks after the fix.* Thin-film evaluation with validation: largest error 0.0016
+    (CIE 1931) and 0.0021 (CIE 2015) as before, strength 0 byte-identical to off, 0
+    messages. Frozen set against `m9d-d4-vis` and `m9d-d4-gb` with sync validation: 0
+    failures on both opaque paths. Tests 156 of 157 on Release and Debug; the failure is
+    `BenchmarkManifestTests` (the owner's edited Porsche 930 sidecar against its pinned
+    hash; not this change).
+  - *Confirmed in a visible window* (`m9d-g4b`, same protocol, `-Only base,thin-film`, 24
+    processes, 201 s, every exit 0, preflight quiet, 0 allocations and 0 drains). M9d
+    against pre-M9d, GPU frame median ms:
+
+    | Route | Pre-M9d | M9d with the fix | B − A | Before the fix |
+    |---|---|---|---|---|
+    | T-F1-all | 0.812 | 0.824 | +0.012 (+1.5%) | +0.017 |
+    | T-F5-hetero | 0.995 | 1.000 | +0.005 (+0.5%) | +0.003 |
+    | T-TF-glass | 3.212 | 3.262 | +0.049 (+1.5%) | +0.294 |
+
+    On T-TF-glass the transparent forward pass is 0.693 → 0.707 (+0.013; it was +0.255),
+    with deferred lighting +0.014, visibility resolve +0.011 and the output transform
+    +0.003. The remaining 1.5% is M9d's shared shader additions (texture-gamut switch,
+    emission include, material project-setting bits), spread over passes; no single cause
+    above 0.015 ms.
+  - *Thin film re-timed with the fix* (`m9d_thin_film_panels_v1`): off 0.857 → spectral
+    1.028, **+0.171 ms** (was +0.224), all in the complex opaque forward pass (0.260 →
+    0.425). The fixture covers most of the screen with film.
+
 ## Completion report
 
-To be written at D8.
+Written 2026-12-19 at `a2a3629` plus this documentation commit. M9d was merged to `main`
+early as PR #18 (with PR #17 cook cancel and PR #19 dispersion without a volume); the gate 4
+fix and this report follow in one more pull request from `m9d-colour-fidelity`.
+
+### What changed
+
+| Item | Delivered | Default |
+|---|---|---|
+| Spectral foundation (D1) | CIE 1931 and CIE 2015 2° observers and CIE D65 from the published tables; Planck integration; spectrum to ACEScg. One code path for every spectral item. | Product observer CIE 2015 (gate 3); measurement route pins CIE 1931 |
+| Display calibration and surround (D2) | Per-machine, per-display profiles in gitignored `display.calibration.json`; black level, full-frame limit, room surround (appearance model or BT.2390) inside the operator and the output-table key; `Edit > Display Calibration` and a full-window calibration screen. | No profile until calibrated; dim room; no black lift |
+| Input accuracy (D3) | Display P3, Rec.2020 and ACEScg textures reach ACEScg unclipped; embedded tags read (PNG `cICP`, `iCCP`, `sRGB`, JPEG ICC); per-image setting for model images, automatic for standalone textures; albedo check view; glass attenuation colour fixed. | Model images sRGB unless set; standalone From file |
+| Blackbody (D4) | Light schema 3: RGB or Temperature (1,000–40,000 K, tint); emission from temperature as an Iridium material edit (Off, Physical, Colour only). RGB lights now have their stated brightness. | RGB mode for existing lights; emission edit off |
+| Spectral thin film (D5) | Airy series with a nine-Gaussian response, GPU and CPU twins; replaces the three-cosine tint (kept as a diagnostic). | On, strength 1, spectral |
+| Raster dispersion (D6) | glTF dispersion drawn: per-wavelength refraction lookups with a control-variate sum, jittered under TAA; works with or without a volume (PR #19). | On, strength 1, 8 wavelengths |
+| Perceived brightness (D7) | Nayatani factor for auto-exposure metering and emissive balance. | Both off (gate 2) |
+
+Every image-changing feature has a switch and, where it applies, a strength; disabled is
+byte-identical to absent (tested per slice).
+
+### Interfaces affected
+
+- Light source and cooked versions 3 (ADR-0007 Amendment 1). **Cooked scenes need a recook.**
+- `OutputOperatorParameters::adaptation`, `OutputLutRequest` (display adaptation in the key).
+- `IRenderBackend::setMaterialProjectSettings` (observer, thin film, dispersion, emissive
+  balance resolved into packed material records on the CPU; feature bits 23–26).
+- Packed complex lobes: iridescence `parameters[4]` authored factor and `[5]` Gaussian
+  count; dispersion `[0]` effective, `[1]` authored, `[2]`/`[3]` sample counts.
+- Compiled material: optional trailing emission-temperature block.
+- Texture manifest gamut flag; model sidecar `texture_color_spaces`; pinned identity
+  `iridium.texture.embedded-color`.
+- `RenderDebugView::AlbedoPlausibility` (27). Histogram push constant `range.w`.
+- Command line: `--display-*`, `--surround*`, `--color-observer`, `--thin-film*`,
+  `--dispersion*`, `--exposure-perceived-brightness`, `--emissive-balance`,
+  `--display-test-pattern`; all pinned on the measurement route.
+- `tools/m9/Run-FeatureAdmission.ps1` gained single-fixture routes with a cooked model per
+  side; new tools under `tools/m9d/` and `tools/color/`.
+
+### Evidence required by the prompt
+
+| Item | Result | Detail |
+|---|---|---|
+| Blackbody lights against the spectral reference | Largest relative error 0.024% (CIE 1931, both opaque paths), 0.016% (CIE 2015) | D4a |
+| Emission from temperature | Largest relative error 0.064% (CIE 1931), 0.086% (CIE 2015), luminance in nits included | D4b |
+| Thin film, CPU model against the exact Airy formula per nanometre | Largest 0.0169 / 0.0197 (CIE 1931 / 2015), over a dielectric base 0.0021 / 0.0025, mean 0.0004 / 0.0005; the old tint was 0.995 | D5 |
+| Thin film, GPU end to end | Largest 0.0016 (CIE 1931, both paths), 0.0021 (CIE 2015); unchanged after the gate 4 fix | D5, gate 4 |
+| Dispersion, sample count | 8 wavelengths: 0.60% (sheets), 0.36% (lenses) fixed pattern; 0.19% under TAA still; 0.14% per frame in a pan, against 64 wavelengths | D6 |
+| Dispersion temporal evidence | Frame-to-frame variation at 8 wavelengths 0.23%, equal to the 64-wavelength reference (0.23%) and near TAA's own 0.14%; moving, 0.23% | D6 |
+| Dispersion cost on non-dispersive materials | None: pre-D6 and current transparent pass match within 0.001 ms | Gate 4 |
+| Input accuracy, before → after (ΔE ITP mean / max) | Display P3 21.2 / 41.8 → 0.55 / 1.50; Rec.2020 50.7 / 88.0 → 0.41 / 1.03; ACEScg 57.6 / 93.4 → 0.01 / 0.02 | D3 |
+| Calibration and surround, both display modes | Gate 1 passed in HDR 400 True Black (460 nits) and HDR Peak 1000. Iridium Neutral: hue shift 0.00°, 0 of 62 colours out of gamut in every surround; ACES 2: hue shift at most 2.09° (appearance model), 0.30° (BT.2390). | `M9d-gate1-report.md` |
+| Helmholtz-Kohlrausch | Built and measured (emissive balance within 0.031% of the model; metering 0.19 to 0.46 stop darker on saturated signs). **Owner decision: both off by default.** | D7, `M9d-gate2-report.md` |
+
+### Owner gates
+
+1. Calibration and surround: passed 2026-12-18 (appearance model is the default room method).
+2. Helmholtz-Kohlrausch: decided 2026-12-19, both uses off by default.
+3. Materials and lights by eye: passed 2026-12-19 (CIE 2015 default observer; Physical leads
+   in the emission editor).
+4. Timing: go-ahead 2026-12-19; run, fix and confirmation above.
+
+### Frozen-set changes
+
+Baselines are now `out/m7r/captures/m9d-d4-vis` and `m9d-d4-gb`. Against `m9c-c10-*`:
+
+| Fixtures | Reason |
+|---|---|
+| F4-ord2, F4-cine8 | Glass attenuation colour converted to ACEScg before absorption (K5, owner decision 3); at most 6 code values |
+| F5-hetero, F5-point, F6-probe, F6-probecap | RGB lights normalised by luminance, not the green channel (owner: "fix RGB lights first") |
+
+All other captures are byte-identical on both opaque paths (F4-woit within its class), last
+checked after the gate 4 fix with synchronisation validation, 0 messages. The two frozen
+scene contracts carry an `m9d_d4Supersession` block for light schema 3.
+
+### Costs (gate 4, native 4K, visible window, trimmed protocol)
+
+| Effect | GPU frame B − A | Where |
+|---|---|---|
+| Dispersion, 8 wavelengths, screen-filling dispersive glass under TAA | +0.62 ms (about 0.07 ms per wavelength; 4 wavelengths +0.34) | Transparent forward pass |
+| Spectral thin film, screen-filling film | +0.17 ms | Complex opaque forward pass |
+| Emission from temperature | +0.010 ms | Within noise of the lit panels |
+| Perceived-brightness metering (off by default) | +0.009 ms | Histogram pass +0.007 |
+| Surround and black level | −0.001 ms; +28 MB persistent | Output table only |
+| M9d on scenes that use none of it | +0.5% to +1.5% GPU frame (+0.005 to +0.049 ms) | Spread over shared shaders |
+
+No steady-frame allocations or drains in any run. Committed memory is unchanged except the
+surround row. Dispersion and thin film are on by default as correctness fixes; their rows
+are recorded in `FRAME_BUDGET.md` ("M9d colour-fidelity costs").
+
+### Verification
+
+- Tests: 156 of 157 on Release and Debug at `a2a3629`. The failure, `BenchmarkManifestTests`,
+  is the owner-edited Porsche 930 sidecar against its pinned content hash; the owner
+  decides whether to re-pin or revert. Known timing flakes: `TaskSystemTests`,
+  `AssetEnvironmentPreparationServiceTests`.
+- Vulkan validation with synchronisation validation: 0 messages on the frozen set and on
+  every M9d evaluation script.
+- Both opaque paths for every feature.
+- Not covered by automation: the new editor controls (Display Calibration window, light
+  temperature, emission, texture colour space, Project Settings entries). The owner used
+  them at gates 1 to 3; no test clicks them. The HDR10 encode pass is not captured.
+
+### ADR and roadmap status
+
+- ADR-0018 Amendments 2 to 7 (spectral foundation and observers; calibration and input
+  accuracy; blackbody; thin film; dispersion; perceived brightness). Decision 7 is complete.
+- ADR-0007 Amendment 1 (light schema 3; RGB normalisation by luminance).
+- ROADMAP: M9d `Accepted`, M8 `Ready`. Hand-off `docs/milestones/M9d-to-M8-handoff.md`.
+
+### Remaining risks and deferred work
+
+- Dispersion: Fresnel and absorption at the centre index; no effect in zero-distance
+  contact glass, weighted OIT or opaque materials; rough-glass blur not widened.
+- Thin film: a metal base is treated as a dense dielectric; evaluated at the view angle,
+  not per light.
+- Emission: one temperature per material (no per-texel heat map); limited to 200 million
+  nits. Emissive balance sees only the factor colour.
+- HDR10 `MaxFALL` stays 0. No path binds a standalone texture to a material yet.
+- The CIE tables are CC BY-SA 4.0: a packaging note is owed at M14, with the Khronos
+  ToneMapping Apache-2.0 text already carried from M9c.
+- `T-PC2-glass-*` routes and `BenchmarkManifestTests` are blocked by the edited Porsche 930
+  sidecar until it is re-pinned or reverted.
+- Files nearest the 2,500-line cap: `GltfModelImporterTests.cpp` 2,463,
+  `RenderExtractor.cpp` 2,445, `AssetBrowserPanel.cpp` 2,432.

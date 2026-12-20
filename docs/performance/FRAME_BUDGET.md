@@ -218,6 +218,28 @@ same protocol): motion blur +0.48 ms (MB-car), depth of field +0.72 (f/4) and +2
 visibility path, 0 allocations, 0 drains, committed memory unchanged
 (`out/m9/timing/m9c-c10-gb-*`).
 
+**M9d colour-fidelity costs (gate 4, 2026-12-19).** Measured at native 4K in
+visible-window admissions (GPU frame B − A; trimmed protocol, 3 processes per side,
+300 + 2,000 frames, visibility opaque path). Spectral thin film and dispersion are on
+by default as correctness fixes for materials that author them, so their cost belongs
+to the rows that draw them, not to separate optional lines.
+
+| Effect | Measured | Row it is charged to | Notes |
+|---|---|---|---|
+| Dispersion, 8 wavelengths (default) | +0.62 ms with dispersive glass filling much of the screen under TAA; about 0.07 ms per wavelength | Transparency and refraction (hero glass, reported separately) | 4 wavelengths: +0.34 ms at 1.02% error against 0.19%. Nothing on glass without dispersion (within 0.001 ms). |
+| Spectral thin film | +0.17 ms with film filling much of the screen | Direct lighting and IBL (complex forward) | Nothing on materials without a film after the loop fix (`a2a3629`). |
+| Emission from temperature | +0.010 ms | Direct lighting and IBL | Resolved on the CPU into the packed record. |
+| Perceived-brightness metering (off by default) | +0.009 ms | Post-processing | Histogram pass +0.007 ms. |
+| Surround and black level | −0.001 ms; +28 MB persistent | Post-processing | Output table only. |
+| M9d on scenes using none of it, against `730ad4e` | T-F1-all +0.012 ms (+1.5%), T-F5-hetero +0.005 (+0.5%), T-TF-glass +0.049 (+1.5%) | Spread over shared shaders | No single pass above 0.015 ms. |
+
+0 steady-frame allocations and 0 drains in every run. Found by this timing: a
+constant-bound loop in the thin-film branch was unrolled by the GPU compiler and slowed
+every material sharing the complex shader (T-TF-glass transparent pass +37%) although
+the branch was never taken; a run-time bound restored it. New shared-shader branches
+are therefore timed on a route that does not use them. Evidence:
+`out/m9/timing/m9d-g4-*`, `m9d-g4b-*` (summaries).
+
 CPU work must not limit the 144 FPS target. Provisional targets on the reference
 CPU: no more than 3.0 ms of serial main-thread simulation plus render preparation
 and submission per frame, with additional work parallelized across worker threads;

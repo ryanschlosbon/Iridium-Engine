@@ -1019,10 +1019,16 @@ without justification; and a written M7R-to-M9 handoff.
 
 ### M9d - Colour fidelity
 
-Status: `Ready` (2026-12-17, after M9c's acceptance; owner decision 2026-12-14: immediately
-after M9c, before M8). Entry hand-off `docs/milestones/M9c-to-M9d-handoff.md`; lead prompt
-`docs/milestones/M9d-task-lead-prompt.md`; execution plan to be written by the lead as
-`docs/milestones/M9d-colour-fidelity.md`.
+Status: `Accepted` (2026-12-19, branch `m9d-colour-fidelity`; merged to `main` as PR #18
+plus follow-ups). Execution plan, decision log and completion report
+`docs/milestones/M9d-colour-fidelity.md`; exit hand-off
+`docs/milestones/M9d-to-M8-handoff.md`. Owner gates: 1 (calibration and surround, passed
+2026-12-18), 2 (Helmholtz-Kohlrausch: both uses off by default), 3 (materials and lights by
+eye; CIE 2015 is the default observer), 4 (timing; costs in `FRAME_BUDGET.md`, "M9d
+colour-fidelity costs"). ADR-0018 Amendments 2 to 7 and ADR-0007 Amendment 1 (light schema
+3; RGB lights normalised by luminance). Entry hand-off
+`docs/milestones/M9c-to-M9d-handoff.md`; lead prompt
+`docs/milestones/M9d-task-lead-prompt.md`.
 
 Dependencies: M9c colour-evaluation set, HDR screenshots, operator interface and
 grading; ADR-0018 (accepted); ADR-0001 shared BSDF; ADR-0007 photometric lights.
@@ -1054,7 +1060,8 @@ temporally stable under TAA and costs nothing on non-dispersive materials.
 
 ### M8 - Meshlet cooker and mesh-shader path
 
-Status: `Proposed`
+Status: `Ready` (2026-12-19, after M9d's acceptance). Entry hand-off
+`docs/milestones/M9d-to-M8-handoff.md`.
 
 Dependencies: M3, M7.
 
@@ -1464,7 +1471,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity -> M8 -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14

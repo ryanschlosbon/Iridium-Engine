@@ -22,6 +22,9 @@
 #   ... -Label smoke -Routes T-F1-all -Warmup 5 -Frames 50
 #   ... -Label pc3 -Routes T-PC3-point-r10   (M7C owner-case routes run only when named)
 #   ... -Label mb -Routes T-MB-strafe,T-DOF-lab   (M9 temporal and M9c motion fixtures: when named)
+#   ... -Label film -FixtureKey T-thin-film -FixtureId m9d_thin_film_panels_v1 `
+#       -FixtureManifest assets/benchmarks/m9d/thin-film-manifest.v1.json -ModelArtifactA <path>
+#       (M9d: any fixture as the one route, with a cooked model per side; tools/m9d/Run-CostTiming.ps1)
 param(
     [Parameter(Mandatory)] [string] $Label,
     [string[]] $Routes = @(),
@@ -53,7 +56,15 @@ param(
     # A visible borderless window on this monitor (GLFW index, 0 = primary, or part of
     # its name) instead of the hidden surface: hidden-window MAILBOX presentation can
     # cost ~2.2 ms a frame on some Windows/driver states (M7.11e).
-    [string] $WindowMonitor = ''
+    [string] $WindowMonitor = '',
+    # M9d gate 4: one fixture as the only route, in place of -Routes. The manifest is
+    # relative to each side's checkout; the cooked model may differ per side (an
+    # effect that is switched in the cook, such as temperature emission).
+    [string] $FixtureKey = '',
+    [string] $FixtureId = '',
+    [string] $FixtureManifest = '',
+    [string] $ModelArtifactA = '',
+    [string] $ModelArtifactB = ''
 )
 $ErrorActionPreference = 'Stop'
 # powershell -File passes comma lists as one string; accept both forms.
@@ -224,6 +235,13 @@ if (Test-Path $outDir) { throw "Output directory already exists: $outDir" }
 
 $selected = @(@(Select-M7RTimingRoutes $Routes) +
     @($M9AdmissionRoutes | Where-Object { $Routes -contains $_.Key }))
+if ($FixtureId) {
+    if ($Routes.Count -gt 0) { throw '-FixtureId replaces -Routes; pass one of them.' }
+    if (-not $FixtureKey -or -not $FixtureManifest -or -not $ModelArtifactA) { throw '-FixtureId needs -FixtureKey, -FixtureManifest and -ModelArtifactA.' }
+    if (-not $ModelArtifactB) { $ModelArtifactB = $ModelArtifactA }
+    $selected = @(@{ Key = $FixtureKey; Id = $FixtureId; Manifest = $FixtureManifest; Args = @()
+        Artifacts = @{ A = (Resolve-Path $ModelArtifactA).Path; B = (Resolve-Path $ModelArtifactB).Path } })
+}
 $known = @($M7RTimingRoutes) + @($M7CTimingRoutes) + @($M9AdmissionRoutes)
 $unknown = @($Routes | Where-Object { $r = $_; -not ($known | Where-Object { $_.Key -eq $r }) })
 if ($unknown.Count -gt 0) { throw "Unknown route(s): $($unknown -join ', '). Known: $(($known | ForEach-Object { $_.Key }) -join ', ')" }
@@ -273,7 +291,7 @@ function Save-Records($runs) {
 $runs = @()
 try {
     foreach ($route in $selected) {
-        $modelArgs = if ($route.M9) {
+        $modelArgs = if ($route.Artifacts) { @() } elseif ($route.M9) {
             @('--cooked-model-artifact', (Join-Path $RepoDataRoot (Get-M9ModelArtifact $RepoDataRoot $route.Model)))
         } else { @(Get-M7RModelArtifactArgs $RepoDataRoot $route) }
         $index = 0
@@ -285,6 +303,7 @@ try {
             # only under its own assets/ (as in tools/m7r/Run-TimingPair.ps1).
             $manifest = Join-Path $s.root $route.Manifest
             if (-not (Test-Path $manifest)) { $manifest = Join-Path $RepoDataRoot $route.Manifest }
+            if ($route.Artifacts) { $modelArgs = @('--cooked-model-artifact', $route.Artifacts[$side]) }
             $stem = "$($route.Key)__$index-$side"
             $profile = Join-Path $outDir "$stem.jsonl"
             $log = Join-Path $outDir "$stem.log"

@@ -9,6 +9,7 @@
 // Each cosine's colour is the eye's response, a sum of Gaussians times cosines. The
 // first IRIDIUM_THIN_FILM_ORDERS terms are summed exactly and the rest in closed
 // form, per polarisation, with exact Fresnel coefficients.
+#extension GL_EXT_control_flow_attributes : require
 #include "include/thin_film_data.glsl"
 
 const int IRIDIUM_THIN_FILM_ORDERS = 2;
@@ -34,9 +35,13 @@ vec3 iridiumThinFilmBaseIor(vec3 f0) {
 
 // The reflectance, in ACEScg, of a film of index filmIor and thickness thicknessNm
 // over a base of reflectance baseF0, seen from air at cosTheta. cie2015 selects the
-// observer the constants were fitted for.
+// observer the constants were fitted for. `gaussians` is how many terms of the eye's
+// response are summed: IRIDIUM_THIN_FILM_GAUSSIANS, passed as a run-time value (the
+// packed material's) so the loop below stays a loop. With a constant bound the GPU
+// compiler unrolls it, and its nine copies slowed every material sharing the shader,
+// film or not (M9d gate 4: +0.25 ms on plain glass).
 vec3 iridiumThinFilmReflectance(float filmIor, float thicknessNm, float cosTheta,
-    vec3 baseF0, bool cie2015) {
+    vec3 baseF0, bool cie2015, int gaussians) {
     float n2 = max(filmIor, 1.0);
     float cos1 = clamp(cosTheta, 1.0e-4, 1.0);
     float sin1Squared = 1.0 - cos1 * cos1;
@@ -59,7 +64,8 @@ vec3 iridiumThinFilmReflectance(float filmIor, float thicknessNm, float cosTheta
 
     float path = 2.0 * n2 * max(thicknessNm, 0.0) * cos2;
     vec3 result = vec3(1.0) - 0.5 * (scaleS + scaleP);
-    for (int i = 0; i < IRIDIUM_THIN_FILM_GAUSSIANS; ++i) {
+    int count = min(gaussians, IRIDIUM_THIN_FILM_GAUSSIANS);
+    [[dont_unroll]] for (int i = 0; i < count; ++i) {
         vec2 centreDecay = cie2015 ? IRIDIUM_THIN_FILM_CENTRE_DECAY_CIE2015[i]
             : IRIDIUM_THIN_FILM_CENTRE_DECAY_CIE1931[i];
         vec3 weight = cie2015 ? IRIDIUM_THIN_FILM_WEIGHT_CIE2015[i]

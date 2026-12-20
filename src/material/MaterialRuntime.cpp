@@ -1,4 +1,5 @@
 #include "material/MaterialRuntime.h"
+#include "material/ThinFilmSensitivityData.h"
 #include "material/TransparencyDiagnostics.h"
 
 #include "renderer/color/PerceivedBrightness.h"
@@ -559,9 +560,12 @@ namespace Iridium {
                         destination.textureMask = data.textureMask;
                         // [4] keeps the authored factor: [0] is scaled by the
                         // project's thin-film strength (applyMaterialProjectSettings).
+                        // [5] is the number of terms the shader sums: a run-time
+                        // value so its loop is not unrolled (include/thin_film.glsl).
                         destination.parameters = { data.factor, data.ior,
                             data.thicknessMinimumNm, data.thicknessMaximumNm,
-                            data.factor, 0.0f };
+                            data.factor,
+                            static_cast<float>(ThinFilmData::GaussianCount) };
                     }
                     else if constexpr (std::is_same_v<T, ThinTransmissionLobe>) {
                         destination.textureMask = data.textureMask;
