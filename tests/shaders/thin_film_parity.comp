@@ -25,7 +25,7 @@ void main() {
     vec4 film = samples.values[2u * index];
     vec3 baseF0 = samples.values[2u * index + 1u].rgb;
     vec3 reflectance = iridiumThinFilmReflectance(film.x, film.y, film.z, baseF0,
-        film.w > 0.5);
+        film.w > 0.5, IRIDIUM_THIN_FILM_GAUSSIANS);
     results.values[2u * index] = vec4(reflectance, 0.0);
     results.values[2u * index + 1u] = vec4(
         iridiumThinFilmSchlickF0(reflectance, vec3(1.0), film.z), 0.0);

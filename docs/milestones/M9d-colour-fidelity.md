@@ -1138,6 +1138,57 @@ perceived brightness off.
   `MATERIAL_IRIDESCENCE_M2_APPROXIMATION` or `MATERIAL_DISPERSION_TRANSPORT_DEFERRED_M6`:
   both described behaviour M9d replaced.
 
+- **2026-12-19, gate 4 (owner: timing go-ahead) and the thin-film loop fix.**
+  - *Protocol.* `tools/m9d/Run-CostTiming.ps1` (new) drives
+    `tools/m9/Run-FeatureAdmission.ps1` once per effect: 3 fresh native-4K Release
+    processes per side (A,B,B,A,A,B), 300 + 2,000 frames, `-RequireQuiet`, visible window
+    on the AW3225QF (the Kamvas is not connected; owner approved), display held awake.
+    54 processes, 7.5 minutes, every exit 0, 0 steady-frame allocations and 0 drains in
+    every run. The runner gained `-FixtureId`/`-FixtureManifest`/`-ModelArtifactA|B` (any
+    fixture as the one route, a cooked model per side). The glass route is `T-TF-glass`:
+    `T-PC2-glass-*` cannot load while the owner's edited Porsche 930 sidecar differs from
+    its pinned hash.
+  - *Effect costs*, GPU frame median, ms (A → B, B − A; B slower in 3/3 pairs except
+    surround):
+
+    | Effect (route) | A | B | B − A |
+    |---|---|---|---|
+    | Dispersion off → 8 wavelengths, TAA (`m9d_dispersion_pan_v1`) | 1.576 | 2.200 | +0.624 |
+    | Dispersion 4 → 8 wavelengths | 1.914 | 2.199 | +0.285 |
+    | Thin film off → spectral (`m9d_thin_film_panels_v1`) | 0.907 | 1.131 | +0.224 |
+    | Colour emission → temperature emission (`m9d_emission_panels_v1`) | 0.929 | 0.939 | +0.010 |
+    | Metering by luminance → perceived brightness (`m9d_hk_signs_v1`, histogram pass +0.007) | 1.124 | 1.133 | +0.009 |
+    | Reference output → bright surround, black 0.5 nits (T-F1-all) | 1.028 | 1.027 | −0.001 (persistent memory +28 MB) |
+
+    The dispersion and thin-film fixtures fill much of the screen with that material, so
+    these are near the worst case: dispersion costs about 0.07 ms per wavelength there
+    (off → 4: +0.34, 4 → 8: +0.29), all in the transparent forward pass.
+  - *M9d against pre-M9d* (`730ad4e`, worktree `C:\ir-base-m9d`), measurement route, GPU
+    frame: T-F1-all 0.813 → 0.830 (+0.017, all in the complex opaque forward pass);
+    T-F5-hetero 0.995 → 0.998 (+0.003); **T-TF-glass 3.215 → 3.509 (+0.294)**, of which
+    the transparent forward pass 0.694 → 0.949 (+37%). That glass has no film and no
+    dispersion.
+  - *Cause* (bisected with hidden GPU-timer runs, which rank passes correctly): D5
+    (`6e18c81`), not D6. The dispersion branch (K9 deviation) costs nothing when untaken:
+    pre-D6 and current match within 0.001 ms. The thin-film function summed its nine
+    Gaussians in a constant-bound loop; the GPU compiler unrolled it, and the nine copies
+    slowed every material sharing the shader although the branch is never taken (stubbing
+    the call, or one Gaussian instead of nine, restored 0.69 ms; `[[dont_flatten]]` and
+    `[[dont_unroll]]` alone did not).
+  - *Fix.* The term count is a run-time value: the packed iridescence lobe's
+    `parameters[5]` (`ThinFilmData::GaussianCount`, written when the lobe is packed), passed
+    to `iridiumThinFilmReflectance(..., gaussians)`. The film is evaluated once after the
+    lobe loop, behind `[[dont_flatten]]`. Hidden GPU timers, transparent forward pass on
+    T-TF-glass: 0.941 → 0.699 (pre-M9d 0.691).
+  - *Checks after the fix.* Thin-film evaluation with validation: largest error 0.0016
+    (CIE 1931) and 0.0021 (CIE 2015) as before, strength 0 byte-identical to off, 0
+    messages. Frozen set against `m9d-d4-vis` and `m9d-d4-gb` with sync validation: 0
+    failures on both opaque paths. Tests 156 of 157 on Release and Debug; the failure is
+    `BenchmarkManifestTests` (the owner's edited Porsche 930 sidecar against its pinned
+    hash; not this change).
+  - *Still open.* The visible-window confirmation of the fix and the re-timed thin-film
+    cost.
+
 ## Completion report
 
 To be written at D8.

@@ -17,6 +17,8 @@ layout(location = 5) in vec2 fragTexCoord1;
 
 #include "include/view_uniforms.glsl"
 
+#extension GL_EXT_control_flow_attributes : require
+
 #if defined(IRIDIUM_INDEXED_MATERIAL_TEXTURES)
 #extension GL_EXT_nonuniform_qualifier : require
 layout(std430, set = 1, binding = 0) readonly buffer MaterialTable {
@@ -852,6 +854,12 @@ void main() {
     vec2 anisotropyLobe = vec2(0.0);
     bool hasIridescenceLobe = false;
     vec3 iridescenceLobeF0 = vec3(0.0);
+    float filmFactor = 0.0;
+    float filmIor = 1.0;
+    float filmThickness = 0.0;
+    int filmGaussians = 0;
+    vec3 filmBaseF0 = vec3(0.0);
+    vec3 filmF90 = vec3(1.0);
 
 #ifdef IRIDIUM_REFRACTION_TRANSPORT
     float transmission = 0.0;
@@ -923,25 +931,16 @@ void main() {
             float thicknessMix = materialSampleOrOne(material, 16u).g;
             float thickness = mix(lobe.parameters[2], lobe.parameters[3],
                 thicknessMix);
-            // M9d D5: the film's reflectance at the view angle, from the spectral
-            // model, enters the specular lobe as the F0 whose Schlick curve passes
-            // through it. A factor of zero (the material's, or the project's
-            // thin-film strength) skips the lobe entirely. Bit 25 selects the
-            // three-cosine tint this replaced, as a diagnostic.
+            // M9d D5: a factor of zero (the material's, or the project's
+            // thin-film strength) skips the lobe entirely. The film itself is
+            // evaluated once, after this loop.
             if (factor > 0.0) {
-                float filmNoV = max(dot(frame.normal, view), 0.0);
-                vec3 filmF0;
-                if ((material.featureFlags & (1u << 25u)) != 0u) {
-                    filmF0 = materialIridescenceTint(lobe.parameters[1], thickness,
-                        filmNoV);
-                }
-                else {
-                    filmF0 = iridiumThinFilmSchlickF0(iridiumThinFilmReflectance(
-                        lobe.parameters[1], thickness, filmNoV, f0,
-                        (material.featureFlags & (1u << 24u)) != 0u), f90, filmNoV);
-                }
-                hasIridescenceLobe = true;
-                iridescenceLobeF0 = mix(f0, filmF0, factor);
+                filmFactor = factor;
+                filmIor = lobe.parameters[1];
+                filmThickness = thickness;
+                filmGaussians = int(lobe.parameters[5]);
+                filmBaseF0 = f0;
+                filmF90 = f90;
             }
         }
 #ifdef IRIDIUM_REFRACTION_TRANSPORT
@@ -975,6 +974,28 @@ void main() {
                 materialSampleOrOne(material, 20u).rgb);
         }
 #endif
+    }
+
+    // M9d D5: the film's reflectance at the view angle, from the spectral model,
+    // enters the specular lobe as the F0 whose Schlick curve passes through it.
+    // Bit 25 selects the three-cosine tint this replaced, as a diagnostic.
+    // Evaluated here, once, behind a real branch: inside the lobe loop the
+    // compiler ran it for every lobe of every material, film or not (M9d gate 4:
+    // +0.25 ms on plain glass).
+    [[dont_flatten]] if (filmFactor > 0.0) {
+        float filmNoV = max(dot(frame.normal, view), 0.0);
+        vec3 filmF0;
+        if ((material.featureFlags & (1u << 25u)) != 0u) {
+            filmF0 = materialIridescenceTint(filmIor, filmThickness, filmNoV);
+        }
+        else {
+            filmF0 = iridiumThinFilmSchlickF0(iridiumThinFilmReflectance(
+                filmIor, filmThickness, filmNoV, filmBaseF0,
+                (material.featureFlags & (1u << 24u)) != 0u, filmGaussians),
+                filmF90, filmNoV);
+        }
+        hasIridescenceLobe = true;
+        iridescenceLobeF0 = mix(filmBaseF0, filmF0, filmFactor);
     }
 
     vec3 result = iridiumEvaluateStandardIbl(baseColor, f0, f90, metallic,
