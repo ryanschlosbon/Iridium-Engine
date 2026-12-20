@@ -371,6 +371,17 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     educational use), which is not the CC-BY the library note claims.
 11. *Deterministic draw order* was not pursued: virtualized images vary by about
     0.001% of pixels between runs where surfaces coincide (depth-tie class).
+12. *Shadows.* Clustered models cast directional, spot and point shadows as
+    per-view selected clusters. They are drawn **without face culling**, because a
+    one-sided draw left lit patches on Intel Sponza for a reason not found.
+13. *Cook key.* A clustered model's cook key now includes the cluster builder's
+    revision and defaults (a stale-cache bug found on the way).
+14. *Thin, grass-like geometry* is left as it is: it loses coverage at distance,
+    the cause is structural, and the options are listed in the log for M8.8.
+15. *Capacities* (visible clusters per list, node queue, items per frame, shadow
+    views) are first guesses; overflow is counted, never written out of bounds.
+16. *Editor.* Catalog-loaded models request clusters on the virtualized path, but
+    this was only compiled and unit-tested, not run in the live editor.
 
 **Needs the owner**
 

@@ -1062,8 +1062,9 @@ temporally stable under TAA and costs nothing on non-dispersive materials.
 
 Status: `In Progress` (2026-12-20; M8.0 to M8.4 done on branch `m8-virtualized-geometry`:
 format upgrade accepted, cluster DAG cooked, clusters drawn through mesh shaders with
-hierarchical selection and two-pass occlusion behind `--geometry-path virtualized`,
-default still `indexed`; owner gate 2, first virtualized images, is pending). Entry
+hierarchical selection, two-pass occlusion and cluster shadow casters behind
+`--geometry-path virtualized`, default still `indexed`; owner gate 2, first virtualized
+images, is pending; M8.5, M8.6, M8.8 and M8.9 not started). Entry
 hand-off `docs/milestones/M9d-to-M8-handoff.md`; lead prompt
 `docs/milestones/M8-task-lead-prompt.md`; execution plan
 `docs/milestones/M8-virtualized-geometry.md`.
