@@ -109,6 +109,36 @@ if(MSVC)
     target_compile_options(enkiTS PRIVATE /w)
 endif()
 
+# D3. meshoptimizer (MIT; M8.2, owner-approved in the M8 lead prompt 2026-12-20).
+# Cook-time only: meshlet building, simplification, spatial partitioning and bounds
+# for the cluster DAG, plus the single-header clusterlod.h (demo/clusterlod.h in the
+# same repository, MIT) that drives the hierarchy. Pinned to the v1.3 commit, so this
+# is a full clone. Only the static library is built: no gltfpack, no demo, no install.
+# The cluster cook (iridium_assets) is its only user. Never vendored into git.
+message(STATUS "Downloading meshoptimizer...")
+set(_iridium_meshopt_system)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+    set(_iridium_meshopt_system SYSTEM)
+endif()
+FetchContent_Declare(
+        meshoptimizer
+        GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
+        GIT_TAG 9e1f07b159d3cb777f1c67ed31fc11fd117986f4 # v1.3
+        ${_iridium_meshopt_system}
+)
+unset(_iridium_meshopt_system)
+set(MESHOPT_BUILD_DEMO OFF CACHE BOOL "" FORCE)
+set(MESHOPT_BUILD_GLTFPACK OFF CACHE BOOL "" FORCE)
+set(MESHOPT_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(MESHOPT_INSTALL OFF CACHE BOOL "" FORCE)
+set(MESHOPT_WERROR OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(meshoptimizer)
+if(MSVC)
+    target_compile_options(meshoptimizer PRIVATE /w)
+endif()
+# clusterlod.h lives outside the library's include directory.
+set(IRIDIUM_CLUSTERLOD_INCLUDE_DIR "${meshoptimizer_SOURCE_DIR}/demo")
+
 # E. M3 production texture codec. CPU-only configuration is part of the
 # deterministic cook contract; GPU compression and OpenMP are deliberately disabled.
 if(WIN32)

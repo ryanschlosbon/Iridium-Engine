@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 next)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 in progress: builder done, cooked product next)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -406,6 +406,37 @@ throughout; turning the virtualized path off restores today's renderer exactly.
     The frozen-set baselines `m9d-d4-vis` / `m9d-d4-gb` were reconfirmed
     byte-identical in M8.0 and no engine code changed in M8.1.
   - Disk: `out/m8/ddc` is 3.8 GB for these six cooks.
+- 2026-12-20 — **M8.2a: cluster DAG builder** (`assets/model/ModelClusterBuilder.*`).
+  - meshoptimizer pinned at the v1.3 commit `9e1f07b` through FetchContent (static
+    library only). Deviation from D3: `clusterlod.h` is included from the fetched
+    repository (`demo/clusterlod.h`, same pin) instead of being vendored under
+    `src/vendor`; nothing is modified. Notice added to `THIRD_PARTY_NOTICES.md`.
+  - **Shared vertex stream confirmed** from the pinned source: cluster indices
+    "refer to the original mesh vertex buffer" (border dilation, the one option that
+    moves positions, stays off). The payload and resolve need no change.
+  - Configuration: `clodDefaultConfig(128)` with 128 vertices, cluster bounds on,
+    normals as weighted attributes (0.5), texCoord0 protected so UV seams hold.
+    Normal seams are not protected (the library's demo default); revisit in M8.8.
+    Hierarchy width 8. `ModelClusterBuilderAbiVersion` 1.
+  - The builder cancels by throwing out of the `clodBuild` callback, so that one
+    file compiles with `/EHs /EHc-` (MSVC otherwise assumes an `extern "C"`
+    function cannot throw). This prints one D9025 command-line warning.
+  - Tests (`ModelClusterBuilderTests`, 5 cases): size limits, exact coverage of the
+    source at the finest level, monotonic error, hierarchy shape, determinism, and
+    **every tested cut of a closed torus is closed** (no cracks).
+  - Scale (`IridiumClusterDagProbe`, release, one thread):
+
+    | Mesh | Triangles | Build | Clusters | Levels | DAG size |
+    |---|---:|---:|---:|---:|---:|
+    | dense_sphere | 2.10M | 3.5 s | 34,212 | 15 | 25 MiB |
+    | dense_terrain | 4.19M | 7.1 s | 68,509 | 16 | 50 MiB |
+    | thin_detail | 1.30M | 3.6 s | 34,249 | 16 | 24 MiB |
+    | Washington | 16.86M | 29.6 s | 279,871 | 18 | 203 MiB |
+    | mammoth | 35.16M | 69.6 s | 575,775 | 19 | 414 MiB |
+
+    The mammoth, which the old LOD stage did not finish in 5.5 hours, builds in 70
+    seconds. Sizes are the in-memory structs, about 12 bytes per source triangle; the
+    cooked layout will pack tighter.
 
 ## Completion report
 
