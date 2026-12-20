@@ -3,11 +3,14 @@
 // through it on a closed mesh is closed (no cracks).
 #include "assets/model/ModelClusterBuilder.h"
 #include "assets/model/ModelClusterProduct.h"
+#include "assets/model/ModelClusterRuntime.h"
+#include "renderer/rhi/GeometryClusters.h"
 
 #include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
@@ -378,6 +381,53 @@ namespace {
         return true;
     }
 
+    // M8.3: the GPU layout is what the shaders assume: counts, offsets, the
+    // vertex references and local indices in place, original clusters with
+    // zero refined error, root clusters with the root sentinel, and every
+    // cluster of a group carrying the same parent sphere and error.
+    bool testGpuLayout() {
+        const Mesh mesh = makeTorus(96, 64);
+        const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices);
+        std::vector<std::byte> stream(48);   // an earlier primitive's data
+        const uint64_t offset = appendGeometryClusterBlob(stream, dag);
+        CHECK(offset == 48u && stream.size() % 16u == 0u);
+        GeometryClusterHeader header;
+        std::memcpy(&header, stream.data() + offset, sizeof(header));
+        CHECK(header.clusterCount == dag.clusters.size());
+        CHECK(header.abiVersion == GeometryClusterAbiVersion);
+        CHECK(header.vertexRefOffset ==
+            sizeof(header) + dag.clusters.size() * sizeof(GeometryClusterRecord));
+        CHECK(header.localIndexOffset ==
+            header.vertexRefOffset + dag.vertexRefs.size() * sizeof(uint32_t));
+        CHECK(offset + header.localIndexOffset + dag.localIndices.size() <= stream.size());
+        CHECK(std::memcmp(stream.data() + offset + header.vertexRefOffset,
+            dag.vertexRefs.data(), dag.vertexRefs.size() * sizeof(uint32_t)) == 0);
+        CHECK(std::memcmp(stream.data() + offset + header.localIndexOffset,
+            dag.localIndices.data(), dag.localIndices.size()) == 0);
+        std::vector<GeometryClusterRecord> records(dag.clusters.size());
+        std::memcpy(records.data(), stream.data() + offset + sizeof(header),
+            records.size() * sizeof(GeometryClusterRecord));
+        bool sawRoot = false;
+        for (size_t index = 0; index < records.size(); ++index) {
+            const ModelCluster& cluster = dag.clusters[index];
+            const GeometryClusterRecord& record = records[index];
+            CHECK((record.counts & 0xffu) == cluster.triangleCount);
+            CHECK(((record.counts >> 8u) & 0xffu) == cluster.vertexCount);
+            CHECK(record.vertexRefStart == cluster.firstVertexRef);
+            CHECK(record.localIndexStart == cluster.firstLocalIndex);
+            CHECK(record.level == dag.groups[cluster.group].depth);
+            CHECK(record.refinedError <= record.parentError);
+            if (cluster.refinedGroup == kNoModelClusterGroup) CHECK(record.refinedError == 0.0f);
+            sawRoot = sawRoot || record.parentError == GeometryClusterRootError;
+            const GeometryClusterRecord& first = records[dag.groups[cluster.group].firstCluster];
+            CHECK(std::memcmp(record.parentSphere, first.parentSphere,
+                sizeof(record.parentSphere)) == 0);
+            CHECK(record.parentError == first.parentError);
+        }
+        CHECK(sawRoot);
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -390,6 +440,7 @@ int main() {
         { "empty, malformed and stopped builds", testEdgeCases },
         { "payload encoding round trip", testEncodingRoundTrip },
         { "child artifact and reference section", testChildAndReferences },
+        { "GPU cluster layout", testGpuLayout },
     };
     int failures = 0;
     for (const Test& test : tests) {
