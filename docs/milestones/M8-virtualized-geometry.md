@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 mesh-shader raster next)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 first virtualized draws working; M8.4 selection and occlusion next)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -525,6 +525,95 @@ throughout; turning the virtualized path off restores today's renderer exactly.
     the model's whole arena vertex buffer (primitive-local index plus the primitive's
     base vertex, `draw.z`), not primitive-local. The mesh shader adds `draw.z` to each
     cluster vertex reference. D3 is otherwise unchanged.
+- 2026-12-20 — **(unattended) M8.3 design choices: first virtualized draws.**
+  - **Switch:** `--geometry-path indexed|virtualized`, default `indexed`; the
+    measurement route pins `indexed` (`Get-M7RRouteArgs`). There is no `auto` yet: it
+    arrives with admission at gate 4.
+  - **Device:** `VK_EXT_mesh_shader` is enabled when present (mesh stage only, no
+    task stage yet). The view block and GPU-scene set layouts gain the mesh stage
+    bit on such devices; nothing else changes on the indexed path. `.mesh`/`.task`
+    files compile with `--target-env=vulkan1.2`.
+  - **Cluster data on the GPU:** a fourth stream of each model's geometry arena
+    (`GeometryArenaStream::Clusters`), uploaded through the existing staged 4 MiB
+    path and read by shaders through its device address
+    (`renderer/rhi/GeometryClusters.h`: 16-byte header, 96-byte cluster records,
+    vertex references, local index bytes). No new backend virtuals, and the
+    GPU-scene ABI is unchanged: deviation from D4, which planned a cluster-root field
+    in the geometry record (ABI 3). The cluster address travels in the per-frame
+    work item instead.
+  - **Loading:** `readCookedModelProduct(..., {.loadClusters})` fetches a schema 9
+    model's cluster children and builds the stream; `AssetManager` asks for it only
+    when the geometry path is virtualized. A missing child leaves that primitive
+    indexed. Not covered yet: models loaded through the editor's catalog
+    preparation service (they stay indexed), and the LOD residency floor (it
+    rebuilds the arena and drops cluster ranges).
+  - **Who draws what:** `VulkanClusterGeometryFeature::plan` runs before the indexed
+    culler each frame and removes clustered primitives from the main-opaque order;
+    they become work items. Everything else (other primitives, direct packets,
+    wireframe frames, shadows, probes, forward and selection) is untouched and
+    still indexed. No change to the M7 culler or its shaders.
+  - **Selection (first version, deliberately brute force):** one compute pass
+    ("vgeo.select", a declared graph pass) tests **every cluster of every clustered
+    primitive in view** against the level-of-detail cut and the frustum, 64 per
+    workgroup, sized on the CPU from the cluster counts (no readback, no GPU
+    expansion). Survivors are appended to one visible list per pipeline class
+    (opaque or masked, one- or two-sided) with atomic counters; a one-thread pass
+    clamps the counters into the four mesh-draw arguments. The hierarchy nodes
+    cooked in M8.2 are not used yet: hierarchical traversal and two-pass occlusion
+    are M8.4, where this pass is replaced. Capacities: 524,288 visible clusters per
+    class, 65,536 clustered primitives per frame (overflow is counted, never
+    written out of bounds).
+  - **Cut rule:** projected error = error x instance scale / distance to the
+    group sphere x half the projection scale x viewport height, compared with
+    `errorPixels` (1.0 by default; not yet a CLI option). Draw when the parent
+    group's error is above the threshold and the refined group's is at or below.
+  - **Raster:** `vgeo_raster.mesh`, one cluster per mesh-shader invocation, writes
+    exactly the indexed vertex stage's outputs, so `visibility.frag` and the resolve
+    are shared. The alpha-clipped variant reads its material from the primitive
+    record (`visibility_masked_vgeo_frag.spv`) because one draw mixes materials.
+    Raster state is fixed per class (clockwise front faces, back-face culling
+    unless two-sided, depth Less) rather than taken from each material's pipeline
+    record. No per-cluster back-face cone or per-triangle culling yet (M8.4/M8.8).
+  - The payload resolve now also runs when only clusters were drawn (it was skipped
+    when the indexed plan was empty, which rendered black).
+  - Statistics: `IRIDIUM_VGEO_STATS` is printed at shutdown from the counters the
+    GPU left in a retired frame slot.
+- 2026-12-20 — **(unattended) M8.3 result: first virtualized images.**
+  - All 18 dense fixtures render with `--geometry-path virtualized` at 4K, Vulkan
+    validation on, **0 messages**, 0 failures (captures `m8-3-vgeo` against
+    `m8-3-indexed`, compared with `tools/m8/Compare-DenseCaptures.py`).
+  - Clusters drawn out of the clusters tested (error threshold 1 pixel):
+
+    | Fixture | Far | Mid | Close | Clusters in the model |
+    |---|---:|---:|---:|---:|
+    | dense_sphere | 1,577 | 14,253 | 12,084 | 34,268 |
+    | dense_terrain | 10,355 | 19,412 | 11,503 | 68,522 |
+    | thin_detail | 1,882 | 9,578 | 4,899 | 34,225 |
+    | Washington | 283 | 2,679 | 5,729 | 279,678 |
+    | Intel Sponza | 7,740 | 4,761 | 2,938 | 47,549 (in view) |
+    | Intel ivy (alpha-masked) | 1,675 | 5,329 | 4,273 | 88,645 |
+
+    The Washington scan (16.9M triangles) is drawn far away with 283 clusters,
+    about 36 thousand triangles.
+  - Difference from the indexed image, share of pixels off by more than 8/255:
+    sphere 0.00 to 0.03%, Washington 0.01 to 0.19%, terrain 0.02 to 0.45%, Intel
+    Sponza 0.16 to 0.28%, ivy 0.16 to 0.32%, **thin detail 0.5 to 3.8%**. The first
+    five differ along silhouettes and in fine shading, as expected of a 1-pixel cut.
+  - **Finding (quality): thin detail thins out.** The grass-like fixture visibly
+    loses coverage at the mid and far views: simplifying thin, disconnected blades
+    removes area, and the error metric does not see it. Candidates for M8.8:
+    clusterlod's border dilation for such meshes, a coverage-preserving error, or
+    a larger sloppy-simplification error factor. Recorded for the owner's look at
+    gate 2.
+  - Frozen set `m8-3-vis` against `m9d-d4-vis`: every fixture identical (the
+    indexed path is unchanged, including the mesh stage bit in the shared layouts).
+  - Tests: 158 of 160; the two failures are the known ones (Porsche 930 pin,
+    `CookSceneCliTests` long path). `ApplicationCliParityTests` updated for the new
+    option.
+  - Not measured: any timing (owner rule). Not yet done from the M8.3 plan row: a
+    CLI option for the error threshold, the cluster and LOD visualisation for gate
+    2, shader ABI and graph contract tests for the new pass, and the candidate
+    software rasterizer (M8.6).
 
 ## Completion report
 

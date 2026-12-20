@@ -57,6 +57,7 @@
 #include "VulkanIndirectCullerShared.h"
 #include "VulkanIndirectViewCuller.h"
 #include "VulkanOpaqueIndirectCuller.h"
+#include "VulkanClusterGeometryFeature.h"
 #include "VulkanOpaqueFeature.h"
 #include "VulkanDeferredLightingFeature.h"
 #include "VulkanViewUniforms.h"
@@ -180,6 +181,9 @@ namespace Iridium {
         // R3c.7: G-buffer pass and pipelines, the main-view opaque culler,
         // the G-buffer draw loops and the depth pyramid with its history.
         VulkanOpaqueFeature opaque_;
+        // M8.3: declared before the opaque owner in features() (its select
+        // pass precedes the visibility raster).
+        VulkanClusterGeometryFeature clusterGeometry_;
         using ResolvedShadowCaster = VulkanResolvedCaster;
 
         // The slot's CPU GPU-scene mirror with the published counts.
@@ -267,8 +271,8 @@ namespace Iridium {
         void collectIndirectViewValidations(uint32_t frameIndex);
 
         // Feature owners in registration (and graph) order.
-        [[nodiscard]] std::array<IVulkanFeature*, 19> features() noexcept {
-            return { &shadows_, &localShadows_, &probes_, &opaque_,
+        [[nodiscard]] std::array<IVulkanFeature*, 20> features() noexcept {
+            return { &shadows_, &localShadows_, &probes_, &clusterGeometry_, &opaque_,
                 &clusterLighting_, &lighting_, &forward_, &layered_, &taa_, &exposure_,
                 &depthOfField_, &motionBlur_, &bloom_, &lensFlare_, &output_, &oit_, &hooks_, &ui_,
                 &screenshot_ };

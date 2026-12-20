@@ -13,6 +13,9 @@ param(
     [string[]] $Points = @('final-sdr'),
     [string[]] $ExtraArgs = @(),
     [switch] $Validation,
+    # Cook with cluster DAGs (generate_clusters, a sidecar variant under out/m8/meta)
+    # and draw them: adds --geometry-path virtualized.
+    [switch] $Clusters,
     # A cook that runs longer than this is stopped and reported as failed.
     [int] $CookTimeoutSeconds = 900
 )
@@ -44,9 +47,17 @@ try {
             $sourcePath = Resolve-IridiumAssetPath $root $source
             $cookLog = Join-Path $outDir ("cook__" + ($source -replace '[\\/]', '_') + '.json')
             $started = Get-Date
+            $cookArguments = @('--source', "`"$sourcePath`"", '--ddc', "`"$ddc`"", '--child-artifacts', 'on')
+            if ($Clusters) {
+                $metaDir = Join-Path $root 'out/m8/meta'
+                New-Item -ItemType Directory -Force $metaDir | Out-Null
+                $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + '.clusters.iridium.meta')
+                python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant
+                if ($LASTEXITCODE -ne 0) { throw "Cluster metadata failed for $source" }
+                $cookArguments += @('--metadata', "`"$variant`"")
+            }
             $process = Start-Process -FilePath $cookPath -NoNewWindow -PassThru -RedirectStandardOutput $cookLog `
-                -RedirectStandardError "$cookLog.err" `
-                -ArgumentList @('--source', "`"$sourcePath`"", '--ddc', "`"$ddc`"", '--child-artifacts', 'on')
+                -RedirectStandardError "$cookLog.err" -ArgumentList $cookArguments
             if (-not $process.WaitForExit($CookTimeoutSeconds * 1000)) {
                 $process.Kill()
                 throw "Cook of $source exceeded $CookTimeoutSeconds s and was stopped."
@@ -71,10 +82,18 @@ try {
                 '--capture-point', $point, '--require-capture-signal',
                 $(if ($Validation) { '--validation' } else { '--no-validation' })
             ) + $baseArgs + $ExtraArgs
+            if ($Clusters) {
+                # The measurement route pins indexed geometry; replace the pin.
+                $pin = [array]::IndexOf($arguments, '--geometry-path')
+                if ($pin -ge 0) { $arguments[$pin + 1] = 'virtualized' }
+                else { $arguments += @('--geometry-path', 'virtualized') }
+            }
             $started = Get-Date
             $exit = Invoke-M7REngine $exePath $arguments $log
             $seconds = ((Get-Date) - $started).TotalSeconds
             $validationLines = @(Select-String -Path $log -Pattern '^\[Validation\]:' -ErrorAction SilentlyContinue).Count
+            $stats = Select-String -Path $log -Pattern '^IRIDIUM_VGEO_STATS (.*)$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+            if ($stats) { Write-Host ("    " + $stats.Matches[0].Groups[1].Value) }
             $sidecar = Get-ChildItem $captureDir -Filter '*.json' | Select-Object -First 1
             $sha = if ($sidecar) { (Get-Content $sidecar.FullName -Raw | ConvertFrom-Json).image.sha256 } else { $null }
             $results += [pscustomobject]@{

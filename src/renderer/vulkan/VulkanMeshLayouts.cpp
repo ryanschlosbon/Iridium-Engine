@@ -10,7 +10,8 @@ namespace Iridium {
     void VulkanMeshLayouts::init(VkDevice device,
         VkDescriptorSetLayout lightingSetLayout,
         VkDescriptorSetLayout indexedMaterialSetLayout,
-        VkDescriptorSetLayout indexedSamplerSetLayout) {
+        VkDescriptorSetLayout indexedSamplerSetLayout,
+        VkShaderStageFlags extraSceneStages) {
         if (device_ != VK_NULL_HANDLE) {
             throw std::logic_error("VulkanMeshLayouts is already initialized");
         }
@@ -26,7 +27,8 @@ namespace Iridium {
             globalBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             globalBinding.descriptorCount = 1;
             globalBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT |
-                VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+                VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT |
+                extraSceneStages;
 
             VkDescriptorSetLayoutCreateInfo globalLayoutInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
             globalLayoutInfo.bindingCount = 1;
@@ -56,7 +58,7 @@ namespace Iridium {
                 gpuSceneBindings[binding].descriptorCount = 1u;
                 gpuSceneBindings[binding].stageFlags =
                     VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
-                    VK_SHADER_STAGE_COMPUTE_BIT;
+                    VK_SHADER_STAGE_COMPUTE_BIT | extraSceneStages;
             }
             VkDescriptorSetLayoutCreateInfo gpuSceneLayoutInfo{
                 VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };

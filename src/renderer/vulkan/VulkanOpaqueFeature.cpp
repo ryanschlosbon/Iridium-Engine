@@ -1,4 +1,5 @@
 #include "VulkanOpaqueFeature.h"
+#include "renderer/vulkan/VulkanClusterGeometryFeature.h"
 
 #include "VulkanExtensionHooks.h"
 #include "VulkanFrameTargets.h"
@@ -288,6 +289,15 @@ namespace Iridium {
     void VulkanOpaqueFeature::submit(const FrameInputs& inputs) {
         CpuScope recordScope(context_->profiler, "cpu.render.record.gbuffer");
         staged_ = inputs;
+        // M8.3: clustered primitives leave the indexed order here, before the
+        // culler plans; wireframe frames keep everything indexed.
+        if (clusterGeometry_ != nullptr && clusterGeometry_->enabled() &&
+            visibilityEnabled() && !inputs.wireframe) {
+            const uint32_t frame = context_->scheduler.currentFrameIndex();
+            staged_.opaque.order = clusterGeometry_->plan(frame, inputs.opaque,
+                context_->gpuScene.indirectScene(frame), inputs.globalSet,
+                context_->frameTargets.extent());
+        }
         stagedCompact_ = false;
         stagedIndirectValid_ = false;
         stagedWireframeIndirect_ = false;
@@ -366,7 +376,7 @@ namespace Iridium {
         VulkanRenderingOverrides rendering{};
         rendering.renderArea = { { 0, 0 }, frameTargets.extent() };
         context.beginRendering(rendering);
-        if (!stagedIndirectValid_ || staged_.wireframe) {
+        if (staged_.wireframe) {
             context.endRendering();
             return;
         }
@@ -375,6 +385,13 @@ namespace Iridium {
             static_cast<float>(frameTargets.extent().height), 0.0f, 1.0f };
         vkCmdSetViewport(cmd, 0, 1, &viewport);
         vkCmdSetScissor(cmd, 0, 1, &rendering.renderArea);
+        // M8.3: the cluster draws do not depend on the indexed plan.
+        if (clusterGeometry_ != nullptr)
+            clusterGeometry_->recordRaster(cmd, frame);
+        if (!stagedIndirectValid_) {
+            context.endRendering();
+            return;
+        }
 
         VulkanResourceRegistry& resources = context_->resources;
         VulkanFrameTelemetry& telemetry = context_->telemetry;
@@ -487,8 +504,11 @@ namespace Iridium {
         // into the attachments first. Direct packets (and the whole direct
         // fallback) then draw conventionally, depth-tested against the
         // raster's depth.
-        const bool resolvedBins = visibilityEnabled() && stagedIndirectValid_ &&
-            !staged_.wireframe;
+        // M8.3: cluster draws write the payload even when no indexed bin did.
+        const bool clustersDrawn = clusterGeometry_ != nullptr &&
+            clusterGeometry_->drawsThisFrame(frame);
+        const bool resolvedBins = visibilityEnabled() &&
+            (stagedIndirectValid_ || clustersDrawn) && !staged_.wireframe;
         if (resolvedBins) {
             VulkanGpuRangeToken resolveGpuRange =
                 scheduler.beginGpuRange("gpu.visibility.resolve");

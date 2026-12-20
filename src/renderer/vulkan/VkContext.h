@@ -80,6 +80,10 @@ public:
 	bool hasBufferDeviceAddress() const { return bufferDeviceAddressEnabled; }
 	// M7.11d: VK_KHR_fragment_shader_barycentric (per-vertex fragment inputs).
 	bool hasFragmentShaderBarycentric() const { return fragmentShaderBarycentricEnabled; }
+	// M8.3: VK_EXT_mesh_shader with the mesh stage enabled.
+	bool hasMeshShader() const { return meshShaderEnabled; }
+	uint32_t maxMeshWorkGroupCount() const { return maxMeshWorkGroupCount_; }
+	uint32_t maxMeshWorkGroupTotalCount() const { return maxMeshWorkGroupTotalCount_; }
 	// M7.10.D GPU crash diagnostics (VulkanDeviceLossDiagnostics).
 	bool hasDeviceFault() const { return deviceFaultEnabled; }
 	bool hasDeviceFaultVendorBinary() const { return deviceFaultVendorBinaryEnabled; }
@@ -142,6 +146,9 @@ private:
 	bool timelineSemaphoreEnabled = false;
 	bool bufferDeviceAddressEnabled = false;
 	bool fragmentShaderBarycentricEnabled = false;
+	bool meshShaderEnabled = false;
+	uint32_t maxMeshWorkGroupCount_ = 0;
+	uint32_t maxMeshWorkGroupTotalCount_ = 0;
 	bool synchronizationValidationRequested = false;
 	bool diagnosticCheckpointsRequested = false;
 	bool diagnosticCheckpointsEnabled = false;

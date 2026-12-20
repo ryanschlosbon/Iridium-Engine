@@ -191,6 +191,14 @@ namespace Iridium::AppCli {
                 if (!path) throw std::invalid_argument("unknown opaque path");
                 c.opaquePath = *path;
             });
+        addValueOption(registry, owner, "--geometry-path", "NAME",
+            "indexed (default) or virtualized (cluster DAG through mesh shaders)",
+            "--geometry-path requires indexed or virtualized",
+            [&c](std::string_view value) {
+                const auto path = parseGeometryPath(value);
+                if (!path) throw std::invalid_argument("unknown geometry path");
+                c.geometryPath = *path;
+            });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",
             "--exposure-ev requires a value",

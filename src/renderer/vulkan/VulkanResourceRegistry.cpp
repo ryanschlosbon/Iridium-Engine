@@ -97,6 +97,13 @@ namespace Iridium {
         return payload ? payload->addresses : VulkanGeometryAddresses{};
     }
 
+    VulkanGeometryClusterAddress VulkanResourceRegistry::geometryClusters(
+        uint32_t legacyGeometryId) const noexcept {
+        const VulkanGeometryPayload* payload =
+            geometryVault_.get(GeometryHandle{ legacyGeometryId });
+        return payload ? payload->clusters : VulkanGeometryClusterAddress{};
+    }
+
     void VulkanResourceRegistry::freeGeometry(GeometryHandle handle) {
         auto* payload = geometryVault_.get(handle);
         if (payload) {
@@ -162,7 +169,9 @@ namespace Iridium {
             if (range.indexCount == 0 || range.firstIndex > streamSize ||
                 range.indexCount > streamSize - range.firstIndex ||
                 range.vertexOffset < 0 ||
-                static_cast<uint64_t>(range.vertexOffset) >= arena.vertexCount) {
+                static_cast<uint64_t>(range.vertexOffset) >= arena.vertexCount ||
+                (range.clusterCount != 0 &&
+                    range.clusterByteOffset >= arena.clusterBytes)) {
                 throw std::invalid_argument(
                     "Geometry arena primitive range is out of bounds");
             }
@@ -171,6 +180,7 @@ namespace Iridium {
         VulkanBufferResource vertexBuffer;
         VulkanBufferResource uint16Buffer;
         VulkanBufferResource uint32Buffer;
+        VulkanBufferResource clusterBuffer;
         GeometryArenaAllocation allocation;
         allocation.primitiveGeometry.reserve(arena.primitives.size());
         const VkBufferUsageFlags shaderRead = geometryShaderReadUsage();
@@ -197,6 +207,15 @@ namespace Iridium {
                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
                     ProfileMemoryCategory::GeometryIndex);
             }
+            // M8.3: cluster data is only reachable through device addresses.
+            if (arena.clusterBytes != 0 && shaderRead != 0) {
+                clusterBuffer = allocator_->createBuffer(arena.clusterBytes,
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT | shaderRead,
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
+                    ProfileMemoryCategory::GeometryIndex);
+            }
+            const VkDeviceAddress clusterAddress =
+                allocator_->deviceAddress(clusterBuffer, shaderRead);
             const VkDeviceAddress vertexAddress =
                 allocator_->deviceAddress(vertexBuffer, shaderRead);
             const VkDeviceAddress uint16Address =
@@ -228,6 +247,12 @@ namespace Iridium {
                                 GeometryArenaIndexStream::UInt16
                             ? uint16Address : uint32Address,
                     },
+                    .arenaClusterBuffer = clusterBuffer,
+                    .clusters = clusterAddress != 0 && range.clusterCount != 0
+                        ? VulkanGeometryClusterAddress{
+                            .data = clusterAddress + range.clusterByteOffset,
+                            .clusterCount = range.clusterCount }
+                        : VulkanGeometryClusterAddress{},
                 };
                 allocation.primitiveGeometry.push_back(
                     geometryVault_.allocate(std::move(payload)));
@@ -236,6 +261,7 @@ namespace Iridium {
         catch (...) {
             for (GeometryHandle handle : allocation.primitiveGeometry)
                 geometryVault_.free(handle);
+            allocator_->destroy(clusterBuffer);
             allocator_->destroy(uint32Buffer);
             allocator_->destroy(uint16Buffer);
             allocator_->destroy(vertexBuffer);
@@ -267,6 +293,10 @@ namespace Iridium {
         case GeometryArenaStream::UInt32Index:
             destination = &buffers->arenaUInt32IndexBuffer;
             break;
+        case GeometryArenaStream::Clusters:
+            destination = &buffers->arenaClusterBuffer;
+            state = ResourceState::ShaderResource;
+            break;
         }
         if (destination == nullptr || !destination->isValid()) {
             throw std::invalid_argument(
@@ -284,8 +314,10 @@ namespace Iridium {
         VulkanBufferResource vertexBuffer = buffers->vertexBuffer;
         VulkanBufferResource uint16Buffer = buffers->arenaUInt16IndexBuffer;
         VulkanBufferResource uint32Buffer = buffers->arenaUInt32IndexBuffer;
+        VulkanBufferResource clusterBuffer = buffers->arenaClusterBuffer;
         for (GeometryHandle handle : allocation.primitiveGeometry)
             geometryVault_.free(handle);
+        allocator_->destroy(clusterBuffer);
         allocator_->destroy(uint32Buffer);
         allocator_->destroy(uint16Buffer);
         allocator_->destroy(vertexBuffer);
@@ -317,6 +349,10 @@ namespace Iridium {
         uploads_->requireDeferredFor(first->vertexBuffer.buffer);
         uploads_->requireDeferredFor(first->arenaUInt16IndexBuffer.buffer);
         uploads_->requireDeferredFor(first->arenaUInt32IndexBuffer.buffer);
+        if (first->arenaClusterBuffer.isValid()) {
+            uploads_->requireDeferredFor(first->arenaClusterBuffer.buffer);
+            scheduler_->retire(first->arenaClusterBuffer);
+        }
         scheduler_->retire(first->vertexBuffer);
         scheduler_->retire(first->arenaUInt16IndexBuffer);
         scheduler_->retire(first->arenaUInt32IndexBuffer);

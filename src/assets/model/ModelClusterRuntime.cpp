@@ -1,0 +1,108 @@
+#include "assets/model/ModelClusterRuntime.h"
+
+#include "assets/model/ModelClusterProduct.h"
+#include "renderer/rhi/GeometryClusters.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+
+namespace Iridium {
+
+    namespace {
+
+        void copySphere(float* destination, const ModelClusterBounds& bounds) {
+            destination[0] = bounds.center[0];
+            destination[1] = bounds.center[1];
+            destination[2] = bounds.center[2];
+            destination[3] = bounds.radius;
+        }
+
+    } // namespace
+
+    uint64_t appendGeometryClusterBlob(std::vector<std::byte>& stream,
+        const ModelClusterDag& dag) {
+        const uint64_t recordBytes = dag.clusters.size() * sizeof(GeometryClusterRecord);
+        const uint64_t vertexRefBytes = dag.vertexRefs.size() * sizeof(uint32_t);
+        const uint64_t localIndexBytes = (dag.localIndices.size() + 3u) & ~uint64_t{ 3 };
+        const uint64_t size = (sizeof(GeometryClusterHeader) + recordBytes +
+            vertexRefBytes + localIndexBytes + 15u) & ~uint64_t{ 15 };
+        if (size > std::numeric_limits<uint32_t>::max()) {
+            throw std::length_error("Cluster data of one primitive exceeds 4 GiB.");
+        }
+        const uint64_t offset = stream.size();
+        stream.resize(static_cast<size_t>(offset + size));
+        std::byte* const base = stream.data() + offset;
+
+        GeometryClusterHeader header;
+        header.clusterCount = static_cast<uint32_t>(dag.clusters.size());
+        header.vertexRefOffset =
+            static_cast<uint32_t>(sizeof(GeometryClusterHeader) + recordBytes);
+        header.localIndexOffset = static_cast<uint32_t>(header.vertexRefOffset + vertexRefBytes);
+        std::memcpy(base, &header, sizeof(header));
+
+        for (size_t index = 0; index < dag.clusters.size(); ++index) {
+            const ModelCluster& cluster = dag.clusters[index];
+            const ModelClusterGroup& group = dag.groups[cluster.group];
+            GeometryClusterRecord record;
+            copySphere(record.boundsSphere, cluster.bounds);
+            if (cluster.refinedGroup == kNoModelClusterGroup) {
+                copySphere(record.refinedSphere, cluster.bounds);
+                record.refinedError = 0.0f;
+            } else {
+                const ModelClusterBounds& refined = dag.groups[cluster.refinedGroup].simplified;
+                copySphere(record.refinedSphere, refined);
+                record.refinedError = refined.error;
+            }
+            copySphere(record.parentSphere, group.simplified);
+            record.parentError = group.simplified.error >= FLT_MAX
+                ? GeometryClusterRootError : group.simplified.error;
+            record.coneAxisCutoff[0] = cluster.coneAxis[0];
+            record.coneAxisCutoff[1] = cluster.coneAxis[1];
+            record.coneAxisCutoff[2] = cluster.coneAxis[2];
+            record.coneAxisCutoff[3] = cluster.coneCutoff;
+            record.vertexRefStart = cluster.firstVertexRef;
+            record.localIndexStart = cluster.firstLocalIndex;
+            record.counts = cluster.triangleCount | (cluster.vertexCount << 8u);
+            record.level = group.depth;
+            std::memcpy(base + sizeof(header) + index * sizeof(record), &record, sizeof(record));
+        }
+        if (!dag.vertexRefs.empty()) {
+            std::memcpy(base + header.vertexRefOffset, dag.vertexRefs.data(),
+                static_cast<size_t>(vertexRefBytes));
+        }
+        if (!dag.localIndices.empty()) {
+            std::memcpy(base + header.localIndexOffset, dag.localIndices.data(),
+                dag.localIndices.size());
+        }
+        return offset;
+    }
+
+    std::shared_ptr<const CookedModelClusterRuntime> loadModelClusterRuntime(
+        const CookedModelProductData& data, const CookedArtifactResolver* resolver) {
+        if (data.clusterReferences.empty() || resolver == nullptr) return nullptr;
+        auto runtime = std::make_shared<CookedModelClusterRuntime>();
+        uint64_t reserve = 0;
+        for (const CookedModelClusterReference& reference : data.clusterReferences) {
+            reserve += sizeof(GeometryClusterHeader) + 16u +
+                uint64_t{ reference.clusterCount } * sizeof(GeometryClusterRecord) +
+                uint64_t{ reference.vertexRefCount } * sizeof(uint32_t) +
+                reference.localIndexCount + 4u;
+        }
+        runtime->blob.reserve(static_cast<size_t>(reserve));
+        for (const CookedModelClusterReference& reference : data.clusterReferences) {
+            std::vector<CookDiagnostic> diagnostics;
+            const std::optional<ModelClusterDag> dag = resolveModelClusterDag(reference,
+                data.manifest.primitives[reference.primitiveIndex], resolver, diagnostics);
+            if (!dag) continue;
+            const uint64_t offset = appendGeometryClusterBlob(runtime->blob, *dag);
+            runtime->ranges.push_back({ reference.primitiveIndex, offset,
+                static_cast<uint32_t>(dag->clusters.size()) });
+        }
+        if (runtime->ranges.empty()) return nullptr;
+        return runtime;
+    }
+
+} // namespace Iridium

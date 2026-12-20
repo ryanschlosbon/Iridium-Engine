@@ -41,6 +41,9 @@ namespace Iridium {
         // (vertex buffer base; the index stream's base). Zero without buffer
         // device addresses.
         VulkanGeometryAddresses addresses{};
+        // M8.3: the arena's cluster stream and this primitive's place in it.
+        VulkanBufferResource arenaClusterBuffer;
+        VulkanGeometryClusterAddress clusters{};
     };
 
     struct VulkanTexturePayload {
@@ -112,6 +115,8 @@ namespace Iridium {
 
         // M7.11a: the stream addresses of a live geometry handle (as the
         // ADR-0014 geometry record's storage.x carries it); zero otherwise.
+        [[nodiscard]] VulkanGeometryClusterAddress geometryClusters(
+            uint32_t legacyGeometryId) const noexcept;
         [[nodiscard]] VulkanGeometryAddresses geometryAddresses(
             uint32_t legacyGeometryId) const noexcept;
         [[nodiscard]] GeometryVault& geometries() noexcept { return geometryVault_; }

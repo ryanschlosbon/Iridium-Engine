@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -211,6 +212,19 @@ namespace Iridium {
         bool operator==(const CookedModelClusterReference&) const = default;
     };
 
+    // M8.3: a model's cluster DAGs in GPU layout (renderer/rhi/
+    // GeometryClusters.h), built when the product is read with
+    // CookedModelReadOptions::loadClusters. Never serialized.
+    struct CookedModelClusterRuntime {
+        struct Range {
+            uint32_t primitiveIndex = 0;
+            uint64_t byteOffset = 0;
+            uint32_t clusterCount = 0;
+        };
+        std::vector<std::byte> blob;
+        std::vector<Range> ranges;
+    };
+
     struct CookedModelMaterial {
         AssetGuid materialGuid;
         std::string sourceKey;
@@ -231,6 +245,8 @@ namespace Iridium {
         std::vector<CookedModelLodChain> lodChains;
         // Schema 9 only; empty otherwise.
         std::vector<CookedModelClusterReference> clusterReferences;
+        // Runtime only (see CookedModelClusterRuntime); null unless requested.
+        std::shared_ptr<const CookedModelClusterRuntime> clusterRuntime;
 
         bool operator==(const CookedModelProductData&) const = default;
     };
@@ -305,8 +321,15 @@ namespace Iridium {
         std::span<const CookedModelTextureChild> textureChildren = {});
     // Schema 8 parents resolve their texture children through `resolver`
     // (MODEL_TEXTURE_CHILD_MISSING without one).
+    struct CookedModelReadOptions {
+        // M8.3: also fetch a schema 9 model's cluster children and build
+        // CookedModelProductData::clusterRuntime. Unavailable children are
+        // not an error: those primitives keep the indexed path.
+        bool loadClusters = false;
+    };
     [[nodiscard]] CookedModelReadResult readCookedModelProduct(
         const CookedArtifact& artifact,
-        const CookedArtifactResolver* resolver = nullptr);
+        const CookedArtifactResolver* resolver = nullptr,
+        const CookedModelReadOptions& options = {});
 
 } // namespace Iridium

@@ -54,6 +54,11 @@ namespace Iridium {
         uint32_t firstIndex = 0;
         uint32_t indexCount = 0;
         int32_t vertexOffset = 0;
+        // M8.3: this primitive's cluster data inside the arena's cluster
+        // stream (GeometryClusters.h), or clusterCount 0 for none. Runtime
+        // only: cooked arenas never carry clusters.
+        uint64_t clusterByteOffset = 0;
+        uint32_t clusterCount = 0;
 
         auto operator<=>(const GeometryArenaPrimitiveRange&) const = default;
     };
@@ -77,6 +82,8 @@ namespace Iridium {
         std::vector<uint32_t> uint32Indices;
         std::vector<GeometryArenaPrimitiveRange> primitives;
         GeometryArenaBuildStats stats;
+        // M8.3: size of the optional cluster stream (zero for none).
+        uint64_t clusterBytes = 0;
     };
 
     // M7.9.3e: the three buffers of an arena, for uploads in ranges.
@@ -84,7 +91,11 @@ namespace Iridium {
         Vertex = 0,
         UInt16Index = 1,
         UInt32Index = 2,
+        // M8.3: cluster data read by shaders through its device address.
+        Clusters = 3,
     };
+    inline constexpr GeometryArenaStream kLastGeometryArenaStream =
+        GeometryArenaStream::Clusters;
 
     [[nodiscard]] inline uint64_t geometryArenaStreamBytes(
         const GeometryArenaData& arena, uint32_t vertexStride,
@@ -96,6 +107,8 @@ namespace Iridium {
             return arena.uint16Indices.size() * sizeof(uint16_t);
         case GeometryArenaStream::UInt32Index:
             return arena.uint32Indices.size() * sizeof(uint32_t);
+        case GeometryArenaStream::Clusters:
+            return arena.clusterBytes;
         }
         return 0;
     }

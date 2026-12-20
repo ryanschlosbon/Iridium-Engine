@@ -1,6 +1,7 @@
 #include "assets/model/ModelProduct.h"
 
 #include "assets/model/ModelClusterProduct.h"
+#include "assets/model/ModelClusterRuntime.h"
 
 #include "renderer/rhi/GeometryArena.h"
 #include "utils/Sha256.h"
@@ -1913,7 +1914,8 @@ namespace Iridium {
 
     CookedModelReadResult readCookedModelProduct(
         const CookedArtifact& artifact,
-        const CookedArtifactResolver* resolver) {
+        const CookedArtifactResolver* resolver,
+        const CookedModelReadOptions& options) {
         CookedModelReadResult result;
         const bool referencedArtifact =
             referencesChildArtifacts(artifact.artifactSchemaVersion);
@@ -2082,6 +2084,9 @@ namespace Iridium {
         result.diagnostics.insert(result.diagnostics.end(),
             validation.begin(), validation.end());
         if (!hasCookErrors(result.diagnostics)) {
+            if (options.loadClusters) {
+                data.clusterRuntime = loadModelClusterRuntime(data, resolver);
+            }
             result.data = std::move(data);
         }
         return result;

@@ -137,6 +137,9 @@ namespace Iridium {
         // (depth and the visibility payload) as the opaque compaction's
         // consumer; "gbuffer" resolves the payload and keeps the depth.
         bool visibility = false;
+        // M8.3: --geometry-path virtualized (needs visibility). Declares
+        // "vgeo.select", whose mesh-draw arguments "visibility.raster" reads.
+        bool virtualizedGeometry = false;
         // M7.8 virtual-shadow working-set bytes; zero omits the VSM passes.
         uint64_t virtualShadowWorkingSetBytes = 0;
         // Copies the 64-byte cluster diagnostics for CPU telemetry; only needed

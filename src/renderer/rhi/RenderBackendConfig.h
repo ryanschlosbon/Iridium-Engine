@@ -2,6 +2,7 @@
 
 #include "renderer/color/OutputTransformConfig.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/GeometryPath.h"
 #include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/ShadowSettings.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
@@ -360,6 +361,8 @@ namespace Iridium {
         // M7.11: standard opaque surfaces through the G-buffer raster or the
         // visibility raster plus resolve (Auto: visibility when supported).
         OpaquePath opaquePath = OpaquePath::Auto;
+        // M8: cluster DAG geometry through mesh shaders, or indexed draws only.
+        GeometryPath geometryPath = GeometryPath::Indexed;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

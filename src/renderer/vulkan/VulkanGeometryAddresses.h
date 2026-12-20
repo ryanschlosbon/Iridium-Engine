@@ -15,4 +15,15 @@ namespace Iridium {
     };
     static_assert(sizeof(VulkanGeometryAddresses) == 16);
 
+    // M8.3: where a geometry record's cluster data lives (GeometryClusters.h),
+    // or all zero when the geometry has none. One per geometry record, in the
+    // virtualized-geometry feature's own table (`VgeoClusterTable` in
+    // vgeo_common.glsl); the GPU-scene set is unchanged.
+    struct VulkanGeometryClusterAddress {
+        VkDeviceAddress data = 0;
+        uint32_t clusterCount = 0;
+        uint32_t padding = 0;
+    };
+    static_assert(sizeof(VulkanGeometryClusterAddress) == 16);
+
 } // namespace Iridium

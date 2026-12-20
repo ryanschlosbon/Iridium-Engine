@@ -38,9 +38,18 @@
 
 namespace Iridium {
 
+    class VulkanClusterGeometryFeature;
+
     class VulkanOpaqueFeature final : public IVulkanFeature {
     public:
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
+
+        // M8.3: the virtualized-geometry feature, which takes clustered
+        // primitives out of the indexed order and draws them inside the
+        // visibility raster. Null or disabled: nothing changes.
+        void setClusterGeometry(VulkanClusterGeometryFeature* clusters) noexcept {
+            clusterGeometry_ = clusters;
+        }
 
         struct Settings {
             GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
@@ -148,6 +157,7 @@ namespace Iridium {
         VulkanOpaqueIndirectCuller culler_;
         VulkanDepthPyramid depthPyramid_;
         VulkanVisibilityResolve visibilityResolve_;
+        VulkanClusterGeometryFeature* clusterGeometry_ = nullptr;
 
         RenderGraph::PassId compactPass_{};
         RenderGraph::PassId gBufferPassId_{};

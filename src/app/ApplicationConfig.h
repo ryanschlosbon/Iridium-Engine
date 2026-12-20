@@ -18,6 +18,7 @@
 #include "renderer/rhi/DisplayCalibrationPattern.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/GeometryPath.h"
 #include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
@@ -42,6 +43,8 @@ namespace Iridium {
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
         // M7.11: --opaque-path auto|gbuffer|visibility (auto since M7.11f).
         OpaquePath opaquePath = OpaquePath::Auto;
+        // M8: --geometry-path indexed|virtualized (indexed until admitted).
+        GeometryPath geometryPath = GeometryPath::Indexed;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

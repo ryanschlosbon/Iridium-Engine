@@ -1,0 +1,100 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.3: cluster selection. One workgroup per chunk of 64 clusters; every
+// cluster of every clustered primitive submitted this frame is tested
+// against the view frustum and the level-of-detail cut, and the survivors are
+// appended to their pipeline class's visible list. No readback: the mesh
+// draw's group count comes from the counters (vgeo_finalize.comp).
+//
+// The cut: a cluster is drawn when its own group's simplified error projects
+// above the pixel threshold and the group it was simplified from projects at
+// or below it. All clusters of a group share those two values, so
+// neighbouring clusters always agree and the surface has no cracks.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/view_uniforms.glsl"
+#include "include/gpu_scene_records.glsl"
+#include "include/vgeo_common.glsl"
+
+layout(std430, set = 5, binding = 1) buffer VgeoCounters {
+    uint visibleCount[VgeoClassCount];
+    uint overflowCount[VgeoClassCount];
+    uint drawArguments[VgeoClassCount * 3u];
+    uint testedClusters;
+    uint reserved[3];
+} vgeoCounters;
+layout(std430, set = 5, binding = 2) writeonly buffer VgeoVisible {
+    uvec2 values[];
+} vgeoVisible;
+
+float projectedError(vec4 sphere, float error, GpuSceneTransform transform,
+        float scale, float pixelsPerUnit) {
+    vec3 centre = vec3(dot(transform.row0.xyz, sphere.xyz) + transform.row0.w,
+        dot(transform.row1.xyz, sphere.xyz) + transform.row1.w,
+        dot(transform.row2.xyz, sphere.xyz) + transform.row2.w);
+    float distance = max(length(centre - ubo.cameraPosition.xyz) - sphere.w * scale,
+        1.0e-3);
+    return error * scale / distance * pixelsPerUnit;
+}
+
+void main() {
+    uint chunk = gl_WorkGroupID.y * VgeoDispatchWidth + gl_WorkGroupID.x;
+    if (chunk >= vgeo.totalChunks || vgeo.itemCount == 0u) return;
+    uint low = 0u;
+    uint high = vgeo.itemCount;
+    while (high - low > 1u) {
+        uint middle = (low + high) >> 1u;
+        if (vgeoItems.values[middle].firstChunk <= chunk) low = middle;
+        else high = middle;
+    }
+    VgeoItem item = vgeoItems.values[low];
+    uint cluster = (chunk - item.firstChunk) * VgeoChunkClusters + gl_LocalInvocationIndex;
+    if (cluster >= item.clusterCount) return;
+
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    GpuSceneInstance instance = instances.values[primitive.binding.x];
+    GpuSceneTransform transform = transforms.values[instance.references.x];
+    // Largest axis scale of the instance (columns of the 3x3 part).
+    float scale = sqrt(max(max(
+        transform.row0.x * transform.row0.x + transform.row1.x * transform.row1.x +
+            transform.row2.x * transform.row2.x,
+        transform.row0.y * transform.row0.y + transform.row1.y * transform.row1.y +
+            transform.row2.y * transform.row2.y),
+        transform.row0.z * transform.row0.z + transform.row1.z * transform.row1.z +
+            transform.row2.z * transform.row2.z));
+
+    VgeoWords words = VgeoWords(item.clusterData);
+    VgeoCluster record = vgeoReadCluster(words, cluster);
+
+    // Level of detail first: most clusters of a deep hierarchy fail it.
+    float pixelsPerUnit = 0.5 * abs(ubo.proj[1][1]) * vgeo.viewportHeight;
+    float refined = projectedError(record.refinedSphere, record.refinedError,
+        transform, scale, pixelsPerUnit);
+    float parent = projectedError(record.parentSphere, record.parentError,
+        transform, scale, pixelsPerUnit);
+    if (!(parent > vgeo.errorPixels && refined <= vgeo.errorPixels)) return;
+
+    // Frustum: the bounding sphere against the four side planes and the near
+    // plane, in clip space (unjittered projection).
+    vec3 centre = vec3(
+        dot(transform.row0.xyz, record.boundsSphere.xyz) + transform.row0.w,
+        dot(transform.row1.xyz, record.boundsSphere.xyz) + transform.row1.w,
+        dot(transform.row2.xyz, record.boundsSphere.xyz) + transform.row2.w);
+    float radius = record.boundsSphere.w * scale;
+    vec4 clip = ubo.proj * ubo.view * vec4(centre, 1.0);
+    float sideX = radius * sqrt(ubo.proj[0][0] * ubo.proj[0][0] + 1.0);
+    float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
+    if (clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
+        abs(clip.y) - clip.w > sideY) return;
+
+    atomicAdd(vgeoCounters.testedClusters, 1u);
+    uint slot = atomicAdd(vgeoCounters.visibleCount[item.classIndex], 1u);
+    if (slot >= vgeo.capacity) {
+        atomicAdd(vgeoCounters.overflowCount[item.classIndex], 1u);
+        return;
+    }
+    vgeoVisible.values[item.classIndex * vgeo.capacity + slot] = uvec2(low, cluster);
+}

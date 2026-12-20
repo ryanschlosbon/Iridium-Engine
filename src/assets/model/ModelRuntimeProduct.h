@@ -21,6 +21,9 @@ namespace Iridium {
         std::vector<uint32_t> indices;
         std::vector<SubMesh> primitives;
         std::vector<ModelLodChain> lodChains;
+        // M8.3: the arena's cluster stream (geometryArena.clusterBytes long),
+        // shared with the cooked product it came from; null for none.
+        std::shared_ptr<const CookedModelClusterRuntime> clusters;
     };
 
     struct RuntimeModelCpuResult {

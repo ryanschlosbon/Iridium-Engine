@@ -482,6 +482,11 @@ namespace Iridium {
             throw std::runtime_error(
                 "Backend returned an incomplete geometry arena allocation");
         }
+        // M8.3: the cluster stream is not part of allocateGeometryArena.
+        if (geometry.clusters && geometry.geometryArena.clusterBytes != 0) {
+            renderBackend->uploadGeometryArenaBytes(allocation.primitiveGeometry,
+                GeometryArenaStream::Clusters, 0, geometry.clusters->blob);
+        }
         return allocation;
     }
 
@@ -600,7 +605,8 @@ namespace Iridium {
         }
 
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact, children);
+            readCookedModelProduct(artifact, children,
+                { .loadClusters = clusterGeometryEnabled_ });
         if (!decoded.valid()) {
             std::string message = "Cooked model artifact validation failed";
             for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
@@ -845,7 +851,8 @@ namespace Iridium {
         }
 
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact, children);
+            readCookedModelProduct(artifact, children,
+                { .loadClusters = clusterGeometryEnabled_ });
         if (!decoded.valid()) {
             std::string message =
                 "Complete cooked model artifact validation failed";
@@ -1033,7 +1040,8 @@ namespace Iridium {
                 "Cooked model revision replacement is owned by M3.5 hot publish.");
         }
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact, children);
+            readCookedModelProduct(artifact, children,
+                { .loadClusters = clusterGeometryEnabled_ });
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model validation failed.");
@@ -1286,7 +1294,8 @@ namespace Iridium {
             const CookedArtifact& artifact,
             const CookedArtifactResolver* children) {
         const CookedModelReadResult decoded =
-            readCookedModelProduct(artifact, children);
+            readCookedModelProduct(artifact, children,
+                { .loadClusters = clusterGeometryEnabled_ });
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model replacement validation failed.");

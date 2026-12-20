@@ -495,6 +495,18 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // payload into the same attachments, keeps the raster's depth (direct
     // packets and the selection masks still draw there) and reads the
     // commands for the editor's indirect wireframe.
+    // M8.3: cluster selection runs before the opaque compaction; the
+    // visibility raster reads its mesh-draw arguments. The visible-cluster
+    // lists stay owner-managed (their barrier names the mesh stage).
+    RenderGraph::ResourceHandle vgeoDrawArguments{};
+    const bool virtualizedGeometry = features.visibility && features.virtualizedGeometry;
+    if (virtualizedGeometry) {
+        vgeoDrawArguments = indirectBuffer("vgeo.draw-arguments");
+        const RenderGraph::PassHandle select = graph.addPass("vgeo.select",
+            RenderGraph::QueueClass::Compute);
+        vgeoDrawArguments = graph.write(select, vgeoDrawArguments,
+            Access::StorageReadWrite);
+    }
     RenderGraph::PassHandle gbuffer{};
     RenderGraph::PassHandle visibilityRaster{};
     RenderGraph::ResourceHandle opaqueCommands{};
@@ -513,6 +525,8 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
                 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
         depth = graph.write(visibilityRaster, depth, Access::DepthAttachmentWrite,
             LoadOp::Clear, StoreOp::Store, farDepth);
+        if (virtualizedGeometry)
+            graph.read(visibilityRaster, vgeoDrawArguments, Access::IndirectRead);
         gbuffer = graph.addPass("gbuffer");
         graph.read(gbuffer, opaqueCommands, Access::IndirectRead);
         graph.read(gbuffer, opaqueCounts, Access::IndirectRead);
@@ -1274,6 +1288,8 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.shadowPoint = pass("shadow.point");
     ids.probeCapture = pass("probe.capture");
     ids.opaqueIndirect = producer("gpu-scene.opaque");
+    ids.vgeoSelect = pass("vgeo.select");
+    ids.vgeoDrawArguments = resource("vgeo.draw-arguments");
     ids.visibilityRaster = pass("visibility.raster");
     ids.gbuffer = pass("gbuffer");
     ids.probeCluster = pass("lighting.probe-cluster");

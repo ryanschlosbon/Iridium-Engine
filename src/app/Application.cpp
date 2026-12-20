@@ -262,6 +262,7 @@ namespace Iridium {
             .weightedOitOrderSeed = routing.weightedOitOrderSeed,
             .gBufferLayout = config_.gBufferLayout,
             .opaquePath = config_.opaquePath,
+            .geometryPath = config_.geometryPath,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,
             .directionalShadowResolution =
@@ -307,6 +308,9 @@ namespace Iridium {
                 .bytes = routing.textureStreamBudgetBytes,
                 .cpuMilliseconds = routing.textureStreamBudgetMilliseconds,
             });
+        // M8.3: the virtualized path needs each model's cluster data resident.
+        assetManager.setClusterGeometryEnabled(
+            config_.geometryPath == GeometryPath::Virtualized);
         extractor_.attachAssets(assetManager);
         // Qualification probe allocations made here shift texture and material
         // indices, so they precede every asset service.

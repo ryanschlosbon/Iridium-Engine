@@ -46,6 +46,8 @@ file(GLOB_RECURSE IRIDIUM_SHADER_SOURCES CONFIGURE_DEPENDS
         "${IRIDIUM_SHADER_SOURCE_DIR}/*.geom"
         "${IRIDIUM_SHADER_SOURCE_DIR}/*.tesc"
         "${IRIDIUM_SHADER_SOURCE_DIR}/*.tese"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/*.mesh"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/*.task"
 )
 
 # iridium_compile_shader(<source> <output .spv> [glslc options...])
@@ -83,6 +85,11 @@ foreach(_shader_source IN LISTS IRIDIUM_SHADER_SOURCES)
         # SPIR-V 1.3; the renderer already creates a Vulkan 1.3 device, while
         # older shaders retain their frozen target.
         list(APPEND _shader_options --target-env=vulkan1.1)
+    endif()
+    if(_shader_name MATCHES "\\.(mesh|task)$" OR _shader_name MATCHES "^vgeo_")
+        # M8.3: mesh shaders need SPIR-V 1.4; the virtualized-geometry shaders
+        # also use buffer device addresses.
+        list(APPEND _shader_options --target-env=vulkan1.2)
     endif()
     if(_shader_name STREQUAL "visibility_resolve.frag")
         # M7.11b: buffer device addresses (PhysicalStorageBuffer64).
@@ -140,6 +147,11 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material.vert"
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
         "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_masked_frag.spv"
         -DIRIDIUM_VISIBILITY_ALPHA_MASK=1)
+# M8.3: the alpha-clipped visibility stage for cluster draws (material from
+# the primitive record).
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_masked_vgeo_frag.spv"
+        -DIRIDIUM_VISIBILITY_ALPHA_MASK=1 -DIRIDIUM_VISIBILITY_MATERIAL_FROM_PRIMITIVE=1)
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility_resolve.frag"
         "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_resolve_packed_frag.spv"
         --target-env=vulkan1.2 -DIRIDIUM_PACKED_GBUFFER=1)

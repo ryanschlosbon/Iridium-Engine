@@ -534,6 +534,9 @@ void VkContext::createLogicalDevice() {
 		if (strcmp(extension.extensionName,
 				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) == 0)
 			fragmentShaderBarycentricEnabled = true;
+		// M8.3: mesh shaders draw cluster geometry (virtualized path).
+		if (strcmp(extension.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME) == 0)
+			meshShaderEnabled = true;
 		if (diagnosticCheckpointsRequested && strcmp(extension.extensionName,
 				VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) == 0) {
 			deviceExtensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
@@ -578,6 +581,36 @@ void VkContext::createLogicalDevice() {
 		}
 	}
 
+	// M8.3: only the mesh stage is used; task shaders, multiview and
+	// per-primitive shading rate stay off.
+	VkPhysicalDeviceMeshShaderFeaturesEXT enabledMeshShader{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
+	if (meshShaderEnabled) {
+		VkPhysicalDeviceMeshShaderFeaturesEXT supportedMeshShader{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
+		VkPhysicalDeviceFeatures2 meshFeatures2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+		meshFeatures2.pNext = &supportedMeshShader;
+		vkGetPhysicalDeviceFeatures2(physicalDevice, &meshFeatures2);
+		VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT };
+		VkPhysicalDeviceProperties2 meshProperties2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+		meshProperties2.pNext = &meshProperties;
+		vkGetPhysicalDeviceProperties2(physicalDevice, &meshProperties2);
+		// The cluster format needs 128 vertices and 128 triangles per mesh
+		// shader invocation; the specification's minimum is 256 of each.
+		meshShaderEnabled = supportedMeshShader.meshShader == VK_TRUE &&
+			meshProperties.maxMeshOutputVertices >= 128u &&
+			meshProperties.maxMeshOutputPrimitives >= 128u;
+		if (meshShaderEnabled) {
+			deviceExtensions.push_back(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+			enabledMeshShader.meshShader = VK_TRUE;
+			maxMeshWorkGroupCount_ = meshProperties.maxMeshWorkGroupCount[0];
+			maxMeshWorkGroupTotalCount_ = meshProperties.maxMeshWorkGroupTotalCount;
+		}
+	}
+
     // 4. Create the Logical Device
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -596,6 +629,10 @@ void VkContext::createLogicalDevice() {
 	if (fragmentShaderBarycentricEnabled) {
 		enabledBarycentric.pNext = const_cast<void*>(createInfo.pNext);
 		createInfo.pNext = &enabledBarycentric;
+	}
+	if (meshShaderEnabled) {
+		enabledMeshShader.pNext = const_cast<void*>(createInfo.pNext);
+		createInfo.pNext = &enabledMeshShader;
 	}
 
     // Pass the dynamically created list of extensions

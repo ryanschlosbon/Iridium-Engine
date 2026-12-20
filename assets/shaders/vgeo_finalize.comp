@@ -1,0 +1,28 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.3: turns the selection counters into the mesh draws' arguments, one
+// VkDrawMeshTasksIndirectCommandEXT per pipeline class, clamped to the
+// visible list's capacity.
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/vgeo_common.glsl"
+
+layout(std430, set = 5, binding = 1) buffer VgeoCounters {
+    uint visibleCount[VgeoClassCount];
+    uint overflowCount[VgeoClassCount];
+    uint drawArguments[VgeoClassCount * 3u];
+    uint testedClusters;
+    uint reserved[3];
+} vgeoCounters;
+
+void main() {
+    for (uint classIndex = 0u; classIndex < VgeoClassCount; ++classIndex) {
+        vgeoCounters.drawArguments[classIndex * 3u] =
+            min(vgeoCounters.visibleCount[classIndex], vgeo.capacity);
+        vgeoCounters.drawArguments[classIndex * 3u + 1u] = 1u;
+        vgeoCounters.drawArguments[classIndex * 3u + 2u] = 1u;
+    }
+}
