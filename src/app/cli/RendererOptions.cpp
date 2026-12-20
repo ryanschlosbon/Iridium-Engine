@@ -225,6 +225,15 @@ namespace Iridium::AppCli {
                 else if (value == "off") c.geometryTraversal = false;
                 else throw std::invalid_argument("unknown geometry traversal state");
             });
+        addValueOption(registry, owner, "--geometry-shadow-casters", "STATE",
+            "on (default) or off: virtualized geometry casts directional shadows as "
+            "clusters, or at full detail through the indexed path",
+            "--geometry-shadow-casters requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryShadowCasters = true;
+                else if (value == "off") c.geometryShadowCasters = false;
+                else throw std::invalid_argument("unknown geometry shadow caster state");
+            });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",
             "--geometry-debug requires off or triangles",

@@ -1,4 +1,5 @@
 #include "VulkanShadowFeature.h"
+#include "VulkanClusterGeometryFeature.h"
 
 #include "VulkanExtensionHooks.h"
 #include "VulkanFrameTargets.h"
@@ -168,6 +169,7 @@ namespace Iridium {
             publishVirtualShadowClips(casters, shadows, frameIndex, casterRevision);
         stagedShadows_ = shadows;
         stagedCompact_ = false;
+        stagedClusterSelect_ = false;
         stagedDraw_ = false;
         const bool hasUpdates = std::any_of(shadows.begin(), shadows.end(),
             [](const DirectionalShadowFramePacket& shadow) {
@@ -186,10 +188,40 @@ namespace Iridium {
         CpuScope recordScope(context_->profiler, "cpu.render.record.shadow.directional");
         const VulkanIndirectScene scene = context_->gpuScene.indirectScene(frameIndex);
         resolveCasters(scene, casters, GpuSceneConsumerShadow, *scratch_);
+        // M8.7: clustered primitives leave the indexed caster list and are
+        // drawn per cascade as selected clusters (cluster casters).
+        std::span<const uint32_t> indexedCasters = casters.gpuScenePrimitiveIndices;
+        if (clusterGeometry_ != nullptr && clusterGeometry_->shadowCastersEnabled()) {
+            std::array<VulkanClusterGeometryFeature::ShadowView,
+                VulkanClusterGeometryFeature::ShadowViewCapacity> views{};
+            uint32_t viewCount = 0;
+            for (const DirectionalShadowFramePacket& shadow : shadows) {
+                for (uint32_t cascade = 0; cascade < kDirectionalShadowCascadeCount;
+                        ++cascade) {
+                    if ((shadow.updateMask & (1u << cascade)) == 0u ||
+                        viewCount == views.size()) continue;
+                    const DirectionalShadowCascade& source = shadow.plan.cascades[cascade];
+                    auto& view = views[viewCount++];
+                    std::memcpy(view.worldToClip, &source.worldToShadowClip,
+                        sizeof(view.worldToClip));
+                    view.worldUnitsPerTexel = source.worldUnitsPerTexel;
+                    view.key = shadow.shadowIndex * kDirectionalShadowCascadeCount + cascade;
+                }
+            }
+            indexedCasters = clusterGeometry_->planShadowCasters(frameIndex,
+                casters.gpuScenePrimitiveIndices, scene,
+                std::span(views.data(), viewCount));
+            if (clusterGeometry_->shadowWork(frameIndex)) {
+                std::erase_if(scratch_->casters, [&](const VulkanResolvedCaster& caster) {
+                    return caster.gpuScenePrimitiveIndex != InvalidGpuSceneIndex &&
+                        clusterGeometry_->clustered(scene, caster.gpuScenePrimitiveIndex);
+                });
+            }
+        }
         // R3b.7: compaction is its own pass ("shadow.directional.compact").
         auto& counters = context_->telemetry.counters();
         stagedIndirectValid_ = culler_.plan({
-            .primitiveIndices = casters.gpuScenePrimitiveIndices,
+            .primitiveIndices = indexedCasters,
             .membershipRevision = casters.membershipRevision,
             .lodErrorThreshold = settings_.lodErrorThreshold,
             .lodMaximumLevel = settings_.lodMaximumLevel,
@@ -203,6 +235,8 @@ namespace Iridium {
         if (culler_.membershipCacheHit())
             counters.shadowDirectionalMembershipCacheHit = 1u;
         stagedCompact_ = stagedIndirectValid_;
+        stagedClusterSelect_ = clusterGeometry_ != nullptr &&
+            clusterGeometry_->shadowWork(frameIndex);
         stagedDraw_ = true;
         context_->graph.drainRegisteredThrough(drawPass_);
     }
@@ -227,17 +261,23 @@ namespace Iridium {
     }
 
     bool VulkanShadowFeature::compactActive(void* owner, const VulkanFrameRecordContext&) {
-        return static_cast<const VulkanShadowFeature*>(owner)->stagedCompact_;
+        const auto& self = *static_cast<const VulkanShadowFeature*>(owner);
+        return self.stagedCompact_ || self.stagedClusterSelect_;
     }
 
     void VulkanShadowFeature::executeCompact(void* owner, VulkanPassContext& context) {
         auto& self = *static_cast<VulkanShadowFeature*>(owner);
         const uint32_t frame = context.frame.frameIndex;
-        self.context_->telemetry.counters().dispatchRecorded +=
-            self.culler_.recordCompaction(context.commandBuffer, frame, {
-                .set0 = self.map_.renderDescriptor(frame),
-                .gpuScene = self.context_->gpuScene.descriptorSets()[frame],
-            });
+        if (self.stagedCompact_) {
+            self.context_->telemetry.counters().dispatchRecorded +=
+                self.culler_.recordCompaction(context.commandBuffer, frame, {
+                    .set0 = self.map_.renderDescriptor(frame),
+                    .gpuScene = self.context_->gpuScene.descriptorSets()[frame],
+                });
+        }
+        // M8.7: every updated cascade's cluster selection.
+        if (self.stagedClusterSelect_)
+            self.clusterGeometry_->recordShadowSelect(context.commandBuffer, frame);
     }
 
     bool VulkanShadowFeature::drawActive(void* owner, const VulkanFrameRecordContext&) {
@@ -351,6 +391,10 @@ namespace Iridium {
                     .drawCounter = &counters.drawShadowDirectional,
                     .alphaMaskCounter = &counters.drawShadowDirectionalAlphaMask,
                 }, materialDescriptorsBound);
+                // M8.7: this cascade's cluster casters, last (they bind their
+                // own layout).
+                if (self.stagedClusterSelect_)
+                    self.clusterGeometry_->recordShadowView(cmd, frameIndex, layer);
                 context.endRendering();
             }
         }

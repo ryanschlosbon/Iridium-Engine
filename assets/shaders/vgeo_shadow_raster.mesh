@@ -1,0 +1,66 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.7: draws one selected cluster into a shadow view (depth only). The
+// alpha-clipped pipelines read the texture coordinates, vertex colour and
+// primitive index (vgeo_shadow_mask.frag); the opaque ones have no fragment
+// stage.
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+layout(triangles, max_vertices = 128, max_primitives = 128) out;
+
+layout(location = 0) out vec4 fragColor[];
+layout(location = 1) out vec2 fragTexCoord0[];
+layout(location = 2) flat out uint fragPrimitive[];
+layout(location = 3) out vec2 fragTexCoord1[];
+
+#define VGEO_SHADOW_PARAMETERS
+#include "include/gpu_scene_records.glsl"
+#include "include/gpu_scene_geometry_access.glsl"
+#include "include/vgeo_common.glsl"
+
+layout(std430, set = 5, binding = 2) readonly buffer VgeoVisible {
+    uvec2 values[];
+} vgeoVisible;
+
+void main() {
+    if (gl_WorkGroupID.x >= vgeoShadow.capacity) {
+        SetMeshOutputsEXT(0u, 0u);
+        return;
+    }
+    uint list = vgeoShadow.listBase + vgeoShadow.classIndex;
+    uvec2 entry = vgeoVisible.values[list * vgeoShadow.capacity + gl_WorkGroupID.x];
+    VgeoItem item = vgeoItems.values[entry.x];
+    VgeoWords words = VgeoWords(item.clusterData);
+    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    SetMeshOutputsEXT(record.vertexCount, record.triangleCount);
+
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    uvec4 references = instances.values[primitive.binding.x].references;
+    mat4 renderMatrix = affineMatrix(references.x);
+    GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
+
+    uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
+    for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
+        uint streamIndex = words.values[vertexRefBase + vertex] + item.baseVertex;
+        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
+            (renderMatrix * vec4(source.position, 1.0));
+        fragColor[vertex] = source.color;
+        fragTexCoord0[vertex] = source.uv0;
+        fragTexCoord1[vertex] = source.uv1;
+        fragPrimitive[vertex] = item.primitiveIndex;
+    }
+    uint localIndexBase = words.values[2] + record.localIndexStart;
+    for (uint triangle = 0u; triangle < record.triangleCount; ++triangle) {
+        uvec3 corners;
+        for (uint corner = 0u; corner < 3u; ++corner) {
+            uint byteIndex = localIndexBase + triangle * 3u + corner;
+            corners[corner] = (words.values[byteIndex >> 2u] >>
+                ((byteIndex & 3u) * 8u)) & 0xffu;
+        }
+        gl_PrimitiveTriangleIndicesEXT[triangle] = corners;
+    }
+}

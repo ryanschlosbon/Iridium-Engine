@@ -50,6 +50,7 @@ namespace Iridium {
         float geometryErrorPixels = 1.0f;
         bool geometryOcclusion = true;   // --geometry-occlusion on|off
         bool geometryTraversal = true;   // --geometry-traversal on|off
+        bool geometryShadowCasters = true;   // --geometry-shadow-casters on|off
         bool geometryTriangleDebug = false;
         bool showHelp = false;
         bool windowVisible = true;

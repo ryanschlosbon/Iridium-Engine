@@ -63,6 +63,7 @@ namespace Iridium {
             .errorPixels = config.geometryErrorPixels,
             .occlusion = config.geometryOcclusion,
             .traversal = config.geometryTraversal,
+            .shadowCasters = config.geometryShadowCasters,
         });
         geometryTriangleDebug_ = config.geometryTriangleDebug;
         oit_.configure(config.weightedOitOrderSeed);
@@ -371,6 +372,7 @@ namespace Iridium {
                 "--geometry-path virtualized requires the visibility opaque path");
         clusterGeometry_.create(*featureContext_);
         opaque_.setClusterGeometry(&clusterGeometry_);
+        shadows_.setClusterGeometry(&clusterGeometry_);
 
         // M9.1: velocity-writing direct draws push 144 B (Vulkan guarantees
         // 128; every supported desktop GPU exposes 256).

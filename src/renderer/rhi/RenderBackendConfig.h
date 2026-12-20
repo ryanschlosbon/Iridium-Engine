@@ -369,6 +369,9 @@ namespace Iridium {
         bool geometryOcclusion = true;
         // Hierarchical cluster selection; off tests every cluster (reference).
         bool geometryTraversal = true;
+        // Clustered primitives cast directional shadows as per-cascade clusters;
+        // off draws them at full detail through the indexed caster path.
+        bool geometryShadowCasters = true;
         // Colours every opaque triangle in the visibility resolve (both paths).
         bool geometryTriangleDebug = false;
         uint32_t clusterTileSize = 32;

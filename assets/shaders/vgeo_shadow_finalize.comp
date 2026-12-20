@@ -1,0 +1,30 @@
+#version 460
+
+// M8.7: the cluster casters' mesh draw arguments, one
+// VkDrawMeshTasksIndirectCommandEXT per (shadow view, pipeline class) list,
+// clamped to the list capacity (push constant).
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+const uint VgeoShadowListCount = 32u;
+layout(std430, set = 5, binding = 1) buffer VgeoShadowCounters {
+    uint visibleCount[VgeoShadowListCount];
+    uint overflowCount[VgeoShadowListCount];
+    uint drawArguments[VgeoShadowListCount * 3u];
+    uint testedClusters;
+    uint selectedClusters;
+    uint reserved[2];
+} vgeoCounters;
+
+layout(push_constant) uniform Parameters {
+    layout(offset = 80) uint capacity;
+} parameters;
+
+void main() {
+    for (uint list = 0u; list < VgeoShadowListCount; ++list) {
+        vgeoCounters.drawArguments[list * 3u] =
+            min(vgeoCounters.visibleCount[list], parameters.capacity);
+        vgeoCounters.drawArguments[list * 3u + 1u] = 1u;
+        vgeoCounters.drawArguments[list * 3u + 2u] = 1u;
+    }
+}

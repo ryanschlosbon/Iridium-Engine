@@ -39,6 +39,7 @@ layout(std430, set = 5, binding = 0) readonly buffer VgeoItems {
     VgeoItem values[];
 } vgeoItems;
 
+#ifndef VGEO_SHADOW_PARAMETERS
 layout(push_constant) uniform VgeoParameters {
     float errorPixels;
     float viewportHeight;
@@ -51,6 +52,20 @@ layout(push_constant) uniform VgeoParameters {
     uint occlusion;        // bit 0: test against the pyramid; bit 1: history valid;
                            // bit 2: back-face cone culling
 } vgeo;
+#else
+// M8.7: a shadow view's selection and raster (one view per dispatch or draw).
+layout(push_constant) uniform VgeoShadowParameters {
+    mat4 worldToClip;          // the view's world-to-shadow-clip matrix
+    float errorTexels;         // the level-of-detail cut, in shadow texels
+    float worldUnitsPerTexel;  // orthographic views; 0 for perspective views
+    uint itemCount;
+    uint totalChunks;
+    uint capacity;             // entries per visible list
+    uint listBase;             // this view's first list (one per pipeline class)
+    uint classIndex;           // raster: the class drawn
+    uint reserved;
+} vgeoShadow;
+#endif
 
 #define VGEO_COUNTERS \
     layout(std430, set = 5, binding = 1) buffer VgeoCounters { \

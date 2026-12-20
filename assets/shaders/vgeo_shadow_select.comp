@@ -1,0 +1,89 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.7: cluster casters. Selects the clusters one shadow view draws: every
+// cluster of every clustered shadow caster is tested against the view's
+// level-of-detail cut and its clip volume, and the survivors go to the view's
+// visible list for their pipeline class. One dispatch per shadow view updated
+// this frame.
+//
+// The cut is the main view's, measured in shadow texels: for an orthographic
+// view (a directional cascade) a simplification of `error` world units is
+// error / worldUnitsPerTexel texels wherever it is.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#define VGEO_SHADOW_PARAMETERS
+#include "include/gpu_scene_records.glsl"
+#include "include/vgeo_common.glsl"
+
+const uint VgeoShadowListCount = 32u;
+layout(std430, set = 5, binding = 1) buffer VgeoShadowCounters {
+    uint visibleCount[VgeoShadowListCount];
+    uint overflowCount[VgeoShadowListCount];
+    uint drawArguments[VgeoShadowListCount * 3u];
+    uint testedClusters;
+    uint selectedClusters;
+    uint reserved[2];
+} vgeoCounters;
+layout(std430, set = 5, binding = 2) writeonly buffer VgeoVisible {
+    uvec2 values[];
+} vgeoVisible;
+
+void main() {
+    uint chunk = gl_WorkGroupID.y * VgeoDispatchWidth + gl_WorkGroupID.x;
+    if (chunk >= vgeoShadow.totalChunks || vgeoShadow.itemCount == 0u) return;
+    uint low = 0u;
+    uint high = vgeoShadow.itemCount;
+    while (high - low > 1u) {
+        uint middle = (low + high) >> 1u;
+        if (vgeoItems.values[middle].firstChunk <= chunk) low = middle;
+        else high = middle;
+    }
+    VgeoItem item = vgeoItems.values[low];
+    uint cluster = (chunk - item.firstChunk) * VgeoChunkClusters + gl_LocalInvocationIndex;
+    if (cluster >= item.clusterCount) return;
+
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    GpuSceneInstance instance = instances.values[primitive.binding.x];
+    GpuSceneTransform transform = transforms.values[instance.references.x];
+    float scale = sqrt(max(max(
+        transform.row0.x * transform.row0.x + transform.row1.x * transform.row1.x +
+            transform.row2.x * transform.row2.x,
+        transform.row0.y * transform.row0.y + transform.row1.y * transform.row1.y +
+            transform.row2.y * transform.row2.y),
+        transform.row0.z * transform.row0.z + transform.row1.z * transform.row1.z +
+            transform.row2.z * transform.row2.z));
+    VgeoCluster record = vgeoReadCluster(VgeoWords(item.clusterData), cluster);
+    atomicAdd(vgeoCounters.testedClusters, 1u);
+
+    float texelsPerUnit = scale / max(vgeoShadow.worldUnitsPerTexel, 1.0e-12);
+    if (!(record.parentError * texelsPerUnit > vgeoShadow.errorTexels &&
+            record.refinedError * texelsPerUnit <= vgeoShadow.errorTexels)) return;
+
+    // The view volume's four sides (orthographic: the clip-space radius is the
+    // world radius times each axis's scale). Depth is not tested: a caster
+    // outside the depth range is clipped as the indexed path's is.
+    vec3 centre = vec3(
+        dot(transform.row0.xyz, record.boundsSphere.xyz) + transform.row0.w,
+        dot(transform.row1.xyz, record.boundsSphere.xyz) + transform.row1.w,
+        dot(transform.row2.xyz, record.boundsSphere.xyz) + transform.row2.w);
+    float radius = record.boundsSphere.w * scale;
+    vec4 clip = vgeoShadow.worldToClip * vec4(centre, 1.0);
+    vec2 clipRadius = radius * vec2(
+        length(vec3(vgeoShadow.worldToClip[0][0], vgeoShadow.worldToClip[1][0],
+            vgeoShadow.worldToClip[2][0])),
+        length(vec3(vgeoShadow.worldToClip[0][1], vgeoShadow.worldToClip[1][1],
+            vgeoShadow.worldToClip[2][1])));
+    if (any(greaterThan(abs(clip.xy), vec2(clip.w) + clipRadius))) return;
+    atomicAdd(vgeoCounters.selectedClusters, 1u);
+
+    uint list = vgeoShadow.listBase + item.classIndex;
+    uint slot = atomicAdd(vgeoCounters.visibleCount[list], 1u);
+    if (slot >= vgeoShadow.capacity) {
+        atomicAdd(vgeoCounters.overflowCount[list], 1u);
+        return;
+    }
+    vgeoVisible.values[list * vgeoShadow.capacity + slot] = uvec2(low, cluster);
+}

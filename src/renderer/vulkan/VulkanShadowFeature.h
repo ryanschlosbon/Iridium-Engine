@@ -29,8 +29,15 @@
 
 namespace Iridium {
 
+    class VulkanClusterGeometryFeature;
+
     class VulkanShadowFeature final : public IVulkanFeature {
     public:
+        // M8.7: the virtualized-geometry feature, which draws clustered
+        // primitives' shadows as selected clusters. Null: all casters indexed.
+        void setClusterGeometry(VulkanClusterGeometryFeature* clusters) noexcept {
+            clusterGeometry_ = clusters;
+        }
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
 
         VulkanShadowFeature() = default;
@@ -122,6 +129,9 @@ namespace Iridium {
         std::span<const DirectionalShadowFramePacket> stagedShadows_{};
         std::array<PackedDirectionalVirtualShadowClipLevel, 16> stagedClips_{};
         bool stagedCompact_ = false;
+        // M8.7: this frame has cluster casters to select and draw.
+        bool stagedClusterSelect_ = false;
+        VulkanClusterGeometryFeature* clusterGeometry_ = nullptr;
         bool stagedDraw_ = false;
         bool stagedIndirectValid_ = false;
     };

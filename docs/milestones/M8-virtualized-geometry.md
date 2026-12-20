@@ -338,7 +338,8 @@ the short list. Every item can be reversed.
 | M8.3 mesh-shader raster | done (first virtualized images) |
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
-| M8.5 indexed follow-ups, M8.6 software rasterizer, M8.7 cluster casters, M8.8 candidates, M8.9 qualification | not started |
+| M8.7 cluster casters | directional shadows done; spot, point and probes not started |
+| M8.5 indexed follow-ups, M8.6 software rasterizer, M8.8 candidates, M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
 
@@ -355,8 +356,9 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
 4. *GPU data.* Clusters are a fourth stream of the model's geometry arena; the
    GPU-scene ABI was **not** bumped to 3 (the plan said it would be).
 5. *Switches.* `--geometry-path indexed|virtualized` (no `auto` yet),
-   `--geometry-error-pixels` (default 1), `--geometry-occlusion on|off` (default on),
-   `--geometry-debug triangles`.
+   `--geometry-error-pixels` (default 1), `--geometry-occlusion on|off`,
+   `--geometry-traversal on|off`, `--geometry-shadow-casters on|off` (all default
+   on), `--geometry-debug triangles`.
 6. *Selection* walks each model's cluster hierarchy on the GPU (multi-pass, no
    readback). The original brute-force pass is kept behind
    `--geometry-traversal off` as the reference; both give identical images.
@@ -819,6 +821,38 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   with temporal jitter. With jitter the first pass hides a few clusters that the
   late pass then draws (48 of 44,921 on the sphere grid), as designed. The lead has
   not run it on a visible screen (owner rule: ask before covering a screen).
+- 2026-12-20 — **(unattended) M8.7a: cluster casters for directional shadows.**
+  - Before this, a clustered model still cast its directional shadow through the
+    indexed caster path at full detail (the mammoth's 35M triangles per cascade).
+    Now `VulkanShadowFeature::submit` hands its caster list to the cluster feature:
+    clustered primitives leave the indexed list (and the direct-fallback scratch)
+    and become cluster casters; the indexed culler plans the rest as before.
+  - Selection runs inside the declared "shadow.directional.compact" pass, one
+    dispatch per cascade updated this frame (at most eight views): every cluster
+    of every clustered caster against the cascade's level-of-detail cut and its
+    four clip sides. The cut is in shadow texels (error / world units per texel,
+    threshold 1 texel), the density metric the M7 shadow LOD uses. Brute force,
+    no hierarchy traversal and no occlusion yet.
+  - Raster: `vgeo_shadow_raster.mesh` inside each cascade's rendering scope, after
+    the indexed draws, depth only, with the directional pipelines' state
+    (clockwise front, back-face culling unless two-sided, LessOrEqual, the
+    cascade's dynamic depth bias). Opaque classes have no fragment stage; masked
+    ones clip in `vgeo_shadow_mask.frag`. The cascade matrix travels in the push
+    block, so the shadow UBO's set layout did not need the mesh stage.
+  - Cascade caching is unchanged: caster revisions do not depend on the draw
+    path, and the cluster draws happen only for cascades that re-render.
+  - `--geometry-shadow-casters on|off` (default on with the virtualized path).
+  - **Result:** all 28 fixtures, validation clean. Against full-detail indexed
+    casters (`off`), pixels differing by more than 8/255: Khronos Sponza 0.000%,
+    mammoth 0.000%, Washington 0.002%, terrain 0.004%, sphere grid 0.007%, **Intel
+    Sponza 0.26%** (slightly different lit patches under the vaults, where
+    simplified casters meet). Frozen set `m8-7-vis` identical; tests 158 of 160.
+  - **Owed:** a CLI control for the shadow texel threshold (it is a setting,
+    default 1.0, not yet an option); spot and point shadows and reflection-probe
+    captures still draw clustered models through their indexed paths at full
+    detail; hierarchy traversal for shadow views; the lead's `IRIDIUM_VGEO_STATS`
+    shadow counters read zero in static captures because the last frames
+    re-render no cascade.
 
 ## Completion report
 

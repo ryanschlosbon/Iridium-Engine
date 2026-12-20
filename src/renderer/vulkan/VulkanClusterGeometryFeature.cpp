@@ -276,6 +276,248 @@ namespace Iridium {
             lateSets_[frame] = context.descriptors.allocate(setLayout_);
         }
         indexedOrder_.reserve(4096);
+        if (settings_.shadowCasters) createShadowResources();
+    }
+
+    VkPipeline VulkanClusterGeometryFeature::createShadowPipeline(VkShaderModule mesh,
+        VkShaderModule fragment, bool twoSided) const {
+        std::array<VkPipelineShaderStageCreateInfo, 2> stages{
+            VkPipelineShaderStageCreateInfo{
+                VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                VK_SHADER_STAGE_MESH_BIT_EXT, mesh, "main", nullptr },
+            VkPipelineShaderStageCreateInfo{
+                VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main", nullptr },
+        };
+        VkPipelineViewportStateCreateInfo viewport{
+            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
+        viewport.viewportCount = 1;
+        viewport.scissorCount = 1;
+        // As VulkanDirectionalShadowMap's pipelines: clockwise front faces,
+        // back faces culled unless two-sided, dynamic depth bias, depth
+        // LessOrEqual.
+        VkPipelineRasterizationStateCreateInfo raster{
+            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+        raster.polygonMode = VK_POLYGON_MODE_FILL;
+        raster.cullMode = twoSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
+        raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+        raster.depthBiasEnable = VK_TRUE;
+        raster.lineWidth = 1.0f;
+        VkPipelineMultisampleStateCreateInfo multisample{
+            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo depth{
+            VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+        depth.depthTestEnable = VK_TRUE;
+        depth.depthWriteEnable = VK_TRUE;
+        depth.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        VkPipelineColorBlendStateCreateInfo blend{
+            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+        const std::array dynamicStates{ VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+            VK_DYNAMIC_STATE_DEPTH_BIAS };
+        VkPipelineDynamicStateCreateInfo dynamic{
+            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
+        dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
+        dynamic.pDynamicStates = dynamicStates.data();
+        VkPipelineRenderingCreateInfo rendering{
+            VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+        rendering.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+
+        VkGraphicsPipelineCreateInfo info{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
+        info.pNext = &rendering;
+        // Opaque casters have no fragment stage.
+        info.stageCount = fragment != VK_NULL_HANDLE ? 2u : 1u;
+        info.pStages = stages.data();
+        info.pViewportState = &viewport;
+        info.pRasterizationState = &raster;
+        info.pMultisampleState = &multisample;
+        info.pDepthStencilState = &depth;
+        info.pColorBlendState = &blend;
+        info.pDynamicState = &dynamic;
+        info.layout = shadowLayout_;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        require(vkCreateGraphicsPipelines(context_->device, context_->pipelineCache, 1,
+            &info, nullptr, &pipeline), "shadow mesh pipeline creation failed");
+        return pipeline;
+    }
+
+    void VulkanClusterGeometryFeature::createShadowResources() {
+        const VulkanFeatureContext& context = *context_;
+        // The feature's set layouts with the shadow shaders' own push block.
+        const std::array setLayouts{
+            context.meshLayouts.getGlobalSetLayout(),
+            context.meshLayouts.getMaterialSetLayout(),
+            context.meshLayouts.getSamplerSetLayout(),
+            emptySetLayout_,
+            context.meshLayouts.getGpuSceneSetLayout(),
+            setLayout_,
+        };
+        const VkPushConstantRange push{ kFeatureStages, 0, sizeof(ShadowParameters) };
+        VkPipelineLayoutCreateInfo layoutInfo{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        layoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
+        layoutInfo.pSetLayouts = setLayouts.data();
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges = &push;
+        require(vkCreatePipelineLayout(context.device, &layoutInfo, nullptr, &shadowLayout_),
+            "shadow pipeline layout creation failed");
+        shadowSelectPipeline_ =
+            createComputePipeline("assets/shaders/vgeo_shadow_select_comp.spv", shadowLayout_);
+        shadowFinalizePipeline_ =
+            createComputePipeline("assets/shaders/vgeo_shadow_finalize_comp.spv", shadowLayout_);
+        const VkShaderModule mesh = loadShader("assets/shaders/vgeo_shadow_raster_mesh.spv");
+        const VkShaderModule masked = loadShader("assets/shaders/vgeo_shadow_mask_frag.spv");
+        try {
+            for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
+                shadowPipelines_[classIndex] = createShadowPipeline(mesh,
+                    (classIndex & 1u) != 0u ? masked : VK_NULL_HANDLE,
+                    (classIndex & 2u) != 0u);
+            }
+        } catch (...) {
+            vkDestroyShaderModule(context.device, mesh, nullptr);
+            vkDestroyShaderModule(context.device, masked, nullptr);
+            throw;
+        }
+        vkDestroyShaderModule(context.device, mesh, nullptr);
+        vkDestroyShaderModule(context.device, masked, nullptr);
+
+        const VkMemoryPropertyFlags hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        for (uint32_t frame = 0; frame < FrameCount; ++frame) {
+            shadowItems_[frame] = context.allocator.createBuffer(
+                static_cast<VkDeviceSize>(settings_.itemCapacity) * sizeof(Item),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostMemory, true,
+                ProfileMemoryCategory::GpuScene);
+            shadowCounters_[frame] = context.allocator.createBuffer(sizeof(ShadowCounters),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+                hostMemory, true, ProfileMemoryCategory::GpuScene);
+            shadowVisible_[frame] = context.allocator.createBuffer(
+                static_cast<VkDeviceSize>(settings_.shadowListCapacity) * ShadowListCount *
+                    2u * sizeof(uint32_t),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                false, ProfileMemoryCategory::GpuScene);
+            std::memset(shadowCounters_[frame].mapped, 0, sizeof(ShadowCounters));
+            // Bindings 3 to 6 (pyramid, retest list, node queues) are not
+            // used by the shadow shaders and stay unwritten.
+            shadowSets_[frame] = context.descriptors.allocate(setLayout_);
+            const std::array<VkDescriptorBufferInfo, 3> buffers{
+                VkDescriptorBufferInfo{ shadowItems_[frame].buffer, 0, VK_WHOLE_SIZE },
+                VkDescriptorBufferInfo{ shadowCounters_[frame].buffer, 0, VK_WHOLE_SIZE },
+                VkDescriptorBufferInfo{ shadowVisible_[frame].buffer, 0, VK_WHOLE_SIZE },
+            };
+            std::array<VkWriteDescriptorSet, 3> writes{};
+            for (uint32_t binding = 0; binding < writes.size(); ++binding) {
+                writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+                writes[binding].dstSet = shadowSets_[frame];
+                writes[binding].dstBinding = binding;
+                writes[binding].descriptorCount = 1;
+                writes[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                writes[binding].pBufferInfo = &buffers[binding];
+            }
+            vkUpdateDescriptorSets(context.device, static_cast<uint32_t>(writes.size()),
+                writes.data(), 0, nullptr);
+        }
+        shadowIndexed_.reserve(4096);
+    }
+
+    bool VulkanClusterGeometryFeature::clustered(const VulkanIndirectScene& scene,
+        uint32_t primitiveIndex) const {
+        if (primitiveIndex >= scene.published.primitives) return false;
+        const GpuScenePrimitiveRecord& primitive = scene.primitives[primitiveIndex];
+        if (primitive.binding.y >= scene.published.geometries) return false;
+        return context_->resources.geometryClusters(
+            scene.geometries[primitive.binding.y].storage.x).clusterCount != 0;
+    }
+
+    std::span<const uint32_t> VulkanClusterGeometryFeature::planShadowCasters(uint32_t frame,
+        std::span<const uint32_t> primitives, const VulkanIndirectScene& scene,
+        std::span<const ShadowView> views) {
+        shadowPlannedFrame_ = UINT32_MAX;
+        shadowItemCount_ = 0;
+        shadowChunks_ = 0;
+        shadowClassMask_ = 0;
+        shadowViewCount_ = 0;
+        if (!shadowCastersEnabled() || views.empty() || views.size() > ShadowViewCapacity)
+            return primitives;
+
+        // As plan(): the slot's counters are from its previous use.
+        ShadowCounters* const counters =
+            static_cast<ShadowCounters*>(shadowCounters_[frame].mapped);
+        shadowStatistics_.testedClusters = counters->tested;
+        shadowStatistics_.selectedClusters = counters->selected;
+        shadowStatistics_.overflowClusters = 0;
+        for (uint32_t list = 0; list < ShadowListCount; ++list) {
+            shadowStatistics_.overflowClusters += counters->overflow[list];
+            counters->visible[list] = 0;
+            counters->overflow[list] = 0;
+            counters->drawArguments[list * 3u] = 0;
+            counters->drawArguments[list * 3u + 1u] = 1;
+            counters->drawArguments[list * 3u + 2u] = 1;
+        }
+        counters->tested = 0;
+        counters->selected = 0;
+
+        Item* const items = static_cast<Item*>(shadowItems_[frame].mapped);
+        shadowIndexed_.clear();
+        uint32_t resolvedHandle = UINT32_MAX;
+        VulkanGeometryClusterAddress resolved{};
+        for (const uint32_t entry : primitives) {
+            if (entry >= scene.published.primitives) {
+                shadowIndexed_.push_back(entry);
+                continue;
+            }
+            const GpuScenePrimitiveRecord& primitive = scene.primitives[entry];
+            if (primitive.binding.y >= scene.published.geometries) {
+                shadowIndexed_.push_back(entry);
+                continue;
+            }
+            const GpuSceneGeometryRecord& geometry = scene.geometries[primitive.binding.y];
+            if (geometry.storage.x != resolvedHandle) {
+                resolvedHandle = geometry.storage.x;
+                resolved = context_->resources.geometryClusters(resolvedHandle);
+            }
+            const uint32_t chunks = (resolved.clusterCount + kChunkClusters - 1u) / kChunkClusters;
+            if (resolved.clusterCount == 0 || shadowItemCount_ == settings_.itemCapacity ||
+                chunks > UINT32_MAX - shadowChunks_) {
+                shadowIndexed_.push_back(entry);
+                continue;
+            }
+            const uint32_t classIndex =
+                ((primitive.state.y & GpuScenePrimitiveAlphaMask) != 0u ? 1u : 0u) |
+                ((primitive.state.y & GpuScenePrimitiveTwoSided) != 0u ? 2u : 0u);
+            items[shadowItemCount_++] = {
+                .primitiveIndex = entry,
+                .firstChunk = shadowChunks_,
+                .clusterData = resolved.data,
+                .clusterCount = resolved.clusterCount,
+                .classIndex = classIndex,
+                .baseVertex = geometry.draw.z,
+                .geometryIndex = primitive.binding.y,
+            };
+            shadowChunks_ += chunks;
+            shadowClassMask_ |= 1u << classIndex;
+        }
+        std::copy(views.begin(), views.end(), shadowViews_.begin());
+        shadowViewCount_ = static_cast<uint32_t>(views.size());
+        shadowStatistics_.items = shadowItemCount_;
+        shadowStatistics_.views = shadowViewCount_;
+        shadowPlannedFrame_ = frame;
+        return shadowIndexed_;
+    }
+
+    VulkanClusterGeometryFeature::ShadowParameters
+        VulkanClusterGeometryFeature::shadowParameters(uint32_t view,
+            uint32_t classIndex) const noexcept {
+        ShadowParameters parameters{};
+        std::memcpy(parameters.worldToClip, shadowViews_[view].worldToClip,
+            sizeof(parameters.worldToClip));
+        parameters.errorTexels = settings_.shadowErrorTexels;
+        parameters.worldUnitsPerTexel = shadowViews_[view].worldUnitsPerTexel;
+        parameters.itemCount = shadowItemCount_;
+        parameters.totalChunks = shadowChunks_;
+        parameters.capacity = settings_.shadowListCapacity;
+        parameters.listBase = view * ClassCount;
+        parameters.classIndex = classIndex;
+        return parameters;
     }
 
     void VulkanClusterGeometryFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
@@ -443,7 +685,12 @@ namespace Iridium {
             std::cout << "],\"overflow\":[";
             for (uint32_t list = 0; list < ListCount; ++list)
                 std::cout << (list != 0u ? "," : "") << statistics_.overflowClusters[list];
-            std::cout << "]}" << std::endl;
+            std::cout << "],\"shadow\":{\"items\":" << shadowStatistics_.items
+                << ",\"views\":" << shadowStatistics_.views
+                << ",\"tested\":" << shadowStatistics_.testedClusters
+                << ",\"selected\":" << shadowStatistics_.selectedClusters
+                << ",\"overflow\":" << shadowStatistics_.overflowClusters << "}}"
+                << std::endl;
         }
         const VkDevice device = context_->device;
         for (Pyramid& pyramid : pyramids_) destroyPyramid(pyramid, false);
@@ -452,6 +699,12 @@ namespace Iridium {
             context_->allocator.destroy(counters_[frame]);
             context_->allocator.destroy(visible_[frame]);
             context_->allocator.destroy(retest_[frame]);
+            context_->allocator.destroy(shadowItems_[frame]);
+            context_->allocator.destroy(shadowCounters_[frame]);
+            context_->allocator.destroy(shadowVisible_[frame]);
+            shadowItems_[frame] = {};
+            shadowCounters_[frame] = {};
+            shadowVisible_[frame] = {};
             for (VulkanBufferResource& queue : queues_[frame]) {
                 context_->allocator.destroy(queue);
                 queue = {};
@@ -466,14 +719,19 @@ namespace Iridium {
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
+        for (VkPipeline& pipeline : shadowPipelines_) {
+            if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
         for (VkPipeline* pipeline : { &selectPipeline_, &finalizePipeline_,
                  &reselectPipeline_, &pyramidPipeline_, &seedPipeline_,
-                 &traversePipelines_[0], &traversePipelines_[1] }) {
+                 &traversePipelines_[0], &traversePipelines_[1], &shadowSelectPipeline_,
+                 &shadowFinalizePipeline_ }) {
             if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
             *pipeline = VK_NULL_HANDLE;
         }
         if (sampler_ != VK_NULL_HANDLE) vkDestroySampler(device, sampler_, nullptr);
-        for (VkPipelineLayout* layout : { &layout_, &pyramidLayout_ }) {
+        for (VkPipelineLayout* layout : { &layout_, &pyramidLayout_, &shadowLayout_ }) {
             if (*layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, *layout, nullptr);
             *layout = VK_NULL_HANDLE;
         }
@@ -878,6 +1136,74 @@ namespace Iridium {
             vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
             drawMeshTasksIndirect_(cmd, counters_[frame].buffer,
                 offsetof(Counters, drawArguments) + list * 3u * sizeof(uint32_t),
+                1u, 3u * sizeof(uint32_t));
+        }
+    }
+
+    void VulkanClusterGeometryFeature::recordShadowSelect(VkCommandBuffer cmd, uint32_t frame) {
+        if (!shadowWork(frame)) return;
+        const std::array hostBarriers{
+            bufferBarrier(shadowItems_[frame], VK_ACCESS_HOST_WRITE_BIT,
+                VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(shadowCounters_[frame], VK_ACCESS_HOST_WRITE_BIT, kShaderReadWrite),
+        };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+            static_cast<uint32_t>(hostBarriers.size()), hostBarriers.data(), 0, nullptr);
+
+        const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 4u, 1u,
+            &gpuSceneSet, 0u, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 5u, 1u,
+            &shadowSets_[frame], 0u, nullptr);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowSelectPipeline_);
+        ShadowParameters push{};
+        for (uint32_t view = 0; view < shadowViewCount_; ++view) {
+            push = shadowParameters(view, 0);
+            vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
+            vkCmdDispatch(cmd, (std::min)(shadowChunks_, kDispatchWidth),
+                (shadowChunks_ + kDispatchWidth - 1u) / kDispatchWidth, 1u);
+        }
+        const VkBufferMemoryBarrier countersReady = bufferBarrier(shadowCounters_[frame],
+            VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowFinalizePipeline_);
+        vkCmdDispatch(cmd, 1u, 1u, 1u);
+        const std::array drawBarriers{
+            bufferBarrier(shadowVisible_[frame], VK_ACCESS_SHADER_WRITE_BIT,
+                VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(shadowCounters_[frame], VK_ACCESS_SHADER_WRITE_BIT,
+                VK_ACCESS_INDIRECT_COMMAND_READ_BIT),
+        };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+            0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
+            drawBarriers.data(), 0, nullptr);
+    }
+
+    void VulkanClusterGeometryFeature::recordShadowView(VkCommandBuffer cmd, uint32_t frame,
+        uint32_t key) {
+        if (!shadowWork(frame)) return;
+        uint32_t view = 0;
+        while (view < shadowViewCount_ && shadowViews_[view].key != key) ++view;
+        if (view == shadowViewCount_) return;
+        const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        if ((shadowClassMask_ & 0b1010u) != 0u)
+            context_->resources.bindMaterialDescriptors(cmd, frame, shadowLayout_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowLayout_, 4u, 1u,
+            &gpuSceneSet, 0u, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowLayout_, 5u, 1u,
+            &shadowSets_[frame], 0u, nullptr);
+        for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
+            if ((shadowClassMask_ & (1u << classIndex)) == 0u) continue;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                shadowPipelines_[classIndex]);
+            const ShadowParameters push = shadowParameters(view, classIndex);
+            vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
+            drawMeshTasksIndirect_(cmd, shadowCounters_[frame].buffer,
+                offsetof(ShadowCounters, drawArguments) +
+                    (view * ClassCount + classIndex) * 3u * sizeof(uint32_t),
                 1u, 3u * sizeof(uint32_t));
         }
     }
