@@ -1107,8 +1107,8 @@ Acceptance gate: mesh shaders produce matching images and visibility identities 
 
 ### M8b - Cluster streaming and geometry follow-ups
 
-Status: `Proposed` (2026-12-20; director proposal, placement to be confirmed by the owner:
-after M8, before resumed M7.8 Virtual Shadow Maps)
+Status: `Proposed` (2026-12-20; placement confirmed by the owner 2026-12-20: after M8,
+before resumed M7.8 Virtual Shadow Maps)
 
 Dependencies: M8 cluster DAG and format hooks, M7.9 residency and publication.
 
@@ -1522,7 +1522,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M8b (proposed) -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M8b -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14
