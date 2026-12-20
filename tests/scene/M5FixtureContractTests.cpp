@@ -428,8 +428,18 @@ namespace {
         const Json& m7_8VirtualShadowResidencyContractHashes =
             m7_8VirtualShadowResidencyContractSupersession.at(
                 "current_contract_hashes");
+        // M8.0: the importer upgrade of the local Alfa sidecar re-pinned the
+        // manifests that hash it.
+        const Json& m8_0ImporterUpgradeSupersession =
+            manifest.at("m8_0ImporterUpgradeSupersession");
+        CHECK(m8_0ImporterUpgradeSupersession.at("status").is_string());
+        const Json& m8_0ImporterUpgradeHashes =
+            m8_0ImporterUpgradeSupersession.at("current_contract_hashes");
         const auto latestHash = [&](const std::string& path,
             const std::string& priorHash) {
+            if (m8_0ImporterUpgradeHashes.contains(path)) {
+                return m8_0ImporterUpgradeHashes.at(path).get<std::string>();
+            }
             const std::string m6_1Hash = m6Hashes.contains(path)
                 ? m6Hashes.at(path).get<std::string>() : priorHash;
             const std::string m6_2Hash = m6_2Hashes.contains(path)
@@ -541,7 +551,7 @@ namespace {
             return m7_8VirtualShadowResidencyContractHashes.contains(path)
                 ? m7_8VirtualShadowResidencyContractHashes.at(path).
                     get<std::string>()
-                : m7_7ShadowQualityClosureHash;
+                : std::string(m7_7ShadowQualityClosureHash);
         };
         for (auto entry = correctiveHashes.begin();
             entry != correctiveHashes.end(); ++entry) {
@@ -689,6 +699,10 @@ namespace {
             entry != m7_8VirtualShadowResidencyContractHashes.end(); ++entry)
             CHECK(!pinsEvidenceContent(entry.key()) ||
                 Iridium::sha256File(root() / entry.key()) ==
+                entry.value().get<std::string>());
+        for (auto entry = m8_0ImporterUpgradeHashes.begin();
+            entry != m8_0ImporterUpgradeHashes.end(); ++entry)
+            CHECK(Iridium::sha256File(root() / entry.key()) ==
                 entry.value().get<std::string>());
         const auto expectedCurrentHash = [&](const std::string& path,
             const std::string& acceptedHash) {

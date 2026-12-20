@@ -1060,9 +1060,10 @@ temporally stable under TAA and costs nothing on non-dispersive materials.
 
 ### M8 - Virtualized geometry: cluster DAG and mesh-shader path
 
-Status: `Ready` (2026-12-20). Entry hand-off `docs/milestones/M9d-to-M8-handoff.md`; lead
-prompt `docs/milestones/M8-task-lead-prompt.md`; execution plan to be written by the lead
-as `docs/milestones/M8-virtualized-geometry.md`.
+Status: `In Progress` (2026-12-20; plan approved, M8.0 asset-format upgrade first). Entry
+hand-off `docs/milestones/M9d-to-M8-handoff.md`; lead prompt
+`docs/milestones/M8-task-lead-prompt.md`; execution plan
+`docs/milestones/M8-virtualized-geometry.md`.
 
 Owner decisions (2026-12-20):
 

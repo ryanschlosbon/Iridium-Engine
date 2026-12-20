@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **Proposed — awaiting owner approval** (no implementation slice started)
+- Status: **In progress** (plan approved by the owner 2026-12-20; M8.0 implemented, awaiting gate 1)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -326,6 +326,41 @@ throughout; turning the virtualized path off restores today's renderer exactly.
 
 - 2026-12-20 — Plan drafted from the audit; corrections to the lead prompt recorded
   above. No ADR change yet.
+- 2026-12-20 — **Plan approved by the owner.** Open questions 2 (conversion tools),
+  3 (Porsche 930 pin) and 4 (Lucy) were not answered and stay open; none blocks M8.0.
+- 2026-12-20 — **M8.0 implemented** (awaiting gate 1, the owner's material edit).
+  - Code: `upgradeAssetImporter`, `restoreAssetImporterBackup`,
+    `latestImporterVersion` (`assets/AssetImport.*`). Every importer-version change,
+    including the editor's settings apply, now copies the previous sidecar to
+    `<sidecar>.bak-v<old>` before the atomic replace; the upgrade first runs a
+    no-write pass, so a rejected setting or an ambiguous subasset match changes
+    nothing. `IridiumImportAsset --upgrade | --upgrade-all | --restore [--dry-run]`.
+    "Upgrade importer" in the Asset Browser's settings pane queues an unchanged
+    settings update, which reimports, recooks and republishes through the existing
+    path. Deviation from D1: a failed follow-up cook does not restore the sidecar
+    automatically; the backup stays and `--restore` puts it back.
+  - Local library (`IridiumImportAsset --upgrade-all D:/IridiumAssets`): Alfa (281
+    subassets), Carrera 4S (69) and both Sponzas (197 each) v7 to v8;
+    `m3-owner-check` v3 to v8 after its sidecar was renamed to
+    `m3labowner.gltf.iridium.meta` (10 subassets). Every GUID preserved, none
+    created or removed, no settings dropped.
+  - Pins: `tools/m8/Repin-ContentHashes.py` rewrote 63 pins in 17 manifests (Alfa
+    `82cf84fb…`, Carrera `8e7a62c9…`, Sponza `c706561f…`). The Porsche 930 pin
+    already matched and was not touched.
+  - Images: frozen set against `m9d-d4-vis` and `m9d-d4-gb`: **every fixture
+    byte-identical** on both opaque paths, F4-woit within its `woit-order` class
+    (captures `m8-0-vis`, `m8-0-gb`, pruned to hashes). The upgrade changes no image.
+  - Tests: new `AssetImporterUpgradeTests` (5 cases); `BenchmarkManifestTests`
+    passes. Full suite in the worktree: 157 of 158; `CookSceneCliTests` fails on the
+    worktree's long path ("Could not write scene receipt"), as before this slice.
+  - `.gitattributes` now keeps the `tests/assets` fixtures LF, which removes two of
+    the known worktree-only failures (`BenchmarkManifestTests`, `AssetCookerTests`).
+  - Correction to the audit: a manifest-file hash chain does exist, in
+    `M5FixtureContractTests` (`assets/benchmarks/m5/run-manifest.v1.json`,
+    `*Supersession.current_contract_hashes`). Five re-pinned manifests are in it;
+    a new `m8_0ImporterUpgradeSupersession` section and test link record them.
+  - Until this branch merges, `main`'s manifests pin the pre-upgrade sidecars and
+    will not load for the Alfa, Carrera and Sponza fixtures.
 
 ## Completion report
 
