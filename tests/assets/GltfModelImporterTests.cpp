@@ -340,6 +340,20 @@ namespace {
         invalidPatch["values"]["/pbrMetallicRoughness/metallicFactor"] = -1;
         CHECK(!prepared->importer->normalizeSettings(2,
             {{"material_overrides", {{guid, invalidPatch}}}}, true).valid());
+        // M9d: an edit whose values are each in range but which does not compile (a
+        // volume with transmission turned off) must fail the cook with that
+        // material's error, not return an empty product without one.
+        Json failingPatch = patch;
+        failingPatch["values"]["/extensions/KHR_materials_transmission/transmissionFactor"] = 0.0;
+        failingPatch["values"]["/extensions/KHR_materials_volume/thicknessFactor"] = 1.0;
+        auto failingSettings = prepared->importer->normalizeSettings(2,
+            {{"material_overrides", {{guid, failingPatch}}}}, true);
+        CHECK(failingSettings.valid());
+        const auto failedProduct = prepared->importer->cook(prepared->source, failingSettings,
+            prepared->target, prepared->context);
+        CHECK(hasCookErrors(failedProduct.diagnostics));
+        CHECK(std::ranges::any_of(failedProduct.diagnostics, [](const CookDiagnostic& value) {
+            return value.code == "MATERIAL_VOLUME_WITHOUT_TRANSMISSION"; }));
         return true;
     }
 
