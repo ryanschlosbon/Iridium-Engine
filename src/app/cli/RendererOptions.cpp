@@ -263,6 +263,15 @@ namespace Iridium::AppCli {
                     throw std::invalid_argument("geometry raster pixels out of range");
                 c.geometrySoftwareTrianglePixels = pixels;
             });
+        addValueOption(registry, owner, "--indexed-occlusion", "STATE",
+            "off (default) or on: two-pass occlusion culling of indexed opaque "
+            "geometry (visibility path)",
+            "--indexed-occlusion requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.indexedOcclusion = true;
+                else if (value == "off") c.indexedOcclusion = false;
+                else throw std::invalid_argument("unknown indexed occlusion state");
+            });
         addValueOption(registry, owner, "--indirect-count-memory", "NAME",
             "host (default) or device: keep the GPU cullers' draw counts in "
             "CPU-visible memory, or in GPU-only memory with a copy back",

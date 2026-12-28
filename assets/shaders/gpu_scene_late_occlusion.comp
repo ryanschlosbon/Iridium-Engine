@@ -1,0 +1,92 @@
+#version 450
+
+// M8.5b: two-pass occlusion for the indexed culler, the late half. The cull
+// pass (gpu_scene_frustum_compact.comp, two-pass variant) left the command of
+// every candidate that last frame's depth hid in the late buffer. This pass
+// tests each of them against this frame's depth pyramid (built from the first
+// raster pass) and empties the ones that are still hidden;
+// gpu_scene_compact_bins.comp then compacts the late buffer for the late draw.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/view_uniforms.glsl"
+
+struct Transform { vec4 row0; vec4 row1; vec4 row2; };
+struct Instance {
+    vec4 worldBoundsSphere; vec4 worldBoundsMin; vec4 worldBoundsMax;
+    uvec4 references; uvec4 state;
+};
+struct Primitive { uvec4 binding; uvec4 state; uvec4 revisions; };
+struct Geometry {
+    vec4 localBoundsSphere; vec4 localBoundsMin; vec4 localBoundsMax;
+    uvec4 draw; uvec4 storage; uvec4 state;
+};
+struct IndexedCommand {
+    uint indexCount; uint instanceCount; uint firstIndex;
+    int vertexOffset; uint firstInstance;
+};
+
+layout(std430, set = 1, binding = 0) readonly buffer Transforms {
+    Transform values[];
+} transforms;
+layout(std430, set = 1, binding = 1) readonly buffer Instances {
+    Instance values[];
+} instances;
+layout(std430, set = 1, binding = 2) readonly buffer Primitives {
+    Primitive values[];
+} primitives;
+layout(std430, set = 1, binding = 3) readonly buffer Geometries {
+    Geometry values[];
+} geometries;
+// The late set: binding 1 is the late command buffer.
+layout(std430, set = 2, binding = 1) buffer Commands {
+    IndexedCommand values[];
+} commands;
+layout(set = 2, binding = 5) uniform sampler2D currentPyramid;
+
+layout(push_constant) uniform Parameters {
+    uint candidateCount;
+    uint transformCount;
+    uint instanceCount;
+    uint primitiveCount;
+    uint geometryCount;
+} parameters;
+
+#include "include/vgeo_occlusion.glsl"
+
+bool finiteValue(float value) { return !isnan(value) && !isinf(value); }
+bool finite3(vec3 value) {
+    return finiteValue(value.x) && finiteValue(value.y) && finiteValue(value.z);
+}
+
+void main() {
+    uint candidateIndex = gl_GlobalInvocationID.x;
+    if (candidateIndex >= parameters.candidateCount) return;
+    if (commands.values[candidateIndex].instanceCount == 0u) return;
+    // The command's first instance is its primitive index.
+    uint primitiveIndex = commands.values[candidateIndex].firstInstance;
+    if (primitiveIndex >= parameters.primitiveCount) return;
+    Primitive primitive = primitives.values[primitiveIndex];
+    if (primitive.binding.x >= parameters.instanceCount ||
+        primitive.binding.y >= parameters.geometryCount) return;
+    Instance instance = instances.values[primitive.binding.x];
+    if (instance.references.x >= parameters.transformCount) return;
+    Geometry base = geometries.values[primitive.binding.y];
+    vec3 minimum = base.localBoundsMin.xyz;
+    vec3 maximum = base.localBoundsMax.xyz;
+    if (any(greaterThan(minimum, maximum)) || !finite3(minimum) || !finite3(maximum))
+        return;
+    Transform transform = transforms.values[instance.references.x];
+    vec3 axisX = vec3(transform.row0.x, transform.row1.x, transform.row2.x);
+    vec3 axisY = vec3(transform.row0.y, transform.row1.y, transform.row2.y);
+    vec3 axisZ = vec3(transform.row0.z, transform.row1.z, transform.row2.z);
+    float scale = sqrt(max(max(dot(axisX, axisX), dot(axisY, axisY)), dot(axisZ, axisZ)));
+    vec3 local = 0.5 * (minimum + maximum);
+    vec3 centre = vec3(dot(transform.row0.xyz, local) + transform.row0.w,
+        dot(transform.row1.xyz, local) + transform.row1.w,
+        dot(transform.row2.xyz, local) + transform.row2.w);
+    float radius = 0.5 * length(maximum - minimum) * scale;
+    if (!finite3(centre) || !finiteValue(radius)) return;
+    if (vgeoOccluded(currentPyramid, ubo.proj * ubo.view, ubo.proj, centre, radius))
+        commands.values[candidateIndex].instanceCount = 0u;
+}

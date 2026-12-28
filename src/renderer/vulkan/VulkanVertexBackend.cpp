@@ -52,6 +52,7 @@ namespace Iridium {
             .depthOcclusionQuery = config.experimentalDepthOcclusionQuery ||
                 config.experimentalDepthOcclusionRejection,
             .depthOcclusionRejection = config.experimentalDepthOcclusionRejection,
+            .indexedOcclusion = config.indexedOcclusion,
             .lodErrorPixels = config.experimentalGpuLodErrorPixels,
             .lodMaximumLevel = (std::min)(config.gpuLodMaximumLevel,
                 MaximumGpuSceneLodLevels - 1u),
@@ -60,7 +61,13 @@ namespace Iridium {
             .opaquePath = config.opaquePath,
         });
         clusterGeometry_.configure({
-            .enabled = config.geometryPath == GeometryPath::Virtualized,
+            // M8.5b: the indexed culler's occlusion uses this feature's depth
+            // pyramid and late pass, so it exists for that alone as well.
+            .enabled = config.geometryPath == GeometryPath::Virtualized ||
+                (config.indexedOcclusion && !config.experimentalDepthOcclusionRejection),
+            .clusters = config.geometryPath == GeometryPath::Virtualized,
+            .indexedOcclusion = config.indexedOcclusion &&
+                !config.experimentalDepthOcclusionRejection,
             .errorPixels = config.geometryErrorPixels,
             .occlusion = config.geometryOcclusion,
             .traversal = config.geometryTraversal,
@@ -371,9 +378,13 @@ namespace Iridium {
             vkContext->hasFragmentShaderBarycentric());
         opaque_.create(*featureContext_);
         // M8.3: the virtualized path draws inside the visibility raster.
-        if (clusterGeometry_.enabled() && !opaque_.visibilityEnabled())
-            throw std::runtime_error(
-                "--geometry-path virtualized requires the visibility opaque path");
+        if (clusterGeometry_.enabled() && !opaque_.visibilityEnabled()) {
+            if (clusterGeometry_.clusters())
+                throw std::runtime_error(
+                    "--geometry-path virtualized requires the visibility opaque path");
+            // Only --indexed-occlusion asked for it: off on the G-buffer path.
+            clusterGeometry_.disable();
+        }
         clusterGeometry_.create(*featureContext_);
         opaque_.setClusterGeometry(&clusterGeometry_);
         shadows_.setClusterGeometry(&clusterGeometry_);

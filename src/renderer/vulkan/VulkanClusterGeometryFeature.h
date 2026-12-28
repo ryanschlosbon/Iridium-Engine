@@ -43,7 +43,15 @@ namespace Iridium {
     class VulkanClusterGeometryFeature final : public IVulkanFeature {
     public:
         struct Settings {
+            // The feature exists (its passes, the depth pyramid).
             bool enabled = false;
+            // Clustered primitives are drawn as clusters. False with
+            // --geometry-path indexed, where the feature exists only for the
+            // indexed culler's two-pass occlusion (M8.5b).
+            bool clusters = true;
+            // M8.5b: the indexed culler uses this feature's depth pyramid and
+            // late raster pass, so both run even without cluster work.
+            bool indexedOcclusion = false;
             // The level-of-detail cut: a cluster is replaced by coarser
             // geometry once that changes the image by at most this many pixels.
             float errorPixels = 1.0f;
@@ -147,7 +155,8 @@ namespace Iridium {
             return shadowSets_[static_cast<uint32_t>(kind)].statistics;
         }
         [[nodiscard]] bool shadowCastersEnabled() const noexcept {
-            return settings_.enabled && settings_.shadowCasters && shadowLayout_ != VK_NULL_HANDLE;
+            return settings_.enabled && settings_.clusters && settings_.shadowCasters &&
+                shadowLayout_ != VK_NULL_HANDLE;
         }
         // True when the primitive is drawn as clusters (its model has them).
         [[nodiscard]] bool clustered(const VulkanIndirectScene& scene,
@@ -174,6 +183,14 @@ namespace Iridium {
 
         void configure(const Settings& settings) noexcept { settings_ = settings; }
         [[nodiscard]] bool enabled() const noexcept { return settings_.enabled; }
+        [[nodiscard]] bool clusters() const noexcept {
+            return settings_.enabled && settings_.clusters;
+        }
+        // A frame that does not plan (wireframe): none of this feature's
+        // passes run for it.
+        void skipFrame() noexcept { plannedFrame_ = UINT32_MAX; }
+        // Before create(): the feature is not wanted after all.
+        void disable() noexcept { settings_.enabled = false; }
         // M8.6: true when the hybrid rasterizer is requested and the device
         // has 64-bit buffer atomics (valid after create).
         [[nodiscard]] bool softwareRasterActive() const noexcept { return softwareActive_; }
@@ -202,6 +219,32 @@ namespace Iridium {
         // resolving even if the indexed path drew nothing).
         [[nodiscard]] bool drawsThisFrame(uint32_t frame) const noexcept {
             return plannedFrame_ == frame && itemCount_ != 0;
+        }
+
+        // M8.5b: what the indexed culler needs for its two-pass occlusion,
+        // valid after this frame's plan(). `active`: this frame builds a
+        // pyramid and runs the late pass; `historyValid`: last frame's
+        // pyramid may be tested (same view sequence, no cut).
+        struct IndexedOcclusion {
+            VkImageView previous = VK_NULL_HANDLE;
+            VkImageView current = VK_NULL_HANDLE;
+            VkSampler sampler = VK_NULL_HANDLE;
+            bool active = false;
+            bool historyValid = false;
+        };
+        [[nodiscard]] IndexedOcclusion indexedOcclusion(uint32_t frame) const noexcept;
+        // The indexed culler's late work: `compact` runs at the end of
+        // "vgeo.reselect" (this frame's pyramid is built), `draw` inside the
+        // late raster's rendering scope after the cluster draws.
+        struct IndexedLateHooks {
+            void* owner = nullptr;
+            void (*compact)(void* owner, VkCommandBuffer commandBuffer,
+                uint32_t frame) = nullptr;
+            void (*draw)(void* owner, VkCommandBuffer commandBuffer,
+                uint32_t frame) = nullptr;
+        };
+        void setIndexedLateHooks(const IndexedLateHooks& hooks) noexcept {
+            indexedLateHooks_ = hooks;
         }
 
     private:
@@ -401,6 +444,12 @@ namespace Iridium {
         uint32_t currentPyramid_ = 0;
         bool occlusionThisFrame_ = false;
         bool historyValid_ = false;
+        // M8.5b: this frame builds the pyramid and runs the late passes (for
+        // clusters, the indexed culler, or both); the pyramid history holds.
+        bool pyramidThisFrame_ = false;
+        bool pyramidHistoryValid_ = false;
+        IndexedLateHooks indexedLateHooks_{};
+        void ensurePyramidLayouts(VkCommandBuffer commandBuffer);
     };
 
 } // namespace Iridium

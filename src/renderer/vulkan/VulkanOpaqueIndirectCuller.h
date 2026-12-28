@@ -36,6 +36,9 @@ namespace Iridium {
     struct VulkanOpaqueCullerConfig {
         bool depthOcclusionQuery = false;
         bool depthOcclusionRejection = false;
+        // M8.5b: two-pass occlusion against the cluster path's depth pyramid
+        // (never together with depthOcclusionRejection).
+        bool twoPassOcclusion = false;
         float lodErrorPixels = 0.0f;       // > 0 enables GPU LOD
         uint32_t lodMaximumLevel = 15u;
         float lodHysteresisFraction = 0.15f;
@@ -54,13 +57,28 @@ namespace Iridium {
         VkPipeline fallback = VK_NULL_HANDLE; // fused-occlusion runs only
         // M9 G8: per-bin ordered compaction (deterministic draw order).
         VkPipeline compactBins = VK_NULL_HANDLE;
+        // M8.5b: the two-pass cull variant and the late retest.
+        VkPipeline twoPassCull = VK_NULL_HANDLE;
+        VkPipeline lateOcclusion = VK_NULL_HANDLE;
         void destroy(VkDevice device) noexcept;
     };
 
-    // The cull set layout has 4 bindings, or 6 with fused occlusion rejection.
+    // The cull set layout has 4 bindings, 6 with fused occlusion rejection, or
+    // 7 with two-pass occlusion (5: depth pyramid, 6: late commands).
     [[nodiscard]] VulkanOpaqueCullPipelines createOpaqueCullPipelines(
         VkDevice device, VkPipelineCache pipelineCache, bool depthOcclusionRejection,
+        bool twoPassOcclusion,
         VkDescriptorSetLayout globalLayout, VkDescriptorSetLayout gpuSceneLayout);
+
+    // M8.5b: this frame's depth pyramids for two-pass occlusion (from
+    // VulkanClusterGeometryFeature::indexedOcclusion). Null views: off.
+    struct OpaqueTwoPassOcclusion {
+        VkImageView previous = VK_NULL_HANDLE;
+        VkImageView current = VK_NULL_HANDLE;
+        VkSampler sampler = VK_NULL_HANDLE;
+        bool active = false;
+        bool historyValid = false;
+    };
 
     struct OpaqueIndirectInputs {
         // M7R R5c.4b: the main-opaque submission (GPU-scene primitives in
@@ -76,6 +94,7 @@ namespace Iridium {
         // M7.10.8: frame telemetry is collecting; plan() then totals the
         // oracle-visible commands' triangles (visibleTotals()).
         bool collectCounters = false;
+        OpaqueTwoPassOcclusion twoPass{};
     };
 
     // M7.10.8: the CPU-visible (oracle) commands of the last plan() and their
@@ -144,6 +163,21 @@ namespace Iridium {
         uint32_t recordCompaction(VkCommandBuffer cmd, uint32_t frame,
             const OpaqueCompactionContext& context);
         void collect(uint32_t frame);
+        // M8.5b: true when this frame's plan tests occlusion in two passes:
+        // candidates last frame's depth hid wait in the late buffers.
+        [[nodiscard]] bool lateActive(uint32_t frame) const noexcept {
+            return twoPassActive_[frame];
+        }
+        // After this frame's depth pyramid is built: retests the waiting
+        // candidates and compacts the late bins. Returns the dispatches.
+        uint32_t recordLateCompaction(VkCommandBuffer cmd, uint32_t frame,
+            const OpaqueCompactionContext& context);
+        [[nodiscard]] VkBuffer lateCommands(uint32_t frame) const noexcept {
+            return lateCommandBuffers_[frame].buffer;
+        }
+        [[nodiscard]] VkBuffer lateCounts(uint32_t frame) const noexcept {
+            return lateCountBuffers_[frame].buffer;
+        }
 
         [[nodiscard]] std::span<const Bin> bins() const noexcept { return bins_; }
         // The submission's GPU-scene primitives in draw order (the plan's
@@ -181,6 +215,7 @@ namespace Iridium {
             bool occlusionQualificationOracle = false;
             bool gpuSceneOcclusionPending = false;
             bool occlusionRejectionApplied = false;
+            bool twoPassLate = false;
             bool pending = false;
         };
         using Buffers =
@@ -208,6 +243,15 @@ namespace Iridium {
         Buffers occlusionQueryBuffers_{};
         Buffers occlusionResultBuffers_{};
         Buffers gpuSceneOcclusionResultBuffers_{};
+        // M8.5b: the late pass's commands and counts, its sets, and whether
+        // each slot's plan runs it.
+        Buffers lateCommandBuffers_{};
+        Buffers lateCountBuffers_{};
+        Buffers pendingLateCommandBuffers_{};
+        Buffers pendingLateCountBuffers_{};
+        std::array<VkDescriptorSet, kIndirectCullerFramesInFlight> lateSets_{};
+        std::array<bool, kIndirectCullerFramesInFlight> twoPassActive_{};
+        std::array<std::array<uint32_t, 5>, kIndirectCullerFramesInFlight> lateParameters_{};
         // R4c.2: replacements parked for in-flight slots.
         VulkanIndirectBufferSet pendingBuffers_{};
         Buffers pendingOcclusionQueryBuffers_{};

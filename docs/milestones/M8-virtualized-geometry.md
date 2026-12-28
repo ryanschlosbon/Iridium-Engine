@@ -1079,6 +1079,52 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     items; `cpuVisibility` also feeds the cluster path's `plan()`; the selection
     mask draws without a depth test, so it must keep frustum-only visibility;
     `RenderExtractor.cpp` is at 2,445 of 2,500 lines.
+- 2026-12-28 — **M8.5b: two-pass occlusion for the indexed culler (candidate).**
+  `--indexed-occlusion on|off`, default `off` (the default changes only at gate 4).
+  Visibility opaque path only; needs the device features the cluster path needs
+  (otherwise it prints a line and stays off). The M7 one-pass experimental Hi-Z
+  flags are unchanged and take precedence if both are given.
+  - *First pass* (`gpu_scene_frustum_compact.comp`, variant
+    `gpu_scene_frustum_twopass_compact_comp.spv`): after the frustum test and the
+    LOD choice (the LOD history is written for every frustum-visible candidate, so
+    occlusion does not disturb hysteresis), the bounding sphere of the geometry's
+    box is tested where it was last frame (the instance's previous transform, the
+    previous view) against last frame's depth pyramid. A hidden candidate gets an
+    empty command and its real command in a second, late command buffer.
+  - *Late pass* (`gpu_scene_late_occlusion.comp`, then the unchanged
+    `gpu_scene_compact_bins.comp` over the late buffers): at the end of
+    "vgeo.reselect", once this frame's pyramid is built from the first raster
+    pass, the waiting candidates are retested with the current view; the
+    survivors are drawn in "vgeo.raster.late" after the cluster lists, with the
+    same pipelines and bin order.
+  - *One pyramid.* The test is `vgeoOccluded`, moved to
+    `include/vgeo_occlusion.glsl` and shared with the cluster path. The cluster
+    feature now has two settings: `clusters` (draw clusters) and
+    `indexedOcclusion`; with `--geometry-path indexed --indexed-occlusion on` it
+    exists only to build the pyramid and host the late pass
+    (`indexedOcclusion()`, `setIndexedLateHooks`). The late buffers are
+    owner-managed with their own barriers, like the cluster lists.
+  - *Telemetry.* `gpu_scene.occlusion.two_pass.active`, `.late_commands`,
+    `.rejected_commands`; a bin with fewer commands than the frustum-only
+    expectation no longer counts as mismatched while two-pass runs.
+  - *Checks.* Off: default hashes unchanged. On against off, indexed path, with
+    validation (0 messages): byte-identical on seven Intel Sponza, Khronos
+    Sponza, ivy and sphere-grid fixtures, and at four frames along the Intel
+    Sponza walk (frames 25, 45, 65, 85) and the cut fixture. Counters on the walk:
+    active every frame, 1 to 15 of about 86 commands rejected, late commands on 15
+    of 120 frames (up to 14): the late path is exercised and the images still
+    match. Static Sponza mid view: 18 of 221 rejected. ctest 159 of 160 (the
+    worktree long-path case).
+  - *Not timed* (gate 4). A hidden-window script check on Intel Sponza showed the
+    pyramid build and late pass costing more than the few rejected draws save
+    (about +0.07 ms); the scene has little occlusion at object granularity.
+    *Not done:* a heavily occluded fixture; forward-opaque and shadow views are
+    not occlusion-culled; the editor was not run with it.
+  - *Found in passing:* the cluster path's image on Intel Sponza varies from run
+    to run with identical settings by a few pixels (largest difference 52/255,
+    0.000% of pixels over 8/255): cluster lists are filled with atomics, so the
+    draw order at depth ties is not fixed. The indexed path is deterministic
+    (M9 G8). Recorded in the hand-off for M8.9.
 
 ## Completion report
 

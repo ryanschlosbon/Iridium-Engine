@@ -106,6 +106,12 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_compact.c
         "${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_occlusion_compact_comp.spv"
         -DIRIDIUM_GPU_SCENE_OCCLUSION=1)
 
+# M8.5b: the indexed culler's two-pass occlusion variant (the cluster path's
+# depth pyramid, a late command buffer). The default shader is unchanged.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_compact.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_twopass_compact_comp.spv"
+        -DIRIDIUM_GPU_SCENE_TWO_PASS=1)
+
 # M9c C8b: the TAA resolve that honours depth of field's defocus mark (alpha 2 +
 # amount), used only when depth of field runs before TAA; the default is unchanged.
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/taa_resolve.comp"

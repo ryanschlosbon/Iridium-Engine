@@ -93,6 +93,7 @@ namespace Iridium {
         culler_.init(services_, {
                 .depthOcclusionQuery = settings_.depthOcclusionQuery,
                 .depthOcclusionRejection = settings_.depthOcclusionRejection,
+                .twoPassOcclusion = twoPassOcclusion(),
                 .lodErrorPixels = settings_.lodErrorPixels,
                 .lodMaximumLevel = settings_.lodMaximumLevel,
                 .lodHysteresisFraction = settings_.lodHysteresisFraction,
@@ -104,7 +105,7 @@ namespace Iridium {
                 .depthPyramid = &depthPyramid_,
             },
             createOpaqueCullPipelines(context.device, context.pipelineCache,
-                settings_.depthOcclusionRejection,
+                settings_.depthOcclusionRejection, twoPassOcclusion(),
                 context.meshLayouts.getGlobalSetLayout(),
                 context.meshLayouts.getGpuSceneSetLayout()));
         if (settings_.depthPyramid) depthPyramid_.init(context.device, context.pipelineCache,
@@ -299,6 +300,11 @@ namespace Iridium {
             staged_.opaque.order = clusterGeometry_->plan(frame, inputs.opaque,
                 context_->gpuScene.indirectScene(frame), inputs.globalSet,
                 context_->frameTargets.extent());
+            if (twoPassOcclusion())
+                clusterGeometry_->setIndexedLateHooks({ this, &lateCompact, &lateDraw });
+        }
+        else if (clusterGeometry_ != nullptr) {
+            clusterGeometry_->skipFrame();
         }
         stagedCompact_ = false;
         stagedIndirectValid_ = false;
@@ -321,6 +327,13 @@ namespace Iridium {
                 }, frame);
             }
             else {
+                OpaqueTwoPassOcclusion twoPass{};
+                if (twoPassOcclusion() && clusterGeometry_ != nullptr &&
+                        clusterGeometry_->enabled()) {
+                    const auto pyramids = clusterGeometry_->indexedOcclusion(frame);
+                    twoPass = { pyramids.previous, pyramids.current, pyramids.sampler,
+                        pyramids.active, pyramids.historyValid };
+                }
                 stagedIndirectValid_ = culler_.plan({
                     .submission = &staged_.opaque,
                     .scene = context_->gpuScene.indirectScene(frame),
@@ -330,6 +343,7 @@ namespace Iridium {
                         historyDecision_.eligible,
                     .view = &context_->gpuScene.views()[frame],
                     .collectCounters = context_->telemetry.collecting(),
+                    .twoPass = twoPass,
                 }, frame);
                 stagedCompact_ = stagedIndirectValid_;
             }
@@ -390,11 +404,33 @@ namespace Iridium {
         // M8.3: the cluster draws do not depend on the indexed plan.
         if (clusterGeometry_ != nullptr)
             clusterGeometry_->recordRaster(cmd, frame);
-        if (!stagedIndirectValid_) {
-            context.endRendering();
-            return;
-        }
+        if (stagedIndirectValid_)
+            recordVisibilityBins(cmd, frame, culler_.buffers().commands[frame].buffer,
+                culler_.buffers().counts[frame].buffer);
+        context.endRendering();
+    }
 
+    void VulkanOpaqueFeature::lateCompact(void* owner, VkCommandBuffer cmd,
+        uint32_t frame) {
+        auto& self = *static_cast<VulkanOpaqueFeature*>(owner);
+        if (!self.stagedIndirectValid_ || !self.culler_.lateActive(frame)) return;
+        self.context_->telemetry.counters().dispatchRecorded +=
+            self.culler_.recordLateCompaction(cmd, frame, {
+                .globalSet = self.staged_.globalSet,
+                .gpuSceneSet = self.context_->gpuScene.descriptorSets()[frame],
+                .retainedView = self.retainedView_,
+            });
+    }
+
+    void VulkanOpaqueFeature::lateDraw(void* owner, VkCommandBuffer cmd, uint32_t frame) {
+        auto& self = *static_cast<VulkanOpaqueFeature*>(owner);
+        if (!self.stagedIndirectValid_ || !self.culler_.lateActive(frame)) return;
+        self.recordVisibilityBins(cmd, frame, self.culler_.lateCommands(frame),
+            self.culler_.lateCounts(frame));
+    }
+
+    void VulkanOpaqueFeature::recordVisibilityBins(VkCommandBuffer cmd, uint32_t frame,
+        VkBuffer commandBuffer, VkBuffer countBuffer) {
         VulkanResourceRegistry& resources = context_->resources;
         VulkanFrameTelemetry& telemetry = context_->telemetry;
         const VulkanPipelineLibrary& pipelineLibrary = context_->pipelines;
@@ -445,16 +481,14 @@ namespace Iridium {
             vkCmdPushConstants(cmd, layout,
                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                 0u, sizeof(push), &push);
-            vkCmdDrawIndexedIndirectCount(cmd,
-                culler_.buffers().commands[frame].buffer,
+            vkCmdDrawIndexedIndirectCount(cmd, commandBuffer,
                 static_cast<VkDeviceSize>(bin.commandBegin) *
                     sizeof(GpuSceneIndexedIndirectCommand),
-                culler_.buffers().counts[frame].buffer,
+                countBuffer,
                 static_cast<VkDeviceSize>(binIndex) * sizeof(uint32_t),
                 bin.commandCount, sizeof(GpuSceneIndexedIndirectCommand));
             ++binIndex;
         }
-        context.endRendering();
     }
 
     void VulkanOpaqueFeature::executeDepthPyramid(void* owner, VulkanPassContext& context) {

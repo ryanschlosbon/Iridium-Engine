@@ -20,6 +20,10 @@ namespace Iridium {
                 vkDestroyPipeline(device, fallback, nullptr);
             if (compactBins != VK_NULL_HANDLE)
                 vkDestroyPipeline(device, compactBins, nullptr);
+            if (twoPassCull != VK_NULL_HANDLE)
+                vkDestroyPipeline(device, twoPassCull, nullptr);
+            if (lateOcclusion != VK_NULL_HANDLE)
+                vkDestroyPipeline(device, lateOcclusion, nullptr);
             if (layout != VK_NULL_HANDLE)
                 vkDestroyPipelineLayout(device, layout, nullptr);
             if (setLayout != VK_NULL_HANDLE)
@@ -30,10 +34,14 @@ namespace Iridium {
 
     VulkanOpaqueCullPipelines createOpaqueCullPipelines(VkDevice device,
         VkPipelineCache pipelineCache, bool depthOcclusionRejection,
-        VkDescriptorSetLayout globalLayout,
+        bool twoPassOcclusion, VkDescriptorSetLayout globalLayout,
         VkDescriptorSetLayout gpuSceneLayout) {
         VulkanOpaqueCullPipelines result{};
-        std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
+        bindings[6].binding = 6u;
+        bindings[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        bindings[6].descriptorCount = 1u;
+        bindings[6].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         for (uint32_t binding = 0; binding < 5u; ++binding) {
             bindings[binding].binding = binding;
             bindings[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -46,8 +54,7 @@ namespace Iridium {
         bindings[5].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         VkDescriptorSetLayoutCreateInfo setInfo{
             VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-        setInfo.bindingCount = depthOcclusionRejection
-            ? static_cast<uint32_t>(bindings.size()) : 4u;
+        setInfo.bindingCount = twoPassOcclusion ? 7u : depthOcclusionRejection ? 6u : 4u;
         setInfo.pBindings = bindings.data();
         if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr,
                 &result.setLayout) != VK_SUCCESS)
@@ -71,6 +78,15 @@ namespace Iridium {
             result.compactBins = createComputePipeline(device, pipelineCache,
                 result.layout, "assets/shaders/gpu_scene_compact_bins_comp.spv",
                 "GPU-scene ordered bin compaction");
+            if (twoPassOcclusion) {
+                result.twoPassCull = createComputePipeline(device, pipelineCache,
+                    result.layout,
+                    "assets/shaders/gpu_scene_frustum_twopass_compact_comp.spv",
+                    "GPU-scene two-pass cull");
+                result.lateOcclusion = createComputePipeline(device, pipelineCache,
+                    result.layout, "assets/shaders/gpu_scene_late_occlusion_comp.spv",
+                    "GPU-scene late occlusion");
+            }
         }
         catch (...) {
             result.destroy(device);
@@ -90,6 +106,9 @@ namespace Iridium {
     void VulkanOpaqueIndirectCuller::allocateSet(uint32_t frame) {
         sets_[frame] = services_.resources.allocateSet(services_.resources.user,
             pipelines_.setLayout);
+        if (config_.twoPassOcclusion)
+            lateSets_[frame] = services_.resources.allocateSet(
+                services_.resources.user, pipelines_.setLayout);
     }
 
     void VulkanOpaqueIndirectCuller::bindBuffers() {
@@ -115,13 +134,28 @@ namespace Iridium {
             resources.writeStorageBuffers(resources.user, sets_[frame], 4u,
                 { &occlusionInfo, 1u });
         }
+        if (config_.twoPassOcclusion) {
+            // The late set is the same layout over the late buffers; binding
+            // 5 (the pyramids) is written by each plan.
+            const VkDescriptorBufferInfo late{ lateCommandBuffers_[frame].buffer, 0,
+                lateCommandBuffers_[frame].size };
+            resources.writeStorageBuffers(resources.user, sets_[frame], 6u, { &late, 1u });
+            const std::array<VkDescriptorBufferInfo, 4> lateInfos{ {
+                infos[0], late,
+                { lateCountBuffers_[frame].buffer, 0, lateCountBuffers_[frame].size },
+                infos[3],
+            } };
+            resources.writeStorageBuffers(resources.user, lateSets_[frame], 0u, lateInfos);
+            resources.writeStorageBuffers(resources.user, lateSets_[frame], 6u, { &late, 1u });
+        }
     }
 
     void VulkanOpaqueIndirectCuller::destroySlot(uint32_t frame) noexcept {
         const VulkanCullerResources& resources = services_.resources;
         buffers_.destroySlot(resources, frame);
         for (Buffers* group : { &occlusionQueryBuffers_,
-                &occlusionResultBuffers_, &gpuSceneOcclusionResultBuffers_ })
+                &occlusionResultBuffers_, &gpuSceneOcclusionResultBuffers_,
+                &lateCommandBuffers_, &lateCountBuffers_ })
             resources.destroyBuffer(resources.user, (*group)[frame]);
     }
 
@@ -133,7 +167,9 @@ namespace Iridium {
             for (Buffers* group : { &occlusionQueryBuffers_,
                     &occlusionResultBuffers_, &gpuSceneOcclusionResultBuffers_,
                     &pendingOcclusionQueryBuffers_, &pendingOcclusionResultBuffers_,
-                    &pendingGpuSceneOcclusionResultBuffers_ })
+                    &pendingGpuSceneOcclusionResultBuffers_,
+                    &lateCommandBuffers_, &lateCountBuffers_,
+                    &pendingLateCommandBuffers_, &pendingLateCountBuffers_ })
                 for (VulkanBufferResource& buffer : *group)
                     resources.destroyBuffer(resources.user, buffer);
             resources.destroyBuffer(resources.user, lodHistoryBuffer_);
@@ -155,6 +191,7 @@ namespace Iridium {
         const VulkanCullerResources& resources = services_.resources;
         VulkanIndirectBufferSet buffers{};
         Buffers occlusionQueries{}, occlusionResults{}, gpuSceneOcclusionResults{};
+        Buffers lateCommands{}, lateCounts{};
         VulkanBufferResource history{};
         const bool depthOcclusionOracle = config_.occlusionOracle != nullptr;
         const bool standaloneOcclusionOracle = config_.depthOcclusionQuery &&
@@ -177,6 +214,17 @@ namespace Iridium {
                 buffers.counts[frame] = VulkanIndirectBufferSet::createCounts(
                     resources, static_cast<uint64_t>(capacity) * sizeof(uint32_t),
                     buffers.countReadback[frame]);
+                if (config_.twoPassOcclusion) {
+                    lateCommands[frame] = resources.createBuffer(resources.user,
+                        static_cast<uint64_t>(capacity) *
+                            sizeof(GpuSceneIndexedIndirectCommand),
+                        VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                    lateCounts[frame] = resources.readbackBuffer(
+                        static_cast<uint64_t>(capacity) * sizeof(uint32_t),
+                        VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                }
                 buffers.candidates[frame] = resources.createBuffer(resources.user,
                     static_cast<uint64_t>(capacity) *
                         sizeof(GpuSceneIndirectCandidate),
@@ -206,7 +254,7 @@ namespace Iridium {
             resources.destroyBuffer(resources.user, history);
             buffers.destroy(resources);
             for (Buffers* group : { &occlusionQueries, &occlusionResults,
-                    &gpuSceneOcclusionResults })
+                    &gpuSceneOcclusionResults, &lateCommands, &lateCounts })
                 for (VulkanBufferResource& buffer : *group)
                     resources.destroyBuffer(resources.user, buffer);
             throw;
@@ -220,7 +268,8 @@ namespace Iridium {
             pendingBuffers_.destroySlot(resources, frame);
             for (Buffers* group : { &pendingOcclusionQueryBuffers_,
                     &pendingOcclusionResultBuffers_,
-                    &pendingGpuSceneOcclusionResultBuffers_ })
+                    &pendingGpuSceneOcclusionResultBuffers_,
+                    &pendingLateCommandBuffers_, &pendingLateCountBuffers_ })
                 resources.destroyBuffer(resources.user, (*group)[frame]);
             pendingSlots_[frame] = false;
             if (resources.inFlight(frame)) {
@@ -230,6 +279,8 @@ namespace Iridium {
                 pendingOcclusionResultBuffers_[frame] = occlusionResults[frame];
                 pendingGpuSceneOcclusionResultBuffers_[frame] =
                     gpuSceneOcclusionResults[frame];
+                pendingLateCommandBuffers_[frame] = lateCommands[frame];
+                pendingLateCountBuffers_[frame] = lateCounts[frame];
                 pendingSlots_[frame] = true;
                 continue;
             }
@@ -239,6 +290,8 @@ namespace Iridium {
             occlusionQueryBuffers_[frame] = occlusionQueries[frame];
             occlusionResultBuffers_[frame] = occlusionResults[frame];
             gpuSceneOcclusionResultBuffers_[frame] = gpuSceneOcclusionResults[frame];
+            lateCommandBuffers_[frame] = lateCommands[frame];
+            lateCountBuffers_[frame] = lateCounts[frame];
             swappedNow[frame] = true;
         }
         commandCapacity_ = capacity;
@@ -270,6 +323,10 @@ namespace Iridium {
         pendingOcclusionQueryBuffers_[slot] = {};
         pendingOcclusionResultBuffers_[slot] = {};
         pendingGpuSceneOcclusionResultBuffers_[slot] = {};
+        lateCommandBuffers_[slot] = pendingLateCommandBuffers_[slot];
+        lateCountBuffers_[slot] = pendingLateCountBuffers_[slot];
+        pendingLateCommandBuffers_[slot] = {};
+        pendingLateCountBuffers_[slot] = {};
         pendingSlots_[slot] = false;
         if (sets_[slot] != VK_NULL_HANDLE) bindSlot(slot);
         return true;
@@ -449,6 +506,7 @@ namespace Iridium {
         // M7R R5c.4f: the same bins, every command drawn (no compaction, no
         // validation): the plan's commands are written to the slot's command
         // buffer for vkCmdDrawIndexedIndirect.
+        twoPassActive_[frame] = false;
         if (!buildBins(inputs, true)) return false;
         std::memcpy(buffers_.commands[frame].mapped,
             indirectPlan_.commands.data(),
@@ -459,6 +517,7 @@ namespace Iridium {
     bool VulkanOpaqueIndirectCuller::plan(const OpaqueIndirectInputs& inputs,
         uint32_t frame) {
         visibleTotals_ = {};
+        twoPassActive_[frame] = false;
         if (!buildBins(inputs, false)) return false;
         const OpaqueSubmission& submission = *inputs.submission;
         const GpuSceneCapacityRequirements& published = inputs.scene.published;
@@ -653,6 +712,24 @@ namespace Iridium {
             }
         }
         validation.pending = true;
+        // M8.5b: two-pass occlusion runs when the pyramids exist, this frame
+        // builds one, and last frame's is valid history. The slot's fence has
+        // retired, so its sets may be rewritten.
+        const OpaqueTwoPassOcclusion& twoPass = inputs.twoPass;
+        twoPassActive_[frame] = config_.twoPassOcclusion && twoPass.active &&
+            twoPass.historyValid && twoPass.sampler != VK_NULL_HANDLE &&
+            twoPass.previous != VK_NULL_HANDLE && twoPass.current != VK_NULL_HANDLE &&
+            !bins_.empty();
+        validation.twoPassLate = twoPassActive_[frame];
+        if (twoPassActive_[frame]) {
+            const VulkanCullerResources& resources = services_.resources;
+            resources.writeCombinedImageSampler(resources.user, sets_[frame], 5u,
+                twoPass.sampler, twoPass.previous, VK_IMAGE_LAYOUT_GENERAL);
+            resources.writeCombinedImageSampler(resources.user, lateSets_[frame], 5u,
+                twoPass.sampler, twoPass.current, VK_IMAGE_LAYOUT_GENERAL);
+            std::memset(lateCountBuffers_[frame].mapped, 0,
+                bins_.size() * sizeof(uint32_t));
+        }
         const VulkanIndirectStreamTap tap = stream(frame);
         tap.begin(buffers_.commands[frame].buffer, buffers_.counts[frame].buffer);
         std::memcpy(buffers_.candidates[frame].mapped, candidates_.data(),
@@ -749,8 +826,9 @@ namespace Iridium {
 
         range = commands.beginGpuRange(commands.user, "gpu.gpu_scene.frustum_compact");
         tap.gpuRange("gpu.gpu_scene.frustum_compact");
-        const VkPipeline compactPipeline =
-            config_.depthOcclusionRejection && !validation.occlusionRejectionApplied
+        const VkPipeline compactPipeline = twoPassActive_[frame]
+            ? pipelines_.twoPassCull
+            : config_.depthOcclusionRejection && !validation.occlusionRejectionApplied
             ? pipelines_.fallback : pipelines_.cull;
         if (compactPipeline == VK_NULL_HANDLE)
             throw std::logic_error("GPU-scene compact pipeline is unavailable");
@@ -773,8 +851,11 @@ namespace Iridium {
             std::bit_cast<uint32_t>(config_.lodErrorPixels),
             lodHistory_.capacity(), lodHistory_.frameSerial(),
             std::bit_cast<uint32_t>(config_.lodHysteresisFraction),
-            validation.occlusionRejectionApplied ? 1u : 0u,
+            twoPassActive_[frame] ? 3u
+                : validation.occlusionRejectionApplied ? 1u : 0u,
             validation.gpuSceneOcclusionPending ? 1u : 0u };
+        std::copy_n(parameters.begin(), lateParameters_[frame].size(),
+            lateParameters_[frame].begin());
         commands.pushConstants(commands.user, cmd, pipelines_.layout,
             VK_SHADER_STAGE_COMPUTE_BIT, 0u, sizeof(parameters), parameters.data());
         tap.pushConstants(pipelines_.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0u,
@@ -846,6 +927,47 @@ namespace Iridium {
         return dispatches;
     }
 
+    uint32_t VulkanOpaqueIndirectCuller::recordLateCompaction(VkCommandBuffer cmd,
+        uint32_t frame, const OpaqueCompactionContext& context) {
+        if (!twoPassActive_[frame] || bins_.empty()) return 0u;
+        const VulkanCullerCommands& commands = services_.commands;
+        constexpr VkAccessFlags readWrite =
+            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        VulkanGpuRangeToken range = commands.beginGpuRange(commands.user,
+            "gpu.gpu_scene.late_occlusion");
+        // The cull pass wrote the late commands; the host zeroed the counts.
+        commands.memoryBarrier(commands.user, cmd,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT, readWrite);
+        const std::array<VkDescriptorSet, 3> sets{
+            context.globalSet, context.gpuSceneSet, lateSets_[frame] };
+        commands.bindPipeline(commands.user, cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+            pipelines_.lateOcclusion);
+        commands.bindDescriptorSets(commands.user, cmd,
+            VK_PIPELINE_BIND_POINT_COMPUTE, pipelines_.layout, 0u,
+            static_cast<uint32_t>(sets.size()), sets.data(), 0u, nullptr);
+        const std::array<uint32_t, 5>& parameters = lateParameters_[frame];
+        commands.pushConstants(commands.user, cmd, pipelines_.layout,
+            VK_SHADER_STAGE_COMPUTE_BIT, 0u, sizeof(parameters), parameters.data());
+        commands.dispatch(commands.user, cmd, (parameters[0] + 63u) / 64u, 1u, 1u);
+        commands.memoryBarrier(commands.user, cmd,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT, readWrite);
+        commands.bindPipeline(commands.user, cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+            pipelines_.compactBins);
+        commands.dispatch(commands.user, cmd, static_cast<uint32_t>(bins_.size()),
+            1u, 1u);
+        // The late raster draws from these buffers; collect reads the counts.
+        commands.memoryBarrier(commands.user, cmd,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT,
+            VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_HOST_READ_BIT);
+        commands.endGpuRange(commands.user, range);
+        return 2u;
+    }
+
     void VulkanOpaqueIndirectCuller::collect(uint32_t frameIndex) {
         PendingValidation& validation = pending_[frameIndex];
         if (!validation.pending) return;
@@ -876,15 +998,29 @@ namespace Iridium {
         uint64_t gpuSceneOcclusionAppliedRejects = 0;
         uint64_t invalidGpuSceneOcclusionResults = 0;
         uint64_t unsafeGpuSceneOcclusionMismatches = 0;
+        // M8.5b: with two-pass occlusion a bin's commands are the first
+        // pass's plus the late pass's; fewer than the frustum-only expectation
+        // is the occlusion working, not a mismatch.
+        const uint32_t* const lateCounts = validation.twoPassLate
+            ? static_cast<const uint32_t*>(lateCountBuffers_[frameIndex].mapped)
+            : nullptr;
+        uint64_t lateCommands = 0;
         for (size_t bin = 0; bin < validation.expectedBinCounts.size(); ++bin) {
             const uint32_t capacity = validation.binCapacities[bin];
-            const uint32_t deviceCount = counts != nullptr ? counts[bin] : 0u;
+            const uint32_t lateCount = lateCounts != nullptr ? lateCounts[bin] : 0u;
+            lateCommands += lateCount;
+            const uint32_t deviceCount =
+                (counts != nullptr ? counts[bin] : 0u) + lateCount;
             const uint32_t submittedCount = (std::min)(deviceCount, capacity);
             deviceCommands += submittedCount;
             oracleCommands += validation.expectedBinCounts[bin];
             overflowCommands += deviceCount > capacity
                 ? static_cast<uint64_t>(deviceCount - capacity) : 0u;
-            if (!validation.occlusionRejectionApplied ||
+            if (validation.twoPassLate) {
+                mismatchedBins += submittedCount >
+                    validation.expectedBinCounts[bin] ? 1u : 0u;
+            }
+            else if (!validation.occlusionRejectionApplied ||
                 validation.occlusionQualificationOracle) {
                 mismatchedBins += submittedCount !=
                     validation.expectedBinCounts[bin] ? 1u : 0u;
@@ -1010,6 +1146,17 @@ namespace Iridium {
                 fusedStatus);
             (void)profiler->attachCounter(validation.profileFrameId,
                 "gpu_scene.visibility.device_overflow_commands", overflowCommands);
+            if (config_.twoPassOcclusion) {
+                (void)profiler->attachCounter(validation.profileFrameId,
+                    "gpu_scene.occlusion.two_pass.active",
+                    validation.twoPassLate ? 1u : 0u);
+                (void)profiler->attachCounter(validation.profileFrameId,
+                    "gpu_scene.occlusion.two_pass.late_commands", lateCommands);
+                (void)profiler->attachCounter(validation.profileFrameId,
+                    "gpu_scene.occlusion.two_pass.rejected_commands",
+                    validation.twoPassLate && oracleCommands >= deviceCommands
+                        ? oracleCommands - deviceCommands : 0u);
+            }
             if (lod.active) {
                 (void)profiler->attachCounter(validation.profileFrameId,
                     "gpu_scene.lod.base_triangles", lod.baseTriangles);

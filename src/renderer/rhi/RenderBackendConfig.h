@@ -381,6 +381,9 @@ namespace Iridium {
         // M8.5a: the GPU cullers' draw-count bins live in device-local memory
         // and are copied back for telemetry (--indirect-count-memory device).
         bool indirectCountsDeviceLocal = false;
+        // M8.5b: two-pass occlusion culling of indexed (non-cluster) opaque
+        // geometry on the visibility path (--indexed-occlusion on).
+        bool indexedOcclusion = false;
         // A cluster takes the software path when its triangles are about this
         // many pixels across or smaller.
         float geometrySoftwareTrianglePixels = 4.0f;

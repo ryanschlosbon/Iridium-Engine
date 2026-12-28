@@ -105,6 +105,11 @@ Each has a decision-log entry with the evidence.
     normals that face away from the light, which shows as dark single pixels along
     folds and silhouettes (worse without TAA). Needs per-level vertex attributes,
     the same cooked-format work as item 1.
+15. **Cluster draw order is not deterministic.** With identical settings the cluster path's
+    image on Intel Sponza differs between runs in a few pixels (depth ties drawn in
+    the order the selection's atomics filled the lists). Byte-exact comparisons of
+    cluster captures are therefore unreliable on scenes with coplanar surfaces; M8.9
+    should either order the lists or compare with a tolerance.
 
 ## 4. How to check the work
 

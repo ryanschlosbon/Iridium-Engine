@@ -141,6 +141,13 @@ namespace Iridium {
         if (!settings_.enabled) return;
         if (!context.vk.hasMeshShader() || !context.vk.hasBufferDeviceAddress() ||
             !context.vk.hasFragmentShaderBarycentric()) {
+            if (!settings_.clusters) {
+                // Only the indexed culler's occlusion asked for the feature.
+                std::cout << "--indexed-occlusion needs VK_EXT_mesh_shader, buffer device "
+                    "addresses and VK_KHR_fragment_shader_barycentric; it is off" << std::endl;
+                settings_.enabled = false;
+                return;
+            }
             throw std::runtime_error("--geometry-path virtualized requires "
                 "VK_EXT_mesh_shader, buffer device addresses and "
                 "VK_KHR_fragment_shader_barycentric");
@@ -154,8 +161,9 @@ namespace Iridium {
 
         // M8.6: the hybrid needs 64-bit atomics on a storage buffer; without
         // them every cluster stays on the mesh path.
-        softwareActive_ = settings_.softwareRaster && context.vk.hasInt64Atomics();
-        if (settings_.softwareRaster && !softwareActive_) {
+        softwareActive_ = settings_.clusters && settings_.softwareRaster &&
+            context.vk.hasInt64Atomics();
+        if (settings_.clusters && settings_.softwareRaster && !softwareActive_) {
             std::cout << "Virtualized geometry: --geometry-raster hybrid needs shaderInt64 "
                 "and shaderBufferInt64Atomics; using mesh shaders only" << std::endl;
         }
@@ -521,7 +529,7 @@ namespace Iridium {
 
     bool VulkanClusterGeometryFeature::clustered(const VulkanIndirectScene& scene,
         uint32_t primitiveIndex) const {
-        if (primitiveIndex >= scene.published.primitives) return false;
+        if (!settings_.clusters || primitiveIndex >= scene.published.primitives) return false;
         const GpuScenePrimitiveRecord& primitive = scene.primitives[primitiveIndex];
         if (primitive.binding.y >= scene.published.geometries) return false;
         return context_->resources.geometryClusters(
@@ -789,7 +797,7 @@ namespace Iridium {
 
     void VulkanClusterGeometryFeature::destroy() noexcept {
         if (context_ == nullptr) return;
-        if (settings_.enabled && layout_ != VK_NULL_HANDLE) {
+        if (settings_.enabled && settings_.clusters && layout_ != VK_NULL_HANDLE) {
             std::cout << "IRIDIUM_VGEO_STATS {\"items\":" << statistics_.items
                 << ",\"candidate_clusters\":" << statistics_.candidateClusters
                 << ",\"selected_clusters\":" << statistics_.selectedClusters
@@ -938,7 +946,8 @@ namespace Iridium {
         VulkanGeometryClusterAddress resolved{};
         uint64_t candidateClusters = 0;
         for (const uint32_t entry : submission.order) {
-            if (OpaqueSubmission::isDirect(entry) || entry >= primitiveCount) {
+            if (!settings_.clusters || OpaqueSubmission::isDirect(entry) ||
+                    entry >= primitiveCount) {
                 indexedOrder_.push_back(entry);
                 continue;
             }
@@ -989,10 +998,14 @@ namespace Iridium {
         ensurePyramids(extent);
         ensurePixels(extent);
         currentPyramid_ ^= 1u;
-        occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 &&
-            reselectPass_.isValid() && lateRasterPass_.isValid() && depth_.isValid();
-        historyValid_ = occlusionThisFrame_ && turnsSinceCut_ != 0u &&
+        const bool latePasses = reselectPass_.isValid() && lateRasterPass_.isValid() &&
+            depth_.isValid();
+        occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 && latePasses;
+        // M8.5b: the indexed culler's occlusion needs the pyramid too.
+        pyramidThisFrame_ = latePasses && (occlusionThisFrame_ || settings_.indexedOcclusion);
+        pyramidHistoryValid_ = pyramidThisFrame_ && turnsSinceCut_ != 0u &&
             pyramids_[currentPyramid_ ^ 1u].builtSerial + 1u == serial_;
+        historyValid_ = occlusionThisFrame_ && pyramidHistoryValid_;
         writeSets(frame);
         return indexedOrder_;
     }
@@ -1026,8 +1039,7 @@ namespace Iridium {
     bool VulkanClusterGeometryFeature::lateActive(void* owner,
         const VulkanFrameRecordContext& frame) {
         const auto& self = *static_cast<const VulkanClusterGeometryFeature*>(owner);
-        return self.plannedFrame_ == frame.frameIndex && self.itemCount_ != 0 &&
-            self.occlusionThisFrame_;
+        return self.plannedFrame_ == frame.frameIndex && self.pyramidThisFrame_;
     }
 
     void VulkanClusterGeometryFeature::executeSelect(void* owner, VulkanPassContext& context) {
@@ -1051,7 +1063,12 @@ namespace Iridium {
             static_cast<float>(self.extent_.height), 0.0f, 1.0f };
         vkCmdSetViewport(context.commandBuffer, 0, 1, &viewport);
         vkCmdSetScissor(context.commandBuffer, 0, 1, &rendering.renderArea);
-        self.recordLists(context.commandBuffer, context.frame.frameIndex, ClassCount);
+        if (self.itemCount_ != 0 && self.occlusionThisFrame_)
+            self.recordLists(context.commandBuffer, context.frame.frameIndex, ClassCount);
+        // M8.5b: the indexed bins the retest found visible.
+        if (self.indexedLateHooks_.draw != nullptr)
+            self.indexedLateHooks_.draw(self.indexedLateHooks_.owner, context.commandBuffer,
+                context.frame.frameIndex);
         context.endRendering();
     }
 
@@ -1085,18 +1102,9 @@ namespace Iridium {
             &set, 0u, nullptr);
     }
 
-    void VulkanClusterGeometryFeature::recordSelect(VkCommandBuffer cmd, uint32_t frame) {
-        // Host writes (work items, reset counters) before the compute reads.
-        const std::array hostBarriers{
-            bufferBarrier(items_[frame], VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
-            bufferBarrier(counters_[frame], VK_ACCESS_HOST_WRITE_BIT, kShaderReadWrite),
-        };
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
-            static_cast<uint32_t>(hostBarriers.size()), hostBarriers.data(), 0, nullptr);
-
-        // A pyramid that was never built is still bound (and not read): give
-        // it its layout.
+    // A pyramid that was never built is still bound (and not read): give it
+    // its layout.
+    void VulkanClusterGeometryFeature::ensurePyramidLayouts(VkCommandBuffer cmd) {
         for (Pyramid& pyramid : pyramids_) {
             if (pyramid.general || pyramid.image.image == VK_NULL_HANDLE) continue;
             VkImageMemoryBarrier image{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
@@ -1111,6 +1119,31 @@ namespace Iridium {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
             pyramid.general = true;
         }
+    }
+
+    VulkanClusterGeometryFeature::IndexedOcclusion
+    VulkanClusterGeometryFeature::indexedOcclusion(uint32_t frame) const noexcept {
+        if (plannedFrame_ != frame || !settings_.indexedOcclusion) return {};
+        return {
+            .previous = pyramids_[currentPyramid_ ^ 1u].image.view,
+            .current = pyramids_[currentPyramid_].image.view,
+            .sampler = sampler_,
+            .active = pyramidThisFrame_,
+            .historyValid = pyramidHistoryValid_,
+        };
+    }
+
+    void VulkanClusterGeometryFeature::recordSelect(VkCommandBuffer cmd, uint32_t frame) {
+        // Host writes (work items, reset counters) before the compute reads.
+        const std::array hostBarriers{
+            bufferBarrier(items_[frame], VK_ACCESS_HOST_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(counters_[frame], VK_ACCESS_HOST_WRITE_BIT, kShaderReadWrite),
+        };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+            static_cast<uint32_t>(hostBarriers.size()), hostBarriers.data(), 0, nullptr);
+
+        ensurePyramidLayouts(cmd);
 
         if (softwareActive_) {
             // Empty the per-pixel buffer (the last frame's merge read it).
@@ -1243,6 +1276,8 @@ namespace Iridium {
     // (the executor has made the depth readable), then retests the clusters
     // the first pass found occluded and writes the late draws' arguments.
     void VulkanClusterGeometryFeature::recordReselect(VkCommandBuffer cmd, uint32_t frame) {
+        // (The select pass is skipped on frames without cluster work.)
+        ensurePyramidLayouts(cmd);
         Pyramid& pyramid = pyramids_[currentPyramid_];
         const uint32_t levels = static_cast<uint32_t>(pyramid.levelViews.size());
         VkImageMemoryBarrier image{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
@@ -1285,6 +1320,12 @@ namespace Iridium {
                 (std::max)(1u, destination.height >> 1u) };
         }
         pyramid.builtSerial = serial_;
+
+        // M8.5b: the indexed culler retests against the pyramid just built.
+        if (indexedLateHooks_.compact != nullptr)
+            indexedLateHooks_.compact(indexedLateHooks_.owner, cmd, frame);
+        // The cluster retest: only with cluster work this frame.
+        if (itemCount_ == 0 || !occlusionThisFrame_) return;
 
         bindCompute(cmd, frame, lateSets_[frame]);
         Parameters push = parameters(0);
