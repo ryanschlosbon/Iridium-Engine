@@ -42,6 +42,7 @@ namespace Iridium {
 
         extensionHooks_.configure(config);
         cpuProfiler_ = config.cpuProfiler;
+        indirectCountsDeviceLocal_ = config.indirectCountsDeviceLocal;
         gBufferLayout_ = config.gBufferLayout;
         opaque_.configure({
             .gBufferLayout = config.gBufferLayout,
@@ -1792,7 +1793,7 @@ namespace Iridium {
 
     VulkanCullerServices VulkanVertexBackend::cullerServices() {
         cullerDevice_ = { vkContext->getDevice(), &resourceAllocator,
-            &descriptorAllocator, &scheduler };
+            &descriptorAllocator, &scheduler, indirectCountsDeviceLocal_ };
         return {
             .commands = VulkanCullerCommands::vulkan(&scheduler),
             .resources = cullerDevice_.resources(),

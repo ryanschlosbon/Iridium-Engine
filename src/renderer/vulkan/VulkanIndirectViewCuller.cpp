@@ -19,7 +19,6 @@ namespace Iridium {
         // (assets/shaders/include/indirect_view_telemetry.glsl): triangles low,
         // triangles high, reduced-LOD commands, padding. The last push word of
         // every compaction shader is the first word's index.
-        constexpr uint32_t IndirectViewTelemetryWords = 4u;
         constexpr uint32_t PointShadowIndirectMaximumWorkCount = 192u;
 
         constexpr std::array<IndirectViewKindConfig, kIndirectViewKindCount>
@@ -598,16 +597,18 @@ namespace Iridium {
         tap.begin(buffers_.commands[frame].buffer, buffers_.counts[frame].buffer);
         std::memcpy(buffers_.candidates[frame].mapped, candidates_.data(),
             candidates_.size() * sizeof(GpuSceneIndirectCandidate));
-        std::memset(buffers_.counts[frame].mapped, 0,
+        // (Device-local counts: the host side is the readback copy; the
+        // buffer itself is zeroed by recordCompaction.)
+        std::memset(buffers_.hostCounts(frame), 0,
             static_cast<size_t>(requiredCounts) * sizeof(uint32_t));
         tap.hostWrite(VulkanIndirectStreamHostTarget::Candidates,
             buffers_.candidates[frame].mapped,
             candidates_.size() * sizeof(GpuSceneIndirectCandidate));
         tap.hostWrite(VulkanIndirectStreamHostTarget::Counts,
-            buffers_.counts[frame].mapped,
+            buffers_.hostCounts(frame),
             static_cast<size_t>(requiredCounts) * sizeof(uint32_t));
-        uint32_t* const telemetry = static_cast<uint32_t*>(
-            buffers_.counts[frame].mapped) + validation.telemetryBase;
+        uint32_t* const telemetry = buffers_.hostCounts(frame) +
+            validation.telemetryBase;
         std::memset(telemetry, 0, IndirectViewTelemetryWords * sizeof(uint32_t));
         tap.hostWrite(VulkanIndirectStreamHostTarget::Counts, telemetry,
             IndirectViewTelemetryWords * sizeof(uint32_t));
@@ -621,6 +622,8 @@ namespace Iridium {
         constexpr VkAccessFlags hostSrc = VK_ACCESS_HOST_WRITE_BIT;
         constexpr VkAccessFlags hostDst =
             VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        // M8.5a: device-local counts and telemetry words start at zero.
+        buffers_.recordCountReset(commands, cmd, frame, countBytes(frame));
         commands.memoryBarrier(commands.user, cmd, VK_PIPELINE_STAGE_HOST_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, hostSrc, hostDst);
         tap.barrier(VK_PIPELINE_STAGE_HOST_BIT,
@@ -667,6 +670,7 @@ namespace Iridium {
             tap.dispatch(groups, 1u, 1u);
             ++dispatches;
         }
+        buffers_.recordCountReadback(commands, cmd, frame, countBytes(frame));
         commands.endGpuRange(commands.user, range);
         // M7R R3b.7: the compute -> indirect dependency is the executor's
         // buffer barrier at the drawing pass (it reads the command and count
@@ -727,6 +731,7 @@ namespace Iridium {
             VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, drawSrc, drawDst);
         tap.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, drawSrc, drawDst);
+        buffers_.recordCountReadback(commands, cmd, frame, countBytes(frame));
         return 1u;
     }
 
@@ -825,8 +830,7 @@ namespace Iridium {
         PendingValidation& validation = pending_[frame];
         if (!validation.pending) return;
         const TelemetryNames& names = Telemetry[static_cast<size_t>(config_->kind)];
-        const auto* counts = static_cast<const uint32_t*>(
-            buffers_.counts[frame].mapped);
+        const uint32_t* const counts = buffers_.hostCounts(frame);
         const auto* commands = static_cast<const GpuSceneIndexedIndirectCommand*>(
             buffers_.commands[frame].mapped);
         const VulkanIndirectScene scene =

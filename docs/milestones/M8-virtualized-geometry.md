@@ -1052,6 +1052,33 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   candidate (`--geometry-raster hybrid`); the default stays `mesh`. Its fixed cost
   is reduced in the gate 4 optimisation batch and the default is decided after
   that; the owner expects further headroom for optimisation later as well.
+- 2026-12-28 — **M8.5a: device-local count bins (candidate).**
+  `--indirect-count-memory host|device`, default `host` (unchanged behaviour and
+  command stream). With `device`, the draw-count bins of the main-view culler and of
+  the directional, spot, point and probe cullers live in device-local memory; the
+  compaction pass copies the used words (and the view cullers' four telemetry
+  words) to a host-cached readback buffer that `collect` reads. View cullers zero
+  the device buffer with a fill before compaction (their shaders count with
+  atomics); the main view needs none (every bin's count is stored). The culler
+  command seam gained `fillBuffer` and `copyBuffer`; `VulkanIndirectBufferSet`
+  owns the readback buffers and the two recording helpers. Commands and
+  candidates stay host-visible (wireframe and the oracles write and read them).
+  - *Checks.* `device` against `host`: identical images on five Intel Sponza,
+    Khronos Sponza, ivy and sphere-grid fixtures (indexed), two cluster fixtures,
+    and the PC3 point and spot shadow cases; validation 0 messages; culler
+    counters identical (opaque commands, directional device commands and device
+    triangles, mismatched bins 0). ctest 159 of 160 (the worktree long-path case).
+  - *Not exercised:* the reflection-probe culler with `device` (no probe capture in
+    these fixtures). *Not timed:* gate 4. A hidden-window script check showed no
+    gain (compaction +0.004 ms), so this may well be rejected when timed.
+  - *M8.5 split:* a (this), b two-pass occlusion for the indexed culler on the
+    cluster pyramid, c forward-opaque and selection off CPU visibility and removal
+    of `classifyMainView`. Audit notes for b and c: the existing indexed Hi-Z is
+    one-pass on a separate full-resolution pyramid and is rejected on any camera
+    change; the cluster pyramid has no accessor and exists only with cluster
+    items; `cpuVisibility` also feeds the cluster path's `plan()`; the selection
+    mask draws without a depth test, so it must keep frustum-only visibility;
+    `RenderExtractor.cpp` is at 2,445 of 2,500 lines.
 
 ## Completion report
 

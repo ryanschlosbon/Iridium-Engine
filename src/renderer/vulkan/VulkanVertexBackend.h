@@ -216,6 +216,7 @@ namespace Iridium {
         bool cleaned_ = false;
         bool frameOpen_ = false;
         CpuProfiler* cpuProfiler_ = nullptr;
+        bool indirectCountsDeviceLocal_ = false; // M8.5a
         bool forceDirectGBufferReference_ = false;
         bool forceDirectShadowReference_ = false;
         // M7R R4b.4: compile the production graph with transient aliasing.

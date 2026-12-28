@@ -72,6 +72,11 @@ namespace Iridium {
         VulkanGpuRangeToken (*beginGpuRange)(void* user,
             const char* name) = nullptr;
         void (*endGpuRange)(void* user, VulkanGpuRangeToken& token) = nullptr;
+        // M8.5a (device-local count bins): the first `bytes` of a buffer.
+        void (*fillBuffer)(void* user, VkCommandBuffer cmd, VkBuffer buffer,
+            VkDeviceSize bytes, uint32_t value) = nullptr;
+        void (*copyBuffer)(void* user, VkCommandBuffer cmd, VkBuffer source,
+            VkBuffer destination, VkDeviceSize bytes) = nullptr;
 
         // vkCmd* recording; GPU ranges through `scheduler` (may be null: no
         // ranges).
@@ -91,6 +96,11 @@ namespace Iridium {
         // it, for buffers the GPU writes and the CPU reads back every frame
         // (count bins, occlusion results). Null: createBuffer.
         VulkanBufferResource (*createReadbackBuffer)(void* user,
+            VkDeviceSize bytes, VkBufferUsageFlags usage) = nullptr;
+        // M8.5a: device-local, not mapped. Non-null selects device-local count
+        // bins: the GPU writes the counts there and a copy brings them back to
+        // a readback buffer for collect (--indirect-count-memory device).
+        VulkanBufferResource (*createDeviceBuffer)(void* user,
             VkDeviceSize bytes, VkBufferUsageFlags usage) = nullptr;
         void (*destroyBuffer)(void* user, VulkanBufferResource& buffer) = nullptr;
         VkDescriptorSet (*allocateSet)(void* user,
@@ -129,9 +139,13 @@ namespace Iridium {
         VulkanResourceAllocator* allocator = nullptr;
         ::DescriptorAllocator* descriptors = nullptr;
         VulkanFrameScheduler* scheduler = nullptr;
+        bool deviceLocalCounts = false;
 
         [[nodiscard]] VulkanCullerResources resources() noexcept;
     };
+
+    // Device telemetry words after a view culler's count bins (M7.12).
+    inline constexpr uint32_t IndirectViewTelemetryWords = 4u;
 
     // Device limits that gate indirect submission.
     struct VulkanIndirectCapabilities {
@@ -248,6 +262,28 @@ namespace Iridium {
         std::array<VulkanBufferResource, kIndirectCullerFramesInFlight> commands{};
         std::array<VulkanBufferResource, kIndirectCullerFramesInFlight> counts{};
         std::array<VulkanBufferResource, kIndirectCullerFramesInFlight> candidates{};
+        // M8.5a: with device-local counts, the host copy collect reads.
+        std::array<VulkanBufferResource, kIndirectCullerFramesInFlight> countReadback{};
+
+        [[nodiscard]] bool deviceLocalCounts(uint32_t slot) const noexcept {
+            return countReadback[slot].buffer != VK_NULL_HANDLE;
+        }
+        // The counts as the CPU sees them: the buffer itself, or its readback.
+        [[nodiscard]] uint32_t* hostCounts(uint32_t slot) const noexcept {
+            return static_cast<uint32_t*>(deviceLocalCounts(slot)
+                ? countReadback[slot].mapped : counts[slot].mapped);
+        }
+        // One slot's count buffer (and its readback when device-local).
+        [[nodiscard]] static VulkanBufferResource createCounts(
+            const VulkanCullerResources& resources, VkDeviceSize bytes,
+            VulkanBufferResource& readback);
+        // Device-local counts only (otherwise nothing is recorded): zero the
+        // first `bytes` before the compaction; copy them to the readback
+        // buffer after it.
+        void recordCountReset(const VulkanCullerCommands& commands,
+            VkCommandBuffer cmd, uint32_t slot, VkDeviceSize bytes) const;
+        void recordCountReadback(const VulkanCullerCommands& commands,
+            VkCommandBuffer cmd, uint32_t slot, VkDeviceSize bytes) const;
 
         // Per frame: commands, counts, candidates. Destroys what it made and
         // rethrows on failure.

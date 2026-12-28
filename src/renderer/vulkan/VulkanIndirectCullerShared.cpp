@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -67,6 +68,15 @@ namespace Iridium {
             vkCmdDrawIndexedIndirectCount(cmd, commandBuffer, commandOffset,
                 countBuffer, countOffset, maxDrawCount, stride);
         }
+        void cmdFillBuffer(void*, VkCommandBuffer cmd, VkBuffer buffer,
+            VkDeviceSize bytes, uint32_t value) {
+            vkCmdFillBuffer(cmd, buffer, 0u, bytes, value);
+        }
+        void cmdCopyBuffer(void*, VkCommandBuffer cmd, VkBuffer source,
+            VkBuffer destination, VkDeviceSize bytes) {
+            const VkBufferCopy region{ 0u, 0u, bytes };
+            vkCmdCopyBuffer(cmd, source, destination, 1u, &region);
+        }
         VulkanGpuRangeToken schedulerBeginRange(void* user, const char* name) {
             return user != nullptr
                 ? static_cast<VulkanFrameScheduler*>(user)->beginGpuRange(name)
@@ -99,6 +109,12 @@ namespace Iridium {
                         VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
                     true, ProfileMemoryCategory::GpuScene);
             return deviceCreateBuffer(user, bytes, usage);
+        }
+        VulkanBufferResource deviceCreateDeviceBuffer(void* user,
+            VkDeviceSize bytes, VkBufferUsageFlags usage) {
+            return device(user).allocator->createBuffer(bytes, usage,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
+                ProfileMemoryCategory::GpuScene);
         }
         void deviceDestroyBuffer(void* user, VulkanBufferResource& buffer) {
             device(user).allocator->destroy(buffer);
@@ -159,6 +175,8 @@ namespace Iridium {
             .drawIndexedIndirectCount = cmdDrawIndexedIndirectCount,
             .beginGpuRange = schedulerBeginRange,
             .endGpuRange = schedulerEndRange,
+            .fillBuffer = cmdFillBuffer,
+            .copyBuffer = cmdCopyBuffer,
         };
     }
 
@@ -167,6 +185,7 @@ namespace Iridium {
             .user = this,
             .createBuffer = deviceCreateBuffer,
             .createReadbackBuffer = deviceCreateReadbackBuffer,
+            .createDeviceBuffer = deviceLocalCounts ? deviceCreateDeviceBuffer : nullptr,
             .destroyBuffer = deviceDestroyBuffer,
             .allocateSet = deviceAllocateSet,
             .freeSet = deviceFreeSet,
@@ -308,10 +327,9 @@ namespace Iridium {
                         sizeof(GpuSceneIndexedIndirectCommand),
                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-                set.counts[frame] = resources.readbackBuffer(
+                set.counts[frame] = createCounts(resources,
                     static_cast<uint64_t>(countCapacity) * sizeof(uint32_t),
-                    VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                    set.countReadback[frame]);
                 set.candidates[frame] = resources.createBuffer(resources.user,
                     static_cast<uint64_t>(candidateCapacity) *
                         sizeof(GpuSceneIndirectCandidate),
@@ -333,6 +351,8 @@ namespace Iridium {
             resources.destroyBuffer(resources.user, buffer);
         for (VulkanBufferResource& buffer : candidates)
             resources.destroyBuffer(resources.user, buffer);
+        for (VulkanBufferResource& buffer : countReadback)
+            resources.destroyBuffer(resources.user, buffer);
     }
 
     void VulkanIndirectBufferSet::destroySlot(
@@ -340,6 +360,47 @@ namespace Iridium {
         resources.destroyBuffer(resources.user, commands[slot]);
         resources.destroyBuffer(resources.user, counts[slot]);
         resources.destroyBuffer(resources.user, candidates[slot]);
+        resources.destroyBuffer(resources.user, countReadback[slot]);
+    }
+
+    VulkanBufferResource VulkanIndirectBufferSet::createCounts(
+        const VulkanCullerResources& resources, VkDeviceSize bytes,
+        VulkanBufferResource& readback) {
+        constexpr VkBufferUsageFlags usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (resources.createDeviceBuffer == nullptr)
+            return resources.readbackBuffer(bytes, usage);
+        // M8.5a: the GPU writes and draws from device-local memory; the CPU
+        // reads a copy.
+        readback = resources.readbackBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        if (readback.mapped != nullptr)
+            std::memset(readback.mapped, 0, static_cast<size_t>(readback.size));
+        return resources.createDeviceBuffer(resources.user, bytes, usage |
+            VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    }
+
+    void VulkanIndirectBufferSet::recordCountReset(
+        const VulkanCullerCommands& commands, VkCommandBuffer cmd, uint32_t slot,
+        VkDeviceSize bytes) const {
+        if (!deviceLocalCounts(slot) || bytes == 0u) return;
+        commands.fillBuffer(commands.user, cmd, counts[slot].buffer, bytes, 0u);
+        commands.memoryBarrier(commands.user, cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+    }
+
+    void VulkanIndirectBufferSet::recordCountReadback(
+        const VulkanCullerCommands& commands, VkCommandBuffer cmd, uint32_t slot,
+        VkDeviceSize bytes) const {
+        if (!deviceLocalCounts(slot) || bytes == 0u) return;
+        commands.memoryBarrier(commands.user, cmd,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        commands.copyBuffer(commands.user, cmd, counts[slot].buffer,
+            countReadback[slot].buffer, bytes);
+        commands.memoryBarrier(commands.user, cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_HOST_READ_BIT);
     }
 
     void VulkanIndirectBufferSet::takeSlot(VulkanIndirectBufferSet& source,
@@ -347,6 +408,8 @@ namespace Iridium {
         commands[slot] = source.commands[slot];
         counts[slot] = source.counts[slot];
         candidates[slot] = source.candidates[slot];
+        countReadback[slot] = source.countReadback[slot];
+        source.countReadback[slot] = {};
         source.commands[slot] = {};
         source.counts[slot] = {};
         source.candidates[slot] = {};

@@ -269,6 +269,7 @@ namespace Iridium {
             .geometryShadowCasters = config_.geometryShadowCasters,
             .geometryShadowErrorTexels = config_.geometryShadowErrorTexels,
             .geometrySoftwareRaster = config_.geometrySoftwareRaster,
+            .indirectCountsDeviceLocal = config_.indirectCountsDeviceLocal,
             .geometrySoftwareTrianglePixels = config_.geometrySoftwareTrianglePixels,
             .geometryTriangleDebug = config_.geometryTriangleDebug,
             .clusterTileSize = config_.clusterTileSize,

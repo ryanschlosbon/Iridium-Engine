@@ -263,6 +263,15 @@ namespace Iridium::AppCli {
                     throw std::invalid_argument("geometry raster pixels out of range");
                 c.geometrySoftwareTrianglePixels = pixels;
             });
+        addValueOption(registry, owner, "--indirect-count-memory", "NAME",
+            "host (default) or device: keep the GPU cullers' draw counts in "
+            "CPU-visible memory, or in GPU-only memory with a copy back",
+            "--indirect-count-memory requires host or device",
+            [&c](std::string_view value) {
+                if (value == "device") c.indirectCountsDeviceLocal = true;
+                else if (value == "host") c.indirectCountsDeviceLocal = false;
+                else throw std::invalid_argument("unknown indirect count memory");
+            });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",
             "--geometry-debug requires off or triangles",

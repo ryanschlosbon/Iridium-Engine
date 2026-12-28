@@ -378,6 +378,9 @@ namespace Iridium {
         // compute and merged into the visibility payload; off draws every
         // cluster through mesh shaders.
         bool geometrySoftwareRaster = false;
+        // M8.5a: the GPU cullers' draw-count bins live in device-local memory
+        // and are copied back for telemetry (--indirect-count-memory device).
+        bool indirectCountsDeviceLocal = false;
         // A cluster takes the software path when its triangles are about this
         // many pixels across or smaller.
         float geometrySoftwareTrianglePixels = 4.0f;
