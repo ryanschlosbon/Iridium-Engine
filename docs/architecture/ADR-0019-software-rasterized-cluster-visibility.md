@@ -1,8 +1,9 @@
 # ADR-0019: Software-Rasterized Cluster Visibility and Its Payload
 
 - Status: **Accepted** (owner, 2026-12-28; proposed by the M8 lead 2026-12-20). The owner also approved the timing runs that decide mesh-only against hybrid and whether the software path covers cluster shadow casters; each timing run is announced first so the PC is idle.
-  Nothing here is implemented. It is the design for the M8.6 candidate and the input
-  to owner gate 3 (mesh shaders only, or a hybrid with a compute rasterizer).
+  Implemented as the M8.6 candidate (`--geometry-raster hybrid`). Owner gate 3
+  (2026-12-28): it stays an opt-in candidate with `mesh` the default; its fixed cost
+  is cut in the gate 4 optimisation batch and the default is decided after that.
 - Date: 2026-12-20
 - Owners: Renderer (geometry)
 - Refines: ADR-0006 (visibility buffer). It does not change the visibility payload
@@ -86,8 +87,11 @@ Facts from the M8 work that shape the design:
 ## Open questions for gate 3
 
 - Does the hybrid beat mesh shaders alone on the reference system at native 4K, by
-  how much, and at which triangle-size threshold? Timing is batched under the owner's
-  rule, so this is unanswered.
+  how much, and at which triangle-size threshold? Measured 2026-12-28 (M8 plan,
+  decision log): a fixed cost of 0.2 to 0.3 ms a frame; 0.19 to 0.29 ms slower on
+  views with a few thousand clusters, 0.30 ms faster with 36,000 small clusters
+  (first raster pass 0.637 to 0.123 ms); thresholds of 4 to 8 pixels take nearly
+  every eligible cluster.
 - Is the merge draw better than writing the payload from compute into a storage image
   and letting the hardware path depth-test against a copied depth? The proposal
   prefers the merge because it keeps one depth buffer and one writer of the payload

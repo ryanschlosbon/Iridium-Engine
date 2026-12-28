@@ -96,9 +96,8 @@ Each has a decision-log entry with the evidence.
 9. **Orthographic main views** are not handled by the level-of-detail projection.
 10. **One compiler command-line warning** (D9025) from the exception setting of
     `ModelClusterBuilder.cpp`.
-11. **Not started:** M8.5 indexed follow-ups; M8.6 is built as a candidate (`--geometry-raster hybrid`) but untimed, and the payload
-    ADR, M8.8 candidates (64-triangle clusters, compact vertices, fused raster and
-    resolve, tighter cluster records), M8.9 qualification, and all timing.
+11. **Not started:** M8.5 indexed follow-ups; M8.6 is built and timed (gate 3: opt-in candidate, default `mesh`, fixed cost of 0.2 to 0.3 ms a frame to cut in the gate 4 batch); M8.8 candidates (64-triangle clusters, compact vertices, fused raster and
+    resolve, tighter cluster records), M8.9 qualification, and the gate 4 timing.
 12. **Mirrored opaque instances** render inside-out on both geometry paths
     (pre-existing: no mirrored pipeline for opaque draws).
 13. **Local content state:** resolved 2026-12-28 (Porsche 930 manifests re-pinned).

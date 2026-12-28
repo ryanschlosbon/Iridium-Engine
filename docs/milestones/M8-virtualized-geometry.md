@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed 2026-12-28; the gate 3 decision is with the owner)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -1048,6 +1048,10 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     optimisation batch (skip the late merge and the clear when no software entry
     exists, clear only touched tiles or by compute). Decide the default after that,
     on a scene with gameplay-level cluster counts.
+- 2026-12-28 — **Owner gate 3: decided.** The hybrid rasterizer stays as an opt-in
+  candidate (`--geometry-raster hybrid`); the default stays `mesh`. Its fixed cost
+  is reduced in the gate 4 optimisation batch and the default is decided after
+  that; the owner expects further headroom for optimisation later as well.
 
 ## Completion report
 
