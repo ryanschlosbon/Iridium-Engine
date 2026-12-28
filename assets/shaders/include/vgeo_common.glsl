@@ -15,6 +15,10 @@
 //      pass
 //   4  clusters the first pass found occluded, retested by the late pass
 //   5, 6  the hierarchy traversal's two node queues: (item, node)
+//   7  M8.6: software-rasterized clusters, `softwareCapacity` entries per pass:
+//      (item, cluster)
+//   8  M8.6: one uint64 per pixel, depth bits << 32 | triangle name
+//      (include/vgeo_software.glsl)
 // Pipeline classes: bit 0 alpha-masked, bit 1 two-sided. Lists 0-3 are the
 // first pass's classes, lists 4-7 the late pass's.
 
@@ -50,7 +54,10 @@ layout(push_constant) uniform VgeoParameters {
     uint mode;             // finalize: 0 after the first pass, 1 after the late
                            // pass, 2 before a traversal step
     uint occlusion;        // bit 0: test against the pyramid; bit 1: history valid;
-                           // bit 2: back-face cone culling
+                           // bit 2: back-face cone culling; bit 3: hybrid raster
+    uint softwareCapacity; // M8.6: software clusters per pass
+    float softwarePixels;  // M8.6: the routing threshold (triangle size in pixels)
+    uint viewportWidth;
 } vgeo;
 #else
 // M8.7: a shadow view's selection and raster (one view per dispatch or draw).
@@ -103,6 +110,9 @@ uint vgeoShadowDrawWord(uint list) {
         uint visitedNodes; \
         uint backfaceClusters; \
         uint reserved2[3]; \
+        uint softwareCount[2]; \
+        uint softwareOverflow[2]; \
+        uint softwareDispatch[6]; \
     } vgeoCounters
 
 // True when a world-space sphere is behind everything the pyramid recorded.

@@ -94,6 +94,8 @@ namespace {
         flag("geometryTraversal", c.geometryTraversal);
         flag("geometryShadowCasters", c.geometryShadowCasters);
         field("geometryShadowErrorTexels", exact(c.geometryShadowErrorTexels));
+        field("geometrySoftwareRaster", c.geometrySoftwareRaster ? "true" : "false");
+        field("geometrySoftwareTrianglePixels", exact(c.geometrySoftwareTrianglePixels));
         flag("showHelp", c.showHelp);
         flag("windowVisible", c.windowVisible);
         flag("windowDecorated", c.windowDecorated);
@@ -594,6 +596,14 @@ namespace {
                 c.geometryShadowErrorTexels = 0.5f; },
                 "--geometry-shadow-error-texels requires a value in [0.1,16]",
                 { { "0", "geometry shadow error texels out of range" } } },
+            { "--geometry-raster", G, "hybrid", {}, [](C& c) {
+                c.geometrySoftwareRaster = true; },
+                "--geometry-raster requires mesh or hybrid",
+                { { "compute", "unknown geometry rasterizer" } } },
+            { "--geometry-raster-pixels", G, "2", {}, [](C& c) {
+                c.geometrySoftwareTrianglePixels = 2.0f; },
+                "--geometry-raster-pixels requires a value in [0.5,32]",
+                { { "0", "geometry raster pixels out of range" } } },
             { "--geometry-debug", G, "triangles", {}, [](C& c) {
                 c.geometryTriangleDebug = true; },
                 "--geometry-debug requires off or triangles",
@@ -1248,8 +1258,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 171);
-        CHECK(registry.options().size() == 171);
+        CHECK(table.size() == 173);
+        CHECK(registry.options().size() == 173);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1374,7 +1384,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 90);
+        CHECK(ownerCounts[G] == 92);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1426,7 +1436,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 171);
+        CHECK(optionLines(usage).size() == 173);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1445,7 +1455,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 109);
+        CHECK(registry.options().size() == 111);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

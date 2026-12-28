@@ -451,9 +451,15 @@ void VkContext::createLogicalDevice() {
         supportedVulkan12.descriptorBindingVariableDescriptorCount == VK_TRUE &&
         supportedVulkan12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE;
 	drawIndirectCountEnabled = supportedVulkan12.drawIndirectCount == VK_TRUE;
+	// M8.6 (ADR-0019): 64-bit atomics on a storage buffer, for the software
+	// cluster rasterizer's per-pixel depth-and-name buffer.
+	int64AtomicsEnabled = supportedFeatures.shaderInt64 == VK_TRUE &&
+		supportedVulkan12.shaderBufferInt64Atomics == VK_TRUE;
+	deviceFeatures.shaderInt64 = int64AtomicsEnabled ? VK_TRUE : VK_FALSE;
 
     VkPhysicalDeviceVulkan12Features enabledVulkan12{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+    enabledVulkan12.shaderBufferInt64Atomics = int64AtomicsEnabled ? VK_TRUE : VK_FALSE;
     if (descriptorIndexingEnabled) {
         enabledVulkan12.runtimeDescriptorArray = VK_TRUE;
         enabledVulkan12.descriptorBindingPartiallyBound = VK_TRUE;

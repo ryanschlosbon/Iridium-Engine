@@ -374,6 +374,13 @@ namespace Iridium {
         bool geometryShadowCasters = true;
         // The cluster casters' level-of-detail cut, in shadow texels of error.
         float geometryShadowErrorTexels = 1.0f;
+        // M8.6 (ADR-0019): clusters of small triangles are rasterized in
+        // compute and merged into the visibility payload; off draws every
+        // cluster through mesh shaders.
+        bool geometrySoftwareRaster = false;
+        // A cluster takes the software path when its triangles are about this
+        // many pixels across or smaller.
+        float geometrySoftwareTrianglePixels = 4.0f;
         // Colours every opaque triangle in the visibility resolve (both paths).
         bool geometryTriangleDebug = false;
         uint32_t clusterTileSize = 32;

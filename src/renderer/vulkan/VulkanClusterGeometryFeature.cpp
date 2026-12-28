@@ -21,8 +21,9 @@ namespace Iridium {
 
         constexpr uint32_t kChunkClusters = 64;
         constexpr uint32_t kDispatchWidth = 1024;
-        constexpr VkShaderStageFlags kFeatureStages =
-            VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_MESH_BIT_EXT;
+        // The fragment stage is the software raster merge (M8.6).
+        constexpr VkShaderStageFlags kFeatureStages = VK_SHADER_STAGE_COMPUTE_BIT |
+            VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
         void require(VkResult result, const char* what) {
             if (result != VK_SUCCESS)
@@ -57,12 +58,12 @@ namespace Iridium {
         return pipeline;
     }
 
-    VkPipeline VulkanClusterGeometryFeature::createMeshPipeline(VkShaderModule mesh,
-        VkShaderModule fragment, bool twoSided) const {
+    VkPipeline VulkanClusterGeometryFeature::createMeshPipeline(VkShaderModule first,
+        VkShaderModule fragment, bool twoSided, VkShaderStageFlagBits firstStage) const {
         const std::array stages{
             VkPipelineShaderStageCreateInfo{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-                VK_SHADER_STAGE_MESH_BIT_EXT, mesh, "main", nullptr },
+                firstStage, first, "main", nullptr },
             VkPipelineShaderStageCreateInfo{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                 VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main", nullptr },
@@ -111,6 +112,17 @@ namespace Iridium {
         info.pNext = &rendering;
         info.stageCount = static_cast<uint32_t>(stages.size());
         info.pStages = stages.data();
+        // A vertex-stage pipeline (the merge's full-screen triangle) has no
+        // vertex buffers; mesh pipelines ignore both states.
+        VkPipelineVertexInputStateCreateInfo vertexInput{
+            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+        VkPipelineInputAssemblyStateCreateInfo assembly{
+            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+        assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        if (firstStage == VK_SHADER_STAGE_VERTEX_BIT) {
+            info.pVertexInputState = &vertexInput;
+            info.pInputAssemblyState = &assembly;
+        }
         info.pViewportState = &viewport;
         info.pRasterizationState = &raster;
         info.pMultisampleState = &multisample;
@@ -140,7 +152,17 @@ namespace Iridium {
         if (drawMeshTasksIndirect_ == nullptr || settings_.visibleCapacity == 0)
             throw std::runtime_error("Virtualized geometry: mesh draw entry point missing");
 
-        std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
+        // M8.6: the hybrid needs 64-bit atomics on a storage buffer; without
+        // them every cluster stays on the mesh path.
+        softwareActive_ = settings_.softwareRaster && context.vk.hasInt64Atomics();
+        if (settings_.softwareRaster && !softwareActive_) {
+            std::cout << "Virtualized geometry: --geometry-raster hybrid needs shaderInt64 "
+                "and shaderBufferInt64Atomics; using mesh shaders only" << std::endl;
+        }
+        softwareCapacity_ = softwareActive_
+            ? (std::min)(settings_.softwareCapacity, 1u << 20u) : 1u;
+
+        std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
             bindings[binding] = { binding, binding == 3u
                     ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
@@ -184,6 +206,24 @@ namespace Iridium {
         reselectPipeline_ =
             createComputePipeline("assets/shaders/vgeo_reselect_comp.spv", layout_);
         seedPipeline_ = createComputePipeline("assets/shaders/vgeo_seed_comp.spv", layout_);
+        if (softwareActive_) {
+            softwarePipeline_ =
+                createComputePipeline("assets/shaders/vgeo_swraster_comp.spv", layout_);
+            const VkShaderModule mergeVertex =
+                loadShader("assets/shaders/vgeo_merge_vert.spv");
+            const VkShaderModule mergeFragment =
+                loadShader("assets/shaders/vgeo_merge_frag.spv");
+            try {
+                mergePipeline_ = createMeshPipeline(mergeVertex, mergeFragment, true,
+                    VK_SHADER_STAGE_VERTEX_BIT);
+            } catch (...) {
+                vkDestroyShaderModule(context.device, mergeVertex, nullptr);
+                vkDestroyShaderModule(context.device, mergeFragment, nullptr);
+                throw;
+            }
+            vkDestroyShaderModule(context.device, mergeVertex, nullptr);
+            vkDestroyShaderModule(context.device, mergeFragment, nullptr);
+        }
         traversePipelines_[0] =
             createComputePipeline("assets/shaders/vgeo_traverse_comp.spv", layout_);
         traversePipelines_[1] =
@@ -258,6 +298,10 @@ namespace Iridium {
                 false, ProfileMemoryCategory::GpuScene);
             retest_[frame] = context.allocator.createBuffer(
                 static_cast<VkDeviceSize>(settings_.visibleCapacity) * 2u * sizeof(uint32_t),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                false, ProfileMemoryCategory::GpuScene);
+            software_[frame] = context.allocator.createBuffer(
+                static_cast<VkDeviceSize>(softwareCapacity_) * 2u * 2u * sizeof(uint32_t),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                 false, ProfileMemoryCategory::GpuScene);
             for (VulkanBufferResource& queue : queues_[frame]) {
@@ -672,20 +716,22 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::writeSets(uint32_t frame) {
         const Pyramid& current = pyramids_[currentPyramid_];
         const Pyramid& previous = pyramids_[currentPyramid_ ^ 1u];
-        const std::array<VkDescriptorBufferInfo, 6> buffers{
+        const std::array<VkDescriptorBufferInfo, 8> buffers{
             VkDescriptorBufferInfo{ items_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ counters_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ visible_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ retest_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ queues_[frame][0].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ queues_[frame][1].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ software_[frame].buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ pixels_.buffer, 0, VK_WHOLE_SIZE },
         };
         const std::array<VkDescriptorImageInfo, 2> pyramidImages{
             VkDescriptorImageInfo{ sampler_, previous.image.view, VK_IMAGE_LAYOUT_GENERAL },
             VkDescriptorImageInfo{ sampler_, current.image.view, VK_IMAGE_LAYOUT_GENERAL },
         };
         std::vector<VkWriteDescriptorSet> writes;
-        writes.reserve(14u + current.levelViews.size() * 2u);
+        writes.reserve(18u + current.levelViews.size() * 2u);
         const auto bufferWrite = [&](VkDescriptorSet set, uint32_t binding, uint32_t buffer) {
             VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
             write.dstSet = set;
@@ -715,6 +761,8 @@ namespace Iridium {
             bufferWrite(set, 4u, 3u);
             bufferWrite(set, 5u, 4u);
             bufferWrite(set, 6u, 5u);
+            bufferWrite(set, 7u, 6u);
+            bufferWrite(set, 8u, 7u);
         }
         // Pyramid build: level 0 reads the scene depth, level n reads the
         // pyramid itself (level n - 1) and writes level n.
@@ -757,7 +805,10 @@ namespace Iridium {
             std::cout << "],\"overflow\":[";
             for (uint32_t list = 0; list < ListCount; ++list)
                 std::cout << (list != 0u ? "," : "") << statistics_.overflowClusters[list];
-            std::cout << "],\"shadow\":[";
+            std::cout << "],\"software\":[" << statistics_.softwareClusters[0] << ","
+                << statistics_.softwareClusters[1] << "],\"software_overflow\":["
+                << statistics_.softwareOverflow[0] << "," << statistics_.softwareOverflow[1]
+                << "],\"shadow\":[";
             for (uint32_t kind = 0; kind < ShadowSetCount; ++kind) {
                 const ShadowStatistics& shadow = shadowSets_[kind].statistics;
                 std::cout << (kind != 0u ? "," : "") << "{\"items\":" << shadow.items
@@ -774,6 +825,8 @@ namespace Iridium {
             context_->allocator.destroy(counters_[frame]);
             context_->allocator.destroy(visible_[frame]);
             context_->allocator.destroy(retest_[frame]);
+            context_->allocator.destroy(software_[frame]);
+            software_[frame] = {};
             for (ShadowSet& set : shadowSets_) {
                 context_->allocator.destroy(set.items[frame]);
                 context_->allocator.destroy(set.counters[frame]);
@@ -800,7 +853,11 @@ namespace Iridium {
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
+        context_->allocator.destroy(pixels_);
+        pixels_ = {};
+        pixelsExtent_ = {};
         for (VkPipeline* pipeline : { &selectPipeline_, &finalizePipeline_,
+                 &softwarePipeline_, &mergePipeline_,
                  &reselectPipeline_, &pyramidPipeline_, &seedPipeline_,
                  &traversePipelines_[0], &traversePipelines_[1], &shadowSelectPipeline_,
                  &shadowFinalizePipeline_ }) {
@@ -851,6 +908,15 @@ namespace Iridium {
         statistics_.visitedNodes = counters->visitedNodes;
         statistics_.queueOverflow = counters->queueOverflow;
         statistics_.backfaceClusters = counters->backface;
+        for (uint32_t pass = 0; pass < 2u; ++pass) {
+            statistics_.softwareClusters[pass] = counters->softwareCount[pass];
+            statistics_.softwareOverflow[pass] = counters->softwareOverflow[pass];
+            counters->softwareCount[pass] = 0;
+            counters->softwareOverflow[pass] = 0;
+            counters->softwareDispatch[pass * 3u] = 0;
+            counters->softwareDispatch[pass * 3u + 1u] = 1;
+            counters->softwareDispatch[pass * 3u + 2u] = 1;
+        }
         counters->backface = 0;
         counters->tested = 0;
         counters->visitedNodes = 0;
@@ -921,6 +987,7 @@ namespace Iridium {
         // other one is the history when it was built last frame for the same
         // view (no cut since).
         ensurePyramids(extent);
+        ensurePixels(extent);
         currentPyramid_ ^= 1u;
         occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 &&
             reselectPass_.isValid() && lateRasterPass_.isValid() && depth_.isValid();
@@ -943,7 +1010,10 @@ namespace Iridium {
             // The reference selection (traversal off) also skips the
             // back-face cone test, so on-versus-off checks both shortcuts.
             .occlusion = (occlusionThisFrame_ ? 1u : 0u) | (historyValid_ ? 2u : 0u) |
-                (settings_.traversal ? 4u : 0u),
+                (settings_.traversal ? 4u : 0u) | (softwareActive_ ? 8u : 0u),
+            .softwareCapacity = softwareCapacity_,
+            .softwarePixels = settings_.softwareTrianglePixels,
+            .viewportWidth = extent_.width,
         };
     }
 
@@ -1042,6 +1112,19 @@ namespace Iridium {
             pyramid.general = true;
         }
 
+        if (softwareActive_) {
+            // Empty the per-pixel buffer (the last frame's merge read it).
+            VkBufferMemoryBarrier clear = bufferBarrier(pixels_, VK_ACCESS_SHADER_READ_BIT,
+                VK_ACCESS_TRANSFER_WRITE_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &clear, 0, nullptr);
+            vkCmdFillBuffer(cmd, pixels_.buffer, 0, VK_WHOLE_SIZE, 0xFFFFFFFFu);
+            clear = bufferBarrier(pixels_, VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &clear, 0, nullptr);
+        }
+
         bindCompute(cmd, frame, sets_[frame]);
         Parameters push = parameters(0);
         const VkBufferMemoryBarrier countersReady = bufferBarrier(counters_[frame],
@@ -1114,6 +1197,46 @@ namespace Iridium {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
             drawBarriers.data(), 0, nullptr);
+        if (softwareActive_) recordSoftwareRaster(cmd, frame, 0u);
+    }
+
+    // M8.6: the pass's software clusters into the per-pixel buffer, then the
+    // buffer readable by the merge draw. The compute pipeline layout's sets
+    // are bound by the caller's selection.
+    void VulkanClusterGeometryFeature::recordSoftwareRaster(VkCommandBuffer cmd,
+        uint32_t frame, uint32_t pass) {
+        const std::array before{
+            bufferBarrier(software_[frame], VK_ACCESS_SHADER_WRITE_BIT,
+                VK_ACCESS_SHADER_READ_BIT),
+            bufferBarrier(pixels_, VK_ACCESS_SHADER_READ_BIT, kShaderReadWrite),
+        };
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0, 0, nullptr, static_cast<uint32_t>(before.size()), before.data(), 0, nullptr);
+        const Parameters push = parameters(pass);
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, softwarePipeline_);
+        vkCmdDispatchIndirect(cmd, counters_[frame].buffer,
+            offsetof(Counters, softwareDispatch) + pass * 3u * sizeof(uint32_t));
+        const VkBufferMemoryBarrier after = bufferBarrier(pixels_, kShaderReadWrite,
+            VK_ACCESS_SHADER_READ_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &after, 0, nullptr);
+    }
+
+    // The per-pixel buffer follows the render extent (eight bytes a pixel);
+    // without the hybrid it is a placeholder for the binding.
+    void VulkanClusterGeometryFeature::ensurePixels(VkExtent2D extent) {
+        const VkExtent2D wanted = softwareActive_ ? extent : VkExtent2D{ 1u, 1u };
+        if (pixels_.buffer != VK_NULL_HANDLE && pixelsExtent_.width == wanted.width &&
+            pixelsExtent_.height == wanted.height) return;
+        if (pixels_.buffer != VK_NULL_HANDLE) context_->scheduler.retire(pixels_);
+        pixels_ = context_->allocator.createBuffer(
+            static_cast<VkDeviceSize>(wanted.width) * wanted.height * sizeof(uint64_t),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
+        pixelsExtent_ = wanted;
     }
 
     // After the first raster pass: builds this frame's pyramid from its depth
@@ -1181,12 +1304,14 @@ namespace Iridium {
         const std::array drawBarriers{
             bufferBarrier(visible_[frame], VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
             bufferBarrier(counters_[frame], VK_ACCESS_SHADER_WRITE_BIT,
-                VK_ACCESS_INDIRECT_COMMAND_READ_BIT),
+                VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT),
         };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+            VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
             drawBarriers.data(), 0, nullptr);
+        if (softwareActive_) recordSoftwareRaster(cmd, frame, 1u);
     }
 
     void VulkanClusterGeometryFeature::recordRaster(VkCommandBuffer cmd, uint32_t frame) {
@@ -1214,6 +1339,14 @@ namespace Iridium {
             drawMeshTasksIndirect_(cmd, counters_[frame].buffer,
                 offsetof(Counters, drawArguments) + list * 3u * sizeof(uint32_t),
                 1u, 3u * sizeof(uint32_t));
+        }
+        // M8.6: merge what the compute rasterizer drew for this pass (opaque
+        // classes only) under the same depth test.
+        if (softwareActive_ && (classMask_ & 0b0101u) != 0u) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mergePipeline_);
+            const Parameters push = parameters(firstList == 0u ? 0u : 1u);
+            vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+            vkCmdDraw(cmd, 3u, 1u, 0u, 0u);
         }
     }
 

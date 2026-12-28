@@ -66,6 +66,15 @@ namespace Iridium {
             float shadowErrorTexels = 1.0f;
             // Visible clusters per (shadow view, pipeline class) and frame.
             uint32_t shadowListCapacity = 1u << 16u;
+            // M8.6 (ADR-0019): opaque clusters of small triangles are
+            // rasterized in compute into a per-pixel depth-and-name buffer and
+            // merged into the visibility payload.
+            bool softwareRaster = false;
+            // The routing threshold: the cluster's projected diameter divided
+            // by the square root of its triangle count, in pixels.
+            float softwareTrianglePixels = 4.0f;
+            // Software clusters per pass and frame (the name has 20 bits).
+            uint32_t softwareCapacity = 1u << 20u;
         };
 
         // The detail level, changeable between frames (project setting).
@@ -96,6 +105,11 @@ namespace Iridium {
             uint32_t backfaceClusters = 0;
             uint32_t items = 0;
             uint64_t candidateClusters = 0;
+            // M8.6: clusters sent to the compute rasterizer by the first and
+            // the late pass, and those that did not fit its list (drawn
+            // through the mesh path instead).
+            std::array<uint32_t, 2> softwareClusters{};
+            std::array<uint32_t, 2> softwareOverflow{};
         };
 
         // M8.7: a shadow view updated this frame: a directional cascade
@@ -160,6 +174,9 @@ namespace Iridium {
 
         void configure(const Settings& settings) noexcept { settings_ = settings; }
         [[nodiscard]] bool enabled() const noexcept { return settings_.enabled; }
+        // M8.6: true when the hybrid rasterizer is requested and the device
+        // has 64-bit buffer atomics (valid after create).
+        [[nodiscard]] bool softwareRasterActive() const noexcept { return softwareActive_; }
         [[nodiscard]] const Statistics& statistics() const noexcept { return statistics_; }
 
         void create(const VulkanFeatureContext& context) override;
@@ -215,8 +232,11 @@ namespace Iridium {
             uint32_t visitedNodes;
             uint32_t backface;
             uint32_t reserved2[3];
+            uint32_t softwareCount[2];
+            uint32_t softwareOverflow[2];
+            uint32_t softwareDispatch[6];
         };
-        static_assert(sizeof(Counters) == 240);
+        static_assert(sizeof(Counters) == 280);
         // More steps than any hierarchy is deep (eight children per node:
         // sixteen levels cover 2^48 groups); an empty step dispatches nothing.
         static constexpr uint32_t TraversalSteps = 16;
@@ -238,6 +258,9 @@ namespace Iridium {
             uint32_t classIndex;
             uint32_t mode;
             uint32_t occlusion;
+            uint32_t softwareCapacity;
+            float softwarePixels;
+            uint32_t viewportWidth;
         };
         struct PyramidParameters {
             int32_t sourceSize[2];
@@ -270,6 +293,10 @@ namespace Iridium {
         void recordSelect(VkCommandBuffer commandBuffer, uint32_t frame);
         void recordReselect(VkCommandBuffer commandBuffer, uint32_t frame);
         void recordLists(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t firstList);
+        // M8.6: rasterizes the pass's software list into the pixel buffer
+        // (outside rendering; pass 0 after the first selection, 1 after the late).
+        void recordSoftwareRaster(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t pass);
+        void ensurePixels(VkExtent2D extent);
         void bindCompute(VkCommandBuffer commandBuffer, uint32_t frame, VkDescriptorSet set);
         void ensurePyramids(VkExtent2D extent);
         void destroyPyramid(Pyramid& pyramid, bool deferred) noexcept;
@@ -277,8 +304,11 @@ namespace Iridium {
         [[nodiscard]] VkShaderModule loadShader(const char* path) const;
         [[nodiscard]] VkPipeline createComputePipeline(const char* path,
             VkPipelineLayout layout) const;
-        [[nodiscard]] VkPipeline createMeshPipeline(VkShaderModule mesh,
-            VkShaderModule fragment, bool twoSided) const;
+        // `firstStage` is the mesh stage, or the vertex stage of the
+        // full-screen merge draw.
+        [[nodiscard]] VkPipeline createMeshPipeline(VkShaderModule first,
+            VkShaderModule fragment, bool twoSided,
+            VkShaderStageFlagBits firstStage = VK_SHADER_STAGE_MESH_BIT_EXT) const;
         [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule mesh,
             VkShaderModule fragment) const;
         struct ShadowSet;
@@ -315,6 +345,16 @@ namespace Iridium {
         std::array<VulkanBufferResource, FrameCount> counters_{};
         std::array<VulkanBufferResource, FrameCount> visible_{};
         std::array<VkDescriptorSet, FrameCount> sets_{};
+        // M8.6 (ADR-0019): the software lists (two passes per slot), the
+        // per-pixel buffer (one for the renderer: frames execute in order on
+        // the GPU), the compute rasterizer and the merge draw.
+        std::array<VulkanBufferResource, FrameCount> software_{};
+        VulkanBufferResource pixels_{};
+        VkExtent2D pixelsExtent_{};
+        VkPipeline softwarePipeline_ = VK_NULL_HANDLE;
+        VkPipeline mergePipeline_ = VK_NULL_HANDLE;
+        bool softwareActive_ = false;
+        uint32_t softwareCapacity_ = 1;
         void (*drawMeshTasksIndirect_)(VkCommandBuffer, VkBuffer, VkDeviceSize,
             uint32_t, uint32_t) = nullptr;
 

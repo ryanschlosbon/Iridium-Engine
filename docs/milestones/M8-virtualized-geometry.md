@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted, M8.6 next)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built, its timing (gate 3) awaits the owner's go-ahead)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -983,6 +983,36 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     cluster shadow casters. Every timing run is announced first so the PC is idle.
   - Checks: full ctest 159 of 160 (the remaining failure is the worktree long-path
     case in `CookSceneCliTests`).
+- 2026-12-28 — **M8.6a: software cluster rasterizer (the ADR-0019 candidate).**
+  `--geometry-raster mesh|hybrid` (default `mesh`) and `--geometry-raster-pixels`
+  (0.5 to 32, default 4). Not timed: timing is gate 3 and needs the owner's go-ahead.
+  - *Routing* (`include/vgeo_software.glsl`, used by both selection passes): an
+    opaque cluster goes to the software list when it is wholly inside the depth
+    range, its conservative screen rectangle is at most 80 pixels, and its
+    projected diameter divided by the square root of its triangle count is at most
+    the threshold. Everything else (masked, large, near-plane) keeps mesh shaders.
+    A full software list falls back to the mesh lists.
+  - *Rasterizer* (`vgeo_swraster.comp`): one workgroup per cluster; threads
+    transform the vertices into shared memory, then one thread per triangle:
+    1/256-pixel snapping, pixel centres, top-left rule, 32-bit edge functions,
+    screen-linear depth, `atomicMin` of depth bits and triangle name into one
+    64-bit word per pixel (`shaderInt64`, `shaderBufferInt64Atomics`; without them
+    a message is printed and the mesh path is used alone).
+  - *Merge* (`vgeo_merge.vert/.frag`): a full-screen triangle at the end of each
+    visibility raster pass expands the name to the unchanged ADR-0006 payload and
+    writes the depth under the normal depth test. The late merge takes only names
+    the late pass wrote. The buffer (8 bytes a pixel, 66 MB at 4K) is cleared once
+    a frame with a buffer fill.
+  - *Checks.* Mesh-only output unchanged (same hash as before the slice). Hybrid
+    at the largest threshold (32) against mesh-only on all 29 dense fixtures:
+    validation 0 messages, no list overflow, pixels off by more than 8/255:
+    scans at most 0.0002%, Intel Sponza at most 0.0011%, terrain at most 0.011%,
+    ivy 0.004% to 0.075% (thin leaves: sub-pixel coverage), the rest at most
+    0.004%. Up to 36,312 clusters a frame took the software path, including late
+    pass entries on the moving-camera fixtures. Full ctest 159 of 160 (the
+    worktree long-path case).
+  - *Open:* shadow views are not covered (ADR-0019 follow-up, approved to test);
+    the default threshold is a guess until timed.
 
 ## Completion report
 

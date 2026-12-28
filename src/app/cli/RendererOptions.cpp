@@ -244,6 +244,25 @@ namespace Iridium::AppCli {
                     throw std::invalid_argument("geometry shadow error texels out of range");
                 c.geometryShadowErrorTexels = texels;
             });
+        addValueOption(registry, owner, "--geometry-raster", "NAME",
+            "mesh (default) or hybrid: draw every cluster through mesh shaders, or "
+            "rasterize clusters of small triangles in compute (ADR-0019)",
+            "--geometry-raster requires mesh or hybrid",
+            [&c](std::string_view value) {
+                if (value == "hybrid") c.geometrySoftwareRaster = true;
+                else if (value == "mesh") c.geometrySoftwareRaster = false;
+                else throw std::invalid_argument("unknown geometry rasterizer");
+            });
+        addValueOption(registry, owner, "--geometry-raster-pixels", "PIXELS",
+            "Hybrid rasterizer: clusters whose triangles are at most this many pixels "
+            "across take the compute path, 0.5 to 32 (default 4)",
+            "--geometry-raster-pixels requires a value in [0.5,32]",
+            [&c](std::string_view value) {
+                const float pixels = std::stof(std::string(value));
+                if (!(pixels >= 0.5f && pixels <= 32.0f))
+                    throw std::invalid_argument("geometry raster pixels out of range");
+                c.geometrySoftwareTrianglePixels = pixels;
+            });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",
             "--geometry-debug requires off or triangles",

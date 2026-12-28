@@ -19,6 +19,10 @@ layout(set = 5, binding = 3) uniform sampler2D vgeoPyramid;
 layout(std430, set = 5, binding = 4) writeonly buffer VgeoRetest {
     uvec2 values[];
 } vgeoRetest;
+layout(std430, set = 5, binding = 7) writeonly buffer VgeoSoftwareList {
+    uvec2 values[];
+} vgeoSoftwareList;
+#include "vgeo_software.glsl"
 
 vec3 vgeoTransformPoint(GpuSceneTransform transform, vec3 point) {
     return vec3(dot(transform.row0.xyz, point) + transform.row0.w,
@@ -112,6 +116,12 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         }
     }
 
+    // M8.6: small-triangle clusters go to the compute rasterizer.
+    if (vgeoSoftwareRoute(item.classIndex, record.triangleCount, clip, radius, ubo.proj)) {
+        bool appended;
+        VGEO_SOFTWARE_APPEND(0u, uvec2(itemIndex, cluster), appended)
+        if (appended) return;
+    }
     uint slot = atomicAdd(vgeoCounters.visibleCount[item.classIndex], 1u);
     if (slot >= vgeo.capacity) {
         atomicAdd(vgeoCounters.overflowCount[item.classIndex], 1u);

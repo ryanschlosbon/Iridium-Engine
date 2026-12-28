@@ -33,6 +33,13 @@ void main() {
         vgeoCounters.drawArguments[list * 3u + 1u] = 1u;
         vgeoCounters.drawArguments[list * 3u + 2u] = 1u;
     }
+    // M8.6: the software rasterizer's dispatch for this pass, one workgroup
+    // per cluster in rows of VgeoDispatchWidth.
+    uint software = min(vgeoCounters.softwareCount[vgeo.mode], vgeo.softwareCapacity);
+    vgeoCounters.softwareDispatch[vgeo.mode * 3u] = min(software, VgeoDispatchWidth);
+    vgeoCounters.softwareDispatch[vgeo.mode * 3u + 1u] =
+        (software + VgeoDispatchWidth - 1u) / VgeoDispatchWidth;
+    vgeoCounters.softwareDispatch[vgeo.mode * 3u + 2u] = 1u;
     if (vgeo.mode == 0u) {
         vgeoCounters.lateDispatch[0] =
             (min(vgeoCounters.retestCount, vgeo.capacity) + 63u) / 64u;
