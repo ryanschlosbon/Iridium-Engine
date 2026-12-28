@@ -66,9 +66,9 @@ namespace Iridium {
             bool traversal = true;
             // Hierarchy nodes waiting per traversal step.
             uint32_t queueCapacity = 1u << 20u;
-            // M8.7: clustered primitives cast directional shadows as clusters
-            // selected per cascade, instead of at full detail through the
-            // indexed caster path.
+            // M8.7: clustered primitives cast shadows and are captured by
+            // reflection probes as clusters selected per view, instead of
+            // through the indexed caster paths.
             bool shadowCasters = true;
             // The cascades' level-of-detail cut, in shadow texels of error.
             float shadowErrorTexels = 1.0f;
@@ -131,6 +131,9 @@ namespace Iridium {
             float texelsAtUnitDistance = 0.0f;
             // The owner's name for the view (cascade layer, spot slot, face).
             uint32_t key = 0;
+            // A GPU-scene instance the view does not draw (a reflection
+            // probe's own object), or UINT32_MAX.
+            uint32_t excludedInstance = UINT32_MAX;
         };
         // A perspective shadow view from its world-to-clip matrix (column
         // major, 16 floats) and resolution in texels.
@@ -138,11 +141,15 @@ namespace Iridium {
             float resolution, uint32_t key) noexcept;
         // One caster set per shadow owner; each has its own lists, so the
         // three owners can plan and draw in the same frame.
-        enum class ShadowSetKind : uint32_t { Directional, Spot, Point };
-        static constexpr uint32_t ShadowSetCount = 3;
+        // `Probe` is the reflection-probe capture's set: its views are
+        // capture faces, shaded by the capture's own fragment stage, and cut
+        // at the main view's error in capture texels.
+        enum class ShadowSetKind : uint32_t { Directional, Spot, Point, Probe };
+        static constexpr uint32_t ShadowSetCount = 4;
         [[nodiscard]] static constexpr uint32_t shadowViewCapacity(ShadowSetKind kind) noexcept {
             return kind == ShadowSetKind::Directional ? 8u
-                : kind == ShadowSetKind::Spot ? 64u : 192u;
+                : kind == ShadowSetKind::Spot ? 64u
+                : kind == ShadowSetKind::Point ? 192u : 24u;
         }
         struct ShadowStatistics {
             uint32_t items = 0;
@@ -180,6 +187,24 @@ namespace Iridium {
         // owner's viewport, scissor and depth bias set: its cluster draws.
         void recordShadowView(ShadowSetKind kind, VkCommandBuffer commandBuffer,
             uint32_t frame, uint32_t key);
+
+        // M8.7: reflection-probe capture faces draw clustered primitives as
+        // clusters. The capture pass names its first four set layouts
+        // (capture face, materials, samplers, lighting) once, after create();
+        // without mesh shaders or cluster casters this creates nothing.
+        void createProbeCasters(std::span<const VkDescriptorSetLayout, 4> captureSetLayouts);
+        [[nodiscard]] bool probeCastersEnabled() const noexcept {
+            return shadowCastersEnabled() && probeLayout_ != VK_NULL_HANDLE;
+        }
+        // The layout the capture binds its sets 0 to 3 through before
+        // recordProbeView (its own layouts have another push block).
+        [[nodiscard]] VkPipelineLayout probeCasterLayout() const noexcept {
+            return probeLayout_;
+        }
+        // Inside the capture face's rendering scope, viewport and scissor
+        // set, sets 0 to 3 bound through probeCasterLayout(): the cluster
+        // draws of the face named `key`.
+        void recordProbeView(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t key);
 
         void configure(const Settings& settings) noexcept { settings_ = settings; }
         [[nodiscard]] bool enabled() const noexcept { return settings_.enabled; }
@@ -321,8 +346,10 @@ namespace Iridium {
             uint32_t classIndex;
             uint32_t listCount;
             float viewPositionScale[4];
+            uint32_t excludedInstance;
+            uint32_t reserved[3];
         };
-        static_assert(sizeof(ShadowParameters) == 112);
+        static_assert(sizeof(ShadowParameters) == 128);
         // Counter words before the per-list arrays (tested, selected, spare).
         static constexpr uint32_t ShadowHeaderWords = 4;
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
@@ -412,6 +439,8 @@ namespace Iridium {
         VkPipeline shadowSelectPipeline_ = VK_NULL_HANDLE;
         VkPipeline shadowFinalizePipeline_ = VK_NULL_HANDLE;
         std::array<VkPipeline, ClassCount> shadowPipelines_{};
+        VkPipelineLayout probeLayout_ = VK_NULL_HANDLE;
+        std::array<VkPipeline, ClassCount> probePipelines_{};
         struct ShadowSet {
             uint32_t viewCapacity = 0;
             uint32_t listCapacity = 0;

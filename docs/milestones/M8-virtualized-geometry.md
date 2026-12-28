@@ -338,7 +338,7 @@ the short list. Every item can be reversed.
 | M8.3 mesh-shader raster | done (first virtualized images) |
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
-| M8.7 cluster casters | directional, spot and point shadows done; reflection probes not started |
+| M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c) |
 | M8.5 indexed follow-ups, M8.6 software rasterizer, M8.8 candidates, M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
@@ -1161,6 +1161,51 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     are 0. ctest 159 of 160 (the worktree long-path case).
   - *Not done:* the selection highlight was not checked in the editor; no oracle
     run on a scene with off-screen instances; the CPU saving is not timed (gate 4).
+- 2026-12-28 — **M8.7c: cluster casters for reflection-probe captures; a material
+  index bug in four older shaders fixed.**
+  - A fourth caster set (`ShadowSetKind::Probe`, 24 views, 16,384 clusters per
+    (face, pipeline class) list). `VulkanReflectionProbeFeature::executeCapture`
+    hands the capture's caster list to the cluster feature as the shadow owners do:
+    clustered primitives leave the indexed list and the direct-fallback scratch, one
+    view per scheduled face, selection inside "probe.capture" before the faces, the
+    cluster draws last inside each face.
+  - Raster: `vgeo_probe_raster.mesh` emits the outputs of
+    `reflection_probe_capture_gpu_scene.vert`, so the capture's own fragment stage
+    shades clusters. Pipelines mirror the capture's (counter-clockwise front,
+    back-face culling unless two-sided, depth Less, RGBA16F and D32).
+  - The cut is the main view's error (`--geometry-error-pixels`) in capture texels,
+    by distance from the probe. A probe's own object is excluded in the selection
+    (`excludedInstance` in the caster push block, now 128 bytes).
+  - `--geometry-shadow-casters off` also returns probe captures to the indexed
+    path; its help text says so. No new switch.
+  - **Driver finding (not explained).** With the capture-face set (a dynamic
+    uniform buffer, set 0) declared without the mesh stage, the mesh stage of the
+    probe caster pipelines read its GPU-scene and cluster sets as null and the
+    device was lost (NVIDIA 617.42, validation silent). Declaring the mesh stage on
+    that binding where the device has mesh shaders removes it. The mesh stage never
+    reads the set.
+  - **Bug found and fixed (pre-existing, indexed path).** `binding.z` of a GPU-scene
+    primitive is the material handle; its table index is the low 20 bits. The four
+    M7 GPU-scene vertex shaders (`reflection_probe_capture_gpu_scene.vert` and the
+    directional, spot and point `*_shadow_gpu_scene.vert`) used it unmasked, so once
+    a material slot had been reused (generation not zero, as with the M8.0 material
+    sidecars) every probe-capture fragment failed the schema check and was
+    discarded, and alpha-masked casters would be dropped from indexed shadows. On
+    the Alfa probe fixture the capture held only the sky on every path. Masked now,
+    as the visibility resolve does.
+  - **Result** (fixture `m7_probe_lod_reflection_motion_v1`, Alfa, 1024 capture,
+    validation clean): cube faces read back with a temporary dump, cluster casters
+    against indexed casters differ in 0.24% of texels by more than 8/255 (0.86% on
+    the face that holds all three cars), on silhouettes and thin detail; `off` is
+    identical to the indexed path. Final image, casters on against off: 0.001%.
+    Probe face: 339 objects, 18,642 clusters tested, 673 drawn, no overflow.
+    Indexed defaults byte-identical on six dense fixtures and the PC3 point and spot
+    cases; tests 159 of 160 (the known one).
+  - **Not checked:** more than one probe or more than one face per frame; a probe
+    whose own object is clustered; overflow of the probe lists; masked indexed
+    shadow casters with a reused material slot (no fixture). Not timed.
+  - **Note for M7 evidence:** probe fixtures captured since M8.0 held no geometry
+    in their probes; their accepted images predate that.
 
 ## Completion report
 

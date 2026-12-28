@@ -83,8 +83,9 @@ Each has a decision-log entry with the evidence.
    patches on Intel Sponza that the indexed casters shadow. Cause not found.
 3. **Draw order is a race** (atomic appends), so images vary by about 0.001% of
    pixels where surfaces coincide. A prefix-sum compaction would fix it.
-4. **Reflection-probe captures** still draw clustered models through their
-   indexed path at full detail (spot and point shadows use cluster casters).
+4. **Reflection-probe captures** draw clustered models as clusters since M8.7c
+   (2026-12-28). The capture-face set must name the mesh stage or the reference
+   driver loses the device (unexplained; see the decision log).
 5. **Shadow selection is brute force** (every cluster per cascade), without
    occlusion.
 6. **Hierarchy nodes are not frustum- or occlusion-culled**; only clusters are.

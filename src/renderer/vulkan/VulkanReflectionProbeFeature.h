@@ -16,6 +16,7 @@
 #include "renderer/rhi/IRenderBackend.h"
 #include "renderer/rhi/ReflectionProbeCapture.h"
 
+#include "VulkanClusterGeometryFeature.h"
 #include "VulkanFeatureContext.h"
 #include "VulkanFrameScheduler.h"
 #include "VulkanIndirectViewCuller.h"
@@ -97,6 +98,9 @@ namespace Iridium {
 
         // The probe view culler (after the directional shadow owner).
         void createCuller(const VulkanIndirectViewSetup& setup);
+        // M8.7: capture faces draw clustered primitives as clusters (after
+        // both features' create()).
+        void setClusterGeometry(VulkanClusterGeometryFeature* clusters);
         // The first probe buffers, sized from the device limit and the scene
         // extent's cluster grid.
         void createInitialBuffers(VkExtent2D sceneExtent);
@@ -207,6 +211,9 @@ namespace Iridium {
         VulkanReflectionProbeCapturePass capturePass_;
         VulkanReflectionProbeCaptureTargets captureTargets_;
         VulkanIndirectViewCuller culler_;
+        // M8.7 cluster casters: this frame's capture faces as cluster views.
+        VulkanClusterGeometryFeature* clusterGeometry_ = nullptr;
+        std::vector<VulkanClusterGeometryFeature::ShadowView> clusterViews_;
 
         FrameBuffers recordBuffers_{};
         FrameBuffers activeSlotBuffers_{};

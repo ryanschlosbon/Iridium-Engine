@@ -36,7 +36,7 @@ void VulkanReflectionProbeCapturePass::init(VkDevice device, VkPipelineCache pip
     VkPhysicalDevice physicalDevice, VulkanResourceAllocator& allocator,
     ::DescriptorAllocator& descriptors, VkDescriptorSetLayout materialLayout,
     VkDescriptorSetLayout samplerLayout, VkDescriptorSetLayout sceneLayout,
-    VkDescriptorSetLayout gpuSceneLayout) {
+    VkDescriptorSetLayout gpuSceneLayout, VkShaderStageFlags extraFaceStages) {
     if (device_ != VK_NULL_HANDLE || device == VK_NULL_HANDLE ||
         physicalDevice == VK_NULL_HANDLE || materialLayout == VK_NULL_HANDLE ||
         samplerLayout == VK_NULL_HANDLE || sceneLayout == VK_NULL_HANDLE ||
@@ -50,8 +50,12 @@ void VulkanReflectionProbeCapturePass::init(VkDevice device, VkPipelineCache pip
     try {
         const VkDescriptorSetLayoutBinding captureBinding{ 0,
             VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1,
+            // M8.7: the mesh stage too where the device has it. The cluster
+            // caster pipelines never read this set from their mesh stage, but
+            // without the flag their GPU-scene and cluster sets read as null
+            // on the reference driver (NVIDIA 617.42) and the device is lost.
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
-                VK_SHADER_STAGE_COMPUTE_BIT,
+                VK_SHADER_STAGE_COMPUTE_BIT | extraFaceStages,
             nullptr };
         VkDescriptorSetLayoutCreateInfo captureLayout{
             VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
@@ -399,6 +403,17 @@ void VulkanReflectionProbeCapturePass::bindFaceDescriptors(
         graphicsLayout_, 0, 1, &faceDescriptors_[frameIndex], 1, &offset);
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
         graphicsLayout_, 3, 1, &sceneDescriptor, 0, nullptr);
+}
+
+void VulkanReflectionProbeCapturePass::bindFaceDescriptors(
+    VkCommandBuffer commandBuffer, VkPipelineLayout pipelineLayout,
+    uint32_t frameIndex, uint32_t recordIndex,
+    VkDescriptorSet sceneDescriptor) const {
+    const uint32_t offset = static_cast<uint32_t>(dynamicOffset(recordIndex));
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipelineLayout, 0, 1, &faceDescriptors_[frameIndex], 1, &offset);
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipelineLayout, 3, 1, &sceneDescriptor, 0, nullptr);
 }
 
 void VulkanReflectionProbeCapturePass::bindFaceComputeDescriptor(

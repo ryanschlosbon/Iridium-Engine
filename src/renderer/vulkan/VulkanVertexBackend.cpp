@@ -389,6 +389,7 @@ namespace Iridium {
         opaque_.setClusterGeometry(&clusterGeometry_);
         shadows_.setClusterGeometry(&clusterGeometry_);
         localShadows_.setClusterGeometry(&clusterGeometry_);
+        probes_.setClusterGeometry(&clusterGeometry_);
 
         // M9.1: velocity-writing direct draws push 144 B (Vulkan guarantees
         // 128; every supported desktop GPU exposes 256).

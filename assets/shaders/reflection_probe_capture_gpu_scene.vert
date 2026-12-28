@@ -79,5 +79,7 @@ void main() {
     fragTangent = vec4(mat3(renderMatrixForPrimitive(primitiveIndex)) *
         inTangent.xyz, inTangent.w);
     fragWorldPos = worldPosition.xyz;
-    fragMaterialIndex = primitive.binding.z;
+    // The material handle: the table index is its low 20 bits (the rest is
+    // the generation, nonzero once a material slot has been reused).
+    fragMaterialIndex = primitive.binding.z & 0x000fffffu;
 }

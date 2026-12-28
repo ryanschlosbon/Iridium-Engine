@@ -436,7 +436,7 @@ namespace Iridium {
         vkDestroyShaderModule(context.device, masked, nullptr);
 
         const uint32_t listCapacities[ShadowSetCount]{ settings_.shadowListCapacity,
-            8192u, 4096u };
+            8192u, 4096u, 16384u };
         for (uint32_t kind = 0; kind < ShadowSetCount; ++kind) {
             ShadowSet& set = shadowSets_[kind];
             set.viewCapacity = shadowViewCapacity(static_cast<ShadowSetKind>(kind));
@@ -595,13 +595,15 @@ namespace Iridium {
                 continue;
             }
             // As the indexed caster path (VulkanIndirectViewCuller): a caster's
-            // alpha mode is its material's. Sidedness does not matter here:
-            // cluster casters cull no faces.
+            // alpha mode is its material's. Sidedness matters only to the
+            // probe set: shadow cluster casters cull no faces.
             uint32_t classIndex =
                 (primitive.state.y & GpuScenePrimitiveAlphaMask) != 0u ? 1u : 0u;
             if (const VulkanMaterialPayload* material = context_->resources.materials().get(
                     MaterialHandle{ primitive.binding.z })) {
                 classIndex = material->packed.alphaMode == 1u ? 1u : 0u;
+                if (kind == ShadowSetKind::Probe && material->packed.doubleSided != 0u)
+                    classIndex |= 2u;
             }
             items[set.itemCount++] = {
                 .primitiveIndex = entry,
@@ -629,7 +631,10 @@ namespace Iridium {
         ShadowParameters parameters{};
         std::memcpy(parameters.worldToClip, source.worldToClip,
             sizeof(parameters.worldToClip));
-        parameters.errorTexels = settings_.shadowErrorTexels;
+        // A probe face is a colour view: the main view's cut, in its texels.
+        parameters.errorTexels = &set == &shadowSets_[static_cast<uint32_t>(
+            ShadowSetKind::Probe)] ? settings_.errorPixels : settings_.shadowErrorTexels;
+        parameters.excludedInstance = source.excludedInstance;
         parameters.worldUnitsPerTexel = source.worldUnitsPerTexel;
         parameters.itemCount = set.itemCount;
         parameters.totalChunks = set.chunks;
@@ -861,6 +866,10 @@ namespace Iridium {
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
+        for (VkPipeline& pipeline : probePipelines_) {
+            if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
         context_->allocator.destroy(pixels_);
         pixels_ = {};
         pixelsExtent_ = {};
@@ -873,7 +882,8 @@ namespace Iridium {
             *pipeline = VK_NULL_HANDLE;
         }
         if (sampler_ != VK_NULL_HANDLE) vkDestroySampler(device, sampler_, nullptr);
-        for (VkPipelineLayout* layout : { &layout_, &pyramidLayout_, &shadowLayout_ }) {
+        for (VkPipelineLayout* layout : { &layout_, &pyramidLayout_, &shadowLayout_,
+                 &probeLayout_ }) {
             if (*layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, *layout, nullptr);
             *layout = VK_NULL_HANDLE;
         }
@@ -1433,6 +1443,130 @@ namespace Iridium {
             VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
             0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
             drawBarriers.data(), 0, nullptr);
+    }
+
+    // The capture's pipelines (VulkanReflectionProbeCapturePass) with a mesh
+    // stage: same targets, depth test and face culling, same fragment stage.
+    void VulkanClusterGeometryFeature::createProbeCasters(
+        std::span<const VkDescriptorSetLayout, 4> captureSetLayouts) {
+        if (!shadowCastersEnabled() || probeLayout_ != VK_NULL_HANDLE) return;
+        const VulkanFeatureContext& context = *context_;
+        const std::array setLayouts{ captureSetLayouts[0], captureSetLayouts[1],
+            captureSetLayouts[2], captureSetLayouts[3],
+            context.meshLayouts.getGpuSceneSetLayout(), setLayout_ };
+        const VkPushConstantRange push{ kFeatureStages, 0, sizeof(ShadowParameters) };
+        VkPipelineLayoutCreateInfo layoutInfo{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        layoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
+        layoutInfo.pSetLayouts = setLayouts.data();
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges = &push;
+        require(vkCreatePipelineLayout(context.device, &layoutInfo, nullptr, &probeLayout_),
+            "probe caster pipeline layout creation failed");
+        const VkShaderModule mesh = loadShader("assets/shaders/vgeo_probe_raster_mesh.spv");
+        const VkShaderModule fragment =
+            loadShader("assets/shaders/reflection_probe_capture_frag.spv");
+        const auto destroyModules = [&] {
+            vkDestroyShaderModule(context.device, mesh, nullptr);
+            vkDestroyShaderModule(context.device, fragment, nullptr);
+        };
+        try {
+            const std::array<VkPipelineShaderStageCreateInfo, 2> stages{
+                VkPipelineShaderStageCreateInfo{
+                    VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                    VK_SHADER_STAGE_MESH_BIT_EXT, mesh, "main", nullptr },
+                VkPipelineShaderStageCreateInfo{
+                    VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                    VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main", nullptr },
+            };
+            VkPipelineViewportStateCreateInfo viewport{
+                VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
+            viewport.viewportCount = 1;
+            viewport.scissorCount = 1;
+            VkPipelineRasterizationStateCreateInfo raster{
+                VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+            raster.polygonMode = VK_POLYGON_MODE_FILL;
+            raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+            raster.lineWidth = 1.0f;
+            VkPipelineMultisampleStateCreateInfo multisample{
+                VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+            multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+            VkPipelineDepthStencilStateCreateInfo depth{
+                VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+            depth.depthTestEnable = VK_TRUE;
+            depth.depthWriteEnable = VK_TRUE;
+            depth.depthCompareOp = VK_COMPARE_OP_LESS;
+            const VkPipelineColorBlendAttachmentState attachment{ VK_FALSE,
+                VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD,
+                VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD,
+                VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                    VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT };
+            VkPipelineColorBlendStateCreateInfo blend{
+                VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+            blend.attachmentCount = 1;
+            blend.pAttachments = &attachment;
+            const std::array dynamicStates{ VK_DYNAMIC_STATE_VIEWPORT,
+                VK_DYNAMIC_STATE_SCISSOR };
+            VkPipelineDynamicStateCreateInfo dynamic{
+                VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
+            dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
+            dynamic.pDynamicStates = dynamicStates.data();
+            const VkFormat colorFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+            VkPipelineRenderingCreateInfo rendering{
+                VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+            rendering.colorAttachmentCount = 1;
+            rendering.pColorAttachmentFormats = &colorFormat;
+            rendering.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+            VkGraphicsPipelineCreateInfo info{
+                VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
+            info.pNext = &rendering;
+            info.stageCount = static_cast<uint32_t>(stages.size());
+            info.pStages = stages.data();
+            info.pViewportState = &viewport;
+            info.pRasterizationState = &raster;
+            info.pMultisampleState = &multisample;
+            info.pDepthStencilState = &depth;
+            info.pColorBlendState = &blend;
+            info.pDynamicState = &dynamic;
+            info.layout = probeLayout_;
+            // The fragment stage clips alpha-masked materials itself, so the
+            // masked classes share the opaque ones' pipelines' state.
+            for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
+                raster.cullMode = (classIndex & 2u) != 0u ? VK_CULL_MODE_NONE
+                    : VK_CULL_MODE_BACK_BIT;
+                require(vkCreateGraphicsPipelines(context.device, context.pipelineCache, 1,
+                    &info, nullptr, &probePipelines_[classIndex]),
+                    "probe caster mesh pipeline creation failed");
+            }
+        } catch (...) {
+            destroyModules();
+            throw;
+        }
+        destroyModules();
+    }
+
+    void VulkanClusterGeometryFeature::recordProbeView(VkCommandBuffer cmd, uint32_t frame,
+        uint32_t key) {
+        if (!shadowWork(ShadowSetKind::Probe, frame)) return;
+        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(ShadowSetKind::Probe)];
+        uint32_t view = 0;
+        while (view < set.views.size() && set.views[view].key != key) ++view;
+        if (view == set.views.size()) return;
+        const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, probeLayout_, 4u, 1u,
+            &gpuSceneSet, 0u, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, probeLayout_, 5u, 1u,
+            &set.sets[frame], 0u, nullptr);
+        for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
+            if ((set.classMask & (1u << classIndex)) == 0u) continue;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                probePipelines_[classIndex]);
+            const ShadowParameters push = shadowParameters(set, view, classIndex);
+            vkCmdPushConstants(cmd, probeLayout_, kFeatureStages, 0u, sizeof(push), &push);
+            drawMeshTasksIndirect_(cmd, set.counters[frame].buffer,
+                (ShadowHeaderWords + set.listCount * 2u +
+                    (view * ClassCount + classIndex) * 3u) * sizeof(uint32_t),
+                1u, 3u * sizeof(uint32_t));
+        }
     }
 
     void VulkanClusterGeometryFeature::recordShadowView(ShadowSetKind kind,

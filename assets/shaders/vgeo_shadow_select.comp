@@ -38,6 +38,7 @@ void main() {
     if (cluster >= item.clusterCount) return;
 
     GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    if (primitive.binding.x == vgeoShadow.excludedInstance) return;
     GpuSceneInstance instance = instances.values[primitive.binding.x];
     GpuSceneTransform transform = transforms.values[instance.references.x];
     float scale = sqrt(max(max(

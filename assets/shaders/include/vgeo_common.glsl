@@ -74,6 +74,9 @@ layout(push_constant) uniform VgeoShadowParameters {
     // Perspective views: xyz the view position, w texels per world unit at
     // unit distance (half the resolution times the focal scale).
     vec4 viewPositionScale;
+    // A GPU-scene instance the view does not draw (a reflection probe's own
+    // object), or 0xffffffff.
+    uint excludedInstance;
 } vgeoShadow;
 
 // The shadow counters: four header words (tested, selected, two spare), then

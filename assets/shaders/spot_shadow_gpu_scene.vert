@@ -75,5 +75,7 @@ void main() {
     fragColor = inColor;
     fragTexCoord0 = inTexCoord0;
     fragTexCoord1 = inTexCoord1;
-    fragMaterialIndex = primitive.binding.z;
+    // The material handle: the table index is its low 20 bits (the rest is
+    // the generation, nonzero once a material slot has been reused).
+    fragMaterialIndex = primitive.binding.z & 0x000fffffu;
 }

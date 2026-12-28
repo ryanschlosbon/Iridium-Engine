@@ -226,8 +226,8 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("unknown geometry traversal state");
             });
         addValueOption(registry, owner, "--geometry-shadow-casters", "STATE",
-            "on (default) or off: virtualized geometry casts directional shadows as "
-            "clusters, or at full detail through the indexed path",
+            "on (default) or off: virtualized geometry casts shadows and is captured "
+            "by reflection probes as clusters, or through the indexed paths",
             "--geometry-shadow-casters requires on or off",
             [&c](std::string_view value) {
                 if (value == "on") c.geometryShadowCasters = true;
