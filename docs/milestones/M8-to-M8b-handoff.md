@@ -110,6 +110,11 @@ Each has a decision-log entry with the evidence.
     the order the selection's atomics filled the lists). Byte-exact comparisons of
     cluster captures are therefore unreliable on scenes with coplanar surfaces; M8.9
     should either order the lists or compare with a tolerance.
+16. **CPU classification narrowed, not removed (owner decision 2026-12-28).** The
+    CPU still frustum-tests forward-opaque primitives (about 10% of primitives), whose
+    draws are recorded per object. Full removal needs a GPU-driven forward-opaque
+    path; decide it together with whether forward-opaque materials move into the
+    visibility resolve, which would make that path unnecessary.
 
 ## 4. How to check the work
 

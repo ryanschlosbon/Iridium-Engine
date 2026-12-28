@@ -2,6 +2,7 @@
 
 #include "VulkanDepthPyramid.h"
 #include "profiling/CpuProfiler.h"
+#include "renderer/rhi/GpuSceneVisibility.h"
 
 #include <algorithm>
 #include <bit>
@@ -595,6 +596,23 @@ namespace Iridium {
             queryOcclusion ? config_.occlusionOracle : nullptr;
         validation.lodQualificationOracle = lodOracle != nullptr;
         validation.occlusionQualificationOracle = occlusionOracle != nullptr;
+        // M8.5c: the frustum expectation of the device counts is the
+        // qualification harness's check. It is computed here only when an
+        // oracle is attached (with the classifier's own test) or a test
+        // supplies a classification; production frames expect nothing and
+        // total every candidate.
+        const bool suppliedVisibility = !submission.cpuVisibility.empty();
+        validation.expectationsValid = suppliedVisibility || services_.oracle != nullptr;
+        const GpuSceneFrustum expectationFrustum = validation.expectationsValid &&
+                !suppliedVisibility
+            ? makeGpuSceneFrustum(viewUniform.projection * viewUniform.view)
+            : GpuSceneFrustum{};
+        const auto cpuVisible = [&](uint32_t primitiveIndex) {
+            if (suppliedVisibility) return submission.cpuVisible(primitiveIndex);
+            if (!validation.expectationsValid) return true;
+            return gpuScenePrimitiveFrustumVisible(transformRecords, instanceRecords,
+                primitiveRecords, geometryRecords, expectationFrustum, primitiveIndex);
+        };
         if (lodOracle != nullptr || occlusionOracle != nullptr)
             services_.oracle->beginOpaqueWork(frame,
                 static_cast<uint32_t>(primitiveRecords.size()),
@@ -625,7 +643,7 @@ namespace Iridium {
             validation.binCapacities[binIndex] = bin.commandCount;
             for (uint32_t command = 0; command < bin.commandCount; ++command) {
                 const uint32_t packetIndex = bin.packetBegin + command;
-                if (!submission.cpuVisible(gpuOrder_[packetIndex])) continue;
+                if (!cpuVisible(gpuOrder_[packetIndex])) continue;
                 if (occlusionOracle != nullptr)
                     occlusionOracle->expectOpaqueVisibleCandidate(frame, packetIndex);
                 ++validation.expectedBinCounts[binIndex];
@@ -1016,7 +1034,10 @@ namespace Iridium {
             oracleCommands += validation.expectedBinCounts[bin];
             overflowCommands += deviceCount > capacity
                 ? static_cast<uint64_t>(deviceCount - capacity) : 0u;
-            if (validation.twoPassLate) {
+            if (!validation.expectationsValid) {
+                // Production: nothing was expected (M8.5c).
+            }
+            else if (validation.twoPassLate) {
                 mismatchedBins += submittedCount >
                     validation.expectedBinCounts[bin] ? 1u : 0u;
             }
@@ -1132,8 +1153,9 @@ namespace Iridium {
         CpuProfiler* const profiler = services_.profiler;
         if (validation.profileFrameId != 0u && profiler != nullptr) {
             const ProfileCounterStatus fusedStatus =
-                validation.occlusionRejectionApplied &&
-                    !validation.occlusionQualificationOracle
+                !validation.expectationsValid ||
+                    (validation.occlusionRejectionApplied &&
+                        !validation.occlusionQualificationOracle)
                 ? ProfileCounterStatus::Unavailable
                 : ProfileCounterStatus::Exact;
             (void)profiler->attachCounter(validation.profileFrameId,
@@ -1155,7 +1177,11 @@ namespace Iridium {
                 (void)profiler->attachCounter(validation.profileFrameId,
                     "gpu_scene.occlusion.two_pass.rejected_commands",
                     validation.twoPassLate && oracleCommands >= deviceCommands
-                        ? oracleCommands - deviceCommands : 0u);
+                        ? oracleCommands - deviceCommands : 0u,
+                    // Against every candidate when nothing was expected: the
+                    // figure then includes frustum rejections.
+                    validation.expectationsValid ? ProfileCounterStatus::Exact
+                        : ProfileCounterStatus::Estimated);
             }
             if (lod.active) {
                 (void)profiler->attachCounter(validation.profileFrameId,

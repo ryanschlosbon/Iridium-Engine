@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c))
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -1125,6 +1125,42 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     0.000% of pixels over 8/255): cluster lists are filled with atomics, so the
     draw order at depth ties is not fixed. The indexed path is deterministic
     (M9 G8). Recorded in the hand-off for M8.9.
+- 2026-12-28 — **M8.5c: the CPU classification is narrowed, not removed (owner
+  decision; a deliberate deviation from the lead prompt's "removal").**
+  Forward-opaque work is about 10% of primitives on the test scenes (36 of 339,
+  768 of 7,232, 9 of 80) and is drawn one CPU-recorded draw per object, so
+  removing its CPU test needs a GPU-driven forward-opaque path. That path would be
+  partly thrown away if forward-opaque materials later move into the visibility
+  resolve, which is undecided; the owner chose to narrow the pass now and decide
+  full removal together with that question (hand-off item 16).
+  - `classifyMainView` classifies the forward-opaque consumer only. Main-opaque
+    work is no longer tested on the CPU; `OpaqueSubmission::cpuVisibility` is
+    empty in production and an empty classification means "visible".
+  - *Selection highlight:* every primitive of a selected instance is drawn into
+    the mask (no depth test; the rasterizer clips).
+  - *Cluster path:* off-screen clustered instances now become work items and are
+    rejected on the GPU by the hierarchy traversal (they count against the
+    65,536-item capacity).
+  - *Expected bin counts:* computed in the culler only when a qualification oracle
+    is attached (with the classifier's own test, `gpuScenePrimitiveFrustumVisible`)
+    or a test supplies a classification. Production frames expect nothing:
+    `gpu_scene.visibility.oracle_commands` and `.device_mismatched_bins` are
+    reported unavailable there.
+  - *Statistics:* `opaque.primitive.visible`, `.frustum_rejected` and
+    `opaque.triangle.visible` count main-opaque candidates whole and are marked
+    estimated; `gpu_scene.visibility.instance.*` now covers instances with
+    forward-opaque work; the frame telemetry's opaque draw and triangle totals
+    are the candidates sent to the GPU culler. The device's real command count is
+    `gpu_scene.visibility.device_commands`.
+  - *Direct fallback* (fewer than eight commands, wireframe reference): draws
+    every entry.
+  - *Checks.* Byte-identical images on seven dense fixtures and the PC3 point and
+    spot cases (which have off-screen primitives and forward-opaque work),
+    validation 0 messages. Oracle entries O01 to O04 of the qualification sweep
+    pass; with the occlusion oracle the expectation is exact and mismatched bins
+    are 0. ctest 159 of 160 (the worktree long-path case).
+  - *Not done:* the selection highlight was not checked in the editor; no oracle
+    run on a scene with off-screen instances; the CPU saving is not timed (gate 4).
 
 ## Completion report
 

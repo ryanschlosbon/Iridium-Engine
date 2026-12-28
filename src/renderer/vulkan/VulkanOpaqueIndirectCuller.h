@@ -97,9 +97,11 @@ namespace Iridium {
         OpaqueTwoPassOcclusion twoPass{};
     };
 
-    // M7.10.8: the CPU-visible (oracle) commands of the last plan() and their
-    // base-geometry triangles. Triangles are summed only when the plan's
-    // inputs collect counters.
+    // M7.10.8: the commands of the last plan() and their base-geometry
+    // triangles. M8.5c: every candidate the GPU culler receives (production),
+    // or the CPU-visible ones when an oracle or a test supplies a frustum
+    // expectation. Triangles are summed only when the plan's inputs collect
+    // counters.
     struct OpaqueIndirectVisibleTotals {
         uint64_t commands = 0;
         uint64_t triangles = 0;
@@ -216,6 +218,9 @@ namespace Iridium {
             bool gpuSceneOcclusionPending = false;
             bool occlusionRejectionApplied = false;
             bool twoPassLate = false;
+            // M8.5c: expectedBinCounts hold a frustum expectation (an oracle
+            // is attached or a test supplied a classification).
+            bool expectationsValid = false;
             bool pending = false;
         };
         using Buffers =

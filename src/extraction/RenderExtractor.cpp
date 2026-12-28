@@ -1589,8 +1589,9 @@ namespace Iridium {
 
             if (!assetPreviewActive && gpuSceneFrame_) {
                 // M7R R5c.4e: the selection outline from the instance flag:
-                // the selected instances' visible primitives, in dense order
-                // (as the parity loop appended them).
+                // the selected instances' primitives, in dense order. M8.5c:
+                // all of them; the mask draw has no depth test and the
+                // rasterizer clips what is off screen.
                 for (uint32_t instanceIndex = 0;
                         instanceIndex < gpuSceneFrame_->instances.size();
                         ++instanceIndex) {
@@ -1601,10 +1602,10 @@ namespace Iridium {
                             ++offset) {
                         const uint32_t primitiveIndex =
                             instance.references.z + offset;
-                        if (primitiveIndex >=
-                                gpuSceneVisibility_.primitiveVisibility.size() ||
-                            gpuSceneVisibility_.primitiveVisibility[
-                                primitiveIndex] == 0u) continue;
+                        if (primitiveIndex >= gpuSceneFrame_->primitives.size() ||
+                            (gpuSceneFrame_->primitives[primitiveIndex].state.w &
+                                (GpuSceneConsumerMainOpaque |
+                                    GpuSceneConsumerForwardOpaque)) == 0u) continue;
                         selectionQueue.push_back(
                             gpuSceneParityPacket(primitiveIndex, true));
                     }
@@ -1678,10 +1679,13 @@ namespace Iridium {
         const uint64_t directOpaquePrimitives = totalQueuedPrimitives >=
                 gpuSceneQueuedPrimitives
             ? totalQueuedPrimitives - gpuSceneQueuedPrimitives : 0;
+        // M8.5c: the CPU classifies forward-opaque work only; main-opaque
+        // candidates all go to the GPU culler, so the "visible" figures count
+        // them whole (an upper bound, reported as estimates).
         const uint64_t visibleOpaquePrimitives = directOpaquePrimitives +
-            gpuSceneVisibilityStats.visiblePrimitives;
+            gpuSceneDeferredCandidateCount + gpuSceneVisibilityStats.visiblePrimitives;
         const uint64_t requestedOpaquePrimitives = directOpaquePrimitives +
-            gpuSceneVisibilityStats.requestedPrimitives;
+            gpuSceneDeferredCandidateCount + gpuSceneVisibilityStats.requestedPrimitives;
         const auto submittedTriangles = [](const auto& queue) noexcept {
             uint64_t triangles = 0;
             for (const DrawPacket& packet : queue) {
@@ -1700,17 +1704,18 @@ namespace Iridium {
                 gpuSceneQueuedTriangles
             ? totalQueuedTriangles - gpuSceneQueuedTriangles : 0;
         const uint64_t visibleOpaqueTriangles = directOpaqueTriangles +
-            gpuSceneVisibilityStats.visibleTriangles;
+            gpuSceneDeferredCandidateTriangles + gpuSceneVisibilityStats.visibleTriangles;
         const uint64_t requestedOpaqueTriangles = directOpaqueTriangles +
-            gpuSceneVisibilityStats.requestedTriangles;
+            gpuSceneDeferredCandidateTriangles + gpuSceneVisibilityStats.requestedTriangles;
         cpuProfiler_.recordCounter("opaque.primitive.requested",
             requestedOpaquePrimitives);
         cpuProfiler_.recordCounter("opaque.triangle.requested",
             requestedOpaqueTriangles);
         cpuProfiler_.recordCounter("opaque.primitive.visible",
-            visibleOpaquePrimitives);
+            visibleOpaquePrimitives, ProfileCounterStatus::Estimated);
         cpuProfiler_.recordCounter("opaque.primitive.frustum_rejected",
-            requestedOpaquePrimitives - visibleOpaquePrimitives);
+            requestedOpaquePrimitives - visibleOpaquePrimitives,
+            ProfileCounterStatus::Estimated);
         cpuProfiler_.recordCounter("gpu_scene.visibility.instance.requested",
             gpuSceneVisibilityStats.requestedInstances);
         cpuProfiler_.recordCounter("gpu_scene.visibility.instance.visible",
@@ -1725,7 +1730,7 @@ namespace Iridium {
         cpuProfiler_.recordCounter("opaque.primitive.occlusion_rejected", 0,
             ProfileCounterStatus::Unavailable);
         cpuProfiler_.recordCounter("opaque.triangle.visible",
-            visibleOpaqueTriangles);
+            visibleOpaqueTriangles, ProfileCounterStatus::Estimated);
         const GpuScenePublisherStats gpuSceneStats = gpuScenePublisher_
             ? gpuScenePublisher_->stats() : GpuScenePublisherStats{};
         cpuProfiler_.recordCounter("gpu_scene.instance_upload_bytes",
@@ -1852,9 +1857,7 @@ namespace Iridium {
             for (const uint32_t entry : opaqueOrder_) {
                 probeCasterQueue_.push_back(OpaqueSubmission::isDirect(entry)
                     ? opaqueQueue[OpaqueSubmission::indexOf(entry)]
-                    : gpuSceneParityPacket(entry, gpuSceneVisibility_.
-                        primitiveVisibility.size() > entry &&
-                        gpuSceneVisibility_.primitiveVisibility[entry] != 0u));
+                    : gpuSceneParityPacket(entry, true));
             }
         }
         else appendDirectProbeFallbacks(opaqueQueue);
@@ -1966,9 +1969,8 @@ namespace Iridium {
                 static_cast<uint32_t>(gpuSceneOpaquePrimitives.size()),
             .membershipRevision = !gpuSceneOpaquePrimitives.empty()
                 ? gpuSceneFrame_->mainOpaqueConsumerMembershipRevision : 0u,
-            .cpuVisibility = !gpuSceneOpaquePrimitives.empty()
-                ? std::span<const uint8_t>(gpuSceneVisibility_.primitiveVisibility)
-                : std::span<const uint8_t>{},
+            // M8.5c: no CPU classification of main-opaque work.
+            .cpuVisibility = {},
         };
         renderFrame.selectionQueue = activeSelectionQueue;
         renderFrame.wireframe = isWireframe;
@@ -2158,8 +2160,9 @@ namespace Iridium {
 
     void RenderExtractor::classifyMainView(const GpuSceneFrustum& frustum) {
         const GpuScenePackedTables& scene = *gpuSceneFrame_;
-        constexpr uint32_t consumerMask =
-            GpuSceneConsumerMainOpaque | GpuSceneConsumerForwardOpaque;
+        // M8.5c: only forward-opaque work is classified on the CPU (its draws
+        // are recorded per object). Main-opaque work is culled on the GPU.
+        constexpr uint32_t consumerMask = GpuSceneConsumerForwardOpaque;
         const uint32_t chunkCount = chunkCountFor(scene.primitives.size(),
             ClassifyPrimitivesPerChunk);
         if (chunkCount <= 1) {

@@ -92,9 +92,9 @@ namespace Iridium {
         std::span<const glm::mat4> directPreviousTransforms;
         uint32_t gpuScenePrimitiveCount = 0;
         uint64_t membershipRevision = 0;
-        // Per dense primitive: the CPU frustum classification of this view
-        // (the former DrawPacketCpuVisibilityOracle bit). Empty when the
-        // frame has no GPU-scene work.
+        // Per dense primitive: a CPU frustum classification of this view.
+        // M8.5c: production frames leave it empty (the GPU culls main-opaque
+        // work; nothing on the CPU tests it). Tests may supply one.
         std::span<const uint8_t> cpuVisibility;
 
         [[nodiscard]] static constexpr bool isDirect(uint32_t entry) noexcept {
@@ -103,9 +103,10 @@ namespace Iridium {
         [[nodiscard]] static constexpr uint32_t indexOf(uint32_t entry) noexcept {
             return entry & ~OpaqueSubmissionDirectBit;
         }
+        // Without a classification everything is treated as visible.
         [[nodiscard]] bool cpuVisible(uint32_t primitiveIndex) const noexcept {
-            return primitiveIndex < cpuVisibility.size() &&
-                cpuVisibility[primitiveIndex] != 0u;
+            return cpuVisibility.empty() || (primitiveIndex < cpuVisibility.size() &&
+                cpuVisibility[primitiveIndex] != 0u);
         }
         [[nodiscard]] constexpr size_t size() const noexcept {
             return order.size();
