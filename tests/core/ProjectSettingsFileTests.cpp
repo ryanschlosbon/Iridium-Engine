@@ -73,6 +73,8 @@ namespace {
         authored.lensEffects.flareBlades = 5;
         authored.lensEffects.flareBladeRotationDegrees = 15.0f;
         authored.textureAnisotropy = 4;
+        authored.geometryErrorPixels = 0.5f;             // M8
+        authored.geometryShadowErrorTexels = 2.0f;
         authored.manualExposureEv = 1.25;
         authored.paperWhiteNits = 240.0;
         authored.outputLutMode = OutputLutMode::Pinned;     // M9c C3 (non-default)
@@ -106,6 +108,8 @@ namespace {
         CHECK(loaded.depthOfField == authored.depthOfField);
         CHECK(loaded.lensEffects == authored.lensEffects);
         CHECK(loaded.textureAnisotropy == 4u);
+        CHECK(loaded.geometryErrorPixels == 0.5f);
+        CHECK(loaded.geometryShadowErrorTexels == 2.0f);
         CHECK(loaded.manualExposureEv == authored.manualExposureEv);
         CHECK(loaded.paperWhiteNits == authored.paperWhiteNits);
         CHECK(loaded.outputLutMode == OutputLutMode::Pinned);

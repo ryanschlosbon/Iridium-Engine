@@ -101,7 +101,11 @@ Each has a decision-log entry with the evidence.
     resolve, tighter cluster records), M8.9 qualification, and all timing.
 12. **Mirrored opaque instances** render inside-out on both geometry paths
     (pre-existing: no mirrored pipeline for opaque draws).
-13. **Local content state:** the Porsche 930 sidecar pin mismatch (see the plan).
+13. **Local content state:** resolved 2026-12-28 (Porsche 930 manifests re-pinned).
+14. **Coarse levels reuse original vertex normals.** Kept crease vertices carry
+    normals that face away from the light, which shows as dark single pixels along
+    folds and silhouettes (worse without TAA). Needs per-level vertex attributes,
+    the same cooked-format work as item 1.
 
 ## 4. How to check the work
 

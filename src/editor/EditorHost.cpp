@@ -97,6 +97,11 @@ namespace Iridium {
         editor_->setEmissiveBalance(strength);
     }
 
+    void EditorHost::setGeometryDetail(float errorPixels, float shadowErrorTexels,
+        bool virtualized) {
+        editor_->setGeometryDetail(errorPixels, shadowErrorTexels, virtualized);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),

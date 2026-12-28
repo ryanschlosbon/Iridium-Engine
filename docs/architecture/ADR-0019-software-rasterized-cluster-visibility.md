@@ -1,6 +1,6 @@
 # ADR-0019: Software-Rasterized Cluster Visibility and Its Payload
 
-- Status: **Proposed** (M8 lead, 2026-12-20, written while the owner was away).
+- Status: **Accepted** (owner, 2026-12-28; proposed by the M8 lead 2026-12-20). The owner also approved the timing runs that decide mesh-only against hybrid and whether the software path covers cluster shadow casters; each timing run is announced first so the PC is idle.
   Nothing here is implemented. It is the design for the M8.6 candidate and the input
   to owner gate 3 (mesh shaders only, or a hybrid with a compute rasterizer).
 - Date: 2026-12-20

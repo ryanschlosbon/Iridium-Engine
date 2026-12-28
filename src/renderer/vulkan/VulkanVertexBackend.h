@@ -498,6 +498,9 @@ namespace Iridium {
         void setMaterialProjectSettings(const MaterialProjectSettings& settings) override {
             resources_.setMaterialProjectSettings(settings);   // M9d D4, D5
         }
+        void setGeometryDetail(float errorPixels, float shadowErrorTexels) override {
+            clusterGeometry_.setDetail(errorPixels, shadowErrorTexels);   // M8
+        }
 
         void setEnvironmentLighting(
             const EnvironmentLightingHandles& environment) override;

@@ -68,6 +68,14 @@ namespace Iridium {
             uint32_t shadowListCapacity = 1u << 16u;
         };
 
+        // The detail level, changeable between frames (project setting).
+        void setDetail(float errorPixels, float shadowErrorTexels) noexcept {
+            if (errorPixels >= 0.25f && errorPixels <= 16.0f)
+                settings_.errorPixels = errorPixels;
+            if (shadowErrorTexels >= 0.1f && shadowErrorTexels <= 16.0f)
+                settings_.shadowErrorTexels = shadowErrorTexels;
+        }
+
         // The feature's counters as the GPU left them the last time a frame
         // slot was reused (two frames old), for reports and tests.
         struct Statistics {

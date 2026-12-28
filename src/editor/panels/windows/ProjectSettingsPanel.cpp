@@ -59,7 +59,8 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
     if (ImGui::Begin("Project Settings", isOpen)) {
         search_.Draw("Search settings", -1.0f);
         constexpr const char* categories[]{"Display and HDR", "Lighting and shadows",
-            "Reflection probes", "Transparency", "Anti-aliasing", "Post-processing", "Textures"};
+            "Reflection probes", "Transparency", "Anti-aliasing", "Post-processing", "Textures",
+            "Geometry"};
         constexpr const char* searchTerms[]{
             "Display HDR transport SDR scRGB exposure EV paper white nits peak brightness",
             "Lighting shadows directional resolution spot atlas point pool PCF PCSS filter quality penumbra cascade split guard depth padding budget stale",
@@ -67,7 +68,8 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             "Transparency glass layers interfaces quality Ordinary2 Hero4 Cinematic8 bulbs headlight override",
             "Anti-aliasing AA TAA temporal jitter",
             "Post-processing exposure auto-exposure eye adaptation EV metering bloom glow scatter intensity threshold radius tint",
-            "Textures filtering anisotropic anisotropy AF sampler grazing angle blur sharpness quality"};
+            "Textures filtering anisotropic anisotropy AF sampler grazing angle blur sharpness quality",
+            "Geometry virtualized clusters detail level LOD error pixels texels shadow casters triangles"};
         constexpr int categoryCount = static_cast<int>(std::size(categories));
         ImGui::BeginChild("Settings categories", ImVec2(190, 0), ImGuiChildFlags_Borders);
         for (int index = 0; index < categoryCount; ++index) {
@@ -1100,6 +1102,31 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             if (!outputSettings->textureAnisotropyDiagnostic.empty())
                 ImGui::TextColored(ImVec4(1, .4f, .3f, 1), "%s",
                     outputSettings->textureAnisotropyDiagnostic.c_str());
+        }
+        if (show(7)) {
+            // M8: the virtualized geometry detail level (applies live).
+            ImGui::SeparatorText("Virtualized geometry detail");
+            if (!outputSettings->geometryVirtualized)
+                ImGui::TextWrapped("This run draws through the indexed path "
+                    "(start with --geometry-path virtualized), so these values are saved "
+                    "with the project but change nothing on screen now.");
+            if (ImGui::SliderFloat("Allowed error (pixels)",
+                    &outputSettings->geometryErrorPixels, 0.25f, 16.0f, "%.2f",
+                    ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+                outputSettings->changed = true;
+            ImGui::TextWrapped("How far a surface may sit from its full-detail shape on screen "
+                "before finer triangles are drawn. 1 is the default; lower keeps more detail "
+                "and draws more triangles, higher draws fewer and softens fine relief first.");
+            if (ImGui::SliderFloat("Shadow allowed error (texels)",
+                    &outputSettings->geometryShadowErrorTexels, 0.1f, 16.0f, "%.2f",
+                    ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+                outputSettings->changed = true;
+            ImGui::TextWrapped("The same limit for shadow casters, in shadow-map texels.");
+            if (ImGui::Button("Reset geometry detail")) {
+                outputSettings->geometryErrorPixels = 1.0f;
+                outputSettings->geometryShadowErrorTexels = 1.0f;
+                outputSettings->changed = true;
+            }
         }
         ImGui::EndChild();
     }

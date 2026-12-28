@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; gate 2 material ready)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted, M8.6 next)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -385,6 +385,8 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
 
 **Needs the owner**
 
+- *(All items below were answered on 2026-12-28 except the Alfa note, open
+  questions 2 and 4 and the colour view; see the decision log.)*
 - **Gate 2:** run `powershell -File tools/m8/Run-EyeCheck.ps1` (it covers one
   monitor: each fixture live at 4K in HDR, indexed, then virtualized, then the
   triangle views, with a dialog before each; `-WindowMonitor` picks the screen).
@@ -942,6 +944,45 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   the end of a long unattended session: it is several hundred lines of intricate
   shader work whose value can only be judged with timing, which is not allowed
   yet. It needs the owner's acceptance of the ADR, then the build, then gate 3.
+- 2026-12-28 — **Owner gate 2: passed, with remarks.** The owner reviewed the
+  labelled images in `out/m8/review` (built by `tools/m8/Build-ReviewFolder.py`).
+  - Verdict: the indexed image keeps slightly more detail; it shows mostly on the
+    close shots and needs further zoom. The far Washington crop is distinguishable.
+    The 1-pixel default stays.
+  - *Far-view speckle, cause found.* The virtualized far Washington view had about
+    65 isolated near-black pixels (indexed: 9). At those pixels direct light is zero
+    while the shadow test says lit: the shading normal faces away from the light.
+    Simplification keeps crease vertices (they are expensive to remove), clusters
+    reuse the original vertices and their normals, so a kept crease vertex's normal
+    covers about a pixel instead of a sub-pixel triangle. Ruled out: cluster shadow
+    casters (same image with them off), barycentric extrapolation in the resolve
+    (clamping changed 4 pixels), bad source normals (all unit length, none facing
+    against their triangles). The review captures ran without TAA; with TAA (the
+    engine default) the far view has 0 such pixels on both paths, the close view 97
+    against 13, and the difference share falls from 0.187% to 0.127% (close) and
+    0.007% to 0.003% (far). At 0.25 pixels of error the close share is 0.043%.
+    A real fix needs per-level vertex attributes (normals refitted for the coarse
+    surface), the same cooked-format work as the thin-geometry fix; both are
+    recorded for later, not built in M8.
+  - *Thin, grass-like geometry* (owner decision): such assets stay on the indexed
+    path. Clusters are already opt-in per model (`generate_clusters`), so nothing
+    changes in code; foliage-like content simply does not opt in. A proper fix is
+    later work.
+  - *Per-project detail level* (owner request): `project.settings.json` gains
+    `geometry.error_pixels` (0.25 to 16) and `geometry.shadow_error_texels`
+    (0.1 to 16); Project Settings has a Geometry page with both, applied from the
+    next frame through `IRenderBackend::setGeometryDetail`. Flags still win over
+    the file, and benchmark and capture runs never read it, so measurement routes
+    are unaffected. The geometry path itself stays a launch flag until admission
+    at gate 4.
+  - *Porsche 930* (owner decision): manifests re-pinned to the current sidecar
+    (18 pins in `m7c-gate-manifest` and `m7c-owner-cases-manifest`);
+    `BenchmarkManifestTests` passes again.
+  - *ADR-0019 accepted.* The owner also approved the timing runs for the gate 3
+    decision (mesh-only or hybrid) and for whether the software path covers
+    cluster shadow casters. Every timing run is announced first so the PC is idle.
+  - Checks: full ctest 159 of 160 (the remaining failure is the worktree long-path
+    case in `CookSceneCliTests`).
 
 ## Completion report
 

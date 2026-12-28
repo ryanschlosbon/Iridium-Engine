@@ -74,6 +74,11 @@ struct EditorOutputSettings {
     std::string bloomDiagnostic;
     // M7-AF: requested and applied material texture anisotropy (1 = off),
     // and why the last switch failed or was clamped.
+    // M8: virtualized geometry detail (applies live), and whether this run
+    // draws through the virtualized path at all.
+    float geometryErrorPixels = 1.0f;
+    float geometryShadowErrorTexels = 1.0f;
+    bool geometryVirtualized = false;
     uint32_t textureAnisotropy = Iridium::DefaultTextureAnisotropy;
     uint32_t effectiveTextureAnisotropy = Iridium::DefaultTextureAnisotropy;
     std::string textureAnisotropyDiagnostic;
