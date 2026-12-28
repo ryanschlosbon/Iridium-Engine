@@ -137,6 +137,9 @@ namespace Iridium {
         // (depth and the visibility payload) as the opaque compaction's
         // consumer; "gbuffer" resolves the payload and keeps the depth.
         bool visibility = false;
+        // M8.8 candidate (needs visibility): "lighting" also reads the
+        // visibility payload and writes velocity (fused lighting).
+        bool fusedLighting = false;
         // M8.3: --geometry-path virtualized (needs visibility). Declares
         // "vgeo.select", whose mesh-draw arguments "visibility.raster" reads.
         bool virtualizedGeometry = false;

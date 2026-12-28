@@ -60,6 +60,7 @@ namespace Iridium {
             .lodHysteresisFraction = config.gpuLodHysteresisFraction,
             .forceDirectGBufferReference = config.forceDirectGBufferReference,
             .opaquePath = config.opaquePath,
+            .fusedLighting = config.fusedOpaqueLighting,
         });
         clusterGeometry_.configure({
             // M8.5b: the indexed culler's occlusion uses this feature's depth
@@ -427,6 +428,8 @@ namespace Iridium {
             pipelineLibrary.enableVisibility({ { VK_FORMAT_R32G32B32A32_UINT }, 1u,
                 VK_FORMAT_D32_SFLOAT, meshLayouts.getGBufferPipelineLayout() });
         }
+        // M8.8 candidate: after both features exist.
+        lighting_.enableFused(opaque_);
 
         // 5. UI Pass
         const bool hdr10Composition = outputTransport_ ==
@@ -746,6 +749,7 @@ namespace Iridium {
         return {
             .depthPyramid = opaque_.depthPyramidEnabled(),
             .visibility = opaque_.visibilityEnabled(),
+            .fusedLighting = lighting_.fusedEnabled(),
             .virtualizedGeometry = clusterGeometry_.enabled(),
             .virtualShadowWorkingSetBytes = shadows_.virtualShadows().initialized()
                 ? shadows_.virtualShadows().info().workingSetLayout.totalBytes : 0,

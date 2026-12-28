@@ -98,6 +98,7 @@ namespace {
         field("geometryShadowSoftwareRaster",
             c.geometryShadowSoftwareRaster ? "true" : "false");
         field("compactVertexFetch", c.compactVertexFetch ? "true" : "false");
+        field("fusedOpaqueLighting", c.fusedOpaqueLighting ? "true" : "false");
         field("indirectCountsDeviceLocal", c.indirectCountsDeviceLocal ? "true" : "false");
         flag("indexedOcclusion", c.indexedOcclusion);
         field("geometrySoftwareTrianglePixels", exact(c.geometrySoftwareTrianglePixels));
@@ -609,6 +610,9 @@ namespace {
                 c.geometryShadowSoftwareRaster = true; },
                 "--geometry-shadow-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry shadow rasterizer" } } },
+            { "--opaque-lighting", G, "fused", {}, [](C& c) { c.fusedOpaqueLighting = true; },
+                "--opaque-lighting requires deferred or fused",
+                { { "forward", "unknown opaque lighting mode" } } },
             { "--vertex-fetch", G, "compact", {}, [](C& c) { c.compactVertexFetch = true; },
                 "--vertex-fetch requires full or compact",
                 { { "half", "unknown vertex fetch format" } } },
@@ -1277,8 +1281,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 177);
-        CHECK(registry.options().size() == 177);
+        CHECK(table.size() == 178);
+        CHECK(registry.options().size() == 178);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1403,7 +1407,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 96);
+        CHECK(ownerCounts[G] == 97);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1455,7 +1459,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 177);
+        CHECK(optionLines(usage).size() == 178);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1474,7 +1478,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 115);
+        CHECK(registry.options().size() == 116);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
@@ -1536,7 +1540,7 @@ int main() {
     };
 
     constexpr TestCase tests[] = {
-        { "Per-flag table (96 flags)", testFlagTable },
+        { "Per-flag table (97 flags)", testFlagTable },
         { "Aliases and removed flags", testAliasesAndRemovedFlags },
         { "Usage parity", testUsageParity },
         { "Registry without qualification", testRegistryWithoutQualification },

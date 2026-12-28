@@ -262,6 +262,16 @@ namespace Iridium::AppCli {
                 else if (value == "mesh") c.geometryShadowSoftwareRaster = false;
                 else throw std::invalid_argument("unknown geometry shadow rasterizer");
             });
+        addValueOption(registry, owner, "--opaque-lighting", "NAME",
+            "deferred (default) or fused: with the visibility opaque path, light "
+            "straight from the visibility payload and skip the G-buffer resolve on "
+            "frames with no other opaque writer (candidate, ADR-0006 point 5)",
+            "--opaque-lighting requires deferred or fused",
+            [&c](std::string_view value) {
+                if (value == "fused") c.fusedOpaqueLighting = true;
+                else if (value == "deferred") c.fusedOpaqueLighting = false;
+                else throw std::invalid_argument("unknown opaque lighting mode");
+            });
         addValueOption(registry, owner, "--vertex-fetch", "NAME",
             "full (default) or compact: the visibility resolve and the cluster "
             "rasterizers read 72-byte vertices, or a 36-byte copy with packed normals, "

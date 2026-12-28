@@ -381,6 +381,10 @@ namespace Iridium {
         // M8.7 candidate: opaque cluster casters of small triangles are
         // rasterized in compute into directional shadow cascades.
         bool geometryShadowSoftwareRaster = false;
+        // M8.8 candidate (ADR-0006 decision point 5): on the visibility path
+        // the lighting pass shades from the visibility payload and the
+        // G-buffer resolve is skipped, on frames with no other opaque writer.
+        bool fusedOpaqueLighting = false;
         // M8.8 candidate (ADR-0020, proposed): shaders that fetch vertices by
         // address read a compact 36-byte copy of the vertex stream.
         bool compactVertexFetch = false;

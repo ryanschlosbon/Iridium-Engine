@@ -117,6 +117,14 @@ Each has a decision-log entry with the evidence.
     draws are recorded per object. Full removal needs a GPU-driven forward-opaque
     path; decide it together with whether forward-opaque materials move into the
     visibility resolve, which would make that path unnecessary.
+17. **Discrete LODs and the DAG are simplified separately** (M8.8d). The indexed
+    path's LOD chain could be cooked from uniform cuts of the cluster DAG so both
+    paths simplify alike; drawing clusters through indexed draws was judged not
+    worth its index memory. Do it with the per-level attribute work.
+18. **M8.8 candidates await timing and a decision:** `cluster_triangles_64` (cook),
+    `--vertex-fetch compact` (ADR-0020, proposed), `--opaque-lighting fused`
+    (ADR-0006 point 5). Fused frames leave the G-buffer attachments at their clear
+    values; a new reader of them must account for that.
 
 ## 4. How to check the work
 

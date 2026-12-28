@@ -339,7 +339,7 @@ the short list. Every item can be reversed.
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
 | M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c); software-rasterized directional casters built as an opt-in candidate (M8.7d), timing at gate 4 |
-| M8.8 candidates | in progress 2026-12-28: 64-triangle clusters and compact vertex fetch built as selectable candidates |
+| M8.8 candidates | done 2026-12-28: 64-triangle clusters, compact vertex fetch (ADR-0020 proposed) and fused lighting built as selectable candidates; DAG for the indexed path deferred to M8b; all untimed |
 | M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
@@ -1281,6 +1281,57 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   - **Classification: selectable, undecided; needs the owner's view of ADR-0020
     and timing.** Not checked: models with vertex colours outside [0,1] or second
     texture coordinates beyond the half-float range (none in the fixtures).
+- 2026-12-28 — **M8.8c: fused visibility-to-lighting, a selectable candidate
+  (ADR-0006 decision point 5).**
+  - `--opaque-lighting deferred|fused` (default `deferred`; visibility opaque path
+    and the reference G-buffer layout only). With `fused` the "lighting" pass runs
+    `visibility_fused_lighting.frag` and its targets are scene colour and velocity.
+    On a fused frame the "gbuffer" pass skips the resolve, and the lighting pass
+    reads the payload, evaluates the surface and lights it in one shader, writing
+    velocity itself. A frame is fused when the payload is the only opaque surface
+    source: no direct packets, no selection masks, no debug view. Any other frame
+    resolves and lights from the G-buffer exactly as before (same shader, a second
+    pipeline with velocity masked).
+  - Shared code, so the two paths cannot drift: the resolve's reconstruction moved
+    to `include/visibility_surface.glsl` (`visibilityEvaluateSurface`) and the
+    deferred pass's lighting to `canonicalLightSurface` in
+    `canonical_lighting_body.glsl`. That refactor is byte-identical on both opaque
+    paths (three fixtures each, before and after).
+  - **Result** (4K, validation clean). Fused against deferred: at most 3/255
+    without temporal AA and 6/255 with it on the indexed path (Intel Sponza mid
+    and walking camera, Khronos Sponza, sphere grid), 10/255 on the cluster path's
+    moving-objects fixture, never more than 0.000% of pixels over 8/255; the
+    difference is the G-buffer's storage precision, which the fused path does not
+    pass through. Byte-identical where it falls back: `--debug-view normal`, the
+    indexed transforms fixture (it has direct packets), and `--opaque-path gbuffer`
+    (the switch does nothing there). `deferred` is unchanged. Tests 160 of 161;
+    CLI parity counts 178, 116 and 97.
+  - **Known limits.** The G-buffer attachments hold only their clear values on
+    fused frames; that is correct today because the lighting pass is their only
+    reader, and any future reader (screen-space effects, decals) must either run on
+    non-fused frames or take its inputs from the fused pass. The "gbuffer" pass
+    still clears six attachments on fused frames, a cost a real adoption would
+    remove from the graph. A capture point that reads G-buffer attachments would
+    see clears.
+  - **Classification: selectable, undecided.** The gain or loss is a timing
+    question (gate 4); ADR-0006 keeps point 5 open until then.
+- 2026-12-28 — **M8.8d: the cluster DAG for the indexed path: deferred, not built
+  (lead's recommendation; the owner may overrule).**
+  - Question from D3: can the DAG replace the discrete LOD chain on the indexed
+    (non-mesh-shader) path?
+  - Drawing clusters through indexed draws needs a 16- or 32-bit index stream per
+    cluster (the DAG stores 8-bit local indices and a vertex list, which only a
+    mesh shader or compute can expand) and one indirect command per selected
+    cluster: roughly 12 more bytes per source triangle and thousands of commands
+    per object, for a path that exists as the fallback and the comparator. The
+    reference system and every device the visibility path targets has mesh
+    shaders.
+  - The useful part of the idea is consistency: the discrete LOD chain and the DAG
+    are simplified separately today, so the two paths do not look alike at
+    distance. Cooking the discrete levels from uniform cuts of the DAG would fix
+    that with no runtime change. That is cook work and belongs with the per-level
+    attribute work in M8b (hand-off items 14 and the thin-geometry fix).
+  - **Classification: deferred to M8b**, recorded in the hand-off.
 
 ## Completion report
 

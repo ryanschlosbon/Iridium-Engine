@@ -501,6 +501,12 @@ namespace Iridium {
             telemetry.counters().dispatchRecorded += dispatches;
     }
 
+    VulkanOpaqueFeature::FusedLighting VulkanOpaqueFeature::fusedLighting(uint32_t frame) {
+        return { fusedThisFrame_, staged_.globalSet,
+            visibilityResolve_.payloadSet(frame,
+                context_->graph.image(frame, visibilityPayload_).view) };
+    }
+
     void VulkanOpaqueFeature::recordGBuffer(VulkanPassContext& context) {
         const VkCommandBuffer cmd = context.commandBuffer;
         const uint32_t frame = context.frame.frameIndex;
@@ -545,7 +551,15 @@ namespace Iridium {
             clusterGeometry_->drawsThisFrame(frame);
         const bool resolvedBins = visibilityEnabled() &&
             (stagedIndirectValid_ || clustersDrawn) && !staged_.wireframe;
-        if (resolvedBins) {
+        // M8.8 candidate: with nothing else writing opaque surfaces this
+        // frame (no direct packets, no selection masks, no debug view), the
+        // lighting pass shades straight from the payload and the resolve is
+        // skipped. Any other frame runs as without the candidate.
+        fusedThisFrame_ = fusedLightingEnabled() && resolvedBins &&
+            staged_.debugView == RenderDebugView::Final &&
+            opaque.directPackets.empty() && selectionQueue.empty() &&
+            !settings_.forceDirectGBufferReference;
+        if (resolvedBins && !fusedThisFrame_) {
             VulkanGpuRangeToken resolveGpuRange =
                 scheduler.beginGpuRange("gpu.visibility.resolve");
             visibilityResolve_.record(cmd, frame,

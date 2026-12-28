@@ -46,6 +46,13 @@ namespace Iridium {
         void record(VkCommandBuffer commandBuffer, uint32_t frame,
             VkImageView payloadView, VkDescriptorSet globalSet,
             VkDescriptorSet gpuSceneSet, const VulkanResourceRegistry& resources);
+        // M8.8: the payload set (set 3) for another reader of the payload
+        // (the fused lighting candidate): its layout, and the frame slot's
+        // set, rewritten when the graph's payload view changed.
+        [[nodiscard]] VkDescriptorSetLayout payloadSetLayout() const noexcept {
+            return payloadSetLayout_;
+        }
+        [[nodiscard]] VkDescriptorSet payloadSet(uint32_t frame, VkImageView payloadView);
 
     private:
         [[nodiscard]] VkShaderModule createShaderModule(const char* relativePath) const;
