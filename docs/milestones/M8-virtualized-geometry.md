@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built, its timing (gate 3) awaits the owner's go-ahead)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed 2026-12-28; the gate 3 decision is with the owner)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -1013,6 +1013,41 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     worktree long-path case).
   - *Open:* shadow views are not covered (ADR-0019 follow-up, approved to test);
     the default threshold is a guess until timed.
+- 2026-12-28 — **Gate 3 timing: mesh-only (A) against hybrid (B).** Owner go-ahead
+  given; visible borderless 4K window on the AW3225QF (the Kamvas is away), machine
+  quiet, present 0.04 ms. `tools/m8/Run-RasterTiming.ps1`: per fixture and threshold,
+  3 fresh Release processes a side (A,B,B,A,A,B), 300 warm-up and 2,000 measured
+  frames, both sides `--geometry-path virtualized`, no anti-aliasing (the pinned
+  route). Run-to-run spread was under 0.01 ms everywhere. Summaries under
+  `out/m9/timing/g3-*` and `g3q-*`.
+
+  | Fixture | Clusters drawn | Software clusters at 2 / 4 / 8 / 16 / 32 | GPU frame A ms | B-A ms at 2 / 4 / 8 / 16 / 32 |
+  |---|---:|---|---:|---|
+  | Washington mid | 2,541 | 33 / 606 / 1,292 / 1,343 / 1,357 | 0.865 | +0.189 / +0.193 / +0.192 / +0.194 / +0.193 |
+  | Intel Sponza mid | 4,692 | 111 / 512 / 1,032 / 1,059 / 1,069 | 3.827 | +0.238 / +0.256 / +0.286 / +0.292 / +0.293 |
+  | Sphere grid | 44,921 | 29,310 / 35,943 / 36,258 / 36,312 / 36,312 | 1.471 | -0.220 / -0.299 / -0.302 / -0.300 / -0.301 |
+  | Washington close, 0.25 px detail | 17,372 | - / 4,658 / - / - / 7,526 | 1.412 | - / +0.194 / - / - / +0.173 |
+
+  - *Reading.* The compute rasterizer itself is fast: on the sphere grid the first
+    raster pass falls from 0.637 to 0.123 ms (81%), and on Washington close at
+    threshold 32 from 0.393 to 0.290 ms. But the hybrid route as built carries a
+    fixed cost of about 0.2 to 0.3 ms a frame whatever the scene: `vgeo.select`
+    +0.06 to +0.20 ms (the 66 MB buffer fill and the software dispatch),
+    `vgeo.raster.late` +0.02 to +0.08 ms (a full-screen merge even when the late
+    pass wrote nothing), and the first merge inside `visibility.raster`.
+    Hybrid therefore wins only when tens of thousands of small clusters are on
+    screen (sphere grid: -0.30 ms, 20% of the frame) and loses on today's scan and
+    Sponza views, where a few thousand clusters are drawn and mesh shaders cost
+    0.1 to 0.35 ms in total.
+  - *Threshold.* 4 to 8 pixels takes nearly every cluster that can go; above 8
+    nothing changes. The default stays 4.
+  - *Not measured:* with TAA; shadow views (not built); a dressed scene with many
+    cluster instances (none exists yet; the sphere grid is the nearest).
+  - *Lead's recommendation for gate 3:* keep hybrid as an opt-in candidate
+    (default `mesh`), do not remove it, and cut its fixed cost in the gate 4
+    optimisation batch (skip the late merge and the clear when no software entry
+    exists, clear only touched tiles or by compute). Decide the default after that,
+    on a scene with gameplay-level cluster counts.
 
 ## Completion report
 
