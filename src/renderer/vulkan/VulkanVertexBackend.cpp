@@ -43,6 +43,7 @@ namespace Iridium {
         extensionHooks_.configure(config);
         cpuProfiler_ = config.cpuProfiler;
         indirectCountsDeviceLocal_ = config.indirectCountsDeviceLocal;
+        resources_.setCompactVertexStream(config.compactVertexFetch);
         gBufferLayout_ = config.gBufferLayout;
         opaque_.configure({
             .gBufferLayout = config.gBufferLayout,

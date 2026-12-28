@@ -54,6 +54,7 @@ namespace Iridium {
         float geometryShadowErrorTexels = 1.0f;   // --geometry-shadow-error-texels
         bool geometrySoftwareRaster = false;   // --geometry-raster mesh|hybrid
         bool geometryShadowSoftwareRaster = false;   // --geometry-shadow-raster mesh|hybrid
+        bool compactVertexFetch = false;   // --vertex-fetch full|compact
         bool indirectCountsDeviceLocal = false; // --indirect-count-memory host|device
         bool indexedOcclusion = false;   // --indexed-occlusion on|off
         float geometrySoftwareTrianglePixels = 4.0f;   // --geometry-raster-pixels

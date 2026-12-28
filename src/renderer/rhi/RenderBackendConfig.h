@@ -381,6 +381,9 @@ namespace Iridium {
         // M8.7 candidate: opaque cluster casters of small triangles are
         // rasterized in compute into directional shadow cascades.
         bool geometryShadowSoftwareRaster = false;
+        // M8.8 candidate (ADR-0020, proposed): shaders that fetch vertices by
+        // address read a compact 36-byte copy of the vertex stream.
+        bool compactVertexFetch = false;
         // M8.5a: the GPU cullers' draw-count bins live in device-local memory
         // and are copied back for telemetry (--indirect-count-memory device).
         bool indirectCountsDeviceLocal = false;

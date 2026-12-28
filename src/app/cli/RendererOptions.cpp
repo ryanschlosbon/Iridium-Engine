@@ -262,6 +262,16 @@ namespace Iridium::AppCli {
                 else if (value == "mesh") c.geometryShadowSoftwareRaster = false;
                 else throw std::invalid_argument("unknown geometry shadow rasterizer");
             });
+        addValueOption(registry, owner, "--vertex-fetch", "NAME",
+            "full (default) or compact: the visibility resolve and the cluster "
+            "rasterizers read 72-byte vertices, or a 36-byte copy with packed normals, "
+            "tangents, colours and second texture coordinates (candidate, ADR-0020)",
+            "--vertex-fetch requires full or compact",
+            [&c](std::string_view value) {
+                if (value == "compact") c.compactVertexFetch = true;
+                else if (value == "full") c.compactVertexFetch = false;
+                else throw std::invalid_argument("unknown vertex fetch format");
+            });
         addValueOption(registry, owner, "--geometry-raster-pixels", "PIXELS",
             "Hybrid rasterizers: clusters whose triangles are at most this many pixels "
             "(shadow texels) across take the compute path, 0.5 to 32 (default 4)",

@@ -270,6 +270,7 @@ namespace Iridium {
             .geometryShadowErrorTexels = config_.geometryShadowErrorTexels,
             .geometrySoftwareRaster = config_.geometrySoftwareRaster,
             .geometryShadowSoftwareRaster = config_.geometryShadowSoftwareRaster,
+            .compactVertexFetch = config_.compactVertexFetch,
             .indirectCountsDeviceLocal = config_.indirectCountsDeviceLocal,
             .indexedOcclusion = config_.indexedOcclusion,
             .geometrySoftwareTrianglePixels = config_.geometrySoftwareTrianglePixels,

@@ -452,6 +452,10 @@ iridium_add_test(GeometryArenaTests
         SOURCES renderer/GeometryArenaTests.cpp
         LIBS iridium_rhi iridium_assets)
 
+iridium_add_test(CompactVertexTests
+        SOURCES renderer/CompactVertexTests.cpp
+        LIBS iridium_rhi)
+
 iridium_add_test(VirtualShadowMapTests
         SOURCES renderer/VirtualShadowMapTests.cpp
         LIBS iridium_lighting)

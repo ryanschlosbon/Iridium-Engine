@@ -339,7 +339,8 @@ the short list. Every item can be reversed.
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
 | M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c); software-rasterized directional casters built as an opt-in candidate (M8.7d), timing at gate 4 |
-| M8.5 indexed follow-ups, M8.6 software rasterizer, M8.8 candidates, M8.9 qualification | not started |
+| M8.8 candidates | in progress 2026-12-28: 64-triangle clusters and compact vertex fetch built as selectable candidates |
+| M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
 
@@ -1248,6 +1249,38 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   - `IRIDIUM_VGEO_STATS` gained per-set `software`, `peak_selected` and
     `peak_software` (the peaks are read at shutdown, because a static scene stops
     updating its cascades and the last frame reads zero).
+- 2026-12-28 — **M8.8a: 64-triangle clusters, a selectable cook candidate.**
+  - Boolean import setting `cluster_triangles_64` (absent by default, so cook keys
+    do not move): the builder runs at 64 triangles and 64 vertices. It is part of
+    the derived `cluster_builder` value, so the parent and its children key on it.
+    No shader change: the runtime already reads the counts per cluster.
+    `tools/m8/Run-DenseCaptures.ps1 -Clusters -Clusters64` cooks and draws it.
+  - **Result** (4K, validation clean). Clusters roughly double: selected in view,
+    128 against 64, sphere grid 44,921 / 88,969, Intel Sponza mid 4,709 / 8,917,
+    Washington mid 2,541 / 4,780, close 5,305 / 9,660. Cook time, 128 against 64 was
+    not measured like for like (Washington 64: 63 s, Intel Sponza 64: 23 s, from an
+    empty child cache). Images differ from the 128 cook as two different hierarchies
+    do (0.09% to 0.78% of pixels over 8/255), not judged for quality.
+  - **Classification: selectable, undecided.** Whether finer culling pays for twice
+    the clusters is a timing question (gate 4). A 64-vertex mesh shader variant
+    (smaller output reservation) is the obvious companion and is not built.
+- 2026-12-28 — **M8.8b: compact vertex fetch stream, a selectable candidate; ADR-0020
+  proposed.**
+  - `--vertex-fetch full|compact` (default `full`). With `compact` the resource
+    registry builds a 36-byte copy of every canonical vertex stream at upload
+    (arena parts converted as they arrive) and the geometry address table names it;
+    bit 0 of the address tells `iridiumFetchVertex` which layout to decode. Readers:
+    the visibility resolve, the three cluster mesh shaders and the two software
+    rasterizers. Vertex-buffer pipelines keep the 72-byte stream, so the candidate
+    adds memory; it measures fetch cost only. Format and what it loses:
+    `docs/architecture/ADR-0020-compact-vertex-fetch-stream.md`.
+  - **Result:** `compact` against `full`, at most 1/255 on 0.03% of pixels on the
+    indexed path (Washington byte-identical), validation clean; `full` unchanged.
+    New unit test `CompactVertexTests` (tests 160 of 161, the known failure). CLI
+    parity counts 177, 115 and 96.
+  - **Classification: selectable, undecided; needs the owner's view of ADR-0020
+    and timing.** Not checked: models with vertex colours outside [0,1] or second
+    texture coordinates beyond the half-float range (none in the fixtures).
 
 ## Completion report
 

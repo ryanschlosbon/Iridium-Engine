@@ -53,6 +53,16 @@ namespace Iridium {
 
     namespace {
 
+        // The cluster builder's settings for a normalized settings object.
+        ModelClusterBuildSettings clusterBuildSettings(const nlohmann::json& values) {
+            ModelClusterBuildSettings settings{};
+            if (values.value("cluster_triangles_64", false)) {
+                settings.maxTriangles = 64;
+                settings.maxVertices = 64;
+            }
+            return settings;
+        }
+
         bool usableDirection(
             const glm::vec3& value) {
             const float lengthSquared =
@@ -420,6 +430,9 @@ namespace Iridium {
             "bake_node_transforms",
             "generate_lods",
             "generate_clusters",
+            // M8.8 candidate: clusters of at most 64 triangles and 64 vertices
+            // instead of 128 (absent by default, so cook keys do not move).
+            "cluster_triangles_64",
             // Derived below from the cluster builder; a stored value (a
             // sidecar written from normalized settings) is replaced.
             "cluster_builder",
@@ -444,6 +457,7 @@ namespace Iridium {
             result.values.erase("generate_lods");
             known.erase("generate_lods");
             known.erase("generate_clusters");
+            known.erase("cluster_triangles_64");
             known.erase("cluster_builder");
             known.erase("lod_allow_boundary_collapse");
             known.erase("lod_split_boundary_fans");
@@ -707,7 +721,7 @@ namespace Iridium {
         // revision and default settings are part of the settings the parent's
         // CookKey hashes. Not an authored setting: it is derived here.
         if (result.values.value("generate_clusters", false)) {
-            const ModelClusterBuildSettings defaults{};
+            const ModelClusterBuildSettings defaults = clusterBuildSettings(result.values);
             result.values["cluster_builder"] = "abi" +
                 std::to_string(ModelClusterBuilderAbiVersion) + "/" +
                 std::to_string(defaults.maxTriangles) + "/" +
@@ -1899,7 +1913,7 @@ namespace Iridium {
                             std::span<const CookedModelVertex>(data.vertices).subspan(
                                 static_cast<size_t>(primitive.firstVertex),
                                 static_cast<size_t>(primitive.vertexCount)),
-                            localIndices, ModelClusterBuildSettings{}, stopToken);
+                            localIndices, clusterBuildSettings(settings.values), stopToken);
                         cancelled();
                         if (built.reference.cookKey.empty()) {
                             throw std::runtime_error("Cluster build produced no clusters.");

@@ -18,6 +18,8 @@ param(
     # Cook with cluster DAGs (generate_clusters, a sidecar variant under out/m8/meta)
     # and draw them: adds --geometry-path virtualized.
     [switch] $Clusters,
+    # With -Clusters: clusters of at most 64 triangles (cluster_triangles_64, M8.8).
+    [switch] $Clusters64,
     # A cook that runs longer than this is stopped and reported as failed.
     [int] $CookTimeoutSeconds = 900
 )
@@ -53,8 +55,10 @@ try {
             if ($Clusters) {
                 $metaDir = Join-Path $root 'out/m8/meta'
                 New-Item -ItemType Directory -Force $metaDir | Out-Null
-                $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + '.clusters.iridium.meta')
-                python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant
+                $suffix = if ($Clusters64) { '.clusters64.iridium.meta' } else { '.clusters.iridium.meta' }
+                $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + $suffix)
+                if ($Clusters64) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant 64 }
+                else { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant }
                 if ($LASTEXITCODE -ne 0) { throw "Cluster metadata failed for $source" }
                 $cookArguments += @('--metadata', "`"$variant`"")
             }
