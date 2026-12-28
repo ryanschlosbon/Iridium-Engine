@@ -83,6 +83,11 @@ namespace Iridium {
             float softwareTrianglePixels = 4.0f;
             // Software clusters per pass and frame (the name has 20 bits).
             uint32_t softwareCapacity = 1u << 20u;
+            // M8.7 candidate: opaque cluster casters of small triangles are
+            // rasterized in compute into a per-view texel buffer and merged
+            // into the shadow map (directional cascades only). The routing
+            // threshold is softwareTrianglePixels, in shadow texels.
+            bool shadowSoftwareRaster = false;
         };
 
         // The detail level, changeable between frames (project setting).
@@ -134,6 +139,10 @@ namespace Iridium {
             // A GPU-scene instance the view does not draw (a reflection
             // probe's own object), or UINT32_MAX.
             uint32_t excludedInstance = UINT32_MAX;
+            // The view's square resolution in texels when the owner can take
+            // software-rasterized casters (recordShadowSoftware before the
+            // view's rendering scope), else zero.
+            uint32_t softwareResolution = 0;
         };
         // A perspective shadow view from its world-to-clip matrix (column
         // major, 16 floats) and resolution in texels.
@@ -157,6 +166,12 @@ namespace Iridium {
             uint32_t testedClusters = 0;
             uint32_t selectedClusters = 0;
             uint32_t overflowClusters = 0;
+            // Of the selected: sent to the compute rasterizer.
+            uint32_t softwareClusters = 0;
+            // The largest values of a frame so far (static scenes stop
+            // updating their shadow views, so the last frame reads zero).
+            uint32_t peakSelectedClusters = 0;
+            uint32_t peakSoftwareClusters = 0;
         };
         [[nodiscard]] const ShadowStatistics& shadowStatistics(ShadowSetKind kind) const noexcept {
             return shadowSets_[static_cast<uint32_t>(kind)].statistics;
@@ -187,6 +202,12 @@ namespace Iridium {
         // owner's viewport, scissor and depth bias set: its cluster draws.
         void recordShadowView(ShadowSetKind kind, VkCommandBuffer commandBuffer,
             uint32_t frame, uint32_t key);
+        // M8.7 candidate. Outside rendering, before the rendering scope of the
+        // view named `key`: rasterizes the view's software list into the set's
+        // texel buffer with the owner's depth bias factors. recordShadowView
+        // then merges it. Nothing when the set has no software work.
+        void recordShadowSoftware(ShadowSetKind kind, VkCommandBuffer commandBuffer,
+            uint32_t frame, uint32_t key, float depthBiasConstant, float depthBiasSlope);
 
         // M8.7: reflection-probe capture faces draw clustered primitives as
         // clusters. The capture pass names its first four set layouts
@@ -347,7 +368,9 @@ namespace Iridium {
             uint32_t listCount;
             float viewPositionScale[4];
             uint32_t excludedInstance;
-            uint32_t reserved[3];
+            uint32_t softwareResolution;
+            float softwareTexels;
+            uint32_t reserved;
         };
         static_assert(sizeof(ShadowParameters) == 128);
         // Counter words before the per-list arrays (tested, selected, spare).
@@ -379,11 +402,13 @@ namespace Iridium {
         [[nodiscard]] VkPipeline createMeshPipeline(VkShaderModule first,
             VkShaderModule fragment, bool twoSided,
             VkShaderStageFlagBits firstStage = VK_SHADER_STAGE_MESH_BIT_EXT) const;
-        [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule mesh,
-            VkShaderModule fragment) const;
+        // `first` is the mesh stage, or with `merge` the vertex stage of the
+        // software merge's full-screen draw (no depth bias).
+        [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule first,
+            VkShaderModule fragment, bool merge = false) const;
         struct ShadowSet;
         void createShadowResources();
-        void ensureShadowSet(ShadowSet& set, ShadowSetKind kind);
+        void ensureShadowSet(ShadowSet& set, ShadowSetKind kind, uint32_t softwareResolution);
         [[nodiscard]] ShadowParameters shadowParameters(const ShadowSet& set, uint32_t view,
             uint32_t classIndex) const noexcept;
         [[nodiscard]] Parameters parameters(uint32_t classIndex) const noexcept;
@@ -439,6 +464,8 @@ namespace Iridium {
         VkPipeline shadowSelectPipeline_ = VK_NULL_HANDLE;
         VkPipeline shadowFinalizePipeline_ = VK_NULL_HANDLE;
         std::array<VkPipeline, ClassCount> shadowPipelines_{};
+        VkPipeline shadowSoftwarePipeline_ = VK_NULL_HANDLE;
+        VkPipeline shadowMergePipeline_ = VK_NULL_HANDLE;
         VkPipelineLayout probeLayout_ = VK_NULL_HANDLE;
         std::array<VkPipeline, ClassCount> probePipelines_{};
         struct ShadowSet {
@@ -457,6 +484,13 @@ namespace Iridium {
             uint32_t classMask = 0;
             uint32_t plannedFrame = UINT32_MAX;
             ShadowStatistics statistics{};
+            // M8.7 candidate: one depth word per texel of a view, reused view
+            // after view (the views of a frame execute in order), created with
+            // the set for the first resolution asked for; `software` when this
+            // frame's views route clusters to it.
+            VulkanBufferResource texels{};
+            uint32_t texelResolution = 0;
+            bool software = false;
         };
         std::array<ShadowSet, ShadowSetCount> shadowSets_{};
 

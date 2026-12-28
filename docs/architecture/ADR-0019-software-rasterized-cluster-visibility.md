@@ -96,7 +96,10 @@ Facts from the M8 work that shape the design:
   and letting the hardware path depth-test against a copied depth? The proposal
   prefers the merge because it keeps one depth buffer and one writer of the payload
   attachment.
-- Whether the eventual hybrid should also cover cluster shadow casters.
+- Whether the eventual hybrid should also cover cluster shadow casters. Built as an
+  opt-in candidate for directional cascades 2026-12-28 (`--geometry-shadow-raster
+  hybrid`, depth only into a 32-bit texel buffer; M8 plan, decision log M8.7d). Its
+  images match the mesh casters; its cost is not measured (gate 4).
 
 ## Alternatives considered
 

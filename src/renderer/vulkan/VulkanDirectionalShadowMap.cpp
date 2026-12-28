@@ -226,7 +226,7 @@ void VulkanDirectionalShadowMap::setCascadeState(VkCommandBuffer commandBuffer) 
     const VkRect2D scissor{ { 0, 0 }, { resolution_, resolution_ } };
     vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-    vkCmdSetDepthBias(commandBuffer, 0.5f, 0.0f, 1.0f);
+    vkCmdSetDepthBias(commandBuffer, DepthBiasConstant, 0.0f, DepthBiasSlope);
 }
 
 VkPipeline VulkanDirectionalShadowMap::pipeline(bool alphaMasked,

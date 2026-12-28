@@ -338,7 +338,7 @@ the short list. Every item can be reversed.
 | M8.3 mesh-shader raster | done (first virtualized images) |
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
-| M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c) |
+| M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c); software-rasterized directional casters built as an opt-in candidate (M8.7d), timing at gate 4 |
 | M8.5 indexed follow-ups, M8.6 software rasterizer, M8.8 candidates, M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
@@ -1206,6 +1206,48 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     shadow casters with a reused material slot (no fixture). Not timed.
   - **Note for M7 evidence:** probe fixtures captured since M8.0 held no geometry
     in their probes; their accepted images predate that.
+- 2026-12-28 — **M8.7d: software-rasterized cluster shadow casters, a candidate
+  (owner-approved test; off by default).**
+  - `--geometry-shadow-raster mesh|hybrid` (default `mesh`). With `hybrid`, the
+    selection of a directional cascade sends an opaque cluster to a compute
+    rasterizer when it is small in the cascade (at most 80 texels), wholly inside
+    its depth range, and its triangles are small (diameter over the square root of
+    the triangle count at most `--geometry-raster-pixels`, here in shadow texels).
+    Everything else, and alpha-masked casters, keep the mesh path. Spot, point and
+    probe views are not covered.
+  - The software list is the view's otherwise unused pipeline class 2, so no new
+    lists. `vgeo_shadow_swraster.comp` writes the nearest depth per texel into one
+    32-bit buffer per caster set (the cascade resolution squared, 4 bytes a texel;
+    plain 32-bit `atomicMin`, no device feature needed), with the hardware coverage
+    rules and the cascade's depth bias applied in the shader (constant times the
+    depth step at the triangle's farthest vertex, plus slope times the larger depth
+    gradient). Per updated cascade, before its rendering scope: fill, dispatch
+    (indirect, the list's count). Inside the scope, after the mesh casters, a
+    full-screen draw (`vgeo_shadow_merge.frag`) writes the buffer's depths under
+    the cascade's depth test.
+  - **Result** (4K captures, validation clean, cluster path). Against mesh-only
+    casters, pixels differing by more than 8/255: 0.000% on every fixture tried, at
+    thresholds 4 and 32. Largest difference 5/255 (sphere grid), 9/255 (moving
+    transforms fixture), 1/255 (Washington at 32; byte-identical at 4); thin far
+    and mammoth far byte-identical; Intel Sponza within its usual run-to-run
+    variation (52/255 on a few pixels). Clusters on the compute path of those
+    selected, threshold 4: sphere grid 53,187 of 53,613, transforms 43,563 of
+    44,403, Intel Sponza 6,029 of 22,365, Washington 1,070 of 1,892, mammoth far
+    242 of 249, thin far 112 of 1,919. Control: with the merge disabled the sphere
+    grid differs in 1.78% of pixels and Washington in 0.11%, so the compute path
+    does supply those shadows. `mesh` is unchanged (sphere grid `5c37f864d9a90a88`);
+    indexed defaults byte-identical; tests 159 of 160 (CLI parity counts 176, 114
+    and 95).
+  - **Known costs to measure at gate 4:** a buffer fill and a full-screen merge per
+    updated cascade whether or not any cluster took the path (the same fixed-cost
+    shape that made the main-view hybrid a loss on two of three scenes), and 64 MB
+    for a 4096 cascade's buffer. Whether it pays is not known: **not timed.**
+  - **Not checked:** depth agreement texel by texel against the hardware (only the
+    lit images were compared); a cascade resolution change after the set exists
+    (the path then stays off); list overflow.
+  - `IRIDIUM_VGEO_STATS` gained per-set `software`, `peak_selected` and
+    `peak_software` (the peaks are read at shutdown, because a static scene stops
+    updating its cascades and the last frame reads zero).
 
 ## Completion report
 

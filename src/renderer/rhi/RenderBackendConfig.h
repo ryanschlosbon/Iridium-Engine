@@ -378,6 +378,9 @@ namespace Iridium {
         // compute and merged into the visibility payload; off draws every
         // cluster through mesh shaders.
         bool geometrySoftwareRaster = false;
+        // M8.7 candidate: opaque cluster casters of small triangles are
+        // rasterized in compute into directional shadow cascades.
+        bool geometryShadowSoftwareRaster = false;
         // M8.5a: the GPU cullers' draw-count bins live in device-local memory
         // and are copied back for telemetry (--indirect-count-memory device).
         bool indirectCountsDeviceLocal = false;

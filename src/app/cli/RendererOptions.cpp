@@ -253,9 +253,18 @@ namespace Iridium::AppCli {
                 else if (value == "mesh") c.geometrySoftwareRaster = false;
                 else throw std::invalid_argument("unknown geometry rasterizer");
             });
+        addValueOption(registry, owner, "--geometry-shadow-raster", "NAME",
+            "mesh (default) or hybrid: cluster shadow casters all through mesh shaders, "
+            "or those of small triangles rasterized in compute (directional cascades)",
+            "--geometry-shadow-raster requires mesh or hybrid",
+            [&c](std::string_view value) {
+                if (value == "hybrid") c.geometryShadowSoftwareRaster = true;
+                else if (value == "mesh") c.geometryShadowSoftwareRaster = false;
+                else throw std::invalid_argument("unknown geometry shadow rasterizer");
+            });
         addValueOption(registry, owner, "--geometry-raster-pixels", "PIXELS",
-            "Hybrid rasterizer: clusters whose triangles are at most this many pixels "
-            "across take the compute path, 0.5 to 32 (default 4)",
+            "Hybrid rasterizers: clusters whose triangles are at most this many pixels "
+            "(shadow texels) across take the compute path, 0.5 to 32 (default 4)",
             "--geometry-raster-pixels requires a value in [0.5,32]",
             [&c](std::string_view value) {
                 const float pixels = std::stof(std::string(value));

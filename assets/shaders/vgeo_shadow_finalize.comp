@@ -16,8 +16,12 @@ VGEO_SHADOW_COUNTERS;
 void main() {
     for (uint list = 0u; list < vgeoShadow.listCount; ++list) {
         uint word = vgeoShadowDrawWord(list);
+        // A software list's count is the compute dispatch's workgroup count.
+        uint limit = vgeoShadow.softwareResolution != 0u &&
+                (list % VgeoClassCount) == VgeoShadowSoftwareClass
+            ? min(vgeoShadow.capacity, VgeoShadowSoftwareLimit) : vgeoShadow.capacity;
         vgeoCounters.values[word] =
-            min(vgeoCounters.values[vgeoShadowVisibleWord(list)], vgeoShadow.capacity);
+            min(vgeoCounters.values[vgeoShadowVisibleWord(list)], limit);
         vgeoCounters.values[word + 1u] = 1u;
         vgeoCounters.values[word + 2u] = 1u;
     }

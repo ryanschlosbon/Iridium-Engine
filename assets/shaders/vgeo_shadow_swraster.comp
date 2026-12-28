@@ -1,0 +1,129 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.7 candidate: the software rasterizer for cluster shadow casters. One
+// workgroup per cluster of the view's software list (pipeline class 2 of the
+// view's lists): the threads first transform the cluster's vertices into
+// shared memory, then each rasterizes one triangle into the view's texel
+// buffer, which holds the nearest depth's IEEE bits per texel (atomicMin).
+//
+// Coverage follows the hardware rules as vgeo_swraster.comp does (vertices
+// snapped to 1/256 texel, texel centres, the top-left rule), and both faces
+// are drawn, as the mesh cluster casters draw them. The depth carries the
+// shadow pipelines' depth bias: constant x the smallest depth step at the
+// triangle's farthest vertex, plus slope x the larger depth gradient per
+// texel. Routed clusters are wholly inside the depth range and at most 80
+// texels wide, so there is no clipping and the edge functions fit 32 bits.
+
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+#define VGEO_SHADOW_PARAMETERS
+#include "include/gpu_scene_records.glsl"
+#include "include/gpu_scene_geometry_access.glsl"
+#include "include/vgeo_common.glsl"
+
+layout(std430, set = 5, binding = 2) readonly buffer VgeoVisible {
+    uvec2 values[];
+} vgeoVisible;
+layout(std430, set = 5, binding = 8) buffer VgeoShadowTexels {
+    uint values[];
+} vgeoTexels;
+
+shared ivec2 sharedPosition[128];
+shared float sharedDepth[128];
+
+void main() {
+    uint list = vgeoShadow.listBase + VgeoShadowSoftwareClass;
+    uvec2 entry = vgeoVisible.values[list * vgeoShadow.capacity + gl_WorkGroupID.x];
+    VgeoItem item = vgeoItems.values[entry.x];
+    VgeoWords words = VgeoWords(item.clusterData);
+    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    uint thread = gl_LocalInvocationIndex;
+    int resolution = int(vgeoShadow.softwareResolution);
+
+    if (thread < record.vertexCount) {
+        GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+        uvec4 references = instances.values[primitive.binding.x].references;
+        mat4 renderMatrix = affineMatrix(references.x);
+        GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
+        uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
+        uint streamIndex = words.values[vertexRefBase + thread] + item.baseVertex;
+        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        // The same expression as vgeo_shadow_raster.mesh.
+        vec4 clip = vgeoShadow.worldToClip * renderMatrix * vec4(source.position, 1.0);
+        vec3 ndc = clip.xyz / clip.w;
+        vec2 texels = (ndc.xy * 0.5 + 0.5) * float(resolution);
+        sharedPosition[thread] = ivec2(round(texels * 256.0));
+        sharedDepth[thread] = ndc.z;
+    }
+    barrier();
+    if (thread >= record.triangleCount) return;
+
+    uint localIndexBase = words.values[2] + record.localIndexStart;
+    uvec3 corners;
+    for (uint corner = 0u; corner < 3u; ++corner) {
+        uint byteIndex = localIndexBase + thread * 3u + corner;
+        corners[corner] = (words.values[byteIndex >> 2u] >> ((byteIndex & 3u) * 8u)) & 0xffu;
+    }
+    ivec2 p0 = sharedPosition[corners.x];
+    ivec2 p1 = sharedPosition[corners.y];
+    ivec2 p2 = sharedPosition[corners.z];
+    float z0 = sharedDepth[corners.x];
+    float z1 = sharedDepth[corners.y];
+    float z2 = sharedDepth[corners.z];
+
+    ivec2 span = max(p0, max(p1, p2)) - min(p0, min(p1, p2));
+    if (any(greaterThan(span, ivec2(23000)))) return;
+    int area = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
+    if (area == 0) return;
+    if (area < 0) {
+        // No face is culled: the other winding is drawn the same way.
+        ivec2 swapPosition = p1; p1 = p2; p2 = swapPosition;
+        float swapDepth = z1; z1 = z2; z2 = swapDepth;
+        area = -area;
+    }
+
+    ivec2 low = min(p0, min(p1, p2));
+    ivec2 high = max(p0, max(p1, p2));
+    ivec2 first = max((low + 127) >> 8, ivec2(0));
+    ivec2 last = min((high - 128) >> 8, ivec2(resolution - 1));
+    if (any(greaterThan(first, last))) return;
+
+    ivec2 d0 = p1 - p0;
+    ivec2 d1 = p2 - p1;
+    ivec2 d2 = p0 - p2;
+    int bias0 = (d0.y < 0 || (d0.y == 0 && d0.x > 0)) ? 0 : -1;
+    int bias1 = (d1.y < 0 || (d1.y == 0 && d1.x > 0)) ? 0 : -1;
+    int bias2 = (d2.y < 0 || (d2.y == 0 && d2.x > 0)) ? 0 : -1;
+    float inverseArea = 1.0 / float(area);
+
+    // The depth gradient per texel (positions are in 1/256 texel) and the
+    // depth bias the hardware applies with the owner's factors.
+    vec2 gradient = vec2(
+        (z1 - z0) * float(p2.y - p0.y) - (z2 - z0) * float(p1.y - p0.y),
+        (z2 - z0) * float(p1.x - p0.x) - (z1 - z0) * float(p2.x - p0.x)) *
+        (256.0 * inverseArea);
+    float farthest = max(z0, max(z1, z2));
+    float depthStep = farthest > 0.0 ? exp2(floor(log2(farthest)) - 23.0) : 0.0;
+    float depthBias = vgeoShadow.viewPositionScale.x * depthStep +
+        vgeoShadow.viewPositionScale.y * max(abs(gradient.x), abs(gradient.y));
+
+    for (int y = first.y; y <= last.y; ++y) {
+        for (int x = first.x; x <= last.x; ++x) {
+            ivec2 centre = ivec2(x, y) * 256 + 128;
+            ivec2 q0 = centre - p0;
+            ivec2 q1 = centre - p1;
+            ivec2 q2 = centre - p2;
+            int w0 = d1.x * q1.y - d1.y * q1.x;
+            int w1 = d2.x * q2.y - d2.y * q2.x;
+            int w2 = d0.x * q0.y - d0.y * q0.x;
+            if ((w0 + bias1) < 0 || (w1 + bias2) < 0 || (w2 + bias0) < 0) continue;
+            float depth = (float(w0) * z0 + float(w1) * z1 + float(w2) * z2) * inverseArea +
+                depthBias;
+            if (!(depth >= 0.0)) continue;
+            atomicMin(vgeoTexels.values[uint(y) * vgeoShadow.softwareResolution + uint(x)],
+                floatBitsToUint(min(depth, 1.0)));
+        }
+    }
+}

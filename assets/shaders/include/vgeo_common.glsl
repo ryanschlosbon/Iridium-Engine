@@ -72,12 +72,28 @@ layout(push_constant) uniform VgeoShadowParameters {
     uint classIndex;           // raster: the class drawn
     uint listCount;            // lists in the counters buffer (views x classes)
     // Perspective views: xyz the view position, w texels per world unit at
-    // unit distance (half the resolution times the focal scale).
+    // unit distance (half the resolution times the focal scale). In the
+    // software rasterizer's dispatch (orthographic views only): x and y the
+    // owner's depth bias constant and slope factors.
     vec4 viewPositionScale;
     // A GPU-scene instance the view does not draw (a reflection probe's own
     // object), or 0xffffffff.
     uint excludedInstance;
+    // M8.7 candidate, software-rasterized casters: the view's resolution in
+    // texels (0: every cluster keeps the mesh path) and the routing
+    // threshold (a cluster's diameter over the square root of its triangle
+    // count, in texels).
+    uint softwareResolution;
+    float softwareTexels;
 } vgeoShadow;
+
+// The view's software list is its otherwise unused pipeline class 2 (shadow
+// casters cull no faces, so they have no two-sided classes).
+const uint VgeoShadowSoftwareClass = 2u;
+// A workgroup count the compute dispatch may always have.
+const uint VgeoShadowSoftwareLimit = 65535u;
+// As VgeoSoftwareMaxDiameter (vgeo_software.glsl).
+const float VgeoShadowSoftwareMaxDiameter = 80.0;
 
 // The shadow counters: four header words (tested, selected, two spare), then
 // listCount visible counts, listCount overflow counts and listCount draw

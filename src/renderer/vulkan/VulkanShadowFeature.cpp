@@ -211,6 +211,7 @@ namespace Iridium {
                         sizeof(view.worldToClip));
                     view.worldUnitsPerTexel = source.worldUnitsPerTexel;
                     view.key = shadow.shadowIndex * kDirectionalShadowCascadeCount + cascade;
+                    view.softwareResolution = map_.resolution();
                 }
             }
             indexedCasters = clusterGeometry_->planShadowCasters(kClusterCasters, frameIndex,
@@ -337,6 +338,13 @@ namespace Iridium {
             for (uint32_t cascade = 0;
                 cascade < kDirectionalShadowCascadeCount; ++cascade) {
                 if ((shadow.updateMask & (1u << cascade)) == 0u) continue;
+                // M8.7 candidate: the cascade's software-rasterized casters,
+                // in compute before its rendering scope.
+                if (self.stagedClusterSelect_)
+                    self.clusterGeometry_->recordShadowSoftware(kClusterCasters, cmd,
+                        frameIndex, shadow.shadowIndex * kDirectionalShadowCascadeCount + cascade,
+                        VulkanDirectionalShadowMap::DepthBiasConstant,
+                        VulkanDirectionalShadowMap::DepthBiasSlope);
                 VulkanRenderingOverrides rendering{};
                 rendering.depthView = self.map_.cascadeView(shadow.shadowIndex, cascade);
                 context.beginRendering(rendering);

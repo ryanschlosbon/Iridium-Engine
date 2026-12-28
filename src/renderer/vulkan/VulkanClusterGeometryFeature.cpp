@@ -333,11 +333,12 @@ namespace Iridium {
     }
 
     VkPipeline VulkanClusterGeometryFeature::createShadowPipeline(VkShaderModule mesh,
-        VkShaderModule fragment) const {
+        VkShaderModule fragment, bool merge) const {
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{
             VkPipelineShaderStageCreateInfo{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-                VK_SHADER_STAGE_MESH_BIT_EXT, mesh, "main", nullptr },
+                merge ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_MESH_BIT_EXT,
+                mesh, "main", nullptr },
             VkPipelineShaderStageCreateInfo{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                 VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main", nullptr },
@@ -357,7 +358,8 @@ namespace Iridium {
         raster.polygonMode = VK_POLYGON_MODE_FILL;
         raster.cullMode = VK_CULL_MODE_NONE;
         raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
-        raster.depthBiasEnable = VK_TRUE;
+        // The merge writes depths that already carry their bias.
+        raster.depthBiasEnable = merge ? VK_FALSE : VK_TRUE;
         raster.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo multisample{
             VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
@@ -373,8 +375,14 @@ namespace Iridium {
             VK_DYNAMIC_STATE_DEPTH_BIAS };
         VkPipelineDynamicStateCreateInfo dynamic{
             VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
-        dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
+        dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()) -
+            (merge ? 1u : 0u);
         dynamic.pDynamicStates = dynamicStates.data();
+        VkPipelineVertexInputStateCreateInfo vertexInput{
+            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+        VkPipelineInputAssemblyStateCreateInfo assembly{
+            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+        assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         VkPipelineRenderingCreateInfo rendering{
             VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
         rendering.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
@@ -384,6 +392,10 @@ namespace Iridium {
         // Opaque casters have no fragment stage.
         info.stageCount = fragment != VK_NULL_HANDLE ? 2u : 1u;
         info.pStages = stages.data();
+        if (merge) {
+            info.pVertexInputState = &vertexInput;
+            info.pInputAssemblyState = &assembly;
+        }
         info.pViewportState = &viewport;
         info.pRasterizationState = &raster;
         info.pMultisampleState = &multisample;
@@ -434,6 +446,21 @@ namespace Iridium {
         }
         vkDestroyShaderModule(context.device, mesh, nullptr);
         vkDestroyShaderModule(context.device, masked, nullptr);
+        if (settings_.shadowSoftwareRaster) {
+            shadowSoftwarePipeline_ = createComputePipeline(
+                "assets/shaders/vgeo_shadow_swraster_comp.spv", shadowLayout_);
+            const VkShaderModule vertex = loadShader("assets/shaders/vgeo_merge_vert.spv");
+            const VkShaderModule merge = loadShader("assets/shaders/vgeo_shadow_merge_frag.spv");
+            try {
+                shadowMergePipeline_ = createShadowPipeline(vertex, merge, true);
+            } catch (...) {
+                vkDestroyShaderModule(context.device, vertex, nullptr);
+                vkDestroyShaderModule(context.device, merge, nullptr);
+                throw;
+            }
+            vkDestroyShaderModule(context.device, vertex, nullptr);
+            vkDestroyShaderModule(context.device, merge, nullptr);
+        }
 
         const uint32_t listCapacities[ShadowSetCount]{ settings_.shadowListCapacity,
             8192u, 4096u, 16384u };
@@ -448,9 +475,21 @@ namespace Iridium {
 
     // A set's buffers are created the first time its owner has cluster
     // casters (a scene without spot or point lights never pays for theirs).
-    void VulkanClusterGeometryFeature::ensureShadowSet(ShadowSet& set, ShadowSetKind) {
+    void VulkanClusterGeometryFeature::ensureShadowSet(ShadowSet& set, ShadowSetKind kind,
+        uint32_t softwareResolution) {
         if (set.created) return;
         const VulkanFeatureContext& context = *context_;
+        // The software texel buffer exists from the set's first use, so its
+        // descriptor is never written into a set a frame in flight has bound.
+        if (kind == ShadowSetKind::Directional && shadowSoftwarePipeline_ != VK_NULL_HANDLE &&
+                softwareResolution != 0u && softwareResolution <= 8192u) {
+            set.texelResolution = softwareResolution;
+            set.texels = context.allocator.createBuffer(
+                static_cast<VkDeviceSize>(softwareResolution) * softwareResolution *
+                    sizeof(uint32_t),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
+        }
         const VkMemoryPropertyFlags hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         const VkDeviceSize counterBytes =
@@ -488,6 +527,16 @@ namespace Iridium {
             }
             vkUpdateDescriptorSets(context.device, static_cast<uint32_t>(writes.size()),
                 writes.data(), 0, nullptr);
+            if (set.texels.isValid()) {
+                const VkDescriptorBufferInfo texels{ set.texels.buffer, 0, VK_WHOLE_SIZE };
+                VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+                write.dstSet = set.sets[frame];
+                write.dstBinding = 8u;
+                write.descriptorCount = 1;
+                write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                write.pBufferInfo = &texels;
+                vkUpdateDescriptorSets(context.device, 1u, &write, 0, nullptr);
+            }
         }
         set.indexed.reserve(4096);
         set.views.reserve(set.viewCapacity);
@@ -544,6 +593,7 @@ namespace Iridium {
         set.itemCount = 0;
         set.chunks = 0;
         set.classMask = 0;
+        set.software = false;
         set.views.clear();
         if (!shadowCastersEnabled() || views.empty() || views.size() > set.viewCapacity)
             return primitives;
@@ -551,15 +601,30 @@ namespace Iridium {
         if (!set.created && std::none_of(primitives.begin(), primitives.end(),
                 [&](uint32_t primitive) { return clustered(scene, primitive); }))
             return primitives;
-        ensureShadowSet(set, kind);
+        ensureShadowSet(set, kind, views.front().softwareResolution);
+        // Software casters this frame: every view at the texel buffer's
+        // resolution (the owner calls recordShadowSoftware for each).
+        set.software = set.texels.isValid() && std::all_of(views.begin(), views.end(),
+            [&](const ShadowView& view) {
+                return view.softwareResolution == set.texelResolution &&
+                    view.worldUnitsPerTexel > 0.0f;
+            });
 
         // As plan(): the slot's counters are from its previous use.
         uint32_t* const counters = static_cast<uint32_t*>(set.counters[frame].mapped);
         set.statistics.testedClusters = counters[0];
         set.statistics.selectedClusters = counters[1];
         set.statistics.overflowClusters = 0;
-        for (uint32_t list = 0; list < set.listCount; ++list)
+        set.statistics.softwareClusters = 0;
+        for (uint32_t list = 0; list < set.listCount; ++list) {
             set.statistics.overflowClusters += counters[ShadowHeaderWords + set.listCount + list];
+            // The draw word holds the clamped count of the list's previous use.
+            if (kind == ShadowSetKind::Directional && set.texels.isValid() &&
+                    list % ClassCount == 2u)
+                set.statistics.softwareClusters +=
+                    counters[ShadowHeaderWords + set.listCount * 2u + list * 3u];
+        }
+
         std::memset(counters, 0,
             (ShadowHeaderWords + set.listCount * 2u) * sizeof(uint32_t));
         for (uint32_t list = 0; list < set.listCount; ++list) {
@@ -635,6 +700,8 @@ namespace Iridium {
         parameters.errorTexels = &set == &shadowSets_[static_cast<uint32_t>(
             ShadowSetKind::Probe)] ? settings_.errorPixels : settings_.shadowErrorTexels;
         parameters.excludedInstance = source.excludedInstance;
+        parameters.softwareResolution = set.software ? set.texelResolution : 0u;
+        parameters.softwareTexels = settings_.softwareTrianglePixels;
         parameters.worldUnitsPerTexel = source.worldUnitsPerTexel;
         parameters.itemCount = set.itemCount;
         parameters.totalChunks = set.chunks;
@@ -803,6 +870,27 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::destroy() noexcept {
         if (context_ == nullptr) return;
         if (settings_.enabled && settings_.clusters && layout_ != VK_NULL_HANDLE) {
+            // The device is idle: every slot's caster counters are final. The
+            // peaks cover static scenes, whose shadow views stop updating.
+            for (uint32_t kind = 0; kind < ShadowSetCount; ++kind) {
+                ShadowSet& set = shadowSets_[kind];
+                if (!set.created) continue;
+                for (uint32_t frame = 0; frame < FrameCount; ++frame) {
+                    const uint32_t* const last =
+                        static_cast<const uint32_t*>(set.counters[frame].mapped);
+                    if (last == nullptr) continue;
+                    uint32_t software = 0;
+                    if (set.texels.isValid()) {
+                        for (uint32_t list = 2u; list < set.listCount; list += ClassCount)
+                            software +=
+                                last[ShadowHeaderWords + set.listCount * 2u + list * 3u];
+                    }
+                    set.statistics.peakSelectedClusters =
+                        (std::max)(set.statistics.peakSelectedClusters, last[1]);
+                    set.statistics.peakSoftwareClusters =
+                        (std::max)(set.statistics.peakSoftwareClusters, software);
+                }
+            }
             std::cout << "IRIDIUM_VGEO_STATS {\"items\":" << statistics_.items
                 << ",\"candidate_clusters\":" << statistics_.candidateClusters
                 << ",\"selected_clusters\":" << statistics_.selectedClusters
@@ -827,7 +915,10 @@ namespace Iridium {
                 std::cout << (kind != 0u ? "," : "") << "{\"items\":" << shadow.items
                     << ",\"views\":" << shadow.views << ",\"tested\":"
                     << shadow.testedClusters << ",\"selected\":" << shadow.selectedClusters
-                    << ",\"overflow\":" << shadow.overflowClusters << "}";
+                    << ",\"overflow\":" << shadow.overflowClusters << ",\"software\":"
+                    << shadow.softwareClusters << ",\"peak_selected\":"
+                    << shadow.peakSelectedClusters << ",\"peak_software\":"
+                    << shadow.peakSoftwareClusters << "}";
             }
             std::cout << "]}" << std::endl;
         }
@@ -858,6 +949,11 @@ namespace Iridium {
             retest_[frame] = {};
             pyramidSets_[frame].clear();
         }
+        for (ShadowSet& set : shadowSets_) {
+            context_->allocator.destroy(set.texels);
+            set.texels = {};
+            set.texelResolution = 0;
+        }
         for (VkPipeline& pipeline : rasterPipelines_) {
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
@@ -877,7 +973,7 @@ namespace Iridium {
                  &softwarePipeline_, &mergePipeline_,
                  &reselectPipeline_, &pyramidPipeline_, &seedPipeline_,
                  &traversePipelines_[0], &traversePipelines_[1], &shadowSelectPipeline_,
-                 &shadowFinalizePipeline_ }) {
+                 &shadowFinalizePipeline_, &shadowSoftwarePipeline_, &shadowMergePipeline_ }) {
             if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
             *pipeline = VK_NULL_HANDLE;
         }
@@ -1439,10 +1535,53 @@ namespace Iridium {
             bufferBarrier(set.counters[frame], VK_ACCESS_SHADER_WRITE_BIT,
                 VK_ACCESS_INDIRECT_COMMAND_READ_BIT),
         };
+        // The software rasterizer reads its list and its dispatch size too.
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+            VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT |
+                (set.software ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0u),
             0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
             drawBarriers.data(), 0, nullptr);
+    }
+
+    void VulkanClusterGeometryFeature::recordShadowSoftware(ShadowSetKind kind,
+        VkCommandBuffer cmd, uint32_t frame, uint32_t key, float depthBiasConstant,
+        float depthBiasSlope) {
+        if (!shadowWork(kind, frame)) return;
+        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+        if (!set.software || (set.classMask & 1u) == 0u) return;
+        uint32_t view = 0;
+        while (view < set.views.size() && set.views[view].key != key) ++view;
+        if (view == set.views.size()) return;
+        // Every texel empty, then the view's software clusters.
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(set.texelResolution) *
+            set.texelResolution * sizeof(uint32_t);
+        VkBufferMemoryBarrier toFill = bufferBarrier(set.texels,
+            VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &toFill, 0, nullptr);
+        vkCmdFillBuffer(cmd, set.texels.buffer, 0, bytes, 0xFFFFFFFFu);
+        const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
+            VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster, 0, nullptr);
+
+        const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 4u, 1u,
+            &gpuSceneSet, 0u, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 5u, 1u,
+            &set.sets[frame], 0u, nullptr);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowSoftwarePipeline_);
+        ShadowParameters push = shadowParameters(set, view, 2u);
+        push.viewPositionScale[0] = depthBiasConstant;
+        push.viewPositionScale[1] = depthBiasSlope;
+        vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdDispatchIndirect(cmd, set.counters[frame].buffer,
+            (ShadowHeaderWords + set.listCount * 2u + (view * ClassCount + 2u) * 3u) *
+                sizeof(uint32_t));
+        const VkBufferMemoryBarrier toMerge = bufferBarrier(set.texels,
+            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &toMerge, 0, nullptr);
     }
 
     // The capture's pipelines (VulkanReflectionProbeCapturePass) with a mesh
@@ -1593,6 +1732,14 @@ namespace Iridium {
                 (ShadowHeaderWords + set.listCount * 2u +
                     (view * ClassCount + classIndex) * 3u) * sizeof(uint32_t),
                 1u, 3u * sizeof(uint32_t));
+        }
+        // M8.7 candidate: the view's software-rasterized casters, under the
+        // same depth test (recordShadowSoftware filled the texel buffer).
+        if (set.software && (set.classMask & 1u) != 0u) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowMergePipeline_);
+            const ShadowParameters push = shadowParameters(set, view, 2u);
+            vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
+            vkCmdDraw(cmd, 3u, 1u, 0u, 0u);
         }
     }
 

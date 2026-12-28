@@ -101,6 +101,29 @@ void main() {
     if (any(greaterThan(abs(clip.xy), vec2(clip.w + wRadius) + clipRadius))) return;
     atomicAdd(vgeoCounters.values[1], 1u);
 
+    // M8.7 candidate: an opaque cluster of small triangles, small in the view
+    // and wholly inside its depth range (orthographic views only), goes to the
+    // compute rasterizer; a full software list leaves it on the mesh path.
+    if (vgeoShadow.softwareResolution != 0u && item.classIndex == 0u &&
+            vgeoShadow.worldUnitsPerTexel > 0.0) {
+        float diameter = max(clipRadius.x, clipRadius.y) *
+            float(vgeoShadow.softwareResolution);
+        float depthRadius = radius * length(vec3(vgeoShadow.worldToClip[0][2],
+            vgeoShadow.worldToClip[1][2], vgeoShadow.worldToClip[2][2]));
+        if (clip.z - depthRadius > 0.0 && clip.z + depthRadius < 1.0 &&
+                diameter <= VgeoShadowSoftwareMaxDiameter &&
+                diameter <= vgeoShadow.softwareTexels *
+                    sqrt(float(max(record.triangleCount, 1u)))) {
+            uint softwareList = vgeoShadow.listBase + VgeoShadowSoftwareClass;
+            uint softwareSlot = atomicAdd(
+                vgeoCounters.values[vgeoShadowVisibleWord(softwareList)], 1u);
+            if (softwareSlot < min(vgeoShadow.capacity, VgeoShadowSoftwareLimit)) {
+                vgeoVisible.values[softwareList * vgeoShadow.capacity + softwareSlot] =
+                    uvec2(low, cluster);
+                return;
+            }
+        }
+    }
     uint list = vgeoShadow.listBase + item.classIndex;
     uint slot = atomicAdd(vgeoCounters.values[vgeoShadowVisibleWord(list)], 1u);
     if (slot >= vgeoShadow.capacity) {

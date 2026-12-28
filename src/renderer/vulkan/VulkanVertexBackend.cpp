@@ -75,6 +75,7 @@ namespace Iridium {
             .shadowErrorTexels = config.geometryShadowErrorTexels,
             .softwareRaster = config.geometrySoftwareRaster,
             .softwareTrianglePixels = config.geometrySoftwareTrianglePixels,
+            .shadowSoftwareRaster = config.geometryShadowSoftwareRaster,
         });
         geometryTriangleDebug_ = config.geometryTriangleDebug;
         oit_.configure(config.weightedOitOrderSeed);
