@@ -1534,6 +1534,36 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   - *Not checked:* the hybrid default under TAA motion (M8.9); the extra start-up
     memory of the per-pixel buffers when no clustered model is loaded (hand-off
     item 19).
+- **M8.9 qualification, part 1 (2026-12-29; hidden 4K captures, no timing).**
+  - *Frozen set with the cluster path off* (`m8-9-vis` against `m9d-d4-vis`,
+    `m8-9-gb` against `m9d-d4-gb`; validation 0 on the visibility run): 20 of 22
+    captures byte-identical on each path, F4-woit inside its tolerance class,
+    **F6-probecap differs on 1.46% of pixels** (max 153/255, mean 2.7 on changed
+    channels, all inside the cars' reflections).
+  - *Cause, by bisection* (b513f4b matches, 559decb does not; undoing one line
+    at the tip restores the baseline hash `6624a264c05c9d8a`): M8.7c's fix that
+    masks the material handle to its 20-bit table index in
+    `reflection_probe_capture_gpu_scene.vert`. The baseline was captured with
+    the unmasked handle, which indexes past the material's record once a slot
+    has been reused; the new image is the corrected one. The three shadow
+    vertex shaders got the same mask and their fixtures did not change.
+  - *Process miss (lead):* the frozen set was last run on 2026-12-20; the
+    2026-12-28 commits (M8.5 to M8.8, gate 4) changed shared code without it.
+    The run above covers them: nothing else moved.
+  - *Open for the owner:* accept the corrected F6-probecap as the new frozen
+    image for that fixture (new hashes: visibility scene `dbee82a38cf83790`,
+    final `25314b9570844c1a`; G-buffer scene `936b3968f740a637`, final
+    `0af4ebbf90e7e047`). One of seven repeats of the fixture differed on 2
+    pixels by 1/255 (`0709eedcad2009cb`), while other captures shared the GPU;
+    not reproduced since.
+  - *Repeatability of the cluster path* (three identical runs, seven clustered
+    fixtures, product defaults): Washington, mammoth, sphere grid, Khronos
+    Sponza and one Intel Sponza view byte-identical; the Intel Sponza views
+    differ on a handful of pixels (max 52/255, 0.000% over 8/255 to three
+    decimals), the coincident-triangle draw-order race recorded at M8.4.
+    Decision (lead): the clustered captures use the frozen set's `depth-tie`
+    tolerance class; a deterministic compaction is carried to M8b (hand-off
+    item 15).
 
 ## Completion report
 
