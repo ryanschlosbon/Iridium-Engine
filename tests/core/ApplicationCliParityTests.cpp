@@ -599,12 +599,12 @@ namespace {
                 c.geometryShadowErrorTexels = 0.5f; },
                 "--geometry-shadow-error-texels requires a value in [0.1,16]",
                 { { "0", "geometry shadow error texels out of range" } } },
-            { "--geometry-raster", G, "hybrid", {}, [](C& c) {
-                c.geometrySoftwareRaster = true; },
+            { "--geometry-raster", G, "mesh", {}, [](C& c) {
+                c.geometrySoftwareRaster = false; },
                 "--geometry-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry rasterizer" } } },
-            { "--geometry-shadow-raster", G, "hybrid", {}, [](C& c) {
-                c.geometryShadowSoftwareRaster = true; },
+            { "--geometry-shadow-raster", G, "mesh", {}, [](C& c) {
+                c.geometryShadowSoftwareRaster = false; },
                 "--geometry-shadow-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry shadow rasterizer" } } },
             { "--geometry-raster-pixels", G, "2", {}, [](C& c) {

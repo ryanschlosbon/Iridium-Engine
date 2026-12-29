@@ -87,10 +87,10 @@ Each has a decision-log entry with the evidence.
    (2026-12-28). The capture-face set must name the mesh stage or the reference
    driver loses the device (unexplained; see the decision log).
 5. **Shadow selection is brute force** (every cluster per cascade), without
-   occlusion. A compute rasterizer for small directional casters exists as an
-   candidate (`--geometry-shadow-raster hybrid`, M8.7d). Timed at gate 4: a fixed
-   cost of about 0.3 ms a frame, a 0.68 ms win with tens of thousands of small
-   clusters in the cascades; opt-in until that fixed cost is cut.
+   occlusion. A compute rasterizer draws small directional casters by default
+   since gate 4 (`--geometry-shadow-raster hybrid|mesh`, M8.7d): +0.01 to +0.03 ms
+   on sparse moving views, -1.17 ms with tens of thousands of small clusters in
+   the cascades. Spot, point and probe casters are mesh-only.
 6. **Hierarchy nodes are not frustum- or occlusion-culled**; only clusters are.
 7. **Editor:** catalog-loaded models request clusters since the last M8.7 commit,
    but that path has not been run in the live editor, and there is no editor UI for

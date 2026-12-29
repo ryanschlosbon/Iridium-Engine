@@ -377,11 +377,11 @@ namespace Iridium {
         float geometryShadowErrorTexels = 1.0f;
         // M8.6 (ADR-0019): clusters of small triangles are rasterized in
         // compute and merged into the visibility payload; off draws every
-        // cluster through mesh shaders.
-        bool geometrySoftwareRaster = false;
-        // M8.7 candidate: opaque cluster casters of small triangles are
-        // rasterized in compute into directional shadow cascades.
-        bool geometryShadowSoftwareRaster = false;
+        // cluster through mesh shaders. Default since gate 4 (2026-12-29).
+        bool geometrySoftwareRaster = true;
+        // M8.7: opaque cluster casters of small triangles are rasterized in
+        // compute into directional shadow cascades. Default since gate 4.
+        bool geometryShadowSoftwareRaster = true;
         // M8.5b: two-pass occlusion culling of indexed (non-cluster) opaque
         // geometry on the visibility path (--indexed-occlusion on).
         bool indexedOcclusion = false;

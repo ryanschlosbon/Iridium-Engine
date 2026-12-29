@@ -4,6 +4,10 @@
   Implemented as the M8.6 candidate (`--geometry-raster hybrid`). Owner gate 3
   (2026-12-28): it stays an opt-in candidate with `mesh` the default; its fixed cost
   is cut in the gate 4 optimisation batch and the default is decided after that.
+  Owner gate 4 (2026-12-29): after two optimisation steps (a GPU-skipped,
+  self-emptying merge, then a merge restricted to marked 64-pixel tiles) the fixed
+  cost fell to 0.01 to 0.05 ms, and **hybrid is the default** for the main view and
+  for directional shadow casters; `mesh` stays selectable for both.
 - Date: 2026-12-20
 - Owners: Renderer (geometry)
 - Refines: ADR-0006 (visibility buffer). It does not change the visibility payload
@@ -67,7 +71,7 @@ Facts from the M8 work that shape the design:
    mesh-shader path is used alone. A storage-image variant
    (`VK_EXT_shader_image_atomic_int64`) is not proposed: a buffer indexed by pixel is
    enough and needs one fewer extension.
-7. **Switch.** `--geometry-raster mesh|hybrid`, default `mesh` until gate 3 decides.
+7. **Switch.** `--geometry-raster mesh|hybrid`, default `hybrid` since gate 4 (2026-12-29; `mesh` until then).
 
 ## Consequences
 
@@ -99,7 +103,10 @@ Facts from the M8 work that shape the design:
 - Whether the eventual hybrid should also cover cluster shadow casters. Built as an
   opt-in candidate for directional cascades 2026-12-28 (`--geometry-shadow-raster
   hybrid`, depth only into a 32-bit texel buffer; M8 plan, decision log M8.7d). Its
-  images match the mesh casters; its cost is not measured (gate 4).
+  images match the mesh casters. Timed at gate 4 and made the default 2026-12-29
+  (+0.01 to +0.03 ms on sparse moving views, -1.17 ms with tens of thousands of
+  small clusters in the cascades). Spot, point and probe casters stay on mesh
+  shaders.
 
 ## Alternatives considered
 

@@ -180,7 +180,7 @@ namespace Iridium {
         softwareActive_ = settings_.clusters && settings_.softwareRaster &&
             context.vk.hasInt64Atomics() && context.vk.hasFragmentStores();
         if (settings_.clusters && settings_.softwareRaster && !softwareActive_) {
-            std::cout << "Virtualized geometry: --geometry-raster hybrid needs shaderInt64, "
+            std::cout << "Virtualized geometry: the hybrid rasterizer needs shaderInt64, "
                 "shaderBufferInt64Atomics and fragmentStoresAndAtomics; using mesh "
                 "shaders only" << std::endl;
         }

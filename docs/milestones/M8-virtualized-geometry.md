@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid fixed-cost work and M8.9 remain)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid rasterizers optimised twice, retimed, and **made the default for the main view and directional shadow casters 2026-12-29**; M8.9 remains)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -340,7 +340,7 @@ the short list. Every item can be reversed.
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
 | M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c); software-rasterized directional casters built as an opt-in candidate (M8.7d), timing at gate 4 |
 | M8.8 candidates | done 2026-12-28, decided 2026-12-29: 64-triangle clusters stay a cook option (128 default); compact vertex fetch (ADR-0020) and fused lighting rejected after timing and removed; DAG for the indexed path deferred to M8b |
-| Gate 4 (timing, defaults) | first batch timed 2026-12-28; owner decisions 2026-12-29 (see the decision log); hybrid rasterizers to be optimised and retimed |
+| Gate 4 (timing, defaults) | first batch timed 2026-12-28; owner decisions 2026-12-29 (see the decision log); hybrid rasterizers optimised and retimed twice; **hybrid is the default for both (owner, 2026-12-29)**. Gate 4 closed; budget lines are written at M8.9 |
 | M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
@@ -1518,6 +1518,22 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     staying selectable. Its images differ from mesh on at most 0.004% of pixels
     by more than 8/255 (M8.6a's coverage and depth agreement checks). Owner
     decides.
+- **Owner decision, 2026-12-29: hybrid is the default** for the main view and
+  directional shadow casters ("Approve hybrid default"). `--geometry-raster` and
+  `--geometry-shadow-raster` now default to `hybrid`; `mesh` stays selectable.
+  A device without 64-bit buffer atomics or fragment stores falls back to mesh
+  shaders with one console line.
+  - *Checks* (hidden 4K captures at frame 40, clustered cooks, validation 0 on
+    all five): the default against explicit `hybrid` is byte-identical on sphere
+    grid, moving spheres and Washington mid (Washington `c3e5e74dab9e13c2`, the
+    same as after optimisation 2); the two Intel Sponza views differ on a handful
+    of pixels between any two runs (the cluster draw-order question M8.9 owns).
+    Explicit `mesh` differs from the default on at most 0.004% of pixels by more
+    than 8/255. CLI parity test now sets `mesh`; ctest 159/160 (the standing
+    worktree long-path failure).
+  - *Not checked:* the hybrid default under TAA motion (M8.9); the extra start-up
+    memory of the per-pixel buffers when no clustered model is loaded (hand-off
+    item 19).
 
 ## Completion report
 
