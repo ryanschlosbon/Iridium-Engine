@@ -831,7 +831,9 @@ namespace Iridium {
             VkDescriptorImageInfo{ sampler_, previous.image.view, VK_IMAGE_LAYOUT_GENERAL },
             VkDescriptorImageInfo{ sampler_, current.image.view, VK_IMAGE_LAYOUT_GENERAL },
         };
-        std::vector<VkWriteDescriptorSet> writes;
+        // Member scratch: this runs every frame and must not allocate once warm.
+        std::vector<VkWriteDescriptorSet>& writes = setWrites_;
+        writes.clear();
         writes.reserve(18u + current.levelViews.size() * 2u);
         const auto bufferWrite = [&](VkDescriptorSet set, uint32_t binding, uint32_t buffer) {
             VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
@@ -867,7 +869,8 @@ namespace Iridium {
         }
         // Pyramid build: level 0 reads the scene depth, level n reads the
         // pyramid itself (level n - 1) and writes level n.
-        std::vector<VkDescriptorImageInfo> levelImages(current.levelViews.size() * 2u);
+        std::vector<VkDescriptorImageInfo>& levelImages = setLevelImages_;
+        levelImages.assign(current.levelViews.size() * 2u, VkDescriptorImageInfo{});
         const VkImageView depthView = depth_.isValid()
             ? context_->graph.image(frame, depth_).view : VK_NULL_HANDLE;
         for (size_t level = 0; level < current.levelViews.size(); ++level) {

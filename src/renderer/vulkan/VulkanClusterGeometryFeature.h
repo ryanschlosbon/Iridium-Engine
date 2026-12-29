@@ -442,6 +442,9 @@ namespace Iridium {
         // pyramid build's sets, one per level.
         std::array<VkDescriptorSet, FrameCount> lateSets_{};
         std::array<std::vector<VkDescriptorSet>, FrameCount> pyramidSets_{};
+        // writeSets scratch, kept so a steady frame allocates nothing.
+        std::vector<VkWriteDescriptorSet> setWrites_;
+        std::vector<VkDescriptorImageInfo> setLevelImages_;
         std::array<VkPipeline, ClassCount> rasterPipelines_{};
         std::array<VulkanBufferResource, FrameCount> items_{};
         std::array<VulkanBufferResource, FrameCount> counters_{};

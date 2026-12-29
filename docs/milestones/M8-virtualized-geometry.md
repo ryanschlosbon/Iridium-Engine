@@ -1600,6 +1600,34 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   2,600. Clusters add 190 to 380 MB persistent; the hybrid rasterizers add
   95 MB (per-pixel and shadow-texel buffers); transient graph memory is
   unchanged at 998 MB.
+- **M8.9: steady-frame allocations on the cluster path, found and fixed
+  (2026-12-29).** Every gate 4 run with clusters on made 2 heap allocations a
+  frame (3,088 bytes); the indexed side made none. The lead had not read that
+  column. Cause: two local vectors in `VulkanClusterGeometryFeature::writeSets`.
+  They are now member scratch. Hidden check (60 + 120 frames): median 0 calls on
+  both sides, Washington mid and Intel Sponza sway; Washington mid image
+  unchanged (`c3e5e74dab9e13c2`, validation 0); ctest 159/160 (standing case).
+- **M8.9: sway retime, first attempt, OFF PROTOCOL (2026-12-29).** The lead
+  started the batch without `-WindowMonitor 0 -RequireQuiet`, so it ran in a
+  hidden window with no quiet check (label `g4s`, 8 pairs, none failed, spread
+  under 0.02 ms). The numbers are indicative only and are not budget evidence;
+  a rerun on the visible window is requested. GPU frame, B minus A, ms:
+
+  | Pair | Washington sway | Intel Sponza sway |
+  |---|---:|---:|
+  | virtualized minus indexed | 5.154 -> 1.376 (-3.78) | 4.155 -> 5.247 (+1.09) |
+  | cluster casters on minus off | -3.19 | +0.75 |
+  | shadow raster hybrid minus mesh | +0.12 | -0.05 |
+  | main raster hybrid minus mesh | +0.03 | +0.07 |
+
+  - *Reading, if the rerun confirms it.* On the scan the cluster path removes
+    3.3 ms of directional shadow redraw and 1.0 ms of main-view raster. On Intel
+    Sponza the cluster casters cost more than the indexed casters while cascades
+    are redrawn (directional shadows 0.61 -> 1.35 ms; brute-force selection,
+    two-sided draws, hand-off items 2 and 5), so the virtualized default is
+    1.1 ms slower there in motion although it is faster in the static view.
+    The shadow hybrid is mixed: it does not earn its default on these two
+    fixtures, only on the moving spheres.
 
 ## Completion report
 
