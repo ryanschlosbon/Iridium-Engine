@@ -3,10 +3,7 @@
 #include "VulkanClusterLightingFeature.h"
 #include "VulkanFrameTargets.h"
 #include "VulkanFrameTelemetry.h"
-#include "VulkanGpuSceneState.h"
 #include "VulkanLocalShadowFeature.h"
-#include "VulkanMeshLayouts.h"
-#include "VulkanOpaqueFeature.h"
 #include "VulkanReflectionProbeFeature.h"
 #include "VulkanResourceRegistry.h"
 #include "VulkanShadowFeature.h"
@@ -36,17 +33,7 @@ namespace Iridium {
             GpuRangePlacement::BeforeBarriers, true });
     }
 
-    void VulkanDeferredLightingFeature::enableFused(VulkanOpaqueFeature& opaque) {
-        if (!opaque.fusedLightingEnabled()) return;
-        fused_.init(context_->device, context_->pipelineCache, context_->meshLayouts,
-            opaque.visibilityPayloadSetLayout(), pipeline_->getDescriptorSetLayout(),
-            VulkanSceneColorFormat);
-        fusedOpaque_ = &opaque;
-    }
-
     void VulkanDeferredLightingFeature::destroy() noexcept {
-        fused_.cleanup();
-        fusedOpaque_ = nullptr;
         scene_.cleanup();
         pipeline_.reset();
         environment_ = {};
@@ -284,35 +271,25 @@ namespace Iridium {
         context.beginRendering(rendering);
         VulkanGpuRangeToken deferredGpuRange =
             scheduler.beginGpuRange("gpu.lighting.deferred");
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_->getPipeline());
         telemetry.recordPipelineBind(pipelineIdentity(FixedPipelineIdentity::DeferredLighting));
 
         // The lighting set: G-buffer, lights, clusters, environment, shadows, probes.
         const VkDescriptorSet sceneSet = scene_.get(frame);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipeline_->getPipelineLayout(), 0, 1, &sceneSet, 0, nullptr);
+
         LightingPushConstants push{};
         push.viewPos = glm::vec4(staged_.cameraPosition, 1.0f);
         push.invView = staged_.inverseView;
         push.invProj = staged_.inverseProjection;
         push.debugView = glm::ivec4(static_cast<int32_t>(staged_.debugView), 0, 0, 0);
 
-        if (fused_.initialized()) {
-            // M8.8 candidate: the fused pass (its targets include velocity).
-            const VulkanOpaqueFeature::FusedLighting inputs =
-                fusedOpaque_->fusedLighting(frame);
-            fused_.record(cmd, frame, inputs.fused, {
-                .global = inputs.globalSet,
-                .payload = inputs.payloadSet,
-                .gpuScene = context_->gpuScene.descriptorSets()[frame],
-                .lighting = sceneSet,
-            }, context_->resources, push);
-        } else {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_->getPipeline());
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                pipeline_->getPipelineLayout(), 0, 1, &sceneSet, 0, nullptr);
-            vkCmdPushConstants(cmd, pipeline_->getPipelineLayout(),
-                VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(LightingPushConstants), &push);
-            // Draw the full screen triangle without vertex buffers
-            vkCmdDraw(cmd, 3, 1, 0, 0);
-        }
+        vkCmdPushConstants(cmd, pipeline_->getPipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(LightingPushConstants), &push);
+
+        // Draw the full screen triangle without vertex buffers
+        vkCmdDraw(cmd, 3, 1, 0, 0);
         telemetry.recordDraw(telemetry.counters().drawLighting, 1);
         scheduler.endGpuRange(deferredGpuRange);
 

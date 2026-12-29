@@ -88,7 +88,9 @@ Each has a decision-log entry with the evidence.
    driver loses the device (unexplained; see the decision log).
 5. **Shadow selection is brute force** (every cluster per cascade), without
    occlusion. A compute rasterizer for small directional casters exists as an
-   untimed candidate (`--geometry-shadow-raster hybrid`, M8.7d); decide at gate 4.
+   candidate (`--geometry-shadow-raster hybrid`, M8.7d). Timed at gate 4: a fixed
+   cost of about 0.3 ms a frame, a 0.68 ms win with tens of thousands of small
+   clusters in the cascades; opt-in until that fixed cost is cut.
 6. **Hierarchy nodes are not frustum- or occlusion-culled**; only clusters are.
 7. **Editor:** catalog-loaded models request clusters since the last M8.7 commit,
    but that path has not been run in the live editor, and there is no editor UI for
@@ -121,10 +123,14 @@ Each has a decision-log entry with the evidence.
     path's LOD chain could be cooked from uniform cuts of the cluster DAG so both
     paths simplify alike; drawing clusters through indexed draws was judged not
     worth its index memory. Do it with the per-level attribute work.
-18. **M8.8 candidates await timing and a decision:** `cluster_triangles_64` (cook),
-    `--vertex-fetch compact` (ADR-0020, proposed), `--opaque-lighting fused`
-    (ADR-0006 point 5). Fused frames leave the G-buffer attachments at their clear
-    values; a new reader of them must account for that.
+18. **M8.8 candidates, decided at gate 4 (2026-12-29):** `cluster_triangles_64`
+    stays a cook option (no measurable difference from 128). Compact vertex fetch
+    (ADR-0020, Rejected) and fused lighting (ADR-0006 point 5) were timed, showed
+    no gain and were removed; so were device-local count bins (M8.5a). Their code
+    is in the history at `9b61b96`.
+19. **The cluster feature allocates its list and queue buffers at start-up** even
+    when no clustered model is loaded (`--geometry-path auto` is the default since
+    gate 4). Allocate them when the first clustered model becomes resident.
 
 ## 4. How to check the work
 

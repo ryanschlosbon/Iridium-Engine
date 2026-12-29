@@ -95,7 +95,7 @@ namespace Iridium {
         editorHost_.setEmissiveBalance(config_.emissiveBalance);   // M9d D7
         editorHost_.setGeometryDetail(config_.geometryErrorPixels,
             config_.geometryShadowErrorTexels,
-            config_.geometryPath == GeometryPath::Virtualized);   // M8
+            config_.geometryPath != GeometryPath::Indexed);   // M8
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {

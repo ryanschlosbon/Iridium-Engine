@@ -212,9 +212,10 @@ namespace Iridium {
                     VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 // M7.12: GPU-written, CPU-read every frame (collect).
-                buffers.counts[frame] = VulkanIndirectBufferSet::createCounts(
-                    resources, static_cast<uint64_t>(capacity) * sizeof(uint32_t),
-                    buffers.countReadback[frame]);
+                buffers.counts[frame] = resources.readbackBuffer(
+                    static_cast<uint64_t>(capacity) * sizeof(uint32_t),
+                    VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 if (config_.twoPassOcclusion) {
                     lateCommands[frame] = resources.createBuffer(resources.user,
                         static_cast<uint64_t>(capacity) *
@@ -752,15 +753,13 @@ namespace Iridium {
         tap.begin(buffers_.commands[frame].buffer, buffers_.counts[frame].buffer);
         std::memcpy(buffers_.candidates[frame].mapped, candidates_.data(),
             candidates_.size() * sizeof(GpuSceneIndirectCandidate));
-        // (Device-local counts: this zeroes the readback copy, so a slot whose
-        // compaction is never recorded still reads zero.)
-        std::memset(buffers_.hostCounts(frame), 0,
+        std::memset(buffers_.counts[frame].mapped, 0,
             bins_.size() * sizeof(uint32_t));
         tap.hostWrite(VulkanIndirectStreamHostTarget::Candidates,
             buffers_.candidates[frame].mapped,
             candidates_.size() * sizeof(GpuSceneIndirectCandidate));
         tap.hostWrite(VulkanIndirectStreamHostTarget::Counts,
-            buffers_.hostCounts(frame), bins_.size() * sizeof(uint32_t));
+            buffers_.counts[frame].mapped, bins_.size() * sizeof(uint32_t));
         if (!occlusionQueries_.empty()) {
             std::memcpy(occlusionQueryBuffers_[frame].mapped,
                 occlusionQueries_.data(),
@@ -902,9 +901,6 @@ namespace Iridium {
             commands.dispatch(commands.user, cmd, binGroups, 1u, 1u);
             tap.dispatch(binGroups, 1u, 1u);
             ++dispatches;
-            // M8.5a: every bin's count was just written; bring them back.
-            buffers_.recordCountReadback(commands, cmd, frame,
-                bins_.size() * sizeof(uint32_t));
         }
         commands.endGpuRange(commands.user, range);
 
@@ -990,7 +986,8 @@ namespace Iridium {
         PendingValidation& validation = pending_[frameIndex];
         if (!validation.pending) return;
 
-        const uint32_t* const counts = buffers_.hostCounts(frameIndex);
+        const auto* counts = static_cast<const uint32_t*>(
+            buffers_.counts[frameIndex].mapped);
         const auto* commands = static_cast<const GpuSceneIndexedIndirectCommand*>(
             buffers_.commands[frameIndex].mapped);
         const VulkanIndirectScene scene =

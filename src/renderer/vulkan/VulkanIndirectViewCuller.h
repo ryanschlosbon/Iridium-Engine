@@ -241,11 +241,6 @@ namespace Iridium {
         };
 
         [[nodiscard]] bool reject(GpuSceneIndirectFallbackReason reason);
-        // The count words and telemetry words of a slot's plan, in bytes.
-        [[nodiscard]] VkDeviceSize countBytes(uint32_t frame) const noexcept {
-            return (static_cast<VkDeviceSize>(pending_[frame].telemetryBase) +
-                IndirectViewTelemetryWords) * sizeof(uint32_t);
-        }
         [[nodiscard]] VulkanIndirectStreamTap stream(uint32_t frame) const noexcept {
             return { services_.streamObserver, config_->streamView, frame };
         }

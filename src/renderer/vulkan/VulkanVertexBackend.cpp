@@ -42,8 +42,6 @@ namespace Iridium {
 
         extensionHooks_.configure(config);
         cpuProfiler_ = config.cpuProfiler;
-        indirectCountsDeviceLocal_ = config.indirectCountsDeviceLocal;
-        resources_.setCompactVertexStream(config.compactVertexFetch);
         gBufferLayout_ = config.gBufferLayout;
         opaque_.configure({
             .gBufferLayout = config.gBufferLayout,
@@ -60,14 +58,14 @@ namespace Iridium {
             .lodHysteresisFraction = config.gpuLodHysteresisFraction,
             .forceDirectGBufferReference = config.forceDirectGBufferReference,
             .opaquePath = config.opaquePath,
-            .fusedLighting = config.fusedOpaqueLighting,
         });
         clusterGeometry_.configure({
             // M8.5b: the indexed culler's occlusion uses this feature's depth
             // pyramid and late pass, so it exists for that alone as well.
-            .enabled = config.geometryPath == GeometryPath::Virtualized ||
+            .enabled = config.geometryPath != GeometryPath::Indexed ||
                 (config.indexedOcclusion && !config.experimentalDepthOcclusionRejection),
-            .clusters = config.geometryPath == GeometryPath::Virtualized,
+            .clusters = config.geometryPath != GeometryPath::Indexed,
+            .required = config.geometryPath == GeometryPath::Virtualized,
             .indexedOcclusion = config.indexedOcclusion &&
                 !config.experimentalDepthOcclusionRejection,
             .errorPixels = config.geometryErrorPixels,
@@ -382,10 +380,11 @@ namespace Iridium {
         opaque_.create(*featureContext_);
         // M8.3: the virtualized path draws inside the visibility raster.
         if (clusterGeometry_.enabled() && !opaque_.visibilityEnabled()) {
-            if (clusterGeometry_.clusters())
+            if (clusterGeometry_.clusters() && clusterGeometry_.required())
                 throw std::runtime_error(
                     "--geometry-path virtualized requires the visibility opaque path");
-            // Only --indexed-occlusion asked for it: off on the G-buffer path.
+            // --geometry-path auto or --indexed-occlusion asked for it: off on
+            // the G-buffer path, and clustered models draw through indexed.
             clusterGeometry_.disable();
         }
         clusterGeometry_.create(*featureContext_);
@@ -428,8 +427,6 @@ namespace Iridium {
             pipelineLibrary.enableVisibility({ { VK_FORMAT_R32G32B32A32_UINT }, 1u,
                 VK_FORMAT_D32_SFLOAT, meshLayouts.getGBufferPipelineLayout() });
         }
-        // M8.8 candidate: after both features exist.
-        lighting_.enableFused(opaque_);
 
         // 5. UI Pass
         const bool hdr10Composition = outputTransport_ ==
@@ -749,7 +746,6 @@ namespace Iridium {
         return {
             .depthPyramid = opaque_.depthPyramidEnabled(),
             .visibility = opaque_.visibilityEnabled(),
-            .fusedLighting = lighting_.fusedEnabled(),
             .virtualizedGeometry = clusterGeometry_.enabled(),
             .virtualShadowWorkingSetBytes = shadows_.virtualShadows().initialized()
                 ? shadows_.virtualShadows().info().workingSetLayout.totalBytes : 0,
@@ -1811,7 +1807,7 @@ namespace Iridium {
 
     VulkanCullerServices VulkanVertexBackend::cullerServices() {
         cullerDevice_ = { vkContext->getDevice(), &resourceAllocator,
-            &descriptorAllocator, &scheduler, indirectCountsDeviceLocal_ };
+            &descriptorAllocator, &scheduler };
         return {
             .commands = VulkanCullerCommands::vulkan(&scheduler),
             .resources = cullerDevice_.resources(),

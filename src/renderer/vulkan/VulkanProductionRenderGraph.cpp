@@ -517,7 +517,6 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         &opaqueCommands, &opaqueCounts);
     if (depthPyramid)
         graph.read(opaqueCompact, depthHistory, Access::SampledRead);
-    RenderGraph::ResourceHandle fusedPayload{};
     if (features.visibility) {
         RenderGraph::ResourceHandle payload = graph.createResource(
             "visibility.payload", imageDesc(RenderGraph::Format::Rgba32Uint, sceneExtent));
@@ -546,7 +545,6 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         graph.read(gbuffer, opaqueCommands, Access::IndirectRead);
         graph.read(gbuffer, opaqueCounts, Access::IndirectRead);
         graph.read(gbuffer, payload, Access::SampledRead);
-        fusedPayload = payload;
     }
     normal = graph.write(gbuffer, normal, Access::ColorAttachment, LoadOp::Clear,
         StoreOp::Store, opaqueBlack);
@@ -689,12 +687,6 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     readClusterProduct(lighting);
     litScene = graph.write(lighting, litScene, Access::ColorAttachment, LoadOp::Clear,
         StoreOp::Store, opaqueBlack);
-    // M8.8 candidate: the fused pass reads the visibility payload itself and
-    // writes velocity (attachment 1) on the frames the resolve does not run.
-    if (features.visibility && features.fusedLighting) {
-        graph.read(lighting, fusedPayload, Access::SampledRead);
-        velocity = graph.write(lighting, velocity, Access::ColorAttachment, LoadOp::Load);
-    }
 
     const RenderGraph::PassHandle opaqueForward =
         graph.addPass("forward-opaque");

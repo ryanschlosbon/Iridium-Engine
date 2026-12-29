@@ -36,7 +36,6 @@ add_library(iridium_vulkan STATIC
         VulkanClusterGeometryFeature.cpp
         VulkanOpaqueFeature.cpp
         VulkanVisibilityResolve.cpp
-        VulkanFusedLighting.cpp
         VulkanOpaqueIndirectCuller.cpp
         VulkanLayeredInterfaceCapturePass.cpp
         VulkanLayeredLocalCompositionPass.cpp

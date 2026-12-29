@@ -91,8 +91,7 @@ foreach(_shader_source IN LISTS IRIDIUM_SHADER_SOURCES)
         # also use buffer device addresses.
         list(APPEND _shader_options --target-env=vulkan1.2)
     endif()
-    if(_shader_name STREQUAL "visibility_resolve.frag" OR
-            _shader_name STREQUAL "visibility_fused_lighting.frag")
+    if(_shader_name STREQUAL "visibility_resolve.frag")
         # M7.11b: buffer device addresses (PhysicalStorageBuffer64).
         list(APPEND _shader_options --target-env=vulkan1.2)
     endif()

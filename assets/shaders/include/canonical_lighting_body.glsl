@@ -2,10 +2,7 @@
 
 #include "include/scene_color.glsl"
 #include "include/material_bsdf.glsl"
-// The lighting set is set 0 here; the fused candidate (M8.8) moves it.
-#ifndef IRIDIUM_LIGHTING_SET
 #define IRIDIUM_LIGHTING_SET 0
-#endif
 #include "include/clustered_light_access.glsl"
 #include "include/environment_ibl.glsl"
 #include "include/directional_shadow.glsl"
@@ -16,12 +13,12 @@
 
 layout(location = 0) in vec2 fragTexCoord;
 layout(location = 0) out vec4 outColor;
-layout(set = IRIDIUM_LIGHTING_SET, binding = 0) uniform sampler2D gDepth;
-layout(set = IRIDIUM_LIGHTING_SET, binding = 1) uniform sampler2D gNormalF90;
-layout(set = IRIDIUM_LIGHTING_SET, binding = 2) uniform sampler2D gDiffuseAo;
-layout(set = IRIDIUM_LIGHTING_SET, binding = 6) uniform sampler2D gEmissive;
-layout(set = IRIDIUM_LIGHTING_SET, binding = 7) uniform sampler2D gF0Roughness;
-layout(set = IRIDIUM_LIGHTING_SET, binding = 8) uniform usampler2D gMaterialFlags;
+layout(set = 0, binding = 0) uniform sampler2D gDepth;
+layout(set = 0, binding = 1) uniform sampler2D gNormalF90;
+layout(set = 0, binding = 2) uniform sampler2D gDiffuseAo;
+layout(set = 0, binding = 6) uniform sampler2D gEmissive;
+layout(set = 0, binding = 7) uniform sampler2D gF0Roughness;
+layout(set = 0, binding = 8) uniform usampler2D gMaterialFlags;
 layout(push_constant) uniform PushConstants {
     vec3 viewPos;
     mat4 invView;
@@ -65,137 +62,6 @@ vec3 clusterOccupancyColor(float occupancy) {
             (value - 0.5) * 2.0);
 }
 
-// Lights one pixel's surface (or shows the selected debug view of it). The
-// world position is reconstructed from `rawDepth`, as the receiver's shadow
-// derivatives are. Shared by the deferred lighting pass, which decodes the
-// surface from the G-buffer, and the fused candidate (M8.8).
-vec4 canonicalLightSurface(float rawDepth, vec3 N, vec3 diffuse, float ao, vec3 f0,
-    float roughness, vec3 f90, vec3 emissive, uint materialFlags) {
-    vec4 color = vec4(0.0, 0.0, 0.0, 1.0);
-    if (push.debugView.x != 0 && push.debugView.x != 15 &&
-        push.debugView.x != 16 && push.debugView.x != 17 &&
-        push.debugView.x != 25 && push.debugView.x != 26) {
-        if (push.debugView.x == 1) color = vec4(diffuse, 1.0);
-        else if (push.debugView.x == 2) color = vec4(N * 0.5 + 0.5, 1.0);
-        else if (push.debugView.x == 3) color = vec4(vec3(roughness), 1.0);
-        else if (push.debugView.x == 4) color = vec4(0.0, 0.0, 0.0, 1.0);
-        else if (push.debugView.x == 5) color = vec4(emissive, 1.0);
-        else if (push.debugView.x == 7) color = vec4(vec3(ao), 1.0);
-        else if (push.debugView.x == 8) color = vec4(f0, 1.0);
-        else if (push.debugView.x == 9) color = vec4(f90, 1.0);
-        else if (push.debugView.x == 10)
-            color = vec4(idColor(materialFlags & 0x000fffffu), 1.0);
-        else if (push.debugView.x == 11)
-            color = vec4(idColor((materialFlags >> 20u) & 0x3ffu), 1.0);
-        else if (push.debugView.x == 12)
-            color = vec4(idColor(materialFlags >> 30u), 1.0);
-        else if (push.debugView.x == 13) {
-            uint count = iridiumClusterHeaders[debugClusterIndex(rawDepth)].count;
-            color = vec4(clusterOccupancyColor(
-                float(count) / float(iridiumClusterLimits.y)), 1.0);
-        }
-        else if (push.debugView.x == 14) {
-            bool overflow = iridiumClusterDiagnostics[3] != 0u;
-            color = vec4(overflow ? vec3(1.0, 0.0, 0.8) :
-                vec3(0.0, 0.15, 0.0), 1.0);
-        }
-        else if (push.debugView.x == 18) {
-            uint featureFlags = (materialFlags >> 20u) & 0x3ffu;
-            bool alphaClip = (featureFlags & (1u << 3u)) != 0u;
-            color = vec4(alphaClip
-                ? vec3(0.15, 0.85, 0.25) : vec3(0.12), 1.0);
-        }
-        else if (push.debugView.x == 19)
-            color = vec4(0.05, 0.30, 0.08, 1.0);
-        else if (push.debugView.x >= 20 && push.debugView.x <= 23)
-            color = vec4(0.01, 0.01, 0.01, 1.0);
-        else if (push.debugView.x == 27)   // M9d D3: albedo check
-            color = vec4(iridiumAlbedoPlausibilityFromGBuffer(diffuse, f0), 1.0);
-        else color = vec4(vec3(rawDepth), 1.0);
-        return color;
-    }
-
-    vec3 fragPos = ReconstructWorldPos(fragTexCoord, rawDepth);
-    if (rawDepth == 1.0) {
-        if ((push.debugView.x >= 15 && push.debugView.x <= 17) ||
-            push.debugView.x == 25 || push.debugView.x == 26) {
-            color = vec4(0.0, 0.0, 0.0, 1.0);
-            return color;
-        }
-        vec2 ndc = fragTexCoord * 2.0 - 1.0;
-        vec4 eye = push.invProj * vec4(ndc, 1.0, 1.0);
-        vec3 viewDir = normalize((push.invView * vec4(eye.xy, -1.0, 0.0)).xyz);
-        color = vec4(iridiumSampleEnvironmentSky(viewDir), 1.0);
-        return color;
-    }
-
-    vec3 V = normalize(push.viewPos - fragPos);
-    float viewDepth = dot(fragPos - push.viewPos,
-        -normalize(push.invView[2].xyz));
-    if (push.debugView.x == 16) {
-        color = vec4(iridiumDirectionalShadowCascadeDebug(viewDepth), 1.0);
-        return color;
-    }
-    vec3 direct = vec3(0.0);
-    float shadowVisibility = 1.0;
-    vec3 shadowWorldDx = dFdx(fragPos);
-    vec3 shadowWorldDy = dFdy(fragPos);
-    vec3 shadowGeometricNormal = cross(shadowWorldDx, shadowWorldDy);
-    float shadowGeometricLengthSquared = dot(shadowGeometricNormal,
-        shadowGeometricNormal);
-    shadowGeometricNormal = shadowGeometricLengthSquared > 1.0e-16
-        ? shadowGeometricNormal * inversesqrt(shadowGeometricLengthSquared) : N;
-    if (dot(shadowGeometricNormal, N) < 0.0)
-        shadowGeometricNormal = -shadowGeometricNormal;
-    IridiumShadowReceiver shadowReceiver =
-        IridiumShadowReceiver(fragPos, N, shadowGeometricNormal,
-            shadowWorldDx, shadowWorldDy);
-    IridiumDirectLightRange lightRange = iridiumDirectLightRange(
-        fragPos, uvec2(gl_FragCoord.xy));
-    uint directLightCount = iridiumDirectLightCount(lightRange);
-    if (push.debugView.x == 25 || push.debugView.x == 26) {
-        color = vec4(iridiumShadowDiagnostic(uint(push.debugView.x),
-            lightRange, shadowReceiver, viewDepth), 1.0);
-        return color;
-    }
-    for (uint index = 0u; index < directLightCount; ++index) {
-        uint lightSlot = iridiumDirectLightSlot(lightRange, index);
-        IridiumDirectLightSample light = iridiumEvaluateDirectLightSlot(
-            lightSlot, fragPos, N);
-        float noL = max(dot(N, light.direction), 0.0);
-        if (noL > 0.0) {
-            float visibility = iridiumDirectionalShadowVisibility(lightSlot,
-                shadowReceiver, light.direction, viewDepth);
-            PackedGpuLight lightRecord = iridiumLights[lightSlot];
-            if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
-                IRIDIUM_LIGHT_TYPE_SPOT)
-                visibility *= iridiumSpotShadowVisibility(lightSlot,
-                    lightRecord, shadowReceiver, light.direction);
-            else if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
-                IRIDIUM_LIGHT_TYPE_POINT)
-                visibility *= iridiumPointShadowVisibility(lightSlot,
-                    lightRecord, shadowReceiver, light.direction);
-            shadowVisibility = min(shadowVisibility, visibility);
-            direct += materialEvaluateCanonicalBrdf(diffuse, f0, f90,
-                roughness, N, V, light.direction) * light.radiance * noL *
-                visibility;
-        }
-    }
-    if (push.debugView.x == 17) {
-        color = vec4(vec3(shadowVisibility), 1.0);
-        return color;
-    }
-    if (push.debugView.x == 15) {
-        color = vec4(max(direct, vec3(0.0)), 1.0);
-        return color;
-    }
-    vec3 ambient = iridiumEvaluateCanonicalIbl(diffuse, f0, f90,
-        roughness, N, V, ao, fragPos, uvec2(gl_FragCoord.xy));
-    color = vec4(ambient + direct + emissive, 1.0);
-    return color;
-}
-
-#ifndef IRIDIUM_LIGHTING_NO_MAIN
 void main() {
     float rawDepth = texture(gDepth, fragTexCoord).r;
     vec4 normalF90 = texture(gNormalF90, fragTexCoord);
@@ -227,7 +93,124 @@ void main() {
     vec3 f90 = vec3(clamp(normalF90.a, 0.0, 1.0));
 #endif
 
-    outColor = canonicalLightSurface(rawDepth, N, diffuse, ao, f0, roughness, f90,
-        emissive, materialFlags);
+    if (push.debugView.x != 0 && push.debugView.x != 15 &&
+        push.debugView.x != 16 && push.debugView.x != 17 &&
+        push.debugView.x != 25 && push.debugView.x != 26) {
+        if (push.debugView.x == 1) outColor = vec4(diffuse, 1.0);
+        else if (push.debugView.x == 2) outColor = vec4(N * 0.5 + 0.5, 1.0);
+        else if (push.debugView.x == 3) outColor = vec4(vec3(roughness), 1.0);
+        else if (push.debugView.x == 4) outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        else if (push.debugView.x == 5) outColor = vec4(emissive, 1.0);
+        else if (push.debugView.x == 7) outColor = vec4(vec3(ao), 1.0);
+        else if (push.debugView.x == 8) outColor = vec4(f0, 1.0);
+        else if (push.debugView.x == 9) outColor = vec4(f90, 1.0);
+        else if (push.debugView.x == 10)
+            outColor = vec4(idColor(materialFlags & 0x000fffffu), 1.0);
+        else if (push.debugView.x == 11)
+            outColor = vec4(idColor((materialFlags >> 20u) & 0x3ffu), 1.0);
+        else if (push.debugView.x == 12)
+            outColor = vec4(idColor(materialFlags >> 30u), 1.0);
+        else if (push.debugView.x == 13) {
+            uint count = iridiumClusterHeaders[debugClusterIndex(rawDepth)].count;
+            outColor = vec4(clusterOccupancyColor(
+                float(count) / float(iridiumClusterLimits.y)), 1.0);
+        }
+        else if (push.debugView.x == 14) {
+            bool overflow = iridiumClusterDiagnostics[3] != 0u;
+            outColor = vec4(overflow ? vec3(1.0, 0.0, 0.8) :
+                vec3(0.0, 0.15, 0.0), 1.0);
+        }
+        else if (push.debugView.x == 18) {
+            uint featureFlags = (materialFlags >> 20u) & 0x3ffu;
+            bool alphaClip = (featureFlags & (1u << 3u)) != 0u;
+            outColor = vec4(alphaClip
+                ? vec3(0.15, 0.85, 0.25) : vec3(0.12), 1.0);
+        }
+        else if (push.debugView.x == 19)
+            outColor = vec4(0.05, 0.30, 0.08, 1.0);
+        else if (push.debugView.x >= 20 && push.debugView.x <= 23)
+            outColor = vec4(0.01, 0.01, 0.01, 1.0);
+        else if (push.debugView.x == 27)   // M9d D3: albedo check
+            outColor = vec4(iridiumAlbedoPlausibilityFromGBuffer(diffuse, f0), 1.0);
+        else outColor = vec4(vec3(rawDepth), 1.0);
+        return;
+    }
+
+    vec3 fragPos = ReconstructWorldPos(fragTexCoord, rawDepth);
+    if (rawDepth == 1.0) {
+        if ((push.debugView.x >= 15 && push.debugView.x <= 17) ||
+            push.debugView.x == 25 || push.debugView.x == 26) {
+            outColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        vec2 ndc = fragTexCoord * 2.0 - 1.0;
+        vec4 eye = push.invProj * vec4(ndc, 1.0, 1.0);
+        vec3 viewDir = normalize((push.invView * vec4(eye.xy, -1.0, 0.0)).xyz);
+        outColor = vec4(iridiumSampleEnvironmentSky(viewDir), 1.0);
+        return;
+    }
+
+    vec3 V = normalize(push.viewPos - fragPos);
+    float viewDepth = dot(fragPos - push.viewPos,
+        -normalize(push.invView[2].xyz));
+    if (push.debugView.x == 16) {
+        outColor = vec4(iridiumDirectionalShadowCascadeDebug(viewDepth), 1.0);
+        return;
+    }
+    vec3 direct = vec3(0.0);
+    float shadowVisibility = 1.0;
+    vec3 shadowWorldDx = dFdx(fragPos);
+    vec3 shadowWorldDy = dFdy(fragPos);
+    vec3 shadowGeometricNormal = cross(shadowWorldDx, shadowWorldDy);
+    float shadowGeometricLengthSquared = dot(shadowGeometricNormal,
+        shadowGeometricNormal);
+    shadowGeometricNormal = shadowGeometricLengthSquared > 1.0e-16
+        ? shadowGeometricNormal * inversesqrt(shadowGeometricLengthSquared) : N;
+    if (dot(shadowGeometricNormal, N) < 0.0)
+        shadowGeometricNormal = -shadowGeometricNormal;
+    IridiumShadowReceiver shadowReceiver =
+        IridiumShadowReceiver(fragPos, N, shadowGeometricNormal,
+            shadowWorldDx, shadowWorldDy);
+    IridiumDirectLightRange lightRange = iridiumDirectLightRange(
+        fragPos, uvec2(gl_FragCoord.xy));
+    uint directLightCount = iridiumDirectLightCount(lightRange);
+    if (push.debugView.x == 25 || push.debugView.x == 26) {
+        outColor = vec4(iridiumShadowDiagnostic(uint(push.debugView.x),
+            lightRange, shadowReceiver, viewDepth), 1.0);
+        return;
+    }
+    for (uint index = 0u; index < directLightCount; ++index) {
+        uint lightSlot = iridiumDirectLightSlot(lightRange, index);
+        IridiumDirectLightSample light = iridiumEvaluateDirectLightSlot(
+            lightSlot, fragPos, N);
+        float noL = max(dot(N, light.direction), 0.0);
+        if (noL > 0.0) {
+            float visibility = iridiumDirectionalShadowVisibility(lightSlot,
+                shadowReceiver, light.direction, viewDepth);
+            PackedGpuLight lightRecord = iridiumLights[lightSlot];
+            if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
+                IRIDIUM_LIGHT_TYPE_SPOT)
+                visibility *= iridiumSpotShadowVisibility(lightSlot,
+                    lightRecord, shadowReceiver, light.direction);
+            else if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
+                IRIDIUM_LIGHT_TYPE_POINT)
+                visibility *= iridiumPointShadowVisibility(lightSlot,
+                    lightRecord, shadowReceiver, light.direction);
+            shadowVisibility = min(shadowVisibility, visibility);
+            direct += materialEvaluateCanonicalBrdf(diffuse, f0, f90,
+                roughness, N, V, light.direction) * light.radiance * noL *
+                visibility;
+        }
+    }
+    if (push.debugView.x == 17) {
+        outColor = vec4(vec3(shadowVisibility), 1.0);
+        return;
+    }
+    if (push.debugView.x == 15) {
+        outColor = vec4(max(direct, vec3(0.0)), 1.0);
+        return;
+    }
+    vec3 ambient = iridiumEvaluateCanonicalIbl(diffuse, f0, f90,
+        roughness, N, V, ao, fragPos, uvec2(gl_FragCoord.xy));
+    outColor = vec4(ambient + direct + emissive, 1.0);
 }
-#endif

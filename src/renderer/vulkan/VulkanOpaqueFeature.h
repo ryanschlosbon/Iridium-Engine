@@ -66,10 +66,6 @@ namespace Iridium {
             // M7.11b: Visibility registers "visibility.raster" and resolves
             // in "gbuffer"; Auto is resolved before create() (M7.11f).
             OpaquePath opaquePath = OpaquePath::Auto;
-            // M8.8 candidate: on frames where the payload is the only opaque
-            // surface source, the resolve is skipped and the lighting pass
-            // shades from the payload (VulkanFusedLighting).
-            bool fusedLighting = false;
         };
 
         // Per-frame inputs (submitOpaqueQueue), valid until the drain.
@@ -107,22 +103,6 @@ namespace Iridium {
         }
         [[nodiscard]] bool visibilityEnabled() const noexcept {
             return settings_.opaquePath == OpaquePath::Visibility;
-        }
-        // M8.8: what the fused lighting pass needs from this feature, valid
-        // after the frame's "gbuffer" pass recorded. `fused`: the resolve did
-        // not run, so the lighting pass shades from the payload.
-        struct FusedLighting {
-            bool fused = false;
-            VkDescriptorSet globalSet = VK_NULL_HANDLE;
-            VkDescriptorSet payloadSet = VK_NULL_HANDLE;
-        };
-        [[nodiscard]] bool fusedLightingEnabled() const noexcept {
-            return settings_.fusedLighting && visibilityEnabled() &&
-                settings_.gBufferLayout == GBufferLayout::CanonicalReference;
-        }
-        [[nodiscard]] FusedLighting fusedLighting(uint32_t frame);
-        [[nodiscard]] VkDescriptorSetLayout visibilityPayloadSetLayout() const noexcept {
-            return visibilityResolve_.payloadSetLayout();
         }
         // M7.11f: Auto becomes Visibility when the device supports it, else
         // GBuffer. Before create().
@@ -218,8 +198,6 @@ namespace Iridium {
         FrameInputs staged_{};
         bool stagedCompact_ = false;
         bool stagedIndirectValid_ = false;
-        // M8.8: this frame's "gbuffer" pass skipped the resolve.
-        bool fusedThisFrame_ = false;
         // M7R R5c.4f: wireframe frames draw the GPU-scene bins indirectly.
         bool stagedWireframeIndirect_ = false;
     };

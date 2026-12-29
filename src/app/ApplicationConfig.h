@@ -43,8 +43,8 @@ namespace Iridium {
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
         // M7.11: --opaque-path auto|gbuffer|visibility (auto since M7.11f).
         OpaquePath opaquePath = OpaquePath::Auto;
-        // M8: --geometry-path indexed|virtualized (indexed until admitted).
-        GeometryPath geometryPath = GeometryPath::Indexed;
+        // M8: --geometry-path auto|indexed|virtualized.
+        GeometryPath geometryPath = GeometryPath::Auto;
         // M8: --geometry-error-pixels (the virtualized path's quality level)
         // and --geometry-debug triangles.
         float geometryErrorPixels = 1.0f;
@@ -54,9 +54,6 @@ namespace Iridium {
         float geometryShadowErrorTexels = 1.0f;   // --geometry-shadow-error-texels
         bool geometrySoftwareRaster = false;   // --geometry-raster mesh|hybrid
         bool geometryShadowSoftwareRaster = false;   // --geometry-shadow-raster mesh|hybrid
-        bool compactVertexFetch = false;   // --vertex-fetch full|compact
-        bool fusedOpaqueLighting = false;   // --opaque-lighting deferred|fused
-        bool indirectCountsDeviceLocal = false; // --indirect-count-memory host|device
         bool indexedOcclusion = false;   // --indexed-occlusion on|off
         float geometrySoftwareTrianglePixels = 4.0f;   // --geometry-raster-pixels
         bool geometryTriangleDebug = false;

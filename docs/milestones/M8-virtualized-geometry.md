@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c))
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid fixed-cost work and M8.9 remain)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -339,7 +339,8 @@ the short list. Every item can be reversed.
 | M8.4 GPU selection and culling | level-of-detail cut, frustum, two-pass occlusion and hierarchical traversal done; a cluster/level view not done |
 | Gate 2 (first virtualized images) | **material ready, waiting for the owner** |
 | M8.7 cluster casters | directional, spot and point shadows done; reflection probes done 2026-12-28 (M8.7c); software-rasterized directional casters built as an opt-in candidate (M8.7d), timing at gate 4 |
-| M8.8 candidates | done 2026-12-28: 64-triangle clusters, compact vertex fetch (ADR-0020 proposed) and fused lighting built as selectable candidates; DAG for the indexed path deferred to M8b; all untimed |
+| M8.8 candidates | done 2026-12-28, decided 2026-12-29: 64-triangle clusters stay a cook option (128 default); compact vertex fetch (ADR-0020) and fused lighting rejected after timing and removed; DAG for the indexed path deferred to M8b |
+| Gate 4 (timing, defaults) | first batch timed 2026-12-28; owner decisions 2026-12-29 (see the decision log); hybrid rasterizers to be optimised and retimed |
 | M8.9 qualification | not started |
 
 Nothing has been timed (owner rule). The default geometry path is still `indexed`.
@@ -1395,6 +1396,39 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     to Rejected) and fused lighting as built, and remove or park their code;
     indexed occlusion stays off; both hybrid rasterizers stay opt-in until their
     fixed cost is cut and retimed. Default geometry path: see the owner question.
+- 2026-12-29 — **Owner gate 4 decisions (first batch): all of the lead's
+  recommendations approved.**
+  - *Default geometry path.* `--geometry-path auto|indexed|virtualized`, default
+    `auto`: virtualized where the device has mesh shaders, buffer device addresses
+    and fragment-shader barycentrics and the opaque path is visibility; otherwise
+    indexed, silently. `virtualized` still fails start-up where unsupported.
+    Models cooked without clusters are unaffected: with no cluster work items the
+    feature's passes do not run. The pinned measurement route keeps
+    `--geometry-path indexed` so the M7 and M9 frozen sets and admission baselines
+    stay comparable; M8 tools pass the path themselves.
+  - *Rejected and removed:* fused lighting (`--opaque-lighting`, M8.8c; the shader
+    split it needed is reverted too), compact vertex fetch (`--vertex-fetch`,
+    M8.8b; ADR-0020 is Rejected and keeps the format and the numbers) and
+    device-local count bins (`--indirect-count-memory`, M8.5a). The code is in the
+    history at `9b61b96` for anyone who revisits them.
+  - *Kept:* cluster shadow and probe casters on; 128-triangle clusters the
+    default with `cluster_triangles_64` a cook option; `--indexed-occlusion` off
+    by default (kept as a switch: it should pay on heavily occluded scenes, which
+    no fixture has yet); both hybrid rasterizers opt-in until their fixed cost is
+    cut and retimed.
+  - *Checks (hidden 4K captures, no timing).* `auto` against `indexed` on models
+    without clusters: byte-identical (sphere grid `4900f3fca1f8cb78`, Intel Sponza
+    mid `8c3611e86b104046`, Khronos nave `e00f73cd1da615de`), validation 0
+    messages. `auto` with `--opaque-path gbuffer`: runs, identical to indexed
+    (`fe9406df4680e91d`). Clustered models, default against explicit
+    `virtualized`: identical and unchanged from before the removals (sphere grid
+    `5c37f864d9a90a88`, Washington mid `d1d028b0bc8b5295`), validation 0 messages.
+    CLI parity counts 175 options (113 without qualification, 94 for the G
+    owner). ctest 159 of 160 (the worktree long-path case).
+  - *Known cost of the default:* the cluster feature allocates its per-frame list
+    and queue buffers at start-up whether or not any clustered model is loaded
+    (on the order of 100 MB; not measured). Allocating them on the first
+    clustered model is recorded in the hand-off.
 
 ## Completion report
 

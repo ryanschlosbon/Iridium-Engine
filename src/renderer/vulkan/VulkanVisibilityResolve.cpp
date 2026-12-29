@@ -95,20 +95,6 @@ namespace {
     void VulkanVisibilityResolve::record(VkCommandBuffer commandBuffer, uint32_t frame,
         VkImageView payloadView, VkDescriptorSet globalSet, VkDescriptorSet gpuSceneSet,
         const VulkanResourceRegistry& resources) {
-        const VkDescriptorSet payload = payloadSet(frame, payloadView);
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            pipelineLayout_, 0u, 1u, &globalSet, 0u, nullptr);
-        resources.bindMaterialDescriptors(commandBuffer, frame, pipelineLayout_);
-        const std::array<VkDescriptorSet, 2> sceneSets{ payload, gpuSceneSet };
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            pipelineLayout_, 3u, static_cast<uint32_t>(sceneSets.size()),
-            sceneSets.data(), 0u, nullptr);
-        vkCmdDraw(commandBuffer, 3u, 1u, 0u, 0u);
-    }
-
-    VkDescriptorSet VulkanVisibilityResolve::payloadSet(uint32_t frame,
-        VkImageView payloadView) {
         if (pipeline_ == VK_NULL_HANDLE || frame >= FrameCount ||
             payloadView == VK_NULL_HANDLE)
             throw std::logic_error("Visibility resolve recorded without its state");
@@ -124,7 +110,15 @@ namespace {
             vkUpdateDescriptorSets(device_, 1u, &write, 0u, nullptr);
             boundViews_[frame] = payloadView;
         }
-        return payloadSets_[frame];
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipelineLayout_, 0u, 1u, &globalSet, 0u, nullptr);
+        resources.bindMaterialDescriptors(commandBuffer, frame, pipelineLayout_);
+        const std::array<VkDescriptorSet, 2> sceneSets{ payloadSets_[frame], gpuSceneSet };
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipelineLayout_, 3u, static_cast<uint32_t>(sceneSets.size()),
+            sceneSets.data(), 0u, nullptr);
+        vkCmdDraw(commandBuffer, 3u, 1u, 0u, 0u);
     }
 
     void VulkanVisibilityResolve::createPipeline(GBufferLayout gBufferLayout) {

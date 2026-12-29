@@ -270,9 +270,6 @@ namespace Iridium {
             .geometryShadowErrorTexels = config_.geometryShadowErrorTexels,
             .geometrySoftwareRaster = config_.geometrySoftwareRaster,
             .geometryShadowSoftwareRaster = config_.geometryShadowSoftwareRaster,
-            .fusedOpaqueLighting = config_.fusedOpaqueLighting,
-            .compactVertexFetch = config_.compactVertexFetch,
-            .indirectCountsDeviceLocal = config_.indirectCountsDeviceLocal,
             .indexedOcclusion = config_.indexedOcclusion,
             .geometrySoftwareTrianglePixels = config_.geometrySoftwareTrianglePixels,
             .geometryTriangleDebug = config_.geometryTriangleDebug,
@@ -313,7 +310,7 @@ namespace Iridium {
         const TransparencyExecutionMode runtimeTransparencyExecutionMode =
             TransparencyExecutionMode::Classified;
         assets_.setClusterGeometryEnabled(
-            config_.geometryPath == GeometryPath::Virtualized);
+            config_.geometryPath != GeometryPath::Indexed);
         AssetManager& assetManager = assets_.createAssetManager(
             *renderBackend, editorBridge_.get(),
             runtimeTransparencyExecutionMode,
@@ -325,7 +322,7 @@ namespace Iridium {
             });
         // M8.3: the virtualized path needs each model's cluster data resident.
         assetManager.setClusterGeometryEnabled(
-            config_.geometryPath == GeometryPath::Virtualized);
+            config_.geometryPath != GeometryPath::Indexed);
         extractor_.attachAssets(assetManager);
         // Qualification probe allocations made here shift texture and material
         // indices, so they precede every asset service.

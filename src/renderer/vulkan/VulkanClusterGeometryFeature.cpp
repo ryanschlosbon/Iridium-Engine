@@ -148,6 +148,11 @@ namespace Iridium {
                 settings_.enabled = false;
                 return;
             }
+            if (!settings_.required) {
+                // --geometry-path auto: clustered models draw through indexed.
+                settings_.enabled = false;
+                return;
+            }
             throw std::runtime_error("--geometry-path virtualized requires "
                 "VK_EXT_mesh_shader, buffer device addresses and "
                 "VK_KHR_fragment_shader_barycentric");

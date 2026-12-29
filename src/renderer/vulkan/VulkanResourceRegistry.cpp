@@ -3,15 +3,12 @@
 #include "VulkanPipelineLibrary.h"
 #include "VulkanUploadContext.h"
 #include "VulkanVertexUtils.h"
-#include "renderer/rhi/CompactVertex.h"
 #include "renderer/rhi/MaterialTableCapacity.h"
 #include "renderer/rhi/TextureFilteringSettings.h"
 #include "profiling/CpuProfiler.h"
 
 #include <algorithm>
-#include <cstring>
 #include <stdexcept>
-#include <vector>
 #include <utility>
 
 namespace Iridium {
@@ -72,18 +69,12 @@ namespace Iridium {
                 .vertices = allocator_->deviceAddress(payload.vertexBuffer, shaderRead),
                 .indices = allocator_->deviceAddress(payload.indexBuffer, shaderRead),
             };
-            payload.compactVertexBuffer = createCompactVertexBuffer(desc.vertexStride,
-                vertexBytes.size_bytes());
-            if (payload.compactVertexBuffer.isValid())
-                payload.addresses.vertices = compactVertexAddress(payload.compactVertexBuffer);
 
             uploads_->enqueueBufferUpload(payload.vertexBuffer, vertexBytes,
                 ResourceState::VertexBuffer);
             uploads_->enqueueBufferUpload(payload.indexBuffer, indexBytes,
                 ResourceState::IndexBuffer);
-            uploadCompactVertices(payload, 0, vertexBytes);
         } catch (...) {
-            allocator_->destroy(payload.compactVertexBuffer);
             allocator_->destroy(payload.indexBuffer);
             allocator_->destroy(payload.vertexBuffer);
             throw;
@@ -97,71 +88,6 @@ namespace Iridium {
             ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
             : 0u;
-    }
-
-    VulkanBufferResource VulkanResourceRegistry::createCompactVertexBuffer(
-        uint32_t vertexStride, uint64_t vertexBytes) {
-        if (!compactVertexStream_ || vertexStride != sizeof(Vertex) ||
-            geometryShaderReadUsage() == 0u || vertexBytes < sizeof(Vertex))
-            return {};
-        return allocator_->createBuffer(
-            vertexBytes / sizeof(Vertex) * CompactVertexBytes,
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT | geometryShaderReadUsage(),
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false,
-            ProfileMemoryCategory::GeometryVertex);
-    }
-
-    VkDeviceAddress VulkanResourceRegistry::compactVertexAddress(
-        const VulkanBufferResource& buffer) const {
-        const VkDeviceAddress address =
-            allocator_->deviceAddress(buffer, geometryShaderReadUsage());
-        if ((address & 3u) != 0u)
-            throw std::runtime_error("Compact vertex stream address is not word aligned");
-        return address | 1u;
-    }
-
-    void VulkanResourceRegistry::uploadCompactVertices(VulkanGeometryPayload& buffers,
-        uint64_t byteOffset, std::span<const std::byte> bytes) {
-        if (!buffers.compactVertexBuffer.isValid() || bytes.empty()) return;
-        constexpr uint64_t stride = sizeof(Vertex);
-        // Parts arrive in stream order: a part that starts inside a vertex
-        // continues the one the previous part left in the carry.
-        if (byteOffset % stride != buffers.compactCarryBytes)
-            throw std::logic_error("Compact vertex stream upload is out of order");
-        const uint64_t firstVertex = (byteOffset - buffers.compactCarryBytes) / stride;
-        std::vector<uint32_t> words;
-        words.reserve((buffers.compactCarryBytes + bytes.size()) / stride *
-            CompactVertexWords);
-        const auto append = [&](const std::byte* source) {
-            Vertex vertex;
-            std::memcpy(&vertex, source, sizeof(vertex));
-            const auto encoded = encodeCompactVertex(vertex);
-            words.insert(words.end(), encoded.begin(), encoded.end());
-        };
-        size_t cursor = 0;
-        if (buffers.compactCarryBytes != 0) {
-            const size_t missing = (std::min)(
-                static_cast<size_t>(stride - buffers.compactCarryBytes), bytes.size());
-            std::memcpy(buffers.compactCarry.data() + buffers.compactCarryBytes,
-                bytes.data(), missing);
-            buffers.compactCarryBytes += static_cast<uint32_t>(missing);
-            cursor = missing;
-            if (buffers.compactCarryBytes == stride) {
-                append(buffers.compactCarry.data());
-                buffers.compactCarryBytes = 0;
-            }
-        }
-        for (; bytes.size() - cursor >= stride; cursor += stride)
-            append(bytes.data() + cursor);
-        if (cursor < bytes.size()) {
-            buffers.compactCarryBytes = static_cast<uint32_t>(bytes.size() - cursor);
-            std::memcpy(buffers.compactCarry.data(), bytes.data() + cursor,
-                buffers.compactCarryBytes);
-        }
-        if (words.empty()) return;
-        uploads_->enqueueBufferRangeUpload(buffers.compactVertexBuffer,
-            static_cast<VkDeviceSize>(firstVertex) * CompactVertexBytes,
-            std::as_bytes(std::span(words)), ResourceState::ShaderResource);
     }
 
     VulkanGeometryAddresses VulkanResourceRegistry::geometryAddresses(
@@ -189,8 +115,6 @@ namespace Iridium {
             // completed (no stall).
             scheduler_->retire(payload->vertexBuffer);
             scheduler_->retire(payload->indexBuffer);
-            if (payload->compactVertexBuffer.isValid())
-                scheduler_->retire(payload->compactVertexBuffer);
 
             geometryVault_.free(handle);
         }
@@ -213,7 +137,6 @@ namespace Iridium {
         try {
             uploads_->enqueueBufferUpload(buffers.vertexBuffer, vertexBytes,
                 ResourceState::VertexBuffer);
-            uploadCompactVertices(buffers, 0, vertexBytes);
             if (!arena.uint16Indices.empty()) {
                 uploads_->enqueueBufferUpload(buffers.arenaUInt16IndexBuffer,
                     std::as_bytes(std::span(arena.uint16Indices)),
@@ -258,7 +181,6 @@ namespace Iridium {
         VulkanBufferResource uint16Buffer;
         VulkanBufferResource uint32Buffer;
         VulkanBufferResource clusterBuffer;
-        VulkanBufferResource compactBuffer;
         GeometryArenaAllocation allocation;
         allocation.primitiveGeometry.reserve(arena.primitives.size());
         const VkBufferUsageFlags shaderRead = geometryShaderReadUsage();
@@ -294,11 +216,8 @@ namespace Iridium {
             }
             const VkDeviceAddress clusterAddress =
                 allocator_->deviceAddress(clusterBuffer, shaderRead);
-            compactBuffer = createCompactVertexBuffer(vertexStride,
-                geometryArenaStreamBytes(arena, vertexStride, GeometryArenaStream::Vertex));
-            const VkDeviceAddress vertexAddress = compactBuffer.isValid()
-                ? compactVertexAddress(compactBuffer)
-                : allocator_->deviceAddress(vertexBuffer, shaderRead);
+            const VkDeviceAddress vertexAddress =
+                allocator_->deviceAddress(vertexBuffer, shaderRead);
             const VkDeviceAddress uint16Address =
                 allocator_->deviceAddress(uint16Buffer, shaderRead);
             const VkDeviceAddress uint32Address =
@@ -334,7 +253,6 @@ namespace Iridium {
                             .data = clusterAddress + range.clusterByteOffset,
                             .clusterCount = range.clusterCount }
                         : VulkanGeometryClusterAddress{},
-                    .compactVertexBuffer = index == 0 ? compactBuffer : VulkanBufferResource{},
                 };
                 allocation.primitiveGeometry.push_back(
                     geometryVault_.allocate(std::move(payload)));
@@ -343,7 +261,6 @@ namespace Iridium {
         catch (...) {
             for (GeometryHandle handle : allocation.primitiveGeometry)
                 geometryVault_.free(handle);
-            allocator_->destroy(compactBuffer);
             allocator_->destroy(clusterBuffer);
             allocator_->destroy(uint32Buffer);
             allocator_->destroy(uint16Buffer);
@@ -369,7 +286,6 @@ namespace Iridium {
         case GeometryArenaStream::Vertex:
             destination = &buffers->vertexBuffer;
             state = ResourceState::VertexBuffer;
-            uploadCompactVertices(*buffers, byteOffset, bytes);
             break;
         case GeometryArenaStream::UInt16Index:
             destination = &buffers->arenaUInt16IndexBuffer;
@@ -399,10 +315,8 @@ namespace Iridium {
         VulkanBufferResource uint16Buffer = buffers->arenaUInt16IndexBuffer;
         VulkanBufferResource uint32Buffer = buffers->arenaUInt32IndexBuffer;
         VulkanBufferResource clusterBuffer = buffers->arenaClusterBuffer;
-        VulkanBufferResource compactBuffer = buffers->compactVertexBuffer;
         for (GeometryHandle handle : allocation.primitiveGeometry)
             geometryVault_.free(handle);
-        allocator_->destroy(compactBuffer);
         allocator_->destroy(clusterBuffer);
         allocator_->destroy(uint32Buffer);
         allocator_->destroy(uint16Buffer);
@@ -438,10 +352,6 @@ namespace Iridium {
         if (first->arenaClusterBuffer.isValid()) {
             uploads_->requireDeferredFor(first->arenaClusterBuffer.buffer);
             scheduler_->retire(first->arenaClusterBuffer);
-        }
-        if (first->compactVertexBuffer.isValid()) {
-            uploads_->requireDeferredFor(first->compactVertexBuffer.buffer);
-            scheduler_->retire(first->compactVertexBuffer);
         }
         scheduler_->retire(first->vertexBuffer);
         scheduler_->retire(first->arenaUInt16IndexBuffer);

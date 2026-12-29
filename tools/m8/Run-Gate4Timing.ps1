@@ -39,6 +39,8 @@ New-Item -ItemType Directory -Force $ddc, $metaDir | Out-Null
 $virt = '--geometry-path virtualized'
 $idx = '--geometry-path indexed'
 $three = @('intel_sponza_mid', 'washington_mid', 'sphere_grid')
+# Compact vertex fetch, fused lighting and device-local count bins were timed with
+# this script on 2026-12-28, rejected and removed (see the M8 plan's decision log).
 # Name; flags for both sides; flags for A; flags for B; fixtures; B64 = side B uses the 64-triangle cook.
 $comparisons = @(
     @{ Name = 'path'; Both = ''; A = $idx; B = $virt; Fixtures = $three + @('washington_close', 'intel_sponza_walk') }
@@ -46,12 +48,6 @@ $comparisons = @(
     @{ Name = 'shadowsw'; Both = $virt; A = '--geometry-shadow-raster mesh'; B = '--geometry-shadow-raster hybrid'; Fixtures = $three }
     @{ Name = 'hybrid'; Both = $virt; A = '--geometry-raster mesh'; B = '--geometry-raster hybrid'; Fixtures = $three }
     @{ Name = 'c64'; Both = $virt; A = ''; B = ''; B64 = $true; Fixtures = $three + @('washington_close') }
-    @{ Name = 'compactv'; Both = $virt; A = '--vertex-fetch full'; B = '--vertex-fetch compact'; Fixtures = $three }
-    @{ Name = 'compacti'; Both = $idx; A = '--vertex-fetch full'; B = '--vertex-fetch compact'; Fixtures = @('intel_sponza_mid', 'sphere_grid') }
-    @{ Name = 'fusedv'; Both = $virt; A = '--opaque-lighting deferred'; B = '--opaque-lighting fused'; Fixtures = $three }
-    @{ Name = 'fusedi'; Both = $idx; A = '--opaque-lighting deferred'; B = '--opaque-lighting fused'; Fixtures = @('intel_sponza_mid', 'sphere_grid') }
-    @{ Name = 'fusedtaa'; Both = "$virt --anti-aliasing taa"; A = '--opaque-lighting deferred'; B = '--opaque-lighting fused'; Fixtures = @('intel_sponza_walk') }
-    @{ Name = 'countmem'; Both = $idx; A = '--indirect-count-memory host'; B = '--indirect-count-memory device'; Fixtures = @('intel_sponza_mid', 'sphere_grid') }
     @{ Name = 'idxocc'; Both = $idx; A = '--indexed-occlusion off'; B = '--indexed-occlusion on'; Fixtures = @('intel_sponza_mid', 'intel_sponza_walk') }
 )
 

@@ -1063,10 +1063,10 @@ temporally stable under TAA and costs nothing on non-dispersive materials.
 Status: `In Progress` (2026-12-20; M8.0 to M8.4 done on branch `m8-virtualized-geometry`:
 format upgrade accepted, cluster DAG cooked, clusters drawn through mesh shaders with
 hierarchical selection, two-pass occlusion and cluster shadow casters behind
-`--geometry-path virtualized`, default still `indexed`; owner gate 2, first virtualized
+`--geometry-path virtualized` (the default, as `auto`, since owner gate 4 on 2026-12-29); owner gate 2, first virtualized
 images, passed 2026-12-28; ADR-0019 accepted, M8.6 software rasterizer built and timed, owner gate 3 decided
-2026-12-28: hybrid is an opt-in candidate, default `mesh`; M8.5, M8.8 and M8.9 not
-started). Entry
+2026-12-28: hybrid is an opt-in candidate, default `mesh`; M8.5, M8.7 and M8.8 done;
+gate 4 first timing batch decided 2026-12-29; hybrid optimisation and M8.9 remain). Entry
 hand-off `docs/milestones/M9d-to-M8-handoff.md`; lead prompt
 `docs/milestones/M8-task-lead-prompt.md`; execution plan
 `docs/milestones/M8-virtualized-geometry.md`.

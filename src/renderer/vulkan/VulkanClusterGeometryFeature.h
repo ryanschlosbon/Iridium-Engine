@@ -49,6 +49,9 @@ namespace Iridium {
             // --geometry-path indexed, where the feature exists only for the
             // indexed culler's two-pass occlusion (M8.5b).
             bool clusters = true;
+            // --geometry-path virtualized: start-up fails where the path is
+            // unsupported. False (auto): the feature turns itself off there.
+            bool required = false;
             // M8.5b: the indexed culler uses this feature's depth pyramid and
             // late raster pass, so both run even without cluster work.
             bool indexedOcclusion = false;
@@ -235,6 +238,7 @@ namespace Iridium {
         // A frame that does not plan (wireframe): none of this feature's
         // passes run for it.
         void skipFrame() noexcept { plannedFrame_ = UINT32_MAX; }
+        [[nodiscard]] bool required() const noexcept { return settings_.required; }
         // Before create(): the feature is not wanted after all.
         void disable() noexcept { settings_.enabled = false; }
         // M8.6: true when the hybrid rasterizer is requested and the device

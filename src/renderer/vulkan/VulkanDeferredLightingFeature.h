@@ -17,7 +17,6 @@
 
 #include "VkLightingPipeline.h"
 #include "VulkanFeatureContext.h"
-#include "VulkanFusedLighting.h"
 #include "VulkanFrameScheduler.h"
 #include "VulkanRenderGraphExecutor.h"
 #include "VulkanSceneDescriptors.h"
@@ -33,7 +32,6 @@ namespace Iridium {
 
     class VulkanClusterLightingFeature;
     class VulkanLocalShadowFeature;
-    class VulkanOpaqueFeature;
     class VulkanReflectionProbeFeature;
     class VulkanShadowFeature;
 
@@ -115,13 +113,6 @@ namespace Iridium {
         // Drain point: "lighting".
         void record(const FrameInputs& inputs);
 
-        // M8.8 candidate, after both features' create(): the lighting pass
-        // becomes the fused pass (scene colour and velocity targets), which
-        // shades from the visibility payload on the frames `opaque` skips its
-        // resolve and from the G-buffer otherwise.
-        void enableFused(VulkanOpaqueFeature& opaque);
-        [[nodiscard]] bool fusedEnabled() const noexcept { return fused_.initialized(); }
-
     private:
         static void executeLighting(void* owner, VulkanPassContext& context);
         void recordLighting(VulkanPassContext& context);
@@ -132,8 +123,6 @@ namespace Iridium {
         GBufferLayout gBufferLayout_ = GBufferLayout::CanonicalReference;
         Sources sources_{};
         std::unique_ptr<VkLightingPipeline> pipeline_;
-        VulkanFusedLighting fused_;
-        VulkanOpaqueFeature* fusedOpaque_ = nullptr;
         VulkanSceneDescriptors scene_;
         RenderGraph::PassId lightingPass_{};
 

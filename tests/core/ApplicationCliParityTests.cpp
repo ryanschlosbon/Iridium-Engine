@@ -97,9 +97,6 @@ namespace {
         field("geometrySoftwareRaster", c.geometrySoftwareRaster ? "true" : "false");
         field("geometryShadowSoftwareRaster",
             c.geometryShadowSoftwareRaster ? "true" : "false");
-        field("compactVertexFetch", c.compactVertexFetch ? "true" : "false");
-        field("fusedOpaqueLighting", c.fusedOpaqueLighting ? "true" : "false");
-        field("indirectCountsDeviceLocal", c.indirectCountsDeviceLocal ? "true" : "false");
         flag("indexedOcclusion", c.indexedOcclusion);
         field("geometrySoftwareTrianglePixels", exact(c.geometrySoftwareTrianglePixels));
         flag("showHelp", c.showHelp);
@@ -583,8 +580,8 @@ namespace {
                 { { "forward", "unknown opaque path" } } },
             { "--geometry-path", G, "virtualized", {}, [](C& c) {
                 c.geometryPath = GeometryPath::Virtualized; },
-                "--geometry-path requires indexed or virtualized",
-                { { "auto", "unknown geometry path" } } },
+                "--geometry-path requires auto, indexed or virtualized",
+                { { "meshlets", "unknown geometry path" } } },
             { "--geometry-error-pixels", G, "2", {}, [](C& c) { c.geometryErrorPixels = 2.0f; },
                 "--geometry-error-pixels requires a value in [0.25,16]",
                 { { "0", "geometry error pixels out of range" } } },
@@ -610,12 +607,6 @@ namespace {
                 c.geometryShadowSoftwareRaster = true; },
                 "--geometry-shadow-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry shadow rasterizer" } } },
-            { "--opaque-lighting", G, "fused", {}, [](C& c) { c.fusedOpaqueLighting = true; },
-                "--opaque-lighting requires deferred or fused",
-                { { "forward", "unknown opaque lighting mode" } } },
-            { "--vertex-fetch", G, "compact", {}, [](C& c) { c.compactVertexFetch = true; },
-                "--vertex-fetch requires full or compact",
-                { { "half", "unknown vertex fetch format" } } },
             { "--geometry-raster-pixels", G, "2", {}, [](C& c) {
                 c.geometrySoftwareTrianglePixels = 2.0f; },
                 "--geometry-raster-pixels requires a value in [0.5,32]",
@@ -623,10 +614,6 @@ namespace {
             { "--indexed-occlusion", G, "on", {}, [](C& c) { c.indexedOcclusion = true; },
                 "--indexed-occlusion requires on or off",
                 { { "maybe", "unknown indexed occlusion state" } } },
-            { "--indirect-count-memory", G, "device", {}, [](C& c) {
-                c.indirectCountsDeviceLocal = true; },
-                "--indirect-count-memory requires host or device",
-                { { "gpu", "unknown indirect count memory" } } },
             { "--geometry-debug", G, "triangles", {}, [](C& c) {
                 c.geometryTriangleDebug = true; },
                 "--geometry-debug requires off or triangles",
@@ -1281,8 +1268,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 178);
-        CHECK(registry.options().size() == 178);
+        CHECK(table.size() == 175);
+        CHECK(registry.options().size() == 175);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1407,7 +1394,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 97);
+        CHECK(ownerCounts[G] == 94);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1459,7 +1446,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 178);
+        CHECK(optionLines(usage).size() == 175);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1478,7 +1465,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 116);
+        CHECK(registry.options().size() == 113);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
@@ -1540,7 +1527,7 @@ int main() {
     };
 
     constexpr TestCase tests[] = {
-        { "Per-flag table (97 flags)", testFlagTable },
+        { "Per-flag table (95 flags)", testFlagTable },
         { "Aliases and removed flags", testAliasesAndRemovedFlags },
         { "Usage parity", testUsageParity },
         { "Registry without qualification", testRegistryWithoutQualification },

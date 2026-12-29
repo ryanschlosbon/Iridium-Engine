@@ -361,8 +361,9 @@ namespace Iridium {
         // M7.11: standard opaque surfaces through the G-buffer raster or the
         // visibility raster plus resolve (Auto: visibility when supported).
         OpaquePath opaquePath = OpaquePath::Auto;
-        // M8: cluster DAG geometry through mesh shaders, or indexed draws only.
-        GeometryPath geometryPath = GeometryPath::Indexed;
+        // M8: cluster DAG geometry through mesh shaders, or indexed draws only
+        // (Auto: virtualized when supported).
+        GeometryPath geometryPath = GeometryPath::Auto;
         // The virtualized path's level-of-detail cut, in pixels of error.
         float geometryErrorPixels = 1.0f;
         // Two-pass occlusion culling of clusters (virtualized path).
@@ -381,16 +382,6 @@ namespace Iridium {
         // M8.7 candidate: opaque cluster casters of small triangles are
         // rasterized in compute into directional shadow cascades.
         bool geometryShadowSoftwareRaster = false;
-        // M8.8 candidate (ADR-0006 decision point 5): on the visibility path
-        // the lighting pass shades from the visibility payload and the
-        // G-buffer resolve is skipped, on frames with no other opaque writer.
-        bool fusedOpaqueLighting = false;
-        // M8.8 candidate (ADR-0020, proposed): shaders that fetch vertices by
-        // address read a compact 36-byte copy of the vertex stream.
-        bool compactVertexFetch = false;
-        // M8.5a: the GPU cullers' draw-count bins live in device-local memory
-        // and are copied back for telemetry (--indirect-count-memory device).
-        bool indirectCountsDeviceLocal = false;
         // M8.5b: two-pass occlusion culling of indexed (non-cluster) opaque
         // geometry on the visibility path (--indexed-occlusion on).
         bool indexedOcclusion = false;

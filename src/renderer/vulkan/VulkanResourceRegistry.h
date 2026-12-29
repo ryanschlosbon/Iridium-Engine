@@ -44,13 +44,6 @@ namespace Iridium {
         // M8.3: the arena's cluster stream and this primitive's place in it.
         VulkanBufferResource arenaClusterBuffer;
         VulkanGeometryClusterAddress clusters{};
-        // M8.8 candidate: the compact copy of the vertex stream
-        // (CompactVertex.h) that `addresses.vertices` names (bit 0 set) when
-        // the registry builds one. `compactCarry` holds the head of a vertex
-        // an arena upload part ended inside.
-        VulkanBufferResource compactVertexBuffer;
-        std::array<std::byte, 72> compactCarry{};
-        uint32_t compactCarryBytes = 0;
     };
 
     struct VulkanTexturePayload {
@@ -182,9 +175,6 @@ namespace Iridium {
         }
 
         // Canonical material table (one host-visible buffer per frame slot).
-        // M8.8 candidate, before any geometry exists: every canonical vertex
-        // stream also gets a compact copy, and the address table names it.
-        void setCompactVertexStream(bool enabled) noexcept { compactVertexStream_ = enabled; }
         void setMaterialTableMaximumCapacity(uint32_t maximumCapacity) noexcept {
             canonicalMaterialMaximumCapacity_ = maximumCapacity;
         }
@@ -239,18 +229,6 @@ namespace Iridium {
         // M7.11a: storage and device-address usage for geometry buffers when
         // the device has buffer device addresses.
         [[nodiscard]] VkBufferUsageFlags geometryShaderReadUsage() const noexcept;
-        // M8.8: the compact stream for `vertexBytes` of canonical vertices
-        // (invalid when the candidate is off, the stride is not the canonical
-        // one or the device has no buffer addresses), and its marked address.
-        [[nodiscard]] VulkanBufferResource createCompactVertexBuffer(
-            uint32_t vertexStride, uint64_t vertexBytes);
-        [[nodiscard]] VkDeviceAddress compactVertexAddress(
-            const VulkanBufferResource& buffer) const;
-        // Encodes the canonical vertices that the bytes [byteOffset,
-        // byteOffset + bytes.size()) of the stream complete, in upload order.
-        void uploadCompactVertices(VulkanGeometryPayload& buffers, uint64_t byteOffset,
-            std::span<const std::byte> bytes);
-        bool compactVertexStream_ = false;
         struct CachedSampler {
             SamplerDesc desc{};
             // The resolved anisotropy level (1 = off) the sampler was made with.

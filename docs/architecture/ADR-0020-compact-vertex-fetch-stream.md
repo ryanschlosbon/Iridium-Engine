@@ -1,8 +1,13 @@
 # ADR-0020: Compact vertex stream for address-based vertex fetch
 
-- Status: **Proposed** (M8 lead, 2026-12-28). Built as an opt-in candidate in M8.8
-  (`--vertex-fetch compact`, default `full`). Not timed. It needs the owner's
-  acceptance and gate 4 evidence before it can become a default or a cooked format.
+- Status: **Rejected** (owner, M8 gate 4, 2026-12-29; proposed by the M8 lead
+  2026-12-28). Built as an opt-in candidate in M8.8 (`--vertex-fetch compact`) and
+  timed at gate 4: GPU frame +0.007 ms on Intel Sponza, +0.002 ms on the Washington
+  scan and -0.036 ms on the sphere grid (virtualized), for +36 to +310 MB of
+  memory as built. No measurable gain, so the code was removed (it is in the
+  history at commit `9b61b96`). This record keeps the format and the reasoning for
+  anyone who revisits a compact *cooked* format, which would save memory rather
+  than time.
 - Related: ADR-0006 (visibility-buffer path; the resolve fetches three vertices per
   pixel), ADR-0019 (software cluster rasterizer), the M8 plan (D7, M8.8).
 

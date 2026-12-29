@@ -192,8 +192,9 @@ namespace Iridium::AppCli {
                 c.opaquePath = *path;
             });
         addValueOption(registry, owner, "--geometry-path", "NAME",
-            "indexed (default) or virtualized (cluster DAG through mesh shaders)",
-            "--geometry-path requires indexed or virtualized",
+            "auto (default: virtualized when supported), indexed, or virtualized "
+            "(models cooked with clusters are drawn through mesh shaders)",
+            "--geometry-path requires auto, indexed or virtualized",
             [&c](std::string_view value) {
                 const auto path = parseGeometryPath(value);
                 if (!path) throw std::invalid_argument("unknown geometry path");
@@ -262,26 +263,6 @@ namespace Iridium::AppCli {
                 else if (value == "mesh") c.geometryShadowSoftwareRaster = false;
                 else throw std::invalid_argument("unknown geometry shadow rasterizer");
             });
-        addValueOption(registry, owner, "--opaque-lighting", "NAME",
-            "deferred (default) or fused: with the visibility opaque path, light "
-            "straight from the visibility payload and skip the G-buffer resolve on "
-            "frames with no other opaque writer (candidate, ADR-0006 point 5)",
-            "--opaque-lighting requires deferred or fused",
-            [&c](std::string_view value) {
-                if (value == "fused") c.fusedOpaqueLighting = true;
-                else if (value == "deferred") c.fusedOpaqueLighting = false;
-                else throw std::invalid_argument("unknown opaque lighting mode");
-            });
-        addValueOption(registry, owner, "--vertex-fetch", "NAME",
-            "full (default) or compact: the visibility resolve and the cluster "
-            "rasterizers read 72-byte vertices, or a 36-byte copy with packed normals, "
-            "tangents, colours and second texture coordinates (candidate, ADR-0020)",
-            "--vertex-fetch requires full or compact",
-            [&c](std::string_view value) {
-                if (value == "compact") c.compactVertexFetch = true;
-                else if (value == "full") c.compactVertexFetch = false;
-                else throw std::invalid_argument("unknown vertex fetch format");
-            });
         addValueOption(registry, owner, "--geometry-raster-pixels", "PIXELS",
             "Hybrid rasterizers: clusters whose triangles are at most this many pixels "
             "(shadow texels) across take the compute path, 0.5 to 32 (default 4)",
@@ -300,15 +281,6 @@ namespace Iridium::AppCli {
                 if (value == "on") c.indexedOcclusion = true;
                 else if (value == "off") c.indexedOcclusion = false;
                 else throw std::invalid_argument("unknown indexed occlusion state");
-            });
-        addValueOption(registry, owner, "--indirect-count-memory", "NAME",
-            "host (default) or device: keep the GPU cullers' draw counts in "
-            "CPU-visible memory, or in GPU-only memory with a copy back",
-            "--indirect-count-memory requires host or device",
-            [&c](std::string_view value) {
-                if (value == "device") c.indirectCountsDeviceLocal = true;
-                else if (value == "host") c.indirectCountsDeviceLocal = false;
-                else throw std::invalid_argument("unknown indirect count memory");
             });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
             "off (default) or triangles (colour every opaque triangle)",

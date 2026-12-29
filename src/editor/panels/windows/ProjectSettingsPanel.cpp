@@ -1108,7 +1108,8 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             ImGui::SeparatorText("Virtualized geometry detail");
             if (!outputSettings->geometryVirtualized)
                 ImGui::TextWrapped("This run draws through the indexed path "
-                    "(start with --geometry-path virtualized), so these values are saved "
+                    "(--geometry-path indexed, or the device lacks mesh shaders), so "
+                    "these values are saved "
                     "with the project but change nothing on screen now.");
             if (ImGui::SliderFloat("Allowed error (pixels)",
                     &outputSettings->geometryErrorPixels, 0.25f, 16.0f, "%.2f",
