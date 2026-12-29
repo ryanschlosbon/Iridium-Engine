@@ -1494,6 +1494,30 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     `c3e5e74dab9e13c2`, `e0e3d3687b143a15`, `413ae743016e92de`) and shadows
     (`dd4fdc3eedd5a04f`, `04d09bcab56b30c0`, `994c80852f0978a0`); `mesh`
     unchanged. ctest 159 of 160 (the worktree long-path case).
+- 2026-12-29 — **Gate 4 retime of the hybrid rasterizers after optimisation 2.**
+  Owner go-ahead given; same protocol and window, 12 pairs, none failed, spread
+  at most 0.046 ms (Intel Sponza mid) and under 0.021 ms elsewhere. Summaries
+  under `out/m9/timing/g4t-*`. GPU frame, hybrid minus mesh, in ms (first batch
+  → optimisation 1 → optimisation 2):
+
+  | Fixture | Main raster | Shadow raster |
+  |---|---:|---:|
+  | Intel Sponza mid | +0.257 → +0.121 → +0.053 | static: cascades cached, +0.01 |
+  | Washington mid | +0.195 → +0.112 → +0.029 | static, 0.00 |
+  | Sphere grid | -0.328 → -0.403 → -0.466 | static, 0.00 |
+  | Intel Sponza walk | - → +0.004 → +0.007 | +0.359 → +0.104 → +0.029 (p99 +0.10) |
+  | Washington strafe | - → +0.001 → +0.007 | +0.312 → +0.090 → +0.013 (p99 +0.07) |
+  | Moving spheres | - → -0.080 → -0.204 | -0.675 → -0.900 → -1.168 |
+
+  - *Reading.* The fixed cost is now 0.01 to 0.05 ms (the software dispatch, the
+    routing test and the tile-mark fill in `vgeo.select`); the merge no longer
+    shows. Where many small clusters are on screen or in the cascades, hybrid
+    saves 0.2 to 0.5 ms in the main view and 1.2 ms in shadows.
+  - *Lead's recommendation:* make hybrid the default for both
+    (`--geometry-raster hybrid`, `--geometry-shadow-raster hybrid`), `mesh`
+    staying selectable. Its images differ from mesh on at most 0.004% of pixels
+    by more than 8/255 (M8.6a's coverage and depth agreement checks). Owner
+    decides.
 
 ## Completion report
 
