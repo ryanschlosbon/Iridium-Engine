@@ -456,6 +456,9 @@ void VkContext::createLogicalDevice() {
 	int64AtomicsEnabled = supportedFeatures.shaderInt64 == VK_TRUE &&
 		supportedVulkan12.shaderBufferInt64Atomics == VK_TRUE;
 	deviceFeatures.shaderInt64 = int64AtomicsEnabled ? VK_TRUE : VK_FALSE;
+	// M8 gate 4: the software raster merge empties the buffer it reads.
+	fragmentStoresEnabled = supportedFeatures.fragmentStoresAndAtomics == VK_TRUE;
+	deviceFeatures.fragmentStoresAndAtomics = fragmentStoresEnabled ? VK_TRUE : VK_FALSE;
 
     VkPhysicalDeviceVulkan12Features enabledVulkan12{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };

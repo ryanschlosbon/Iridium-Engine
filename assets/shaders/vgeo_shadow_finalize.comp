@@ -24,5 +24,14 @@ void main() {
             min(vgeoCounters.values[vgeoShadowVisibleWord(list)], limit);
         vgeoCounters.values[word + 1u] = 1u;
         vgeoCounters.values[word + 2u] = 1u;
+        if (vgeoShadow.softwareResolution != 0u &&
+                (list % VgeoClassCount) == VgeoShadowSoftwareClass) {
+            // The view's merge draw: skipped when its software list is empty.
+            uint merge = vgeoShadowMergeWord(list / VgeoClassCount);
+            vgeoCounters.values[merge] = vgeoCounters.values[word] != 0u ? 3u : 0u;
+            vgeoCounters.values[merge + 1u] = 1u;
+            vgeoCounters.values[merge + 2u] = 0u;
+            vgeoCounters.values[merge + 3u] = 0u;
+        }
     }
 }

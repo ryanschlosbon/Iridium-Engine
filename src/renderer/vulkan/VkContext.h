@@ -84,6 +84,8 @@ public:
 	bool hasMeshShader() const { return meshShaderEnabled; }
 	// M8.6: shaderInt64 and shaderBufferInt64Atomics.
 	bool hasInt64Atomics() const { return int64AtomicsEnabled; }
+	// Storage-buffer writes from the fragment stage (fragmentStoresAndAtomics).
+	bool hasFragmentStores() const { return fragmentStoresEnabled; }
 	uint32_t maxMeshWorkGroupCount() const { return maxMeshWorkGroupCount_; }
 	uint32_t maxMeshWorkGroupTotalCount() const { return maxMeshWorkGroupTotalCount_; }
 	// M7.10.D GPU crash diagnostics (VulkanDeviceLossDiagnostics).
@@ -150,6 +152,7 @@ private:
 	bool fragmentShaderBarycentricEnabled = false;
 	bool meshShaderEnabled = false;
 	bool int64AtomicsEnabled = false;
+	bool fragmentStoresEnabled = false;
 	uint32_t maxMeshWorkGroupCount_ = 0;
 	uint32_t maxMeshWorkGroupTotalCount_ = 0;
 	bool synchronizationValidationRequested = false;

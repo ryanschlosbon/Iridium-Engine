@@ -40,6 +40,11 @@ void main() {
     vgeoCounters.softwareDispatch[vgeo.mode * 3u + 1u] =
         (software + VgeoDispatchWidth - 1u) / VgeoDispatchWidth;
     vgeoCounters.softwareDispatch[vgeo.mode * 3u + 2u] = 1u;
+    // The pass's merge draw: skipped when nothing was routed to compute.
+    vgeoCounters.mergeDraw[vgeo.mode * 4u] = software != 0u ? 3u : 0u;
+    vgeoCounters.mergeDraw[vgeo.mode * 4u + 1u] = 1u;
+    vgeoCounters.mergeDraw[vgeo.mode * 4u + 2u] = 0u;
+    vgeoCounters.mergeDraw[vgeo.mode * 4u + 3u] = 0u;
     if (vgeo.mode == 0u) {
         vgeoCounters.lateDispatch[0] =
             (min(vgeoCounters.retestCount, vgeo.capacity) + 63u) / 64u;

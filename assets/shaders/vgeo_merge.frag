@@ -18,7 +18,7 @@
 layout(std430, set = 5, binding = 7) readonly buffer VgeoSoftwareList {
     uvec2 values[];
 } vgeoSoftwareList;
-layout(std430, set = 5, binding = 8) readonly buffer VgeoPixels {
+layout(std430, set = 5, binding = 8) buffer VgeoPixels {
     uint64_t values[];
 } vgeoPixels;
 #include "include/vgeo_software.glsl"
@@ -27,11 +27,16 @@ layout(location = 0) out uvec4 outVisibility;
 
 void main() {
     uvec2 pixel = uvec2(gl_FragCoord.xy);
-    uint64_t value = vgeoPixels.values[pixel.y * vgeo.viewportWidth + pixel.x];
+    uint index = pixel.y * vgeo.viewportWidth + pixel.x;
+    uint64_t value = vgeoPixels.values[index];
     uint name = uint(value & 0xFFFFFFFFul);
     uint depthBits = uint(value >> 32);
+    if (depthBits == VgeoSoftwareEmpty) discard;
+    // Consumed: the pixel is empty again for the next pass or frame, so the
+    // buffer is never cleared as a whole.
+    vgeoPixels.values[index] = 0xFFFFFFFFFFFFFFFFul;
     uint pass = (name & VgeoSoftwarePassBit) != 0u ? 1u : 0u;
-    if (depthBits == VgeoSoftwareEmpty || pass != (vgeo.classIndex & 1u)) discard;
+    if (pass != (vgeo.classIndex & 1u)) discard;
 
     uvec2 entry = vgeoSoftwareList.values[pass * vgeo.softwareCapacity +
         (name & VgeoSoftwareEntryMask)];

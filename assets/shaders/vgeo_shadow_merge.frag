@@ -9,13 +9,17 @@
 #define VGEO_SHADOW_PARAMETERS
 #include "include/vgeo_common.glsl"
 
-layout(std430, set = 5, binding = 8) readonly buffer VgeoShadowTexels {
+layout(std430, set = 5, binding = 8) buffer VgeoShadowTexels {
     uint values[];
 } vgeoTexels;
 
 void main() {
     uvec2 texel = uvec2(gl_FragCoord.xy);
-    uint bits = vgeoTexels.values[texel.y * vgeoShadow.softwareResolution + texel.x];
+    uint index = texel.y * vgeoShadow.softwareResolution + texel.x;
+    uint bits = vgeoTexels.values[index];
     if (bits == 0xFFFFFFFFu) discard;
+    // Consumed: empty again for the next view, so the buffer is never cleared
+    // as a whole.
+    vgeoTexels.values[index] = 0xFFFFFFFFu;
     gl_FragDepth = uintBitsToFloat(bits);
 }

@@ -167,10 +167,11 @@ namespace Iridium {
         // M8.6: the hybrid needs 64-bit atomics on a storage buffer; without
         // them every cluster stays on the mesh path.
         softwareActive_ = settings_.clusters && settings_.softwareRaster &&
-            context.vk.hasInt64Atomics();
+            context.vk.hasInt64Atomics() && context.vk.hasFragmentStores();
         if (settings_.clusters && settings_.softwareRaster && !softwareActive_) {
-            std::cout << "Virtualized geometry: --geometry-raster hybrid needs shaderInt64 "
-                "and shaderBufferInt64Atomics; using mesh shaders only" << std::endl;
+            std::cout << "Virtualized geometry: --geometry-raster hybrid needs shaderInt64, "
+                "shaderBufferInt64Atomics and fragmentStoresAndAtomics; using mesh "
+                "shaders only" << std::endl;
         }
         softwareCapacity_ = softwareActive_
             ? (std::min)(settings_.softwareCapacity, 1u << 20u) : 1u;
@@ -451,7 +452,7 @@ namespace Iridium {
         }
         vkDestroyShaderModule(context.device, mesh, nullptr);
         vkDestroyShaderModule(context.device, masked, nullptr);
-        if (settings_.shadowSoftwareRaster) {
+        if (settings_.shadowSoftwareRaster && context.vk.hasFragmentStores()) {
             shadowSoftwarePipeline_ = createComputePipeline(
                 "assets/shaders/vgeo_shadow_swraster_comp.spv", shadowLayout_);
             const VkShaderModule vertex = loadShader("assets/shaders/vgeo_merge_vert.spv");
@@ -489,6 +490,7 @@ namespace Iridium {
         if (kind == ShadowSetKind::Directional && shadowSoftwarePipeline_ != VK_NULL_HANDLE &&
                 softwareResolution != 0u && softwareResolution <= 8192u) {
             set.texelResolution = softwareResolution;
+            set.texelsStale = true;
             set.texels = context.allocator.createBuffer(
                 static_cast<VkDeviceSize>(softwareResolution) * softwareResolution *
                     sizeof(uint32_t),
@@ -497,8 +499,10 @@ namespace Iridium {
         }
         const VkMemoryPropertyFlags hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        const VkDeviceSize counterBytes =
-            (ShadowHeaderWords + set.listCount * 5u) * sizeof(uint32_t);
+        // Header, counts, overflows and draw words per list, then a
+        // VkDrawIndirectCommand per view for the software merge.
+        const VkDeviceSize counterBytes = (ShadowHeaderWords + set.listCount * 5u +
+            set.viewCapacity * 4u) * sizeof(uint32_t);
         for (uint32_t frame = 0; frame < FrameCount; ++frame) {
             set.items[frame] = context.allocator.createBuffer(
                 static_cast<VkDeviceSize>(settings_.itemCapacity) * sizeof(Item),
@@ -1256,8 +1260,11 @@ namespace Iridium {
 
         ensurePyramidLayouts(cmd);
 
-        if (softwareActive_) {
-            // Empty the per-pixel buffer (the last frame's merge read it).
+        if (softwareActive_ && (pixelsFresh_ || pixelsUnmerged_ != 0u)) {
+            // The merge draws empty what they read; fill only a new buffer or
+            // one a pass rasterized into without its merge following.
+            pixelsFresh_ = false;
+            pixelsUnmerged_ = 0u;
             VkBufferMemoryBarrier clear = bufferBarrier(pixels_, VK_ACCESS_SHADER_READ_BIT,
                 VK_ACCESS_TRANSFER_WRITE_BIT);
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
@@ -1352,7 +1359,7 @@ namespace Iridium {
         const std::array before{
             bufferBarrier(software_[frame], VK_ACCESS_SHADER_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT),
-            bufferBarrier(pixels_, VK_ACCESS_SHADER_READ_BIT, kShaderReadWrite),
+            bufferBarrier(pixels_, kShaderReadWrite, kShaderReadWrite),
         };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -1363,8 +1370,9 @@ namespace Iridium {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, softwarePipeline_);
         vkCmdDispatchIndirect(cmd, counters_[frame].buffer,
             offsetof(Counters, softwareDispatch) + pass * 3u * sizeof(uint32_t));
+        pixelsUnmerged_ |= 1u << pass;
         const VkBufferMemoryBarrier after = bufferBarrier(pixels_, kShaderReadWrite,
-            VK_ACCESS_SHADER_READ_BIT);
+            kShaderReadWrite);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &after, 0, nullptr);
     }
@@ -1381,6 +1389,7 @@ namespace Iridium {
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
         pixelsExtent_ = wanted;
+        pixelsFresh_ = true;
     }
 
     // After the first raster pass: builds this frame's pyramid from its depth
@@ -1496,9 +1505,15 @@ namespace Iridium {
         // classes only) under the same depth test.
         if (softwareActive_ && (classMask_ & 0b0101u) != 0u) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mergePipeline_);
-            const Parameters push = parameters(firstList == 0u ? 0u : 1u);
+            const uint32_t pass = firstList == 0u ? 0u : 1u;
+            const Parameters push = parameters(pass);
             vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
-            vkCmdDraw(cmd, 3u, 1u, 0u, 0u);
+            // No vertices when the pass's software list is empty (and then
+            // the compute rasterizer wrote nothing that needs emptying).
+            vkCmdDrawIndirect(cmd, counters_[frame].buffer,
+                offsetof(Counters, mergeDraw) + pass * 4u * sizeof(uint32_t), 1u,
+                4u * sizeof(uint32_t));
+            pixelsUnmerged_ &= ~(1u << pass);
         }
     }
 
@@ -1552,23 +1567,36 @@ namespace Iridium {
         VkCommandBuffer cmd, uint32_t frame, uint32_t key, float depthBiasConstant,
         float depthBiasSlope) {
         if (!shadowWork(kind, frame)) return;
-        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+        ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
         if (!set.software || (set.classMask & 1u) == 0u) return;
         uint32_t view = 0;
         while (view < set.views.size() && set.views[view].key != key) ++view;
         if (view == set.views.size()) return;
-        // Every texel empty, then the view's software clusters.
-        const VkDeviceSize bytes = static_cast<VkDeviceSize>(set.texelResolution) *
-            set.texelResolution * sizeof(uint32_t);
-        VkBufferMemoryBarrier toFill = bufferBarrier(set.texels,
-            VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &toFill, 0, nullptr);
-        vkCmdFillBuffer(cmd, set.texels.buffer, 0, bytes, 0xFFFFFFFFu);
-        const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
-            VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster, 0, nullptr);
+        // The view's merge empties the texels it reads; fill only a new
+        // buffer or one whose last view was rasterized and never merged.
+        if (set.texelsStale) {
+            const VkDeviceSize bytes = static_cast<VkDeviceSize>(set.texelResolution) *
+                set.texelResolution * sizeof(uint32_t);
+            const VkBufferMemoryBarrier toFill = bufferBarrier(set.texels,
+                kShaderReadWrite, VK_ACCESS_TRANSFER_WRITE_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &toFill, 0, nullptr);
+            vkCmdFillBuffer(cmd, set.texels.buffer, 0, bytes, 0xFFFFFFFFu);
+            const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
+                VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster,
+                0, nullptr);
+        } else {
+            const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
+                kShaderReadWrite, kShaderReadWrite);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster,
+                0, nullptr);
+        }
+        set.texelsStale = true;
 
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 4u, 1u,
@@ -1584,7 +1612,7 @@ namespace Iridium {
             (ShadowHeaderWords + set.listCount * 2u + (view * ClassCount + 2u) * 3u) *
                 sizeof(uint32_t));
         const VkBufferMemoryBarrier toMerge = bufferBarrier(set.texels,
-            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+            kShaderReadWrite, kShaderReadWrite);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &toMerge, 0, nullptr);
     }
@@ -1716,7 +1744,7 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::recordShadowView(ShadowSetKind kind,
         VkCommandBuffer cmd, uint32_t frame, uint32_t key) {
         if (!shadowWork(kind, frame)) return;
-        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+        ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
         uint32_t view = 0;
         while (view < set.views.size() && set.views[view].key != key) ++view;
         if (view == set.views.size()) return;
@@ -1744,7 +1772,11 @@ namespace Iridium {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowMergePipeline_);
             const ShadowParameters push = shadowParameters(set, view, 2u);
             vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
-            vkCmdDraw(cmd, 3u, 1u, 0u, 0u);
+            // No vertices when the view's software list is empty.
+            vkCmdDrawIndirect(cmd, set.counters[frame].buffer,
+                (ShadowHeaderWords + set.listCount * 5u + view * 4u) * sizeof(uint32_t),
+                1u, 4u * sizeof(uint32_t));
+            set.texelsStale = false;
         }
     }
 

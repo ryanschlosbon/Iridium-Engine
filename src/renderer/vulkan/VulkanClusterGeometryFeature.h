@@ -328,8 +328,11 @@ namespace Iridium {
             uint32_t softwareCount[2];
             uint32_t softwareOverflow[2];
             uint32_t softwareDispatch[6];
+            // A VkDrawIndirectCommand per pass for the merge draw: no
+            // vertices when the pass's software list is empty.
+            uint32_t mergeDraw[8];
         };
-        static_assert(sizeof(Counters) == 280);
+        static_assert(sizeof(Counters) == 312);
         // More steps than any hierarchy is deep (eight children per node:
         // sixteen levels cover 2^48 groups); an empty step dispatches nothing.
         static constexpr uint32_t TraversalSteps = 16;
@@ -450,6 +453,11 @@ namespace Iridium {
         std::array<VulkanBufferResource, FrameCount> software_{};
         VulkanBufferResource pixels_{};
         VkExtent2D pixelsExtent_{};
+        // The merge draw empties every pixel it reads, so the buffer is filled
+        // only when new or when a pass rasterized into it and never merged
+        // (bit per pass).
+        bool pixelsFresh_ = true;
+        uint32_t pixelsUnmerged_ = 0;
         VkPipeline softwarePipeline_ = VK_NULL_HANDLE;
         VkPipeline mergePipeline_ = VK_NULL_HANDLE;
         bool softwareActive_ = false;
@@ -495,6 +503,8 @@ namespace Iridium {
             VulkanBufferResource texels{};
             uint32_t texelResolution = 0;
             bool software = false;
+            // As pixelsFresh_ / pixelsUnmerged_: the merge empties the texels.
+            bool texelsStale = true;
         };
         std::array<ShadowSet, ShadowSetCount> shadowSets_{};
 

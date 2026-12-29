@@ -1429,6 +1429,34 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     and queue buffers at start-up whether or not any clustered model is loaded
     (on the order of 100 MB; not measured). Allocating them on the first
     clustered model is recorded in the hand-off.
+- 2026-12-29 — **Gate 4 optimisation 1: the hybrid rasterizers' fixed cost
+  (not yet retimed).** Both compute rasterizers (main view, M8.6; directional
+  shadow casters, M8.7d) cleared their whole side buffer every frame or view
+  (66 MB at 4K; one word per shadow texel per cascade) and always ran the
+  full-screen merge draw, twice a frame in the main view.
+  - *The merge empties what it reads.* `vgeo_merge.frag` and
+    `vgeo_shadow_merge.frag` write the empty value back to every non-empty pixel
+    they read (before the depth test, so hidden pixels are emptied too). The
+    whole-buffer fill now runs only for a new buffer or after a pass rasterized
+    without its merge following (tracked per pass on the CPU). Needs
+    `fragmentStoresAndAtomics`, now enabled where supported; without it both
+    hybrids stay off.
+  - *The merge is skipped on the GPU when nothing was drawn.* The finalize passes
+    write a `VkDrawIndirectCommand` per pass (main view) and per view (shadows)
+    with no vertices when the software list is empty; the merge is an indirect
+    draw. `Counters` grows to 312 bytes; the shadow counters gain four words a
+    view.
+  - *Checks (hidden 4K captures, validation 0 messages, frame 40 so moving
+    fixtures have run many frames on the self-emptied buffer).* Main hybrid
+    against mesh: at most 0.004% of pixels over 8/255 (sphere grid and moving
+    spheres; Intel Sponza and Washington 0.000%), the same level as M8.6a.
+    Shadow hybrid against mesh: 0.000% over 8/255 everywhere (largest difference
+    9/255 on the moving spheres; Intel Sponza's 52/255 is its known run-to-run
+    variation). `mesh` unchanged (`5c37f864d9a90a88`, `d1d028b0bc8b5295`).
+    ctest 159 of 160 (the worktree long-path case).
+  - *Not done:* the merge is still a full-screen draw whenever one software
+    cluster exists; restricting it to touched tiles is the next step if the
+    retime shows it matters. *Not timed:* needs the owner's go-ahead.
 
 ## Completion report
 

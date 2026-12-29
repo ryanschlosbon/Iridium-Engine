@@ -110,6 +110,10 @@ uint vgeoShadowOverflowWord(uint list) {
 uint vgeoShadowDrawWord(uint list) {
     return VgeoShadowHeaderWords + 2u * vgeoShadow.listCount + list * 3u;
 }
+// The view's software merge draw (a VkDrawIndirectCommand).
+uint vgeoShadowMergeWord(uint view) {
+    return VgeoShadowHeaderWords + 5u * vgeoShadow.listCount + view * 4u;
+}
 #endif
 
 #define VGEO_COUNTERS \
@@ -132,6 +136,7 @@ uint vgeoShadowDrawWord(uint list) {
         uint softwareCount[2]; \
         uint softwareOverflow[2]; \
         uint softwareDispatch[6]; \
+        uint mergeDraw[8]; \
     } vgeoCounters
 
 #include "vgeo_occlusion.glsl"
