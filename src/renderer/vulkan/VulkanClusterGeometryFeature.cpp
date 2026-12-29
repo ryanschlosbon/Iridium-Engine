@@ -22,8 +22,19 @@ namespace Iridium {
         constexpr uint32_t kChunkClusters = 64;
         constexpr uint32_t kDispatchWidth = 1024;
         // The fragment stage is the software raster merge (M8.6).
+        // The vertex stage is the software raster merge's (it reads the tile
+        // marks).
         constexpr VkShaderStageFlags kFeatureStages = VK_SHADER_STAGE_COMPUTE_BIT |
-            VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT;
+            VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_FRAGMENT_BIT |
+            VK_SHADER_STAGE_VERTEX_BIT;
+
+        // Bytes of tile marks after the per-pixel words: one bit per 64-pixel
+        // tile (include/vgeo_software_tiles.glsl), in whole 64-bit words.
+        constexpr VkDeviceSize tileMarkBytes(uint32_t width, uint32_t height) {
+            const VkDeviceSize tiles = static_cast<VkDeviceSize>((width + 63u) / 64u) *
+                ((height + 63u) / 64u);
+            return (tiles + 63u) / 64u * 8u;
+        }
 
         void require(VkResult result, const char* what) {
             if (result != VK_SUCCESS)
@@ -455,7 +466,8 @@ namespace Iridium {
         if (settings_.shadowSoftwareRaster && context.vk.hasFragmentStores()) {
             shadowSoftwarePipeline_ = createComputePipeline(
                 "assets/shaders/vgeo_shadow_swraster_comp.spv", shadowLayout_);
-            const VkShaderModule vertex = loadShader("assets/shaders/vgeo_merge_vert.spv");
+            const VkShaderModule vertex =
+                loadShader("assets/shaders/vgeo_shadow_merge_vert.spv");
             const VkShaderModule merge = loadShader("assets/shaders/vgeo_shadow_merge_frag.spv");
             try {
                 shadowMergePipeline_ = createShadowPipeline(vertex, merge, true);
@@ -493,7 +505,7 @@ namespace Iridium {
             set.texelsStale = true;
             set.texels = context.allocator.createBuffer(
                 static_cast<VkDeviceSize>(softwareResolution) * softwareResolution *
-                    sizeof(uint32_t),
+                    sizeof(uint32_t) + tileMarkBytes(softwareResolution, softwareResolution),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
         }
@@ -1356,13 +1368,24 @@ namespace Iridium {
     // are bound by the caller's selection.
     void VulkanClusterGeometryFeature::recordSoftwareRaster(VkCommandBuffer cmd,
         uint32_t frame, uint32_t pass) {
+        // No tile marked yet for this pass (the earlier pass's merge is done).
+        const VkBufferMemoryBarrier toMarks = bufferBarrier(pixels_, kShaderReadWrite,
+            VK_ACCESS_TRANSFER_WRITE_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &toMarks, 0, nullptr);
+        vkCmdFillBuffer(cmd, pixels_.buffer,
+            static_cast<VkDeviceSize>(pixelsExtent_.width) * pixelsExtent_.height *
+                sizeof(uint64_t),
+            tileMarkBytes(pixelsExtent_.width, pixelsExtent_.height), 0u);
         const std::array before{
             bufferBarrier(software_[frame], VK_ACCESS_SHADER_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT),
-            bufferBarrier(pixels_, kShaderReadWrite, kShaderReadWrite),
+            bufferBarrier(pixels_, VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite),
         };
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
             0, 0, nullptr, static_cast<uint32_t>(before.size()), before.data(), 0, nullptr);
         const Parameters push = parameters(pass);
@@ -1374,7 +1397,8 @@ namespace Iridium {
         const VkBufferMemoryBarrier after = bufferBarrier(pixels_, kShaderReadWrite,
             kShaderReadWrite);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &after, 0, nullptr);
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+            0, 0, nullptr, 1, &after, 0, nullptr);
     }
 
     // The per-pixel buffer follows the render extent (eight bytes a pixel);
@@ -1385,7 +1409,8 @@ namespace Iridium {
             pixelsExtent_.height == wanted.height) return;
         if (pixels_.buffer != VK_NULL_HANDLE) context_->scheduler.retire(pixels_);
         pixels_ = context_->allocator.createBuffer(
-            static_cast<VkDeviceSize>(wanted.width) * wanted.height * sizeof(uint64_t),
+            static_cast<VkDeviceSize>(wanted.width) * wanted.height * sizeof(uint64_t) +
+                tileMarkBytes(wanted.width, wanted.height),
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
         pixelsExtent_ = wanted;
@@ -1574,28 +1599,23 @@ namespace Iridium {
         if (view == set.views.size()) return;
         // The view's merge empties the texels it reads; fill only a new
         // buffer or one whose last view was rasterized and never merged.
-        if (set.texelsStale) {
-            const VkDeviceSize bytes = static_cast<VkDeviceSize>(set.texelResolution) *
-                set.texelResolution * sizeof(uint32_t);
-            const VkBufferMemoryBarrier toFill = bufferBarrier(set.texels,
-                kShaderReadWrite, VK_ACCESS_TRANSFER_WRITE_BIT);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &toFill, 0, nullptr);
+        // The tile marks (after the texel words) start empty for every view.
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(set.texelResolution) *
+            set.texelResolution * sizeof(uint32_t);
+        const VkBufferMemoryBarrier toFill = bufferBarrier(set.texels,
+            kShaderReadWrite, VK_ACCESS_TRANSFER_WRITE_BIT);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &toFill, 0, nullptr);
+        if (set.texelsStale)
             vkCmdFillBuffer(cmd, set.texels.buffer, 0, bytes, 0xFFFFFFFFu);
-            const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
-                VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster,
-                0, nullptr);
-        } else {
-            const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
-                kShaderReadWrite, kShaderReadWrite);
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster,
-                0, nullptr);
-        }
+        vkCmdFillBuffer(cmd, set.texels.buffer, bytes,
+            tileMarkBytes(set.texelResolution, set.texelResolution), 0u);
+        const VkBufferMemoryBarrier toRaster = bufferBarrier(set.texels,
+            VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &toRaster, 0, nullptr);
         set.texelsStale = true;
 
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
@@ -1614,7 +1634,8 @@ namespace Iridium {
         const VkBufferMemoryBarrier toMerge = bufferBarrier(set.texels,
             kShaderReadWrite, kShaderReadWrite);
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &toMerge, 0, nullptr);
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+            0, 0, nullptr, 1, &toMerge, 0, nullptr);
     }
 
     // The capture's pipelines (VulkanReflectionProbeCapturePass) with a mesh

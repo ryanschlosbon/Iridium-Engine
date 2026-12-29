@@ -29,6 +29,7 @@ layout(std430, set = 5, binding = 2) readonly buffer VgeoVisible {
 layout(std430, set = 5, binding = 8) buffer VgeoShadowTexels {
     uint values[];
 } vgeoTexels;
+#include "include/vgeo_software_tiles.glsl"
 
 shared ivec2 sharedPosition[128];
 shared float sharedDepth[128];
@@ -58,6 +59,31 @@ void main() {
         sharedDepth[thread] = ndc.z;
     }
     barrier();
+    if (thread == 0u) {
+        // Mark the tiles the cluster's texels can fall in (for the merge).
+        ivec2 low = sharedPosition[0];
+        ivec2 high = low;
+        for (uint vertex = 1u; vertex < record.vertexCount; ++vertex) {
+            low = min(low, sharedPosition[vertex]);
+            high = max(high, sharedPosition[vertex]);
+        }
+        ivec2 first = max((low + 127) >> 8, ivec2(0));
+        ivec2 last = min((high - 128) >> 8, ivec2(resolution - 1));
+        if (all(lessThanEqual(first, last))) {
+            uint tilesX = vgeoSoftwareTiles(uint(resolution));
+            uint tileBase = uint(resolution) * uint(resolution);
+            first >>= int(VgeoSoftwareTileShift);
+            last >>= int(VgeoSoftwareTileShift);
+            for (int y = first.y; y <= last.y; ++y) {
+                for (int x = first.x; x <= last.x; ++x) {
+                    uint tile = uint(y) * tilesX + uint(x);
+                    uint bit = 1u << (tile & 31u);
+                    if ((vgeoTexels.values[tileBase + (tile >> 5u)] & bit) == 0u)
+                        atomicOr(vgeoTexels.values[tileBase + (tile >> 5u)], bit);
+                }
+            }
+        }
+    }
     if (thread >= record.triangleCount) return;
 
     uint localIndexBase = words.values[2] + record.localIndexStart;

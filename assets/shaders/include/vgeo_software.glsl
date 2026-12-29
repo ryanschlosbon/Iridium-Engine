@@ -18,6 +18,7 @@ const uint VgeoSoftwareEntryMask = (1u << VgeoSoftwareEntryBits) - 1u;
 const uint VgeoSoftwarePassBit = 1u << 27u;
 const uint VgeoSoftwareFrontBit = 1u << 28u;
 const uint VgeoSoftwareEmpty = 0xFFFFFFFFu;
+#include "vgeo_software_tiles.glsl"
 // Clusters whose conservative screen rectangle is wider than this keep the
 // hardware path: at eight sub-pixel bits the rasterizer's 32-bit edge
 // functions hold offsets of up to about 90 pixels.

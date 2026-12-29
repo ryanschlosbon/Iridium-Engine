@@ -1478,6 +1478,22 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     shadow merges once per cascade) plus +0.03 in `vgeo.select`.
   - *Next (optimisation 2):* restrict the merge to the screen tiles the compute
     rasterizer touched.
+- 2026-12-29 — **Gate 4 optimisation 2: the hybrid merges draw only touched
+  tiles (not yet timed).** Each compute rasterizer marks the 64-pixel tiles a
+  cluster's pixels can fall in (one thread per cluster, from the cluster's
+  vertex bounds; one bit a tile in words appended to the per-pixel or per-texel
+  buffer, `include/vgeo_software_tiles.glsl`). The merge is an instanced
+  indirect draw, one instance per tile: `vgeo_merge.vert` and the new
+  `vgeo_shadow_merge.vert` emit a quad for a marked tile and nothing otherwise.
+  The tile words are zeroed (a few hundred bytes) before each rasterizer
+  dispatch. The feature's descriptor and push-constant stages gain the vertex
+  stage.
+  - *Checks (hidden 4K captures at frame 40, validation 0 messages).* Byte-
+    identical to optimisation 1's full-screen merge on every deterministic
+    fixture, main view (`f10db7adc7c7f41c`, `ae5964bc6840b446`,
+    `c3e5e74dab9e13c2`, `e0e3d3687b143a15`, `413ae743016e92de`) and shadows
+    (`dd4fdc3eedd5a04f`, `04d09bcab56b30c0`, `994c80852f0978a0`); `mesh`
+    unchanged. ctest 159 of 160 (the worktree long-path case).
 
 ## Completion report
 

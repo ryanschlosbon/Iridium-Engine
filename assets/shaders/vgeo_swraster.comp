@@ -66,6 +66,31 @@ void main() {
         sharedDepth[thread] = ndc.z;
     }
     barrier();
+    if (thread == 0u) {
+        // Mark the tiles the cluster's pixels can fall in (for the merge).
+        ivec2 low = sharedPosition[0];
+        ivec2 high = low;
+        for (uint vertex = 1u; vertex < record.vertexCount; ++vertex) {
+            low = min(low, sharedPosition[vertex]);
+            high = max(high, sharedPosition[vertex]);
+        }
+        ivec2 first = max((low + 127) >> 8, ivec2(0));
+        ivec2 last = min((high - 128) >> 8, extent - 1);
+        if (all(lessThanEqual(first, last))) {
+            uint tilesX = vgeoSoftwareTiles(uint(extent.x));
+            uint tileBase = uint(extent.x) * uint(extent.y);
+            first >>= int(VgeoSoftwareTileShift);
+            last >>= int(VgeoSoftwareTileShift);
+            for (int y = first.y; y <= last.y; ++y) {
+                for (int x = first.x; x <= last.x; ++x) {
+                    uint tile = uint(y) * tilesX + uint(x);
+                    uint64_t bit = 1ul << (tile & 63u);
+                    if ((vgeoPixels.values[tileBase + (tile >> 6u)] & bit) == 0ul)
+                        atomicOr(vgeoPixels.values[tileBase + (tile >> 6u)], bit);
+                }
+            }
+        }
+    }
     if (thread >= record.triangleCount) return;
 
     uint localIndexBase = words.values[2] + record.localIndexStart;

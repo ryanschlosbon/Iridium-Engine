@@ -12,6 +12,7 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 #include "include/vgeo_common.glsl"
 
 VGEO_SHADOW_COUNTERS;
+#include "include/vgeo_software_tiles.glsl"
 
 void main() {
     for (uint list = 0u; list < vgeoShadow.listCount; ++list) {
@@ -28,8 +29,11 @@ void main() {
                 (list % VgeoClassCount) == VgeoShadowSoftwareClass) {
             // The view's merge draw: skipped when its software list is empty.
             uint merge = vgeoShadowMergeWord(list / VgeoClassCount);
-            vgeoCounters.values[merge] = vgeoCounters.values[word] != 0u ? 3u : 0u;
-            vgeoCounters.values[merge + 1u] = 1u;
+            // Otherwise one instance (a quad) per tile of the view.
+            uint tiles = vgeoSoftwareTiles(vgeoShadow.softwareResolution);
+            vgeoCounters.values[merge] = 6u;
+            vgeoCounters.values[merge + 1u] =
+                vgeoCounters.values[word] != 0u ? tiles * tiles : 0u;
             vgeoCounters.values[merge + 2u] = 0u;
             vgeoCounters.values[merge + 3u] = 0u;
         }
