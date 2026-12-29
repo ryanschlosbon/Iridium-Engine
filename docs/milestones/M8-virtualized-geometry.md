@@ -1457,6 +1457,27 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
   - *Not done:* the merge is still a full-screen draw whenever one software
     cluster exists; restricting it to touched tiles is the next step if the
     retime shows it matters. *Not timed:* needs the owner's go-ahead.
+- 2026-12-29 — **Gate 4 retime of the hybrid rasterizers after optimisation 1.**
+  Owner go-ahead given; same protocol and window as the first batch, 12 pairs,
+  none failed, spread at most 0.012 ms. Summaries under `out/m9/timing/g4r-*`.
+  GPU frame, hybrid minus mesh, in ms (first batch → now):
+
+  | Fixture | Main raster | Shadow raster |
+  |---|---:|---:|
+  | Intel Sponza mid | +0.257 → +0.121 | static: cascades cached, 0.00 |
+  | Washington mid | +0.195 → +0.112 | static, 0.00 |
+  | Sphere grid | -0.328 → -0.403 | static, 0.00 |
+  | Intel Sponza walk | (not run) → +0.004 | +0.359 → +0.104 (p99 +0.28) |
+  | Washington strafe | (not run) → +0.001 | +0.312 → +0.090 (p99 +0.18) |
+  | Moving spheres | (not run) → -0.080 | -0.675 → -0.900 |
+
+  - *Reading.* The fill is gone and an empty pass costs nothing (Sponza walk and
+    Washington strafe route no cluster to compute in the main view: +0.00). What
+    remains, about 0.1 ms whenever at least one cluster takes the compute path,
+    is the full-screen merge (`visibility.raster` +0.08 on both mid views; the
+    shadow merges once per cascade) plus +0.03 in `vgeo.select`.
+  - *Next (optimisation 2):* restrict the merge to the screen tiles the compute
+    rasterizer touched.
 
 ## Completion report
 
