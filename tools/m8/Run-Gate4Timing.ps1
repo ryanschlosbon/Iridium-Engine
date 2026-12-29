@@ -39,16 +39,18 @@ New-Item -ItemType Directory -Force $ddc, $metaDir | Out-Null
 $virt = '--geometry-path virtualized'
 $idx = '--geometry-path indexed'
 $three = @('intel_sponza_mid', 'washington_mid', 'sphere_grid')
+# Moving-camera timing uses the *_sway fixtures: washington_strafe and
+# intel_sponza_walk leave their model within a few dozen frames (M8.9 finding).
 # Compact vertex fetch, fused lighting and device-local count bins were timed with
 # this script on 2026-12-28, rejected and removed (see the M8 plan's decision log).
 # Name; flags for both sides; flags for A; flags for B; fixtures; B64 = side B uses the 64-triangle cook.
 $comparisons = @(
-    @{ Name = 'path'; Both = ''; A = $idx; B = $virt; Fixtures = $three + @('washington_close', 'intel_sponza_walk') }
+    @{ Name = 'path'; Both = ''; A = $idx; B = $virt; Fixtures = $three + @('washington_close', 'intel_sponza_sway') }
     @{ Name = 'casters'; Both = $virt; A = '--geometry-shadow-casters off'; B = '--geometry-shadow-casters on'; Fixtures = $three }
     @{ Name = 'shadowsw'; Both = $virt; A = '--geometry-shadow-raster mesh'; B = '--geometry-shadow-raster hybrid'; Fixtures = $three }
     @{ Name = 'hybrid'; Both = $virt; A = '--geometry-raster mesh'; B = '--geometry-raster hybrid'; Fixtures = $three }
     @{ Name = 'c64'; Both = $virt; A = ''; B = ''; B64 = $true; Fixtures = $three + @('washington_close') }
-    @{ Name = 'idxocc'; Both = $idx; A = '--indexed-occlusion off'; B = '--indexed-occlusion on'; Fixtures = @('intel_sponza_mid', 'intel_sponza_walk') }
+    @{ Name = 'idxocc'; Both = $idx; A = '--indexed-occlusion off'; B = '--indexed-occlusion on'; Fixtures = @('intel_sponza_mid', 'intel_sponza_sway') }
 )
 
 $artifacts = @{}

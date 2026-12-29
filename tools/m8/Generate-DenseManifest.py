@@ -73,6 +73,12 @@ MOTION = {
     "washington": [
         ("strafe", [0.9, 2.4, 4.6], [0.27, 2.0, 0.13],
          {"velocity_per_frame": [0.08, 0.0, 0.0]}),
+        # The strafe leaves the statue behind within a few dozen frames, so it
+        # is a first-frames fixture only. This one sways about the same start
+        # at the same peak speed and keeps the statue in view for any run length
+        # (timing and temporal checks).
+        ("sway", [0.9, 2.4, 4.6], [0.27, 2.0, 0.13],
+         {"oscillation": {"amplitude": [1.5, 0.0, 0.0], "period_frames": 120}}),
         ("cut", [0.9, 2.4, 4.6], [0.27, 2.0, 0.13],
          {"cut": {"frame": 15, "position": [-3.5, 2.6, -3.0], "target": [0.27, 2.0, 0.13]}}),
     ],
@@ -104,6 +110,10 @@ MOTION = {
     "intel_sponza": [
         ("walk", [-8.8074, 1.5922, -0.8583], [-3.0042, 2.7621, 0.2374],
          {"velocity_per_frame": [0.12, 0.0, 0.03]}),
+        # The walk leaves the building during a timing run's warm-up; the sway
+        # walks back and forth along the same line at the same peak speed.
+        ("sway", [-8.8074, 1.5922, -0.8583], [-3.0042, 2.7621, 0.2374],
+         {"oscillation": {"amplitude": [3.8, 0.0, 0.95], "period_frames": 200}}),
         ("cut", [-8.8074, 1.5922, -0.8583], [-3.0042, 2.7621, 0.2374],
          {"cut": {"frame": 15, "position": [8.0, 6.0, 1.0], "target": [-3.0, 3.0, 0.0]}}),
     ],

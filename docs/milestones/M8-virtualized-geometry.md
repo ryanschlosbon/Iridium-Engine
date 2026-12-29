@@ -1564,6 +1564,42 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     Decision (lead): the clustered captures use the frozen set's `depth-tie`
     tolerance class; a deterministic compaction is carried to M8b (hand-off
     item 15).
+- **M8.9 finding: the two moving-camera fixtures were not valid for timing
+  (2026-12-29).** `washington_strafe` (0.08 m a frame) and `intel_sponza_walk`
+  (0.12 m a frame) move in a straight line without a period, so the model is
+  out of view after a few dozen frames (cluster statistics at frame 100 of the
+  strafe: 0 clusters selected) and a 300 + 2,000 frame timing run measures an
+  almost empty main view. They remain valid as first-frames correctness
+  fixtures (occlusion late pass, frame 40 captures).
+  - *Gate 4 numbers affected:* every pair on those two fixtures (path, cluster
+    casters, shadow raster, main raster, indexed occlusion, the fused TAA pair).
+    They show the cost with nothing on screen, not of moving through the scene.
+  - *Decisions:* the main-view hybrid default rests on the three static views
+    and the moving spheres and is unaffected. The directional-shadow hybrid
+    default keeps the moving-spheres result (-1.17 ms) but has no valid
+    measurement of cascades redrawn under camera motion with the model in
+    view. Virtualized-as-default rests on the static views. The owner was told
+    the same day; a retime on the new fixtures is requested.
+  - *Fix:* fixtures `washington_sway` and `intel_sponza_sway` (oscillation at
+    the same peak speed, periods 120 and 200 frames; the model is in view at
+    both extremes, checked by capture). `Run-Gate4Timing.ps1` uses them.
+- **M8.9: level-of-detail stability under TAA (2026-12-29, hidden 4K captures,
+  the two sway fixtures, frames 360 to 362 and 400 to 402, product defaults).**
+  Clusters against full-detail indexed geometry, share of pixels differing by
+  more than 8/255: without AA 0.136 to 0.137% (Washington) and 0.189 to 0.214%
+  (Intel Sponza); with TAA 0.068 to 0.073% and 0.080 to 0.092%. The share is
+  steady across consecutive frames and TAA halves it rather than amplifying
+  it, so cluster level changes do not feed the history as flicker on these
+  views. Two identical indexed TAA runs are byte-identical.
+  - *Not done:* the M9 reference-based motion metric (its plan is fixed to the
+    M9 fixtures; extending it is carried to M8b), and an owner eye check in
+    motion.
+- **M8.9: memory** (gate 4 visible runs, 4K, committed live): Intel Sponza mid
+  3,912 MB indexed, 4,127 clusters with mesh raster, 4,222 with the hybrid
+  default; Washington mid 3,027 / 3,407 / 3,502; sphere grid 2,311 / 2,504 /
+  2,600. Clusters add 190 to 380 MB persistent; the hybrid rasterizers add
+  95 MB (per-pixel and shadow-texel buffers); transient graph memory is
+  unchanged at 998 MB.
 
 ## Completion report
 
