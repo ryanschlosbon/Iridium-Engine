@@ -1332,6 +1332,69 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     that with no runtime change. That is cook work and belongs with the per-level
     attribute work in M8b (hand-off items 14 and the thin-geometry fix).
   - **Classification: deferred to M8b**, recorded in the hand-off.
+- 2026-12-28 — **Gate 4 timing, first batch: every candidate against its baseline.**
+  Owner go-ahead given; visible borderless 4K window on the AW3225QF, machine quiet
+  on every preflight, present 0.05 ms. `tools/m8/Run-Gate4Timing.ps1` (new): per
+  comparison and fixture, 3 fresh Release processes a side (A,B,B,A,A,B), 300
+  warm-up and 2,000 measured frames, the pinned route (no anti-aliasing) unless
+  stated. 42 pairs, none failed; run-to-run spread at most 0.08 ms on Intel Sponza
+  mid and under 0.02 ms elsewhere. Summaries under `out/m9/timing/g4-*` (static
+  views) and `g4m-*` (moving fixtures). GPU frame medians in ms, B minus A.
+
+  | Comparison (A → B) | Intel Sponza mid | Washington mid | Sphere grid | Other |
+  |---|---:|---:|---:|---|
+  | Indexed → virtualized | 3.594 → 3.843 (+0.249) | 1.536 → 0.882 (-0.654) | 2.454 → 1.523 (-0.931) | Washington close -0.627; Sponza walk +0.09; Washington strafe -1.528 (p99 -2.37); moving spheres -0.088 |
+  | Main raster mesh → hybrid | +0.257 | +0.195 | -0.328 | as at gate 3 |
+  | 128 → 64-triangle clusters | 0.000 | -0.014 | +0.011 | Washington close -0.002 |
+  | Vertex fetch full → compact, virtualized | +0.007 | +0.002 | -0.036 | memory +36 to +310 MB |
+  | Vertex fetch full → compact, indexed | +0.004 | - | -0.028 | |
+  | Lighting deferred → fused, virtualized | -0.103 (p99 +0.175) | 0.000 | +0.015 | Sponza walk with TAA -0.039; memory +128 MB |
+  | Lighting deferred → fused, indexed | -0.077 (p99 +0.211) | - | 0.000 | |
+  | Count bins host → device (indexed) | +0.004 | - | +0.001 | |
+  | Indexed occlusion off → on | +0.074 | - | - | Sponza walk +0.047; CPU +0.02 to +0.03 |
+
+  Shadow comparisons, moving fixtures only (static views cache their cascades, so
+  the first batch measured nothing there):
+
+  | Comparison (A → B) | Intel Sponza walk | Washington strafe | Moving spheres |
+  |---|---:|---:|---:|
+  | Cluster casters off → on | -0.023 (p99 -0.13) | -0.731 (p99 -1.58) | -0.203 |
+  | Shadow raster mesh → hybrid | +0.359 | +0.312 | -0.675 |
+
+  - *Geometry and surface row (budget 1.20 ms), virtualized defaults:* select +
+    reselect + raster + late + resolve is 1.13 ms on Intel Sponza mid (indexed
+    0.88), 0.97 on the sphere grid (indexed 1.90), 0.40 on Washington mid and 0.62
+    on Washington close. Inside the row on every fixture; no dressed gameplay scene
+    exists yet.
+  - *Virtualized against indexed.* A large win where the triangles are dense
+    (scans, sphere grid: 0.6 to 1.5 ms), and a loss of 0.09 to 0.25 ms on Intel
+    Sponza, whose meshes are coarse: there `vgeo.select` and `vgeo.reselect` cost
+    0.11 to 0.20 ms and the mesh-shader raster 0.08 ms more than indexed draws.
+    The indexed baseline on the single-object scan fixtures is the direct
+    G-buffer draw (tiny-workload fallback), not the visibility path. Persistent
+    memory +194 to +380 MB (the cluster pages, on top of the indexed geometry).
+  - *Cluster shadow casters:* a win or neutral on all three. *Shadow hybrid:* the
+    same shape as the main-view hybrid, a fixed cost of about 0.3 ms a frame and a
+    0.68 ms win when tens of thousands of small clusters are in the cascades.
+  - *64-triangle clusters:* no measurable difference (within 0.015 ms).
+  - *Compact vertex fetch:* at most 0.04 ms, and only on the sphere grid.
+  - *Fused lighting:* the lighting pass grows by almost exactly what the resolve
+    saved (Intel Sponza 0.579 saved, +0.472 in lighting); net 0 to -0.10 ms, with
+    a worse p99 on Intel Sponza and +128 MB of graph memory (velocity can no
+    longer share memory once lighting writes it).
+  - *Device-local count bins:* no difference. *Indexed two-pass occlusion:* a
+    loss on both Sponza views (little occlusion at object granularity).
+  - *Not measured:* a dressed scene with many cluster instances; a heavily
+    occluded scene; M8.5c (the narrowed CPU pass has no switch); spot, point and
+    probe cluster casters; everything except one fused pair is without TAA.
+  - *Note:* the executable reports commit `f2677c0` (the configure-time stamp);
+    it was built from `9b61b96`.
+  - *Lead's recommendations (owner decides at gate 4):* cluster shadow casters
+    stay on; 128-triangle clusters stay the default and the 64 setting stays as a
+    cook option; reject device-local count bins, compact vertex fetch (ADR-0020
+    to Rejected) and fused lighting as built, and remove or park their code;
+    indexed occlusion stays off; both hybrid rasterizers stay opt-in until their
+    fixed cost is cut and retimed. Default geometry path: see the owner question.
 
 ## Completion report
 
