@@ -48,12 +48,10 @@ void main() {
         GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
         uvec4 references = instances.values[primitive.binding.x].references;
         mat4 renderMatrix = affineMatrix(references.x);
-        GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
-        uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
-        uint streamIndex = words.values[vertexRefBase + thread] + item.baseVertex;
-        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        vec3 sourcePosition = vgeoVertexPosition(words,
+            record.vertexWord + thread * VgeoVertexWords);
         // The same expression as vgeo_shadow_raster.mesh.
-        vec4 clip = vgeoShadow.worldToClip * renderMatrix * vec4(source.position, 1.0);
+        vec4 clip = vgeoShadow.worldToClip * renderMatrix * vec4(sourcePosition, 1.0);
         vec3 ndc = clip.xyz / clip.w;
         vec2 texels = (ndc.xy * 0.5 + 0.5) * float(resolution);
         sharedPosition[thread] = ivec2(round(texels * 256.0));
@@ -87,7 +85,7 @@ void main() {
     }
     if (thread >= record.triangleCount) return;
 
-    uint localIndexBase = words.values[2] + record.localIndexStart;
+    uint localIndexBase = record.localIndexByte;
     uvec3 corners;
     for (uint corner = 0u; corner < 3u; ++corner) {
         uint byteIndex = localIndexBase + thread * 3u + corner;

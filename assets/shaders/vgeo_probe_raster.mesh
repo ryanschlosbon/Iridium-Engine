@@ -44,12 +44,10 @@ void main() {
     uvec4 references = instances.values[primitive.binding.x].references;
     mat4 renderMatrix = affineMatrix(references.x);
     mat3 normalMatrix = transpose(inverse(mat3(renderMatrix)));
-    GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
 
-    uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
-        uint streamIndex = words.values[vertexRefBase + vertex] + item.baseVertex;
-        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        IridiumVertex source = vgeoFetchVertex(words,
+            record.vertexWord + vertex * VgeoVertexWords);
         // The same expressions as reflection_probe_capture_gpu_scene.vert.
         vec4 worldPosition = renderMatrix * vec4(source.position, 1.0);
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip * worldPosition;
@@ -62,7 +60,7 @@ void main() {
         fragWorldPos[vertex] = worldPosition.xyz;
         fragMaterialIndex[vertex] = primitive.binding.z & 0x000fffffu;
     }
-    uint localIndexBase = words.values[2] + record.localIndexStart;
+    uint localIndexBase = record.localIndexByte;
     for (uint triangle = 0u; triangle < record.triangleCount; ++triangle) {
         uvec3 corners;
         for (uint corner = 0u; corner < 3u; ++corner) {

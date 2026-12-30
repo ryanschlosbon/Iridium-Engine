@@ -26,7 +26,9 @@ namespace Iridium {
     // M8.2: schema 8 data plus an MCR1 section that names each clustered
     // primitive's cluster-DAG child artifact. CookedModelPrimitive::
     // meshletSection is the primitive's index into those references.
-    inline constexpr uint32_t kClusteredCookedModelSchemaVersion = 9;
+    // 10 (M8b.3, ADR-0021): the children are paged and their clusters own
+    // their vertices; schema 9 products are rejected and cooked again.
+    inline constexpr uint32_t kClusteredCookedModelSchemaVersion = 10;
     [[nodiscard]] constexpr bool referencesChildArtifacts(uint32_t modelSchema) noexcept {
         return modelSchema == kReferencedCookedModelSchemaVersion ||
             modelSchema == kClusteredCookedModelSchemaVersion;
@@ -202,10 +204,12 @@ namespace Iridium {
         uint32_t groupCount = 0;
         uint32_t nodeCount = 0;
         uint32_t levelCount = 0;
-        uint32_t vertexRefCount = 0;
+        // Vertices over all clusters (each cluster owns its own).
+        uint32_t vertexCount = 0;
         uint32_t localIndexCount = 0;
         uint32_t maxTriangles = 0;
         uint32_t maxVertices = 0;
+        uint32_t pageCount = 0;
         std::string cookKey;
         std::string artifactHash;
 
@@ -324,7 +328,7 @@ namespace Iridium {
     // Schema 8 parents resolve their texture children through `resolver`
     // (MODEL_TEXTURE_CHILD_MISSING without one).
     struct CookedModelReadOptions {
-        // M8.3: also fetch a schema 9 model's cluster children and build
+        // M8.3: also fetch a schema 10 model's cluster children and build
         // CookedModelProductData::clusterRuntime. Unavailable children are
         // not an error: those primitives keep the indexed path.
         bool loadClusters = false;

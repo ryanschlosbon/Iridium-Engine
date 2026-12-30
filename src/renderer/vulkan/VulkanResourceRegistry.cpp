@@ -246,6 +246,8 @@ namespace Iridium {
                         .indices = range.indexStream ==
                                 GeometryArenaIndexStream::UInt16
                             ? uint16Address : uint32Address,
+                        .clusters = clusterAddress != 0 && range.clusterCount != 0
+                            ? clusterAddress + range.clusterByteOffset : 0,
                     },
                     .arenaClusterBuffer = clusterBuffer,
                     .clusters = clusterAddress != 0 && range.clusterCount != 0

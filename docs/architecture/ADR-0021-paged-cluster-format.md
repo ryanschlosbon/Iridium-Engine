@@ -1,7 +1,8 @@
 # ADR-0021: Paged cluster format
 
-- Status: **Proposed** (M8b lead, 2026-12-30; owner gate 2 of M8b). Nothing in this
-  record is implemented yet.
+- Status: **Accepted** (owner, M8b gate 2, 2026-12-30: approved as written, with
+  the 40-byte vertex, 256 KiB pages, the project copy of `clusterlod.h` and the
+  coarse indexed fallback). Proposed by the M8b lead the same day.
 - Related: ADR-0006 (hybrid visibility), ADR-0014 (generation-safe GPU scene),
   ADR-0015 (task system), ADR-0019 (software cluster rasterizer), ADR-0020 (compact
   vertex fetch, Rejected: its vertex layout and its evidence are reused here for a
@@ -24,8 +25,9 @@ compression in scope; deterministic cooks; resident-everything still works.
 
 ### Measurements
 
-Taken with `tools/ClusterPageStudy.cpp` (`IridiumClusterPageStudy`) from the current
-cooks of the Washington scan (16.9M triangles, one primitive), the mammoth scan
+Taken with `tools/ClusterPageStudy.cpp` (a study tool for the old format, removed
+when the format was implemented; it is in the history at commit `209e4e2`) from the
+M8 cooks of the Washington scan (16.9M triangles, one primitive), the mammoth scan
 (35.2M, one primitive) and Intel Sponza with ivy (3.7M, 401 primitives). Sizes are
 MiB. The tool packs the existing DAG; it does not yet simplify per level, which
 changes vertex values but not counts. Lucy is not converted yet and will be added
@@ -82,7 +84,7 @@ reportable timing; it is two to three orders of magnitude above what the admitte
 **Always-resident index** (hierarchy nodes and group records): Washington 1.2 MiB,
 mammoth 2.4 MiB, Intel Sponza 0.3 MiB.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Clusters own their vertices
 
@@ -141,12 +143,15 @@ against the 72-byte path, and no measurable fetch-time difference.
   11 MiB, the scans' under 0.1 MiB each.
 - **Always-resident index** per primitive: header, hierarchy nodes (48 bytes, as
   today), group records and the page table.
-  - A group record gains its page and its first cluster within that page.
-  - A cluster record keeps today's 96 bytes; its two spare words take the page of
-    the group it refines to, and its vertex offset within the page. Selection can
-    then test "is the finer page resident" without touching that page.
-  - A page table entry carries the page's GPU address (zero when not resident), so
-    residency is one load.
+  - One word per cluster names its page, so a cluster's stable index reaches its
+    record in two loads (as built; the proposal put the page on the group record,
+    but the visible lists and the marks name clusters, not groups).
+  - A cluster record keeps today's 96 bytes; a spare word takes the page of the
+    group it refines to, and its vertex and index offsets are relative to its page.
+    Selection can then test "is the finer page resident" without touching that page.
+  - A page table entry carries where the page is (zero when not resident) and its
+    first cluster, so residency is one load. With everything resident it is an
+    offset from the primitive's cluster data; M8b.4 makes it address the pool.
 - **With streaming off**, every page is installed at load, packed tightly like the
   root arena, so the fill loss does not apply: Washington 1,019 MiB against 833
   today (+22%), mammoth 2,030 against 1,643, Intel Sponza 227 against 186. The same
@@ -157,8 +162,14 @@ against the 72-byte path, and no measurable fetch-time difference.
 - A cluster's stable id stays its index within the primitive's DAG, as today. Pages
   and groups are numbered within the primitive. None of these depend on pool slots,
   which are transient (ADR-0014).
-- Visibility payloads keep naming the cluster by stable id; the resolve finds the
-  vertices through the cluster record and the page table.
+- **The visibility payload changes by one bit** (corrected during implementation:
+  the payload never named clusters, it names a triangle's three vertices in the
+  shared stream). A cluster draw now sets bit 30 of the payload's first word and
+  names its three vertices by where they start in the primitive's cluster data; the
+  resolve reads that data's address from the geometry address table, which gains a
+  third address per record. Indexed draws are unchanged. The primitive index keeps
+  30 bits. M8b.4 must keep these names valid while a page is resident and must not
+  reuse a slot while a frame that named it can still resolve.
 
 ### 5. Per-level vertex attributes
 
@@ -169,8 +180,10 @@ against the 72-byte path, and no measurable fetch-time difference.
   and 1 (thin geometry) need.
 - Group borders stay locked, so a border vertex has the same bits in every cluster
   that shares it and cuts stay crack-free.
-- Normals and tangents are renormalised after an update; texture coordinates are
-  interpolated.
+- Normals are refitted and renormalised, and tangents are made perpendicular to
+  them again. Texture coordinates keep their protected, zero-weight role in the
+  simplifier, so a moved vertex keeps its own coordinates (the simplifier only
+  refits attributes with a weight); the shift is bounded by the level's error.
 - **`clusterlod.h` cannot do this as shipped**: upstream (v1.3 and current master)
   only calls `meshopt_simplifyWithAttributes` and has no update option. Proposed: a
   project copy of the header (about 700 lines, MIT) under `src/vendor/clusterlod/`
@@ -194,8 +207,8 @@ against the 72-byte path, and no measurable fetch-time difference.
   decompression is not proposed.
 - **Child artifact** `iridium.model-clusters` stays one per primitive, with the same
   cook-key granularity. Section `MCP1` replaces `MCD1`: the index, then the page
-  table (file offset, coded size, decoded size, cluster count, CRC-32C of the coded
-  bytes), then the coded pages. The runtime reads the index whole and pages by
+  table (each page's group, cluster, vertex and index ranges, and the offset, size
+  and CRC-32C of its coded bytes), then the coded pages. The runtime reads the index whole and pages by
   range; a page is verified by its own checksum, not by hashing the file.
 - Expected disk size: Washington about 385 MiB of pages (today: a 213 MiB cluster
   child plus its share of a 1.16 GiB parent), mammoth about 750 MiB.
@@ -212,8 +225,8 @@ against the 72-byte path, and no measurable fetch-time difference.
 
 ### 8. Versions and rejection
 
-- Model schema 10; child section `MCP1` schema 1; cooker feature
-  `model-clusters-v3`; builder ABI 4; GPU layout ABI 4.
+- Model schema 10; child section `MCP1` (cluster schema 3, reference section
+  schema 2); cooker feature `model-clusters-v3`; builder ABI 4; GPU layout ABI 4.
 - Older products are rejected and recooked. A stale or invalid cluster child becomes
   a **visible diagnostic** instead of today's silent fall-back to the indexed path
   (plan finding 4).
@@ -237,7 +250,9 @@ against the 72-byte path, and no measurable fetch-time difference.
 - **The shared-stream cluster path is removed** once the paged path matches it;
   there is one cluster format, not two.
 - Selection, both rasterizers and the resolve change how they reach a vertex (page
-  address plus offset, 40-byte decode). The visibility payload does not change.
+  address plus offset, 40-byte decode). The visibility payload gains the
+  cluster-vertices bit (section 4), and the resolve gains one branch on it, which
+  the pinned measurement route never takes; its cost is timed at gate 4.
 
 ## Alternatives considered
 
@@ -260,7 +275,7 @@ against the 72-byte path, and no measurable fetch-time difference.
 - **Our own DAG driver instead of a patched `clusterlod.h`.** Kept as the fallback
   if the patch proves awkward.
 
-## Open questions for the owner (gate 2)
+## Questions put to the owner at gate 2 (all four accepted as recommended)
 
 1. **Vertex size: 40 bytes (recommended) or 36?**
 2. **Page size 256 KiB**, twice the range the lead prompt names, for the fill

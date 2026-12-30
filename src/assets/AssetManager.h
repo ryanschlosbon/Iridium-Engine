@@ -130,7 +130,7 @@ namespace Iridium {
             uint32_t minimumResidentLodLevel = 0);
         ~AssetManager();
 
-        // M8.3: load the cluster DAGs of schema 9 models and upload them with
+        // M8.3: load the cluster DAGs of schema 10 models and upload them with
         // the model's geometry (the virtualized geometry path). Off by
         // default; set before any model is loaded.
         void setClusterGeometryEnabled(bool enabled) noexcept {

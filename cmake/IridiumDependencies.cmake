@@ -137,7 +137,8 @@ if(MSVC)
     target_compile_options(meshoptimizer PRIVATE /w)
 endif()
 # clusterlod.h lives outside the library's include directory.
-set(IRIDIUM_CLUSTERLOD_INCLUDE_DIR "${meshoptimizer_SOURCE_DIR}/demo")
+# M8b.3 (ADR-0021): a project copy of demo/clusterlod.h with one marked change.
+set(IRIDIUM_CLUSTERLOD_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/src/vendor/clusterlod")
 
 # E. M3 production texture codec. CPU-only configuration is part of the
 # deterministic cook contract; GPU compression and OpenMP are deliberately disabled.

@@ -18,7 +18,7 @@ namespace Iridium {
     [[nodiscard]] uint64_t appendGeometryClusterBlob(std::vector<std::byte>& stream,
         const ModelClusterDag& dag);
 
-    // Fetches every cluster child of a schema 9 model and builds its stream.
+    // Fetches every cluster child of a schema 10 model and builds its stream.
     // A child that is missing or invalid leaves that primitive without
     // clusters (it stays on the indexed path); nothing when no child resolves.
     [[nodiscard]] std::shared_ptr<const CookedModelClusterRuntime> loadModelClusterRuntime(

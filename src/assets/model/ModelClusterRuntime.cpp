@@ -52,13 +52,32 @@ namespace Iridium {
 
     uint64_t appendGeometryClusterBlob(std::vector<std::byte>& stream,
         const ModelClusterDag& dag) {
-        const uint64_t recordBytes = dag.clusters.size() * sizeof(GeometryClusterRecord);
-        const uint64_t vertexRefBytes = dag.vertexRefs.size() * sizeof(uint32_t);
-        const uint64_t localIndexBytes = (dag.localIndices.size() + 3u) & ~uint64_t{ 3 };
-        const uint64_t nodeBytes = dag.nodes.size() * sizeof(GeometryClusterNode);
-        const uint64_t groupBytes = dag.groups.size() * sizeof(GeometryClusterGroup);
-        const uint64_t size = (sizeof(GeometryClusterHeader) + recordBytes +
-            vertexRefBytes + localIndexBytes + nodeBytes + groupBytes + 15u) & ~uint64_t{ 15 };
+        const auto align = [](uint64_t value) {
+            return (value + GeometryClusterPageAlignment - 1u) &
+                ~uint64_t{ GeometryClusterPageAlignment - 1u };
+        };
+        GeometryClusterHeader header;
+        header.clusterCount = static_cast<uint32_t>(dag.clusters.size());
+        header.nodeCount = static_cast<uint32_t>(dag.nodes.size());
+        header.levelCount = dag.levelCount;
+        uint64_t size = sizeof(GeometryClusterHeader);
+        header.nodeOffset = static_cast<uint32_t>(size);
+        size += dag.nodes.size() * sizeof(GeometryClusterNode);
+        header.groupOffset = static_cast<uint32_t>(size);
+        size += dag.groups.size() * sizeof(GeometryClusterGroup);
+        header.clusterPageOffset = static_cast<uint32_t>(size);
+        size += dag.clusters.size() * sizeof(uint32_t);
+        header.pageTableOffset = static_cast<uint32_t>(size);
+        size = align(size + dag.pages.size() * sizeof(GeometryClusterPageEntry));
+        // Every page is resident, packed one after another.
+        std::vector<uint64_t> pageOffsets(dag.pages.size());
+        for (size_t index = 0; index < dag.pages.size(); ++index) {
+            const ModelClusterPage& page = dag.pages[index];
+            pageOffsets[index] = size;
+            size = align(size + modelClusterPageGpuBytes(page.clusterCount,
+                page.localIndexCount, page.vertexCount));
+        }
+        // Shaders address a primitive's cluster data with 32-bit byte offsets.
         if (size > std::numeric_limits<uint32_t>::max()) {
             throw std::length_error("Cluster data of one primitive exceeds 4 GiB.");
         }
@@ -66,15 +85,6 @@ namespace Iridium {
         stream.resize(static_cast<size_t>(offset + size));
         std::byte* const base = stream.data() + offset;
 
-        GeometryClusterHeader header;
-        header.clusterCount = static_cast<uint32_t>(dag.clusters.size());
-        header.vertexRefOffset =
-            static_cast<uint32_t>(sizeof(GeometryClusterHeader) + recordBytes);
-        header.localIndexOffset = static_cast<uint32_t>(header.vertexRefOffset + vertexRefBytes);
-        header.nodeOffset = static_cast<uint32_t>(header.localIndexOffset + localIndexBytes);
-        header.nodeCount = static_cast<uint32_t>(dag.nodes.size());
-        header.levelCount = dag.levelCount;
-        header.groupOffset = static_cast<uint32_t>(header.nodeOffset + nodeBytes);
         std::memcpy(base, &header, sizeof(header));
         for (size_t index = 0; index < dag.nodes.size(); ++index) {
             const ModelClusterNode& source = dag.nodes[index];
@@ -97,40 +107,61 @@ namespace Iridium {
             std::memcpy(base + header.groupOffset + index * sizeof(group), &group,
                 sizeof(group));
         }
+        std::vector<uint32_t> groupPages(dag.groups.size());
+        for (uint32_t index = 0; index < dag.pages.size(); ++index) {
+            const ModelClusterPage& page = dag.pages[index];
+            for (uint32_t item = 0; item < page.groupCount; ++item)
+                groupPages[page.firstGroup + item] = index;
+        }
 
-        for (size_t index = 0; index < dag.clusters.size(); ++index) {
-            const ModelCluster& cluster = dag.clusters[index];
-            const ModelClusterGroup& group = dag.groups[cluster.group];
-            GeometryClusterRecord record;
-            copySphere(record.boundsSphere, cluster.bounds);
-            if (cluster.refinedGroup == kNoModelClusterGroup) {
-                copySphere(record.refinedSphere, cluster.bounds);
-                record.refinedError = 0.0f;
-            } else {
-                const ModelClusterBounds& refined = dag.groups[cluster.refinedGroup].simplified;
-                copySphere(record.refinedSphere, refined);
-                record.refinedError = refined.error;
+        for (uint32_t pageIndex = 0; pageIndex < dag.pages.size(); ++pageIndex) {
+            const ModelClusterPage& page = dag.pages[pageIndex];
+            const GeometryClusterPageEntry entry{
+                static_cast<uint32_t>(pageOffsets[pageIndex] / GeometryClusterPageAlignment),
+                page.firstCluster };
+            std::memcpy(base + header.pageTableOffset + pageIndex * sizeof(entry), &entry,
+                sizeof(entry));
+            std::byte* const pageBase = base + pageOffsets[pageIndex];
+            const uint32_t indexBase =
+                page.clusterCount * static_cast<uint32_t>(sizeof(GeometryClusterRecord));
+            const uint32_t vertexBase = indexBase + ((page.localIndexCount + 3u) & ~3u);
+            for (uint32_t item = 0; item < page.clusterCount; ++item) {
+                const uint32_t index = page.firstCluster + item;
+                const ModelCluster& cluster = dag.clusters[index];
+                const ModelClusterGroup& group = dag.groups[cluster.group];
+                GeometryClusterRecord record;
+                copySphere(record.boundsSphere, cluster.bounds);
+                if (cluster.refinedGroup == kNoModelClusterGroup) {
+                    copySphere(record.refinedSphere, cluster.bounds);
+                    record.refinedError = 0.0f;
+                } else {
+                    const ModelClusterBounds& refined =
+                        dag.groups[cluster.refinedGroup].simplified;
+                    copySphere(record.refinedSphere, refined);
+                    record.refinedError = refined.error;
+                    record.refinedPage = groupPages[cluster.refinedGroup];
+                }
+                copySphere(record.parentSphere, group.simplified);
+                record.parentError = group.simplified.error >= FLT_MAX
+                    ? GeometryClusterRootError : group.simplified.error;
+                record.coneAxisCutoff[0] = cluster.coneAxis[0];
+                record.coneAxisCutoff[1] = cluster.coneAxis[1];
+                record.coneAxisCutoff[2] = cluster.coneAxis[2];
+                record.coneAxisCutoff[3] = cluster.coneCutoff;
+                record.vertexWord = (vertexBase + (cluster.firstVertex - page.firstVertex) *
+                    static_cast<uint32_t>(sizeof(GeometryClusterVertex))) / 4u;
+                record.localIndexByte = indexBase +
+                    (cluster.firstLocalIndex - page.firstLocalIndex);
+                record.counts = cluster.triangleCount | (cluster.vertexCount << 8u);
+                record.level = group.depth;
+                std::memcpy(pageBase + item * sizeof(record), &record, sizeof(record));
+                std::memcpy(base + header.clusterPageOffset + index * sizeof(uint32_t),
+                    &pageIndex, sizeof(uint32_t));
             }
-            copySphere(record.parentSphere, group.simplified);
-            record.parentError = group.simplified.error >= FLT_MAX
-                ? GeometryClusterRootError : group.simplified.error;
-            record.coneAxisCutoff[0] = cluster.coneAxis[0];
-            record.coneAxisCutoff[1] = cluster.coneAxis[1];
-            record.coneAxisCutoff[2] = cluster.coneAxis[2];
-            record.coneAxisCutoff[3] = cluster.coneCutoff;
-            record.vertexRefStart = cluster.firstVertexRef;
-            record.localIndexStart = cluster.firstLocalIndex;
-            record.counts = cluster.triangleCount | (cluster.vertexCount << 8u);
-            record.level = group.depth;
-            std::memcpy(base + sizeof(header) + index * sizeof(record), &record, sizeof(record));
-        }
-        if (!dag.vertexRefs.empty()) {
-            std::memcpy(base + header.vertexRefOffset, dag.vertexRefs.data(),
-                static_cast<size_t>(vertexRefBytes));
-        }
-        if (!dag.localIndices.empty()) {
-            std::memcpy(base + header.localIndexOffset, dag.localIndices.data(),
-                dag.localIndices.size());
+            std::memcpy(pageBase + indexBase, dag.localIndices.data() + page.firstLocalIndex,
+                page.localIndexCount);
+            std::memcpy(pageBase + vertexBase, dag.vertices.data() + page.firstVertex,
+                size_t{ page.vertexCount } * sizeof(GeometryClusterVertex));
         }
         return offset;
     }
@@ -144,9 +175,12 @@ namespace Iridium {
             reserve += sizeof(GeometryClusterHeader) + 16u +
                 uint64_t{ reference.nodeCount } * sizeof(GeometryClusterNode) +
                 uint64_t{ reference.groupCount } * sizeof(GeometryClusterGroup) +
-                uint64_t{ reference.clusterCount } * sizeof(GeometryClusterRecord) +
-                uint64_t{ reference.vertexRefCount } * sizeof(uint32_t) +
-                reference.localIndexCount + 4u;
+                uint64_t{ reference.clusterCount } *
+                    (sizeof(GeometryClusterRecord) + sizeof(uint32_t)) +
+                uint64_t{ reference.pageCount } *
+                    (sizeof(GeometryClusterPageEntry) + 20u) +
+                uint64_t{ reference.vertexCount } * sizeof(GeometryClusterVertex) +
+                reference.localIndexCount;
         }
         runtime->blob.reserve(static_cast<size_t>(reserve));
         size_t unavailable = 0;

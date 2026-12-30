@@ -43,22 +43,17 @@ void main() {
     GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
     uvec4 references = instances.values[primitive.binding.x].references;
     mat4 renderMatrix = affineMatrix(references.x);
-    GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
 
-    uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
-        uint streamIndex = words.values[vertexRefBase + vertex] + item.baseVertex;
+        uint vertexWord = record.vertexWord + vertex * VgeoVertexWords;
         // The same expression as directional_shadow_gpu_scene*.vert, so a
         // caster's depth does not depend on which path drew it.
 #ifdef IRIDIUM_VGEO_SHADOW_OPAQUE
-        IridiumFloatStream stream = IridiumFloatStream(addresses.vertices);
-        uint base = streamIndex * IridiumVertexFloats;
-        vec3 position = vec3(stream.values[base], stream.values[base + 1u],
-            stream.values[base + 2u]);
+        vec3 position = vgeoVertexPosition(words, vertexWord);
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
             renderMatrix * vec4(position, 1.0);
 #else
-        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        IridiumVertex source = vgeoFetchVertex(words, vertexWord);
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
             renderMatrix * vec4(source.position, 1.0);
         fragColor[vertex] = source.color;
@@ -67,7 +62,7 @@ void main() {
         fragPrimitive[vertex] = item.primitiveIndex;
 #endif
     }
-    uint localIndexBase = words.values[2] + record.localIndexStart;
+    uint localIndexBase = record.localIndexByte;
     for (uint triangle = 0u; triangle < record.triangleCount; ++triangle) {
         uvec3 corners;
         for (uint corner = 0u; corner < 3u; ++corner) {

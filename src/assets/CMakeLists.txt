@@ -68,7 +68,8 @@ add_library(iridium_assets STATIC
         thumbnail/AssetThumbnailService.cpp
         thumbnail/AssetThumbnailUploadQueue.cpp
 )
-# M8.2: meshoptimizer and clusterlod.h stay inside ModelClusterBuilder.cpp.
+# M8.2: meshoptimizer and clusterlod.h stay inside ModelClusterBuilder.cpp; M8b.3: the
+# page codec (meshoptimizer's vertex codec) inside ModelClusterProduct.cpp.
 target_link_libraries(iridium_assets PRIVATE meshoptimizer)
 target_include_directories(iridium_assets SYSTEM PRIVATE "${IRIDIUM_CLUSTERLOD_INCLUDE_DIR}")
 if(MSVC)

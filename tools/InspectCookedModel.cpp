@@ -876,92 +876,19 @@ int main(int argc, char** argv) {
             };
         }
         // M8.2: every cluster child is fetched and validated against its
-        // reference, so a clean report means the DAGs are usable.
+        // reference, so a clean report means the DAGs are usable. M8b.3:
+        // clusters own their vertices and are stored in pages.
         if (!model.data->clusterReferences.empty()) {
             uint64_t clusters = 0, groups = 0, clusterTriangles = 0, payloadBytes = 0;
+            uint64_t pages = 0, vertices = 0, residentBytes = 0, rootBytes = 0;
             uint32_t levels = 0;
-            // M8b.1: per DAG level, triangles facing against the surface: the
-            // geometric normal has the wrong sign against the vertex normal at
-            // every corner (level 0 is the control: the source's own faces).
-            // "rebuilt" rows repeat the count for DAGs built here with other
-            // simplification settings (--cluster-facing-analysis rebuild).
-            struct Facing {
-                std::vector<uint64_t> triangles, flipped, mixed;
-                // Doubled areas: all triangles, and the flipped ones.
-                std::vector<double> area, flippedArea;
-                // Triangles of the coarsest cut (groups never simplified
-                // further): what a far view still draws.
+            std::vector<uint64_t> levelTriangles;
+            struct Variant {
+                const char* name;
+                ModelClusterBuildSettings settings;
+                std::vector<uint64_t> levelTriangles;
                 uint64_t coarsestCutTriangles = 0;
             };
-            std::vector<std::array<double, 3>> windingNormals;
-            const auto countFacing = [&](Facing& facing, const ModelClusterDag& dag,
-                    const CookedModelPrimitive& source) {
-                // The surface's orientation at each vertex, from the winding of
-                // the original triangles around it (area weighted), not from
-                // the authored normals.
-                windingNormals.assign(static_cast<size_t>(source.vertexCount), {});
-                const auto corners = [&](const ModelCluster& cluster, uint32_t triangle,
-                        uint32_t index[3], double normal[3]) {
-                    const CookedModelVertex* corner[3];
-                    for (uint32_t c = 0; c < 3u; ++c) {
-                        index[c] = dag.vertexRefs[cluster.firstVertexRef + dag.localIndices[
-                            cluster.firstLocalIndex + triangle * 3u + c]];
-                        corner[c] = &model.data->vertices[source.firstVertex + index[c]];
-                    }
-                    double e0[3], e1[3];
-                    for (int axis = 0; axis < 3; ++axis) {
-                        e0[axis] = double(corner[1]->position[axis]) - corner[0]->position[axis];
-                        e1[axis] = double(corner[2]->position[axis]) - corner[0]->position[axis];
-                    }
-                    normal[0] = e0[1] * e1[2] - e0[2] * e1[1];
-                    normal[1] = e0[2] * e1[0] - e0[0] * e1[2];
-                    normal[2] = e0[0] * e1[1] - e0[1] * e1[0];
-                };
-                for (const ModelCluster& cluster : dag.clusters) {
-                    if (dag.groups[cluster.group].depth != 0u) continue;
-                    for (uint32_t triangle = 0; triangle < cluster.triangleCount; ++triangle) {
-                        uint32_t index[3];
-                        double normal[3];
-                        corners(cluster, triangle, index, normal);
-                        for (uint32_t c = 0; c < 3u; ++c)
-                            for (int axis = 0; axis < 3; ++axis)
-                                windingNormals[index[c]][axis] += normal[axis];
-                    }
-                }
-                for (const ModelCluster& cluster : dag.clusters) {
-                    const uint32_t level = dag.groups[cluster.group].depth;
-                    if (facing.triangles.size() <= level) {
-                        facing.triangles.resize(level + 1u);
-                        facing.flipped.resize(level + 1u);
-                        facing.mixed.resize(level + 1u);
-                        facing.area.resize(level + 1u);
-                        facing.flippedArea.resize(level + 1u);
-                    }
-                    facing.triangles[level] += cluster.triangleCount;
-                    if (dag.groups[cluster.group].simplified.error >= FLT_MAX)
-                        facing.coarsestCutTriangles += cluster.triangleCount;
-                    for (uint32_t triangle = 0; triangle < cluster.triangleCount; ++triangle) {
-                        uint32_t index[3];
-                        double normal[3];
-                        corners(cluster, triangle, index, normal);
-                        const double area = std::sqrt(normal[0] * normal[0] +
-                            normal[1] * normal[1] + normal[2] * normal[2]);
-                        uint32_t wrong = 0;
-                        for (uint32_t c = 0; c < 3u; ++c) {
-                            const std::array<double, 3>& winding = windingNormals[index[c]];
-                            if (normal[0] * winding[0] + normal[1] * winding[1] +
-                                    normal[2] * winding[2] < 0.0) ++wrong;
-                        }
-                        facing.area[level] += area;
-                        if (wrong == 3u) {
-                            ++facing.flipped[level];
-                            facing.flippedArea[level] += area;
-                        } else if (wrong != 0u) ++facing.mixed[level];
-                    }
-                }
-            };
-            Facing cooked;
-            struct Variant { const char* name; ModelClusterBuildSettings settings; Facing facing; };
             std::vector<Variant> variants;
             if (clusterFacingRebuild) {
                 ModelClusterBuildSettings sloppy;
@@ -970,14 +897,24 @@ int main(int argc, char** argv) {
                 strict.permissive = 0;
                 ModelClusterBuildSettings folds;
                 folds.preserveFolds = 1;
-                ModelClusterBuildSettings unoriented;
-                unoriented.orientToSource = 0;
+                ModelClusterBuildSettings fixed;
+                fixed.updateVertices = 0;
                 variants.push_back({ "default", {}, {} });
                 variants.push_back({ "sloppy_on", sloppy, {} });
                 variants.push_back({ "permissive_off", strict, {} });
                 variants.push_back({ "preserve_folds", folds, {} });
-                variants.push_back({ "orient_off", unoriented, {} });
+                variants.push_back({ "update_off", fixed, {} });
             }
+            const auto countLevels = [](const ModelClusterDag& dag,
+                    std::vector<uint64_t>& triangles, uint64_t* coarsest) {
+                for (const ModelCluster& cluster : dag.clusters) {
+                    const uint32_t level = dag.groups[cluster.group].depth;
+                    if (triangles.size() <= level) triangles.resize(level + 1u);
+                    triangles[level] += cluster.triangleCount;
+                    if (coarsest && dag.groups[cluster.group].simplified.error >= FLT_MAX)
+                        *coarsest += cluster.triangleCount;
+                }
+            };
             for (const CookedModelClusterReference& reference :
                     model.data->clusterReferences) {
                 std::vector<CookDiagnostic> diagnostics;
@@ -992,11 +929,20 @@ int main(int argc, char** argv) {
                 }
                 clusters += dag->clusters.size();
                 groups += dag->groups.size();
+                pages += dag->pages.size();
+                vertices += dag->vertices.size();
                 levels = std::max(levels, dag->levelCount);
                 for (const ModelCluster& cluster : dag->clusters)
                     clusterTriangles += cluster.triangleCount;
+                for (size_t index = 0; index < dag->pages.size(); ++index) {
+                    const ModelClusterPage& page = dag->pages[index];
+                    const uint64_t bytes = modelClusterPageGpuBytes(page.clusterCount,
+                        page.localIndexCount, page.vertexCount);
+                    residentBytes += bytes;
+                    if (index == 0) rootBytes += bytes;
+                }
                 payloadBytes += encodeModelClusterDag(*dag).size();
-                countFacing(cooked, *dag, source);
+                countLevels(*dag, levelTriangles, nullptr);
                 const auto reportLoss = [&](const ModelClusterDag& lossDag, const char* name) {
                     const ModelClusterDag* const dag = &lossDag;
                     // Facing area along the six axes (the summed projections
@@ -1022,19 +968,16 @@ int main(int argc, char** argv) {
                             }
                             for (uint32_t triangle = 0; triangle < cluster.triangleCount;
                                     ++triangle) {
-                                const CookedModelVertex* corner[3];
+                                const float* corner[3];
                                 for (uint32_t c = 0; c < 3u; ++c) {
-                                    corner[c] = &model.data->vertices[source.firstVertex +
-                                        dag->vertexRefs[cluster.firstVertexRef +
-                                            dag->localIndices[cluster.firstLocalIndex +
-                                                triangle * 3u + c]]];
+                                    corner[c] = dag->vertices[cluster.firstVertex +
+                                        dag->localIndices[cluster.firstLocalIndex +
+                                            triangle * 3u + c]].position;
                                 }
                                 double e0[3], e1[3];
                                 for (int axis = 0; axis < 3; ++axis) {
-                                    e0[axis] = double(corner[1]->position[axis]) -
-                                        corner[0]->position[axis];
-                                    e1[axis] = double(corner[2]->position[axis]) -
-                                        corner[0]->position[axis];
+                                    e0[axis] = double(corner[1][axis]) - corner[0][axis];
+                                    e1[axis] = double(corner[2][axis]) - corner[0][axis];
                                 }
                                 const double normal[3]{ e0[1] * e1[2] - e0[2] * e1[1],
                                     e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0] };
@@ -1080,7 +1023,7 @@ int main(int argc, char** argv) {
                             static_cast<size_t>(source.firstVertex),
                             static_cast<size_t>(source.vertexCount)),
                         localIndices, variant.settings);
-                    countFacing(variant.facing, rebuilt, source);
+                    countLevels(rebuilt, variant.levelTriangles, &variant.coarsestCutTriangles);
                     reportLoss(rebuilt, variant.name);
                 }
             }
@@ -1091,23 +1034,19 @@ int main(int argc, char** argv) {
                 { "primitives", model.data->clusterReferences.size() },
                 { "clusters", clusters },
                 { "groups", groups },
+                { "pages", pages },
+                { "clusterVertices", vertices },
                 { "maxLevels", levels },
                 { "trianglesInAllLevels", clusterTriangles },
                 { "payloadBytes", payloadBytes },
-                { "levelTriangles", cooked.triangles },
-                { "levelTrianglesFlipped", cooked.flipped },
-                { "levelTrianglesMixedFacing", cooked.mixed },
-                { "levelArea", cooked.area },
-                { "levelFlippedArea", cooked.flippedArea },
+                { "residentBytes", residentBytes },
+                { "rootPageBytes", rootBytes },
+                { "levelTriangles", levelTriangles },
             };
             for (const Variant& variant : variants) {
                 output["clusters"]["rebuilt"][variant.name] = {
-                    { "levelTriangles", variant.facing.triangles },
-                    { "levelTrianglesFlipped", variant.facing.flipped },
-                    { "levelTrianglesMixedFacing", variant.facing.mixed },
-                    { "levelArea", variant.facing.area },
-                    { "levelFlippedArea", variant.facing.flippedArea },
-                    { "coarsestCutTriangles", variant.facing.coarsestCutTriangles },
+                    { "levelTriangles", variant.levelTriangles },
+                    { "coarsestCutTriangles", variant.coarsestCutTriangles },
                 };
             }
         }

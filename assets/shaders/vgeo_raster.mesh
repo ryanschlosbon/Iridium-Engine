@@ -6,8 +6,8 @@
 // M8.3: draws one selected cluster into the visibility raster. The outputs
 // are exactly gpu_scene_visibility.vert's, so the visibility fragment stage
 // and the resolve are shared with the indexed path: the dense primitive
-// index, and per vertex its index in the model's vertex stream (the cluster's
-// primitive-local reference plus the primitive's base vertex).
+// index, and per vertex its name: the word it starts at in the primitive's
+// cluster data (M8b.3: clusters own their vertices, include/vgeo_vertex.glsl).
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 layout(triangles, max_vertices = 128, max_primitives = 128) out;
@@ -21,6 +21,7 @@ layout(location = 4) out uint fragVertexIndex[];
 #include "include/view_uniforms.glsl"
 #include "include/gpu_scene_records.glsl"
 #include "include/gpu_scene_geometry_access.glsl"
+#include "include/visibility_payload.glsl"
 #include "include/vgeo_common.glsl"
 
 layout(std430, set = 5, binding = 2) readonly buffer VgeoVisible {
@@ -42,21 +43,19 @@ void main() {
     uvec4 references = instances.values[primitive.binding.x].references;
     mat4 renderMatrix = affineMatrix(references.x);
     mat4 viewProjection = ubo.jitteredProjection * ubo.view;
-    GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
 
-    uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
-        uint streamIndex = words.values[vertexRefBase + vertex] + item.baseVertex;
-        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        uint vertexWord = record.vertexWord + vertex * VgeoVertexWords;
+        IridiumVertex source = vgeoFetchVertex(words, vertexWord);
         vec4 worldPos = renderMatrix * vec4(source.position, 1.0);
         gl_MeshVerticesEXT[vertex].gl_Position = viewProjection * worldPos;
         fragColor[vertex] = source.color;
         fragTexCoord0[vertex] = source.uv0;
         fragTexCoord1[vertex] = source.uv1;
-        fragPrimitive[vertex] = item.primitiveIndex;
-        fragVertexIndex[vertex] = streamIndex;
+        fragPrimitive[vertex] = item.primitiveIndex | IRIDIUM_VISIBILITY_CLUSTER_VERTICES;
+        fragVertexIndex[vertex] = vertexWord;
     }
-    uint localIndexBase = words.values[2] + record.localIndexStart;
+    uint localIndexBase = record.localIndexByte;
     for (uint triangle = 0u; triangle < record.triangleCount; ++triangle) {
         uvec3 corners;
         for (uint corner = 0u; corner < 3u; ++corner) {

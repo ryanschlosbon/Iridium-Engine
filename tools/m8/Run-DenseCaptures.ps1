@@ -20,6 +20,9 @@ param(
     [switch] $Clusters,
     # With -Clusters: clusters of at most 64 triangles (cluster_triangles_64, M8.8).
     [switch] $Clusters64,
+    # With -Clusters: every DAG level keeps the source's vertices
+    # (cluster_keep_source_vertices, M8b.3), instead of vertices fitted per level.
+    [switch] $ClustersKeepSource,
     # A cook that runs longer than this is stopped and reported as failed.
     [int] $CookTimeoutSeconds = 900
 )
@@ -55,9 +58,10 @@ try {
             if ($Clusters) {
                 $metaDir = Join-Path $root 'out/m8/meta'
                 New-Item -ItemType Directory -Force $metaDir | Out-Null
-                $suffix = if ($Clusters64) { '.clusters64.iridium.meta' } else { '.clusters.iridium.meta' }
+                $suffix = if ($Clusters64) { '.clusters64.iridium.meta' } elseif ($ClustersKeepSource) { '.clusterskeep.iridium.meta' } else { '.clusters.iridium.meta' }
                 $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + $suffix)
                 if ($Clusters64) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant 64 }
+                elseif ($ClustersKeepSource) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant keep }
                 else { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant }
                 if ($LASTEXITCODE -ne 0) { throw "Cluster metadata failed for $source" }
                 $cookArguments += @('--metadata', "`"$variant`"")

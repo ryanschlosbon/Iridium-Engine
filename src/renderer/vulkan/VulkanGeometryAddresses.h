@@ -9,11 +9,15 @@ namespace Iridium {
     // draw.x (firstIndex) refer to. Zero when unknown or without buffer device
     // addresses. One per geometry record, in the GPU-scene set's binding 4
     // (`GeometryAddresses` in gpu_scene_geometry_access.glsl).
+    // M8b.3 (ADR-0021): `clusters` is the record's cluster data
+    // (GeometryClusters.h), zero when it has none; the visibility resolve
+    // reads a cluster draw's vertices from it.
     struct VulkanGeometryAddresses {
         VkDeviceAddress vertices = 0;
         VkDeviceAddress indices = 0;
+        VkDeviceAddress clusters = 0;
     };
-    static_assert(sizeof(VulkanGeometryAddresses) == 16);
+    static_assert(sizeof(VulkanGeometryAddresses) == 24);
 
     // M8.3: where a geometry record's cluster data lives (GeometryClusters.h),
     // or all zero when the geometry has none. One per geometry record, in the

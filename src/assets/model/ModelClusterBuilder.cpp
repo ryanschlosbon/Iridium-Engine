@@ -38,6 +38,113 @@ namespace Iridium {
                 source.radius, source.error };
         }
 
+        // A cluster's own copy of a vertex. `refit` is set for a level whose
+        // simplification may have changed the normal: the tangent is then
+        // made perpendicular to it again.
+        GeometryClusterVertex packVertex(const CookedModelVertex& vertex, bool refit) {
+            std::array<float, 4> tangent = vertex.tangent;
+            if (refit) {
+                const std::array<float, 3>& n = vertex.normal;
+                const float nn = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+                if (nn > 0.0f) {
+                    const float along = (tangent[0] * n[0] + tangent[1] * n[1] +
+                        tangent[2] * n[2]) / nn;
+                    const std::array<float, 3> across{ tangent[0] - along * n[0],
+                        tangent[1] - along * n[1], tangent[2] - along * n[2] };
+                    if (across[0] * across[0] + across[1] * across[1] +
+                            across[2] * across[2] > 1.0e-12f) {
+                        tangent = { across[0], across[1], across[2], tangent[3] };
+                    }
+                }
+            }
+            return packGeometryClusterVertex(vertex.position.data(), vertex.color.data(),
+                vertex.normal.data(), vertex.texCoord0.data(), tangent.data(),
+                vertex.texCoord1.data());
+        }
+
+        // Puts the DAG in page order (coarsest level first, build order within
+        // a level) and cuts it into pages of whole groups.
+        ModelClusterDag paged(const ModelClusterDag& source) {
+            std::vector<uint32_t> order(source.groups.size());
+            for (uint32_t index = 0; index < order.size(); ++index) order[index] = index;
+            std::ranges::stable_sort(order, [&](uint32_t a, uint32_t b) {
+                return source.groups[a].depth > source.groups[b].depth;
+            });
+            std::vector<uint32_t> moved(source.groups.size());
+            ModelClusterDag dag;
+            dag.levelCount = source.levelCount;
+            dag.nodes = source.nodes;
+            dag.clusters.reserve(source.clusters.size());
+            dag.groups.reserve(source.groups.size());
+            dag.vertices.reserve(source.vertices.size());
+            dag.localIndices.reserve(source.localIndices.size());
+            for (const uint32_t old : order) {
+                ModelClusterGroup group = source.groups[old];
+                moved[old] = static_cast<uint32_t>(dag.groups.size());
+                const uint32_t firstCluster = group.firstCluster;
+                group.firstCluster = static_cast<uint32_t>(dag.clusters.size());
+                for (uint32_t item = 0; item < group.clusterCount; ++item) {
+                    ModelCluster cluster = source.clusters[firstCluster + item];
+                    const auto vertices = source.vertices.begin() + cluster.firstVertex;
+                    const auto indices = source.localIndices.begin() + cluster.firstLocalIndex;
+                    cluster.firstVertex = static_cast<uint32_t>(dag.vertices.size());
+                    cluster.firstLocalIndex = static_cast<uint32_t>(dag.localIndices.size());
+                    dag.vertices.insert(dag.vertices.end(), vertices,
+                        vertices + cluster.vertexCount);
+                    dag.localIndices.insert(dag.localIndices.end(), indices,
+                        indices + cluster.triangleCount * 3u);
+                    dag.clusters.push_back(cluster);
+                }
+                dag.groups.push_back(group);
+            }
+            for (ModelCluster& cluster : dag.clusters) {
+                cluster.group = moved[cluster.group];
+                if (cluster.refinedGroup != kNoModelClusterGroup)
+                    cluster.refinedGroup = moved[cluster.refinedGroup];
+            }
+            for (ModelClusterNode& node : dag.nodes) {
+                if (node.group != kNoModelClusterGroup) node.group = moved[node.group];
+            }
+
+            ModelClusterPage page;
+            for (uint32_t index = 0; index < dag.groups.size(); ++index) {
+                const ModelClusterGroup& group = dag.groups[index];
+                uint32_t vertexCount = 0;
+                uint32_t localIndexCount = 0;
+                for (uint32_t item = 0; item < group.clusterCount; ++item) {
+                    const ModelCluster& cluster = dag.clusters[group.firstCluster + item];
+                    vertexCount += cluster.vertexCount;
+                    localIndexCount += cluster.triangleCount * 3u;
+                }
+                if (modelClusterPageGpuBytes(group.clusterCount, localIndexCount,
+                        vertexCount) > kModelClusterPageBytes) {
+                    throw std::runtime_error("A cluster group exceeds the page size.");
+                }
+                const uint32_t limit = dag.pages.empty()
+                    ? kModelClusterRootPageBytes : kModelClusterPageBytes;
+                if (page.groupCount != 0 && modelClusterPageGpuBytes(
+                        page.clusterCount + group.clusterCount,
+                        page.localIndexCount + localIndexCount,
+                        page.vertexCount + vertexCount) > limit) {
+                    dag.pages.push_back(page);
+                    page = {};
+                }
+                if (page.groupCount == 0) {
+                    page.firstGroup = index;
+                    page.firstCluster = group.firstCluster;
+                    const ModelCluster& first = dag.clusters[group.firstCluster];
+                    page.firstVertex = first.firstVertex;
+                    page.firstLocalIndex = first.firstLocalIndex;
+                }
+                ++page.groupCount;
+                page.clusterCount += group.clusterCount;
+                page.vertexCount += vertexCount;
+                page.localIndexCount += localIndexCount;
+            }
+            if (page.groupCount != 0) dag.pages.push_back(page);
+            return dag;
+        }
+
     } // namespace
 
     ModelClusterDag buildModelClusterDag(
@@ -67,6 +174,8 @@ namespace Iridium {
         ModelClusterDag dag;
         if (localTriangleIndices.empty()) return dag;
 
+        // The builder's own copy: simplification may move vertices in it.
+        std::vector<CookedModelVertex> work(vertices.begin(), vertices.end());
         clodConfig config = clodDefaultConfig(settings.maxTriangles);
         config.max_vertices = settings.maxVertices;
         config.optimize_bounds = true;
@@ -74,14 +183,15 @@ namespace Iridium {
         config.simplify_error_factor_sloppy = settings.sloppyErrorFactor;
         config.simplify_preserve_folds = settings.preserveFolds != 0u;
         config.simplify_permissive = settings.permissive != 0u;
+        config.simplify_update = settings.updateVertices != 0u;
 
         clodMesh mesh{};
         mesh.indices = localTriangleIndices.data();
         mesh.index_count = localTriangleIndices.size();
         mesh.vertex_count = vertices.size();
-        mesh.vertex_positions = vertices.front().position.data();
+        mesh.vertex_positions = work.front().position.data();
         mesh.vertex_positions_stride = sizeof(CookedModelVertex);
-        mesh.vertex_attributes = vertices.front().normal.data();
+        mesh.vertex_attributes = work.front().normal.data();
         mesh.vertex_attributes_stride = sizeof(CookedModelVertex);
         mesh.attribute_weights = kAttributeWeights;
         mesh.attribute_count = std::size(kAttributeWeights);
@@ -89,12 +199,13 @@ namespace Iridium {
 
         // The surface's orientation at each vertex: the area-weighted sum of
         // the original triangles' geometric normals around it. Simplified
-        // levels only use original vertices, so every corner has one.
+        // levels keep original vertices (moved a little when updateVertices
+        // is on), so every corner has one.
         std::vector<std::array<double, 3>> windingNormals;
         const auto triangleNormal = [&](uint32_t a, uint32_t b, uint32_t c) {
-            const std::array<float, 3>& p0 = vertices[a].position;
-            const std::array<float, 3>& p1 = vertices[b].position;
-            const std::array<float, 3>& p2 = vertices[c].position;
+            const std::array<float, 3>& p0 = work[a].position;
+            const std::array<float, 3>& p1 = work[b].position;
+            const std::array<float, 3>& p2 = work[c].position;
             const double e0[3]{ double(p1[0]) - p0[0], double(p1[1]) - p0[1],
                 double(p1[2]) - p0[2] };
             const double e1[3]{ double(p2[0]) - p0[0], double(p2[1]) - p0[1],
@@ -175,7 +286,7 @@ namespace Iridium {
                 cluster.group = groupIndex;
                 cluster.refinedGroup = source.refined < 0
                     ? kNoModelClusterGroup : static_cast<uint32_t>(source.refined);
-                cluster.firstVertexRef = static_cast<uint32_t>(dag.vertexRefs.size());
+                cluster.firstVertex = static_cast<uint32_t>(dag.vertices.size());
                 cluster.vertexCount = static_cast<uint32_t>(vertexCount);
                 cluster.firstLocalIndex = static_cast<uint32_t>(dag.localIndices.size());
                 cluster.triangleCount = static_cast<uint32_t>(source.index_count / 3u);
@@ -184,13 +295,17 @@ namespace Iridium {
                 cluster.coneAxis = { cone.cone_axis[0], cone.cone_axis[1],
                     cone.cone_axis[2] };
                 cluster.coneCutoff = cone.cone_cutoff;
-                dag.vertexRefs.insert(dag.vertexRefs.end(), clusterVertices,
-                    clusterVertices + vertexCount);
+                // The cluster's own copy, taken now: a coarser level may move
+                // these vertices later.
+                const bool refit = settings.updateVertices != 0u && group.depth > 0;
+                for (size_t vertex = 0; vertex < vertexCount; ++vertex) {
+                    dag.vertices.push_back(packVertex(work[clusterVertices[vertex]], refit));
+                }
                 dag.localIndices.insert(dag.localIndices.end(), clusterTriangles,
                     clusterTriangles + source.index_count);
                 dag.clusters.push_back(cluster);
             }
-            if (dag.vertexRefs.size() > std::numeric_limits<uint32_t>::max() ||
+            if (dag.vertices.size() > std::numeric_limits<uint32_t>::max() ||
                 dag.localIndices.size() > std::numeric_limits<uint32_t>::max()) {
                 throw std::runtime_error("Cluster DAG exceeds 32-bit offsets.");
             }
@@ -265,7 +380,7 @@ namespace Iridium {
             }
         }
         dag.levelCount = levelCount;
-        return dag;
+        return paged(dag);
     }
 
 } // namespace Iridium

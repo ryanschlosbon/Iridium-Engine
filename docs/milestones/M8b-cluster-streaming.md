@@ -661,6 +661,65 @@ product schema, the graph and executor, or CMake.
   to the owner in the ADR.
 - No implementation of the format until the owner approves the ADR.
 
+### 2026-12-30 - M8b.3: paged cluster format implemented (ADR-0021 Accepted)
+
+- **Gate 2 passed.** The owner approved ADR-0021 as written (40-byte vertex, 256 KiB
+  pages, a project copy of `clusterlod.h`, the coarse indexed fallback as the
+  direction).
+- **Cook.** Clusters own their vertices (`GeometryClusterVertex`, 40 bytes); the DAG
+  is stored coarsest level first and cut into pages of whole groups (root page up to
+  64 KiB, others up to 256 KiB); the child artifact (`MCP1`) holds the index and
+  every page coded with meshoptimizer's vertex codec, each with a CRC-32C. Model
+  schema 10, cluster schema 3, builder ABI 4, layout ABI 4, `model-clusters-v3`.
+- **Per-level vertices.** `src/vendor/clusterlod/clusterlod.h` is the project copy
+  with the `simplify_update` option. Found while patching: upstream simplifies a
+  group *before* it outputs that group's original clusters, so the copy keeps the
+  moved values aside and restores the originals until the group has been output.
+  Cook setting `cluster_keep_source_vertices` turns the update off.
+- **Runtime.** Everything is resident: the loader decodes every page and packs them
+  after the primitive's index. Selection, both rasterizers, shadow and probe casters
+  read records, indices and vertices from pages.
+- **Correction to the ADR as proposed:** the visibility payload names a triangle's
+  three vertices, not its cluster. Cluster draws now set bit 30 of the payload and
+  name page vertices; the geometry address table gains a third address (the cluster
+  data) and the resolve branches on the bit. The ADR text was corrected.
+- **Evidence (correctness tier).**
+  - 31 dense fixtures on the cluster path, validation on: 0 failures, 0 validation
+    lines (`m8b3-a`).
+  - Control, vertex update off (`m8b3-keep`, `m8b3-keep-sponza`), against the M8b.2
+    cluster path (`m8b2-a`): at most 0.08% of pixels changed, none above 8/255, on
+    the sphere, thin, Intel Sponza and Washington fixtures. The format and the packed
+    normals are image-neutral.
+  - Default cook (update on) against `m8b2-a`: 0.03 to 17% of pixels changed, 0.001
+    to 1.2% above 8/255; largest on Intel Sponza. This is the intended per-level
+    change and is for the owner's eye at gate 3. A moved vertex keeps its own
+    texture coordinates (the simplifier refits only weighted attributes), which shows
+    as small texture shifts on coarse levels; weighting uv0 is the candidate fix if
+    the owner dislikes it.
+  - Frozen set on the pinned indexed route (`m8b3-vis`): the 21 stable hashes equal
+    `m8b2-vis` and `m8-vis`; the three that differ (weighted OIT particles, the
+    probe-capture scene point) differ between every pair of runs, as before. Full
+    test suite 160/160.
+  - Unit tests: closed cuts with and without the update, source positions kept when
+    it is off, page limits, coded round trip, damaged page rejected, GPU layout,
+    vertex packing (directions within a hundredth of a degree).
+- **Numbers** (as predicted by the ADR's study):
+
+  | | Clusters | Pages | On disk | Resident | Root pages | Cook |
+  |---|---:|---:|---:|---:|---:|---:|
+  | Washington | 279,860 | 4,659 | 384 MiB | 1,019 MiB | 0.1 MiB | 96 s (was 65) |
+  | Mammoth | 575,563 | 9,210 | 749 MiB | 2,030 MiB | 0.1 MiB | 220 s (was 143) |
+  | Intel Sponza | 62,815 | 1,492 | 142 MiB | 227 MiB | 11.0 MiB | 35 s |
+
+  Cook times are single runs from the capture script. The primitive's 72-byte vertex
+  stream is still uploaded as well (the indexed path uses it), so total geometry
+  memory is higher than M8 until the indexed fallback work lands with M8b.4.
+- **Disk.** Dead old-format cooks removed from the lane cache (11.2 GB); the cache
+  is 11 GB.
+- **Open, carried:** Lucy is not converted; real-asset cook determinism is covered
+  by the unit test only (eight threads, identical bytes); the one branch added to
+  the resolve is timed at gate 4; selection reads two more words per cluster.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

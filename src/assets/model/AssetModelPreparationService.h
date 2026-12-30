@@ -94,7 +94,7 @@ namespace Iridium {
         void setActivityTracker(AssetActivityTracker* tracker) noexcept {
             activity_ = tracker;
         }
-        // M8.3: also load a schema 9 model's cluster DAGs (the virtualized
+        // M8.3: also load a schema 10 model's cluster DAGs (the virtualized
         // geometry path). Set before the first request.
         void setLoadClusters(bool enabled) noexcept { loadClusters_ = enabled; }
         void shutdown() noexcept;

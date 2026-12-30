@@ -7,19 +7,26 @@
 // Any cut through the result that follows the selection rule below is a
 // crack-free mesh.
 //
-// Every level indexes the primitive's own vertex stream: simplification only
-// removes vertices, it never moves or creates one. A cluster is a list of
-// stream vertices (vertexRefs) and uint8 triangles into that list.
+// M8b.3 (ADR-0021): every cluster owns its vertices (40 bytes each,
+// GeometryClusterVertex), stored contiguously in the order its uint8
+// triangles address them; there is no shared vertex stream. Simplification
+// may move the vertices a level keeps and refit their normals
+// (updateVertices), so a coarse level carries values fitted to that level;
+// vertices on a group's border are never changed, which keeps every cut
+// crack-free. Groups, clusters, vertices and indices are stored in page
+// order: coarsest level first, whole groups per page.
 //
 // Selection rule for an error threshold t (object space, projected by the
 // caller): draw a cluster when its own group's simplified error is above t
 // and it either is original geometry or the group it was simplified from has
 // an error at or below t.
 //
-// Built with meshoptimizer and its clusterlod.h (both MIT). Serial and
+// Built with meshoptimizer and a project copy of its clusterlod.h (both MIT;
+// src/vendor/clusterlod). Serial and
 // deterministic: equal input gives equal output on any thread count.
 
 #include "assets/model/ModelProduct.h"
+#include "renderer/rhi/GeometryClusters.h"
 
 #include <array>
 #include <cstdint>
@@ -31,11 +38,16 @@ namespace Iridium {
 
     // Part of every cooked cluster product's key. Advance on any change to the
     // builder, its configuration or the pinned meshoptimizer revision.
-    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 3;
+    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 4;
 
     inline constexpr uint32_t kNoModelClusterGroup = 0xffffffffu;
     inline constexpr uint32_t kModelClusterMaxTriangles = 128;
     inline constexpr uint32_t kModelClusterMaxVertices = 128;
+    // A page's largest size as the GPU holds it (records, indices, vertices).
+    // The first page of a primitive (its coarsest groups, always resident)
+    // stops at the root size, but always holds at least one group.
+    inline constexpr uint32_t kModelClusterPageBytes = 256u << 10u;
+    inline constexpr uint32_t kModelClusterRootPageBytes = 64u << 10u;
 
     struct ModelClusterBuildSettings {
         // 128/128 is the default; 64/64 is the M8.8 alternative.
@@ -68,6 +80,9 @@ namespace Iridium {
         // against the original triangles' winding at all three of its corners
         // is turned round. Level 0 is never changed.
         uint32_t orientToSource = 1;
+        // M8b.3: let simplification move the vertices a level keeps and refit
+        // their normals. Off: every vertex keeps its source values, as in M8.
+        uint32_t updateVertices = 1;
 
         bool operator==(const ModelClusterBuildSettings&) const = default;
     };
@@ -86,7 +101,7 @@ namespace Iridium {
         // simplified from (kNoModelClusterGroup for original geometry).
         uint32_t group = 0;
         uint32_t refinedGroup = kNoModelClusterGroup;
-        uint32_t firstVertexRef = 0;
+        uint32_t firstVertex = 0;
         uint32_t vertexCount = 0;
         // Three uint8 per triangle, starting at localIndices[firstLocalIndex].
         uint32_t firstLocalIndex = 0;
@@ -128,14 +143,38 @@ namespace Iridium {
         bool operator==(const ModelClusterNode&) const = default;
     };
 
+    // Whole groups, and with them contiguous ranges of everything else.
+    struct ModelClusterPage {
+        uint32_t firstGroup = 0;
+        uint32_t groupCount = 0;
+        uint32_t firstCluster = 0;
+        uint32_t clusterCount = 0;
+        uint32_t firstVertex = 0;
+        uint32_t vertexCount = 0;
+        uint32_t firstLocalIndex = 0;
+        uint32_t localIndexCount = 0;
+
+        bool operator==(const ModelClusterPage&) const = default;
+    };
+
+    // The page's size as the GPU holds it.
+    [[nodiscard]] constexpr uint64_t modelClusterPageGpuBytes(uint64_t clusterCount,
+        uint64_t localIndexCount, uint64_t vertexCount) noexcept {
+        return clusterCount * sizeof(GeometryClusterRecord) +
+            ((localIndexCount + 3u) & ~uint64_t{ 3 }) +
+            vertexCount * sizeof(GeometryClusterVertex);
+    }
+
     struct ModelClusterDag {
         // A cluster's index here is its stable id within the primitive.
         std::vector<ModelCluster> clusters;
         std::vector<ModelClusterGroup> groups;
         std::vector<ModelClusterNode> nodes;
-        // Primitive-local vertex indices, vertexCount per cluster.
-        std::vector<uint32_t> vertexRefs;
+        // vertexCount per cluster, in cluster order.
+        std::vector<GeometryClusterVertex> vertices;
         std::vector<uint8_t> localIndices;
+        // Page 0 is the root page.
+        std::vector<ModelClusterPage> pages;
         uint32_t levelCount = 0;
 
         bool operator==(const ModelClusterDag&) const = default;

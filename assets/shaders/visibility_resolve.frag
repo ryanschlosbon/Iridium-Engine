@@ -21,6 +21,7 @@
 #include "include/visibility_payload.glsl"
 #include "include/gpu_scene_records.glsl"
 #include "include/gpu_scene_geometry_access.glsl"
+#include "include/vgeo_vertex.glsl"
 
 layout(std430, set = 1, binding = 0) readonly buffer MaterialTable {
     PackedMaterial materials[];
@@ -126,9 +127,21 @@ void resolvePixel(uvec4 payload) {
     GpuSceneGeometryAddresses addresses =
         geometryAddresses.values[primitive.binding.y];
     uvec3 vertices = iridiumVisibilityVertices(payload);
-    IridiumVertex v0 = iridiumFetchVertex(addresses, vertices.x);
-    IridiumVertex v1 = iridiumFetchVertex(addresses, vertices.y);
-    IridiumVertex v2 = iridiumFetchVertex(addresses, vertices.z);
+    IridiumVertex v0;
+    IridiumVertex v1;
+    IridiumVertex v2;
+    if (iridiumVisibilityClusterVertices(payload)) {
+        // M8b.3: a cluster draw names its own vertices in the primitive's
+        // cluster data.
+        VgeoWords words = VgeoWords(addresses.clusters);
+        v0 = vgeoFetchVertex(words, vertices.x);
+        v1 = vgeoFetchVertex(words, vertices.y);
+        v2 = vgeoFetchVertex(words, vertices.z);
+    } else {
+        v0 = iridiumFetchVertex(addresses, vertices.x);
+        v1 = iridiumFetchVertex(addresses, vertices.y);
+        v2 = iridiumFetchVertex(addresses, vertices.z);
+    }
 
     // The vertex stage's transforms (gpu_scene_material.vert).
     uvec4 references = instances.values[primitive.binding.x].references;

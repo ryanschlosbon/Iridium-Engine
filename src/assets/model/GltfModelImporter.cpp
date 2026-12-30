@@ -60,6 +60,8 @@ namespace Iridium {
                 settings.maxTriangles = 64;
                 settings.maxVertices = 64;
             }
+            if (values.value("cluster_keep_source_vertices", false))
+                settings.updateVertices = 0;
             return settings;
         }
 
@@ -433,6 +435,10 @@ namespace Iridium {
             // M8.8 candidate: clusters of at most 64 triangles and 64 vertices
             // instead of 128 (absent by default, so cook keys do not move).
             "cluster_triangles_64",
+            // M8b.3 (ADR-0021): every DAG level keeps the source's vertices
+            // exactly, instead of positions and normals fitted to the level
+            // (absent by default).
+            "cluster_keep_source_vertices",
             // Derived below from the cluster builder; a stored value (a
             // sidecar written from normalized settings) is replaced.
             "cluster_builder",
@@ -458,6 +464,7 @@ namespace Iridium {
             known.erase("generate_lods");
             known.erase("generate_clusters");
             known.erase("cluster_triangles_64");
+            known.erase("cluster_keep_source_vertices");
             known.erase("cluster_builder");
             known.erase("lod_allow_boundary_collapse");
             known.erase("lod_split_boundary_fans");
@@ -731,7 +738,8 @@ namespace Iridium {
                 std::to_string(defaults.sloppyErrorFactor) + "/" +
                 std::to_string(defaults.preserveFolds) + "/" +
                 std::to_string(defaults.permissive) + "/" +
-                std::to_string(defaults.orientToSource);
+                std::to_string(defaults.orientToSource) + "/" +
+                std::to_string(defaults.updateVertices);
         }
         if (result.values["bake_node_transforms"] != true ||
             result.values["preserve_rt_geometry"] != true) {
@@ -1885,14 +1893,34 @@ namespace Iridium {
                 } else {
                     const std::vector<bool> lodChildren = makeCookedModelLodChildMask(data);
                     std::vector<uint32_t> eligible;
+                    // M8b.3 (ADR-0021): a cluster vertex stores colour as
+                    // eight bits a channel in [0,1]; a primitive with vertex
+                    // colours outside that range stays on the indexed path.
+                    uint64_t colourExcluded = 0;
+                    const auto colourFits = [&](const CookedModelPrimitive& primitive) {
+                        for (uint64_t item = 0; item < primitive.vertexCount; ++item) {
+                            for (const float channel : data.vertices[static_cast<size_t>(
+                                    primitive.firstVertex + item)].color) {
+                                if (!(channel >= 0.0f && channel <= 1.0f)) return false;
+                            }
+                        }
+                        return true;
+                    };
                     for (uint32_t index = 0; index < data.manifest.primitives.size(); ++index) {
                         const CookedModelPrimitive& primitive = data.manifest.primitives[index];
                         if (primitive.topology == ModelPrimitiveTopology::Triangles &&
                             (primitive.coverage == ModelCoverage::Opaque ||
                                 primitive.coverage == ModelCoverage::Masked) &&
                             primitive.indexCount != 0 && !lodChildren[index]) {
-                            eligible.push_back(index);
+                            if (colourFits(primitive)) eligible.push_back(index);
+                            else ++colourExcluded;
                         }
+                    }
+                    if (colourExcluded != 0) {
+                        addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Warning,
+                            "GLTF_CLUSTERS_VERTEX_COLOUR_RANGE", "/generate_clusters",
+                            std::to_string(colourExcluded) + " primitives have vertex colours "
+                            "outside [0,1] and keep the indexed path.");
                     }
                     reportCookProgress(context, "geometry-clusters", 0, eligible.size(),
                         "Building cluster hierarchies");
