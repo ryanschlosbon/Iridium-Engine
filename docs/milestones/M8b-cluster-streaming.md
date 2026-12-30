@@ -572,6 +572,35 @@ product schema, the graph and executor, or CMake.
   - Evidence: `out/m8b/*.log`, `out/m8/captures/m8b2-*` (pruned to summaries;
     `m8b2-a` kept as the cluster-path reference).
 
+- **2026-12-30 - Owner gate 1 timing (owner go-ahead; Kamvas, quiet check passed,
+  3 processes per side, 300 + 2,000 frames, `intel_sponza_sway`, native 4K).**
+  Evidence: `out/m9/timing/m8b-g1-path-intel_sponza_sway`,
+  `out/m9/timing/m8b-g1-onesided-intel_sponza_sway`.
+
+  | Pair | A | B | GPU frame A | GPU frame B | Delta | `gpu.shadow.directional` A / B |
+  |---|---|---|---:|---:|---:|---:|
+  | path | indexed | virtualized | 4.100 ms | 5.223 ms | +1.123 ms (+27.4%) | 0.623 / 1.264 ms |
+  | onesided | two-sided casters | one-sided casters | 5.321 ms | 5.227 ms | -0.094 ms (-1.8%) | 1.327 / 1.267 ms |
+
+  - **Phase A did not close the shadow gap.** Moving directional shadows cost 1.26 ms
+    with cluster casters against 0.62 ms indexed; M8 measured 1.35 ms against
+    0.62 ms. Hierarchical selection, node culling and one-sided casting together
+    bought about 0.09 ms, of which one-sided casting is 0.06 ms. The 1.00 ms shadow
+    budget row is still exceeded on this fixture.
+  - So the cost is not where the hand-off put it (testing every cluster per
+    cascade). What it is has not been measured: the candidates are the mesh and
+    compute raster of the selected casters, and the fixed overhead of sixteen
+    traversal steps per caster set.
+  - The main view's selection passes on this fixture: `gpu.vgeo.select` 0.242 ms,
+    `gpu.vgeo.reselect` 0.096 ms, `gpu.vgeo.raster.late` 0.043 ms. These now
+    include the ordered compaction; there is no matched pair against M8b.1 for it.
+  - **The whole frame is where M8 left it.** M8's acceptance table has this fixture
+    at 4.094 ms indexed and 5.223 ms virtualized; this run is 4.100 and 5.223. The
+    0.085 ms saved in shadows is spent elsewhere in the virtualized frame, which
+    this run cannot attribute (the ordered compaction is the obvious candidate).
+  - Steady-frame allocations: 0 calls and 0 bytes per frame on both sides of both
+    pairs.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

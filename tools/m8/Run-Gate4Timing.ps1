@@ -50,6 +50,8 @@ $comparisons = @(
     @{ Name = 'shadowsw'; Both = $virt; A = '--geometry-shadow-raster mesh'; B = '--geometry-shadow-raster hybrid'; Fixtures = $three }
     @{ Name = 'hybrid'; Both = $virt; A = '--geometry-raster mesh'; B = '--geometry-raster hybrid'; Fixtures = $three }
     @{ Name = 'c64'; Both = $virt; A = ''; B = ''; B64 = $true; Fixtures = $three + @('washington_close') }
+    # M8b gate 1: one-sided against two-sided cluster shadow casters.
+    @{ Name = 'onesided'; Both = $virt; A = '--geometry-shadow-one-sided off'; B = '--geometry-shadow-one-sided on'; Fixtures = @('intel_sponza_sway') }
     @{ Name = 'idxocc'; Both = $idx; A = '--indexed-occlusion off'; B = '--indexed-occlusion on'; Fixtures = @('intel_sponza_mid', 'intel_sponza_sway') }
 )
 
