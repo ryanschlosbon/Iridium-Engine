@@ -3,14 +3,15 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 
 // M8.7 candidate: the software rasterizer for cluster shadow casters. One
-// workgroup per cluster of the view's software list (pipeline class 2 of the
-// view's lists): the threads first transform the cluster's vertices into
+// workgroup per cluster of the view's software list (the fifth of the view's
+// lists): the threads first transform the cluster's vertices into
 // shared memory, then each rasterizes one triangle into the view's texel
 // buffer, which holds the nearest depth's IEEE bits per texel (atomicMin).
 //
 // Coverage follows the hardware rules as vgeo_swraster.comp does (vertices
-// snapped to 1/256 texel, texel centres, the top-left rule), and both faces
-// are drawn, as the mesh cluster casters draw them. The depth carries the
+// snapped to 1/256 texel, texel centres, the top-left rule). Faces are culled
+// as the mesh cluster casters cull them: a one-sided caster's back faces
+// (clockwise front faces) are dropped, unless its instance is mirrored. The depth carries the
 // shadow pipelines' depth bias: constant x the smallest depth step at the
 // triangle's farthest vertex, plus slope x the larger depth gradient per
 // texel. Routed clusters are wholly inside the depth range and at most 80
@@ -104,7 +105,14 @@ void main() {
     int area = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
     if (area == 0) return;
     if (area < 0) {
-        // No face is culled: the other winding is drawn the same way.
+        // A back face (the front faces are clockwise in the texel grid, which
+        // is a positive area here): dropped for a one-sided caster.
+        if ((item.classIndex & 2u) == 0u) {
+            GpuScenePrimitive owner = primitives.values[item.primitiveIndex];
+            if (determinant(mat3(affineMatrix(
+                    instances.values[owner.binding.x].references.x))) > 0.0) return;
+        }
+        // Otherwise the other winding is drawn the same way.
         ivec2 swapPosition = p1; p1 = p2; p2 = swapPosition;
         float swapDepth = z1; z1 = z2; z2 = swapDepth;
         area = -area;

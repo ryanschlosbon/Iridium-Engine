@@ -1,7 +1,8 @@
 # M8b - Cluster streaming and geometry follow-ups
 
-- Status: **Proposed** (plan written 2026-12-30; awaiting owner approval before the
-  first implementation slice). Active slice: M8b.0 (audit, plan, baselines).
+- Status: **In Progress** (plan approved by the owner 2026-12-30, including the
+  Phase A node-bounds format step and the procedural dressed scene instead of
+  Bistro). Active slice: M8b.2 (deterministic order, lazy allocation); M8b.1 done.
 - Lead: M8b milestone lead (Claude Code). Lead prompt:
   `docs/milestones/M8b-task-lead-prompt.md`.
 - Entry hand-off: `docs/milestones/M8-to-M8b-handoff.md` (23 known problems, cited
@@ -194,9 +195,20 @@ selectCasters(views[], casters, policy) -> per-view visible cluster lists
   software list their own list classes, add the facing test to the compute shadow
   rasterizer, and take the front-face convention from the view kind (point faces
   differ, finding 1). If the cause is in the DAG, fix it in the cook.
-- **Interface for M7.8.** The view set is a plain array, so VSM passes one view per
-  dirty page set (page rectangle as the clip planes, page texel density as the error
-  scale). The interface is recorded in the M7.8 hand-off.
+- **Interface for M7.8 (as built in M8b.1).** A caster set is planned with
+  `planShadowCasters(kind, frame, primitives, scene, views)` and selected with
+  `recordShadowSelect(kind, cmd, frame)`; each view is then drawn inside its own
+  rendering scope with `recordShadowView(kind, cmd, frame, key)`. A view
+  (`VulkanClusterGeometryFeature::ShadowView`) is a world-to-clip matrix, an
+  orthographic texel size or a perspective position and focal scale, an owner key, a
+  **clip rectangle** in NDC (casters outside it are not selected), a **per-view
+  error in texels** (zero takes the set's), an excluded instance and the front-face
+  winding. The GPU reads the views from one buffer (`VgeoShadowView`, 128 bytes), so
+  one seed dispatch and one traversal serve every view of the set. VSM passes one
+  view per dirty page set: the page rectangle as the clip rectangle and the page's
+  texel density as the error scale. What VSM still needs and M8b does not build: a
+  set kind of its own (capacity and list sizes), and a draw entry that binds its
+  page-table state. The interface is recorded again in the M7.8 hand-off.
 - **File split first.** `VulkanClusterGeometryFeature.cpp` is split into resources,
   main selection, caster selection and raster units before any of this lands, as a
   behaviour-preserving refactor.
@@ -414,8 +426,101 @@ product schema, the graph and executor, or CMake.
     pixels and none with pixels over 8/255 at the reported precision. These seven are
     the acceptance list for D2.
   - Lane cook cache `out/m8/ddc`: 6.86 GB (31 fixtures' models, clustered).
-    Evidence: `out/m8b/*.log`, `out/m8/captures/m8b0-c1..c3`,
+    Evidence: `out/m8b/*.log`, `out/m8/captures/m8b0-c1` (images kept as the M8b.1
+    cluster-path reference), `out/m8/captures/m8b0-c2..c3` and
     `out/m7r/captures/m8b0-*` (pruned to summaries).
+
+- **2026-12-30 - Plan approved.** The owner approved the plan, the Phase A
+  node-bounds format step with its recook, and the procedural dressed scene instead
+  of Bistro. M8b.1 started.
+
+- **2026-12-30 - M8b.1: cause of the lit patches found (hand-off item 2).** One-sided
+  cluster casters leaked light on Intel Sponza because of the cook, not the draw.
+  - *Bisect.* Clusters at full detail only, drawn one-sided, match the indexed
+    casters exactly (0.000% of pixels over 8/255), so winding, front face and
+    sidedness are right. The leak appears as soon as any simplified cluster is
+    allowed, at every threshold from 0.0001 to 1 texel (0.26% of pixels each time),
+    which is why M8 saw no dependence on the level of detail.
+  - *Cause.* meshoptimizer's "sloppy" fallback, which `clusterlod` runs when ordinary
+    simplification cannot reduce a group. It merges vertices on a grid, ignores
+    topology and drops the triangles that collapse, and its reported error does not
+    see removed area. On Intel Sponza's upper-floor slab (primitive 361: a flat sheet
+    of 84 triangles in which every tile has its own texture coordinates, 136
+    vertices at 68 positions) ordinary simplification is stuck on the seams, the
+    fallback removes the border tiles, and the group's error comes out as about one
+    micrometre. The slab loses 39% of its upward-facing area (176.7 to 107.2 square
+    metres) in every simplified cut. Two-sided casters hid it because the vault
+    ceilings below the slab cast in its place.
+  - *Evidence.* `IridiumInspectCookedModel <artifact> --cluster-facing-analysis
+    rebuild` rebuilds each primitive's hierarchy under several settings and reports,
+    for cuts at fixed object-space errors, the facing area lost against full detail.
+    Intel Sponza, area lost in cuts at up to 1 mm of error: 138.9 square metres with
+    the fallback (the same with permissive simplification off or fold preservation
+    on), **0** with the fallback off.
+  - *Decision.* `ModelClusterBuildSettings::sloppyFallback` defaults to **0**. Cost,
+    as triangles in the coarsest cut (what a far view still draws): Intel ivy 62 to
+    220,111 of 5.07M; Intel Sponza 21,088 to 31,473; Khronos Sponza 6,567 to 13,741;
+    terrain, sphere and thin detail unchanged. A stuck group now stays at its level
+    instead of being thinned. Re-enabling the fallback safely needs an error that
+    measures removed area (the M8 log's option (c) for thin detail); that belongs to
+    M8b.5 with the thin-geometry work.
+  - *Second defect, also fixed.* Simplification leaves some triangles facing against
+    the surface they replace; their share of area grows level by level (Intel Sponza:
+    0.02% at level 2, 0.2% at level 4, 8 to 29% at the two coarsest levels). `orientToSource` (default on) turns round a simplified
+    triangle that faces against the original triangles' winding at all three of its
+    corners. Level 0 is never changed. It was not the cause of the visible leak, but
+    it is the same class of hole in any one-sided view, the main view included.
+  - Cook versions: builder ABI 3, child schema 2 (`model-clusters-v2`), GPU layout
+    ABI 3 (nodes are 48 bytes: a culling sphere per node). One recook.
+
+- **2026-12-30 - M8b.1 done: view-generic hierarchical caster selection, node
+  bounds, one-sided casting.**
+  - *Built.* `VulkanClusterGeometryFeature.cpp` split into resources, main selection
+    and casters (plus a shared private header) as a behaviour-preserving first step.
+    Every hierarchy node carries a culling sphere (cooked). Caster selection reads a
+    buffer of view records and runs one seed dispatch (a thread per view and caster)
+    and the 16-step traversal for all views of a set at once, sharing the main
+    view's node queues; nodes are cut by error and culled by the view's clip
+    rectangle and depth range. The selection that tests every cluster stays as the
+    reference under `--geometry-traversal off`. One-sided materials cast one-sided
+    (`--geometry-shadow-one-sided on|off`, default on): mesh pipelines per front
+    face (point-light faces are counter-clockwise), a facing test in the compute
+    shadow rasterizer, a fifth list per view for the software casters, back-face
+    cone culling of casters, and mirrored instances drawn two-sided. The main
+    view's traversal now frustum-culls nodes too (item 6, frustum part). A cluster
+    child that is missing or of another format prints a diagnostic (finding 4).
+  - *Caster occlusion.* The depth-range form is in and exact: a caster wholly
+    outside the view's depth range is clipped by the raster anyway. The light-space
+    depth pyramid with a retest pass is **not built**; it needs each shadow owner's
+    rendering scope split in two and a pyramid per view, and whether it pays is a
+    timing question, so it is decided on the gate 1 shadow numbers.
+  - *Checks (Release, hidden window, 4K final SDR, validation on, 0 messages
+    everywhere).* Share of pixels differing by more than 8/255, 31 dense fixtures:
+    one-sided against two-sided casters at most 0.002%; traversal against the
+    reference selection at most 0.002% (only on the fixtures that are not repeatable);
+    cluster against indexed casters at most 0.014% except `sphere_transforms` 0.174%;
+    main-view node culling against without 0.000%. Intel Sponza against the M8b.0
+    baseline at most 0.005% (the one-sided leak was 0.26%). Spot and point Alfa
+    fixtures: one-sided and two-sided byte-identical, against indexed casters
+    0.000%. The probe fixture's image is the same with cluster and indexed casters.
+    Tests 160 of 160. Frozen set against `m8-vis`: identical except F6-probecap,
+    which gives the same two hashes as on unmodified code (finding 13).
+  - *Counters.* `sphere_transforms`, four cascades: 89,372 clusters tested for
+    685,360 candidates (the reference tests all of them).
+  - *Thin detail improved by the cook change.* Against the indexed image the
+    grass-like fixture was 0.6%, 2.8% and 4.0% of pixels off (close, far, mid) with
+    the M8 cook and is 0.007%, 0.10% and 0.09% now: the fallback was what thinned
+    it. This overturns the M8 log's reading that the fallback was not the cause
+    (it compared hierarchy sizes, not coverage).
+  - *Open.* `sphere_transforms` differs from indexed casters by 0.174%; the default
+    image matches the M8b.0 baseline to 0.001%, so it predates this slice; cause
+    not looked for yet. The three-light warm-motion fixture was not run: its
+    in-repository model's metadata rejects `generate_clusters`. A view's five lists
+    raise the visible-list memory of a created caster set by a quarter until the
+    ordered lists of M8b.2 replace the fixed per-list capacity. One-sided casting
+    has a command-line switch but no project setting yet.
+  - Evidence: `out/m8b/*.log`, `out/m8/captures/m8b1-*` (pruned to summaries;
+    `m8b1-e` kept as the cluster-path reference for M8b.2).
 
 ## Completion report
 

@@ -218,7 +218,70 @@ namespace {
                 CHECK(dag.nodes[node.firstChild + child].bounds.error <= node.bounds.error);
             }
         }
+        // M8b.1 culling spheres: a leaf's encloses its group's cluster
+        // spheres, an internal node's its children's.
+        const auto encloses = [](const ModelClusterNode& node, const float* center,
+                float radius) {
+            const float dx = center[0] - node.cullCenter[0];
+            const float dy = center[1] - node.cullCenter[1];
+            const float dz = center[2] - node.cullCenter[2];
+            return std::sqrt(dx * dx + dy * dy + dz * dz) + radius <=
+                node.cullRadius * 1.0001f + 1.0e-5f;
+        };
+        for (const ModelClusterNode& node : dag.nodes) {
+            if (node.group != kNoModelClusterGroup) {
+                const ModelClusterGroup& group = dag.groups[node.group];
+                for (uint32_t item = 0; item < group.clusterCount; ++item) {
+                    const ModelClusterBounds& bounds =
+                        dag.clusters[group.firstCluster + item].bounds;
+                    CHECK(encloses(node, bounds.center.data(), bounds.radius));
+                }
+                continue;
+            }
+            for (uint32_t child = 0; child < node.childCount; ++child) {
+                const ModelClusterNode& source = dag.nodes[node.firstChild + child];
+                CHECK(encloses(node, source.cullCenter.data(), source.cullRadius));
+            }
+        }
         for (const uint32_t uses : leafUses) CHECK(uses == 1u);
+
+        // M8b.1 facing: no simplified triangle faces against the original
+        // triangles' winding at all three of its corners.
+        const auto normalOf = [&](uint32_t a, uint32_t b, uint32_t c) {
+            const auto& p0 = mesh.vertices[a].position;
+            const auto& p1 = mesh.vertices[b].position;
+            const auto& p2 = mesh.vertices[c].position;
+            const double e0[3]{ double(p1[0]) - p0[0], double(p1[1]) - p0[1],
+                double(p1[2]) - p0[2] };
+            const double e1[3]{ double(p2[0]) - p0[0], double(p2[1]) - p0[1],
+                double(p2[2]) - p0[2] };
+            return std::array<double, 3>{ e0[1] * e1[2] - e0[2] * e1[1],
+                e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0] };
+        };
+        std::vector<std::array<double, 3>> winding(mesh.vertices.size());
+        for (size_t corner = 0; corner + 2u < mesh.indices.size(); corner += 3u) {
+            const std::array<double, 3> normal = normalOf(mesh.indices[corner],
+                mesh.indices[corner + 1u], mesh.indices[corner + 2u]);
+            for (size_t item = 0; item < 3u; ++item)
+                for (size_t axis = 0; axis < 3u; ++axis)
+                    winding[mesh.indices[corner + item]][axis] += normal[axis];
+        }
+        for (const ModelCluster& cluster : dag.clusters) {
+            if (dag.groups[cluster.group].depth == 0u || settings.orientToSource == 0u) continue;
+            for (const Triangle& triangle : clusterTriangles(dag, cluster)) {
+                const std::array<double, 3> normal =
+                    normalOf(triangle[0], triangle[1], triangle[2]);
+                uint32_t against = 0;
+                for (const uint32_t corner : triangle) {
+                    const std::array<double, 3>& w = winding[corner];
+                    const double facing = normal[0] * w[0] + normal[1] * w[1] + normal[2] * w[2];
+                    const double scale = std::sqrt((normal[0] * normal[0] + normal[1] * normal[1] +
+                        normal[2] * normal[2]) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+                    if (facing < -0.1 * scale) ++against;
+                }
+                CHECK(against < 3u);
+            }
+        }
         return true;
     }
 

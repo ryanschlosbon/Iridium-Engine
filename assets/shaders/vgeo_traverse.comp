@@ -4,7 +4,8 @@
 
 // M8.4: one step of the hierarchy traversal. Each thread takes a node from
 // the input queue. If nothing below the node can still be too coarse (its
-// worst-case error projects at or below the threshold) the subtree is done.
+// worst-case error projects at or below the threshold) the subtree is done;
+// so it is, since M8b.1, when the node's culling sphere is outside the view.
 // Otherwise an internal node puts its children into the output queue, and a
 // leaf tests its group's clusters (include/vgeo_cluster_test.glsl). The two
 // queues swap every step; the CPU issues a fixed number of steps, and a step
@@ -50,6 +51,14 @@ void main() {
     float scale = vgeoTransformScale(transform);
     if (!(vgeoProjectedError(node.sphere, node.error, transform, scale) > vgeo.errorPixels))
         return;
+    // The reference selection (--geometry-traversal off) tests every cluster,
+    // so on-versus-off checks this cull as well.
+    vec4 nodeClip;
+    if (vgeoOutsideFrustum(vgeoTransformPoint(transform, node.cullSphere.xyz),
+            node.cullSphere.w * scale, nodeClip)) {
+        atomicAdd(vgeoCounters.culledNodes, 1u);
+        return;
+    }
 
     if (node.group == 0xffffffffu) {
         uint first = atomicAdd(vgeoCounters.queueCount[1u - InputQueue], node.childCount);

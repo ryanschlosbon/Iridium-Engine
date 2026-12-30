@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <stdexcept>
 
@@ -57,6 +58,10 @@ namespace Iridium {
             node.group = source.group;
             node.firstChild = source.firstChild;
             node.childCount = source.childCount;
+            node.cullSphere[0] = source.cullCenter[0];
+            node.cullSphere[1] = source.cullCenter[1];
+            node.cullSphere[2] = source.cullCenter[2];
+            node.cullSphere[3] = source.cullRadius;
             std::memcpy(base + header.nodeOffset + index * sizeof(node), &node, sizeof(node));
         }
         for (size_t index = 0; index < dag.groups.size(); ++index) {
@@ -117,14 +122,27 @@ namespace Iridium {
                 reference.localIndexCount + 4u;
         }
         runtime->blob.reserve(static_cast<size_t>(reserve));
+        size_t unavailable = 0;
         for (const CookedModelClusterReference& reference : data.clusterReferences) {
             std::vector<CookDiagnostic> diagnostics;
             const std::optional<ModelClusterDag> dag = resolveModelClusterDag(reference,
                 data.manifest.primitives[reference.primitiveIndex], resolver, diagnostics);
-            if (!dag) continue;
+            if (!dag) {
+                ++unavailable;
+                continue;
+            }
             const uint64_t offset = appendGeometryClusterBlob(runtime->blob, *dag);
             runtime->ranges.push_back({ reference.primitiveIndex, offset,
                 static_cast<uint32_t>(dag->clusters.size()) });
+        }
+        // M8b.1: a child that is missing or was cooked for another cluster
+        // format leaves its primitive on the indexed path; say so.
+        if (unavailable != 0) {
+            std::cerr << "Cluster data of " << unavailable << " of "
+                << data.clusterReferences.size() << " primitives is missing or was cooked "
+                "for another cluster format (expected schema "
+                << kCookedModelClusterSchemaVersion << "); they draw through the indexed "
+                "path until the model is cooked again." << std::endl;
         }
         if (runtime->ranges.empty()) return nullptr;
         return runtime;

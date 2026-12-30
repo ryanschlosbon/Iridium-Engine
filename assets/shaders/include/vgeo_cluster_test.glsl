@@ -51,6 +51,18 @@ float vgeoProjectedError(vec4 sphere, float error, GpuSceneTransform transform,
     return error * scale / distance * (0.5 * abs(ubo.proj[1][1]) * vgeo.viewportHeight);
 }
 
+// Frustum: true when the world-space sphere is wholly outside one of the four
+// side planes or behind the near plane, in clip space (unjittered projection).
+// Exact plane distances, so a sphere inside a rejected sphere is rejected too
+// (the traversal culls a node's subtree by the node's culling sphere).
+bool vgeoOutsideFrustum(vec3 centre, float radius, out vec4 clip) {
+    clip = ubo.proj * ubo.view * vec4(centre, 1.0);
+    float sideX = radius * sqrt(ubo.proj[0][0] * ubo.proj[0][0] + 1.0);
+    float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
+    return clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
+        abs(clip.y) - clip.w > sideY;
+}
+
 void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         GpuSceneInstance instance, GpuSceneTransform transform, float scale) {
     VgeoCluster record = vgeoReadCluster(VgeoWords(item.clusterData), cluster);
@@ -64,14 +76,11 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
     if (!(parent > vgeo.errorPixels && refined <= vgeo.errorPixels)) return;
 
     // Frustum: the bounding sphere against the four side planes and the near
-    // plane, in clip space (unjittered projection).
+    // plane.
     vec3 centre = vgeoTransformPoint(transform, record.boundsSphere.xyz);
     float radius = record.boundsSphere.w * scale;
-    vec4 clip = ubo.proj * ubo.view * vec4(centre, 1.0);
-    float sideX = radius * sqrt(ubo.proj[0][0] * ubo.proj[0][0] + 1.0);
-    float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
-    if (clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
-        abs(clip.y) - clip.w > sideY) return;
+    vec4 clip;
+    if (vgeoOutsideFrustum(centre, radius, clip)) return;
 
     // Back faces: when every triangle of a one-sided cluster faces away from
     // the camera nothing of it can be drawn. The cone is in object space, so

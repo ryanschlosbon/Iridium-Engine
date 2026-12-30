@@ -27,7 +27,8 @@ namespace Iridium {
     inline constexpr uint32_t kCookedModelClusterReferenceSection = 0x4d435231; // MCR1
     inline constexpr uint32_t kCookedModelClusterReferenceSectionSchemaVersion = 1;
     inline constexpr uint32_t kCookedModelClusterSection = 0x4d434431; // MCD1
-    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 1;
+    // 2 (M8b.1): nodes carry a culling sphere.
+    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 2;
     inline constexpr const char* kCookedModelClusterArtifactType = "iridium.model-clusters";
 
     [[nodiscard]] std::vector<std::byte> serializeModelClusterReferences(

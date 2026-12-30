@@ -9,12 +9,14 @@
 //   uint32 vertexRefs[]     primitive-local vertex indices; the mesh shader
 //                           adds the primitive's base vertex
 //   uint8  localIndices[]   three per triangle, padded to four bytes
-//   GeometryClusterNode[nodeCount]        traversal hierarchy
+//   GeometryClusterNode[nodeCount]        traversal hierarchy (48 bytes each
+//                                         since ABI 3: a culling sphere)
 //   GeometryClusterGroup[groupCount]      each group's cluster range
 //
 // Traversal: nodes [0, levelCount) are the roots of one tree per DAG level.
-// Descend into a node while its error projects above the threshold; a leaf
-// names a group, whose clusters are then tested individually.
+// Descend into a node while its error projects above the threshold and its
+// culling sphere is in view; a leaf names a group, whose clusters are then
+// tested individually.
 //
 // Selection for a pixel threshold t: draw a cluster when the projected
 // parentError is above t and the projected refinedError is at or below t.
@@ -25,7 +27,7 @@
 
 namespace Iridium {
 
-    inline constexpr uint32_t GeometryClusterAbiVersion = 2;
+    inline constexpr uint32_t GeometryClusterAbiVersion = 3;
     // parentError of a cluster whose group was not simplified further.
     inline constexpr float GeometryClusterRootError = 3.0e38f;
 
@@ -73,8 +75,11 @@ namespace Iridium {
         uint32_t group = 0xffffffffu;
         uint32_t firstChild = 0;
         uint32_t childCount = 0;
+        // Centre and radius of the triangles of every cluster below this
+        // node (frustum and occlusion culling of the subtree).
+        float cullSphere[4]{};
     };
-    static_assert(sizeof(GeometryClusterNode) == 32);
+    static_assert(sizeof(GeometryClusterNode) == 48);
 
     struct GeometryClusterGroup {
         uint32_t firstCluster = 0;

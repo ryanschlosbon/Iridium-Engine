@@ -60,17 +60,20 @@ layout(push_constant) uniform VgeoParameters {
     uint viewportWidth;
 } vgeo;
 #else
-// M8.7: a shadow view's selection and raster (one view per dispatch or draw).
+// M8.7: a shadow view's raster (one view per draw), and since M8b.1 the
+// view-generic caster selection (every view of a caster set in one traversal;
+// the per-view fields are then read from the set's view records).
 layout(push_constant) uniform VgeoShadowParameters {
-    mat4 worldToClip;          // the view's world-to-shadow-clip matrix
-    float errorTexels;         // the level-of-detail cut, in shadow texels
+    mat4 worldToClip;          // raster: the view's world-to-shadow-clip matrix
+    float errorTexels;         // (unused by the selection: see VgeoShadowView)
     float worldUnitsPerTexel;  // orthographic views; 0 for perspective views
     uint itemCount;
-    uint totalChunks;
+    uint totalChunks;          // traversal: the node queues' capacity instead
     uint capacity;             // entries per visible list
-    uint listBase;             // this view's first list (one per pipeline class)
-    uint classIndex;           // raster: the class drawn
-    uint listCount;            // lists in the counters buffer (views x classes)
+    uint listBase;             // this view's first list (VgeoShadowViewLists each)
+    uint classIndex;           // raster: the class drawn; traversal step and
+                               // finalize: the input queue, or 2 for the draws
+    uint listCount;            // lists in the counters buffer
     // Perspective views: xyz the view position, w texels per world unit at
     // unit distance (half the resolution times the focal scale). In the
     // software rasterizer's dispatch (orthographic views only): x and y the
@@ -85,24 +88,58 @@ layout(push_constant) uniform VgeoShadowParameters {
     // count, in texels).
     uint softwareResolution;
     float softwareTexels;
+    uint viewCount;            // selection: the set's views this frame
 } vgeoShadow;
 
-// The view's software list is its otherwise unused pipeline class 2 (shadow
-// casters cull no faces, so they have no two-sided classes).
-const uint VgeoShadowSoftwareClass = 2u;
+// M8b.1: one view of a caster set (set 5, binding 4 of a caster set; mirrors
+// VulkanClusterGeometryFeature::ShadowViewRecord). Any light-space or capture
+// view: a directional cascade, a spot light, a point-light or probe face, and
+// later a virtual shadow map's page set.
+struct VgeoShadowView {
+    mat4 worldToClip;
+    vec4 viewPositionScale;    // perspective: xyz position, w texels at unit distance
+    vec4 clipRect;             // the part of clip space drawn: NDC min xy, max xy
+    float worldUnitsPerTexel;  // orthographic views; 0 for perspective views
+    float errorTexels;         // the level-of-detail cut, in the view's texels
+    uint excludedInstance;
+    uint softwareResolution;
+    float softwareTexels;
+    uint flags;                // VgeoShadowView* bits
+    uint reserved0;
+    uint reserved1;
+};
+// Back-face cone culling of one-sided clusters (off in the reference selection).
+const uint VgeoShadowViewConeCull = 1u;
+#define VGEO_SHADOW_VIEWS \
+    layout(std430, set = 5, binding = 4) readonly buffer VgeoShadowViews { \
+        VgeoShadowView values[]; \
+    } vgeoShadowViews
+
+// A view's lists: one per pipeline class (bit 0 alpha-masked, bit 1 drawn
+// two-sided), then its software list (opaque clusters of either sidedness;
+// the compute rasterizer reads each item's own class).
+const uint VgeoShadowViewLists = 5u;
+const uint VgeoShadowSoftwareClass = 4u;
 // A workgroup count the compute dispatch may always have.
 const uint VgeoShadowSoftwareLimit = 65535u;
 // As VgeoSoftwareMaxDiameter (vgeo_software.glsl).
 const float VgeoShadowSoftwareMaxDiameter = 80.0;
 
-// The shadow counters: four header words (tested, selected, two spare), then
-// listCount visible counts, listCount overflow counts and listCount draw
-// arguments of three words each.
+// The shadow counters: sixteen header words, then listCount visible counts,
+// listCount overflow counts and listCount draw arguments of three words each.
 #define VGEO_SHADOW_COUNTERS \
     layout(std430, set = 5, binding = 1) buffer VgeoShadowCounters { \
         uint values[]; \
     } vgeoCounters
-const uint VgeoShadowHeaderWords = 4u;
+const uint VgeoShadowHeaderWords = 16u;
+const uint VgeoShadowTestedWord = 0u;
+const uint VgeoShadowSelectedWord = 1u;
+const uint VgeoShadowQueueOverflowWord = 2u;
+const uint VgeoShadowVisitedNodesWord = 3u;
+const uint VgeoShadowQueueCountWord = 4u;      // two words, one per node queue
+const uint VgeoShadowBackfaceWord = 6u;
+const uint VgeoShadowSeededWord = 7u;          // (view, caster) pairs in view
+const uint VgeoShadowTraverseDispatchWord = 8u; // three words
 uint vgeoShadowVisibleWord(uint list) { return VgeoShadowHeaderWords + list; }
 uint vgeoShadowOverflowWord(uint list) {
     return VgeoShadowHeaderWords + vgeoShadow.listCount + list;
@@ -132,7 +169,8 @@ uint vgeoShadowMergeWord(uint view) {
         uint queueOverflow; \
         uint visitedNodes; \
         uint backfaceClusters; \
-        uint reserved2[3]; \
+        uint culledNodes; \
+        uint reserved2[2]; \
         uint softwareCount[2]; \
         uint softwareOverflow[2]; \
         uint softwareDispatch[6]; \
@@ -189,16 +227,18 @@ struct VgeoNode {
     uint group;        // 0xFFFFFFFF for an internal node
     uint firstChild;
     uint childCount;
+    vec4 cullSphere;   // the triangles of every cluster below the node
 };
 
 VgeoNode vgeoReadNode(VgeoWords words, uint node) {
-    uint base = (words.values[4] >> 2u) + node * 8u;
+    uint base = (words.values[4] >> 2u) + node * 12u;
     VgeoNode result;
     result.sphere = vgeoSphere(words, base);
     result.error = uintBitsToFloat(words.values[base + 4u]);
     result.group = words.values[base + 5u];
     result.firstChild = words.values[base + 6u];
     result.childCount = words.values[base + 7u];
+    result.cullSphere = vgeoSphere(words, base + 8u);
     return result;
 }
 

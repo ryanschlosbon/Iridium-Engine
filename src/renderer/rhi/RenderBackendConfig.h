@@ -373,6 +373,9 @@ namespace Iridium {
         // Clustered primitives cast directional shadows as per-cascade clusters;
         // off draws them at full detail through the indexed caster path.
         bool geometryShadowCasters = true;
+        // One-sided materials' cluster casters cull their back faces, as their
+        // indexed casters do; off draws every cluster caster two-sided.
+        bool geometryShadowOneSided = true;
         // The cluster casters' level-of-detail cut, in shadow texels of error.
         float geometryShadowErrorTexels = 1.0f;
         // M8.6 (ADR-0019): clusters of small triangles are rasterized in

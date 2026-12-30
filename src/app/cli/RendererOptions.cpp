@@ -235,6 +235,15 @@ namespace Iridium::AppCli {
                 else if (value == "off") c.geometryShadowCasters = false;
                 else throw std::invalid_argument("unknown geometry shadow caster state");
             });
+        addValueOption(registry, owner, "--geometry-shadow-one-sided", "STATE",
+            "on (default) or off: cluster shadow casters of one-sided materials cull "
+            "their back faces, or every cluster caster is drawn two-sided",
+            "--geometry-shadow-one-sided requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryShadowOneSided = true;
+                else if (value == "off") c.geometryShadowOneSided = false;
+                else throw std::invalid_argument("unknown geometry shadow sidedness state");
+            });
         addValueOption(registry, owner, "--geometry-shadow-error-texels", "TEXELS",
             "Virtualized shadow caster detail: allowed error in shadow texels, 0.1 to 16 "
             "(default 1)",

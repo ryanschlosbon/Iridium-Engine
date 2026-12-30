@@ -51,6 +51,7 @@ namespace Iridium {
         bool geometryOcclusion = true;   // --geometry-occlusion on|off
         bool geometryTraversal = true;   // --geometry-traversal on|off
         bool geometryShadowCasters = true;   // --geometry-shadow-casters on|off
+        bool geometryShadowOneSided = true;   // --geometry-shadow-one-sided on|off
         float geometryShadowErrorTexels = 1.0f;   // --geometry-shadow-error-texels
         bool geometrySoftwareRaster = true;   // --geometry-raster mesh|hybrid
         bool geometryShadowSoftwareRaster = true;   // --geometry-shadow-raster mesh|hybrid

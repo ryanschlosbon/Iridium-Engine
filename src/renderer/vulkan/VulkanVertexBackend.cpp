@@ -73,6 +73,7 @@ namespace Iridium {
             .traversal = config.geometryTraversal,
             .shadowCasters = config.geometryShadowCasters,
             .shadowErrorTexels = config.geometryShadowErrorTexels,
+            .shadowOneSided = config.geometryShadowOneSided,
             .softwareRaster = config.geometrySoftwareRaster,
             .softwareTrianglePixels = config.geometrySoftwareTrianglePixels,
             .shadowSoftwareRaster = config.geometryShadowSoftwareRaster,

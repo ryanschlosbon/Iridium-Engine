@@ -21,7 +21,7 @@ namespace Iridium {
         static_assert(sizeof(ModelClusterBounds) == 20);
         static_assert(sizeof(ModelCluster) == 60);
         static_assert(sizeof(ModelClusterGroup) == 32);
-        static_assert(sizeof(ModelClusterNode) == 32);
+        static_assert(sizeof(ModelClusterNode) == 48);
         static_assert(std::is_trivially_copyable_v<ModelCluster>);
         static_assert(std::is_trivially_copyable_v<ModelClusterGroup>);
         static_assert(std::is_trivially_copyable_v<ModelClusterNode>);
@@ -98,9 +98,10 @@ namespace Iridium {
             put(bytes, settings.sloppyErrorFactor);
             put(bytes, settings.preserveFolds);
             put(bytes, settings.permissive);
+            put(bytes, settings.orientToSource);
             return bytes;
         }
-        static_assert(sizeof(ModelClusterBuildSettings) == 7 * sizeof(uint32_t),
+        static_assert(sizeof(ModelClusterBuildSettings) == 8 * sizeof(uint32_t),
             "ModelClusterBuildSettings changed: update canonicalSettings()");
 
         CookedModelClusterReference describe(const ModelClusterDag& dag,
@@ -328,7 +329,7 @@ namespace Iridium {
                 sha256(std::as_bytes(localTriangleIndices)),
             .dependencies = {},
             .target = target,
-            .cookerFeatureVersion = "model-clusters-v1",
+            .cookerFeatureVersion = "model-clusters-v2",
         });
     }
 
