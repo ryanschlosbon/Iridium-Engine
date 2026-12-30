@@ -510,6 +510,16 @@ dependent products and oversized models publish progressively. Accepted with one
 caveat: on the three-car gate scene the default is 3.8–7.9% slower on GPU than the
 direct CPU route (visibility resolve on a large cheap ground plane) while submitting far
 less work.
+**M7.8 resumption scope** (scheduled after M8 and M8b; additions by the owner
+2026-12-28): complete the sparse Virtual Shadow Map candidate (scalable GPU residency,
+page raster from M8 clusters, shared deferred/forward sampling, directional clip levels
+and local-light pages) and make it the raster answer for **many shadowed lights**: local
+lights share one cached page pool under an **importance-ranked shadow budget** (screen
+coverage, intensity and distance), and lower-ranked lights fall back explicitly
+(unshadowed or contact-only, counted and diagnosed) instead of each light paying for its
+own maps. After VSM, a **per-tile stochastic direct-lighting raster candidate** (the
+SIGGRAPH 2025 tile-based approach) is measured; it becomes a raster option only if it
+wins without visible noise at native 4K.
 Earlier: **paused 2026-10-02 at the M7.8 checkpoint** for M7R
 architecture consolidation and the M9 temporal/post pull-forward (see Program
 schedule). M7.0-M7.7 accepted; M7.8 Virtual Shadow Map work is retained default-off
@@ -1117,8 +1127,8 @@ Acceptance gate: mesh shaders produce matching images and visibility identities 
 
 ### M8b - Cluster streaming and geometry follow-ups
 
-Status: `Proposed` (2026-12-20; director proposal, placement to be confirmed by the owner:
-after M8, before resumed M7.8 Virtual Shadow Maps)
+Status: `Proposed` (2026-12-20; placement confirmed by the owner 2026-12-20: after M8,
+before resumed M7.8 Virtual Shadow Maps)
 
 Dependencies: M8 cluster DAG and format hooks, M7.9 residency and publication.
 
@@ -1390,8 +1400,29 @@ Deliverables:
 - Progressive hybrid effects: physically sized area/contact-hardening shadows, RTAO,
   reflections, GI, colored transmission, and participating-media visibility as
   justified, sharing raster light/material semantics and quality controls.
-- Many-light and emissive-geometry sampling (ReSTIR-class), so emissive meshes act as
-  true light sources with ray-traced visibility.
+- **Stochastic many-light direct lighting** (owner 2026-12-28), Iridium's own
+  implementation of the MegaLights / ReSTIR DI class, written from the public papers
+  and the SIGGRAPH 2025 "MegaLights: Stochastic Direct Lighting" talk (Unreal source
+  may not be used; NVIDIA RTXDI is a reference only, not a dependency). Per pixel it
+  importance-samples the lights that matter from the same GPU light records the
+  clustered path uses, traces ray-traced shadow visibility, and denoises (DLSS Ray
+  Reconstruction where available, plus an engine denoiser fallback). Cost stays roughly
+  constant as light count grows, and area lights get physically shaped soft shadows.
+  - Selectable per light, scene and quality profile, not forced: few-light scenes may
+    stay on clustered evaluation with cached maps. A per-light switch lets one frame
+    mix both (for example the sun on a virtual shadow map, many small lights
+    stochastic). With it off, the raster path is byte-identical.
+  - Requires direct diffuse, direct specular and shadow visibility to stay separable
+    until composition (also needed by ADR-0018's stylised-lighting direction) and
+    demodulated albedo inputs for the denoiser.
+  - An ADR amendment to ADR-0006/0007 frames it as a second direct-light estimator over
+    the one shared light representation, not a second light-assignment system.
+  - **Forward and translucent materials:** glass and other forward materials keep
+    clustered per-light evaluation at first; a coarse lit volume (froxel grid) for
+    translucency, as MegaLights uses, is a later candidate and should share M10b's
+    volumetric-fog froxel grid.
+- Emissive-geometry sampling (ReSTIR-class) on the same machinery, so emissive meshes
+  act as true light sources with ray-traced visibility.
 - Denoiser integration using correct motion/depth/normal/material demodulation inputs.
 - Reference/photo-mode path tracer for visual validation, spectral (hero-wavelength
   sampling) so RGB approximations, the sky and the output pipeline can be measured
@@ -1532,7 +1563,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M8b (proposed) -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M8b -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14
