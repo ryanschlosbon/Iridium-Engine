@@ -748,6 +748,47 @@ product schema, the graph and executor, or CMake.
 - The static prefix is not view-aware; the request readback and the streamer
   (next) replace it. CLI parity counts moved to 177 options.
 
+### 2026-12-30 - M8b.4b: addressing, and the streamer design as it will be built
+
+- **Done (`0c8702e`).** A work item carries a page base address and a page table
+  address; page offsets, vertex names in the visibility payload and index offsets
+  count from the page base, in 32-bit words (16 GiB of reach). With everything
+  resident both addresses lie in the primitive's own cluster data. Byte-identical to
+  `m8b3-a` on 15 fixtures, validation clean, 160/160 tests.
+- **Design decisions for the rest of M8b.4** (from the audit of the M7.9 upload
+  path, the VSM readback and the task system):
+  - **One pool buffer** (device-local, fixed 256 KiB slots, size from the page
+    budget) holds every streamed primitive's non-root pages. A streamed primitive's
+    page base is the pool; its geometry address record carries the pool address for
+    the resolve. Root pages stay in the model's own cluster data and are copied into
+    pool slots at load, so one base serves all of a primitive's pages.
+  - **Page tables are per frame slot**, host-visible and CPU-written, so the
+    selection, raster and resolve of one frame agree. Each streamed primitive owns a
+    contiguous range of a global table. The CPU keeps the master copy and refreshes
+    a slot's table when it plans that slot's frame.
+  - **Requests.** Selection writes a priority (the projected error of the finer
+    group it wanted) per global page with `atomicMax` into one device-local buffer;
+    resident pages are touched the same way, which gives last use for eviction. At
+    the start of each frame's selection the buffer is copied to that slot's host
+    readback buffer and cleared; the CPU reads a slot when it has retired. Fixed
+    maximum size (four bytes per page of the global table, 1 MiB at 262,144 pages).
+    This is the one readback; there is no GPU compaction pass, the CPU sorts.
+  - **Slot reuse.** An evicted page leaves the master table at once; its slot is
+    reused only when the frames that could have read it have completed (the
+    scheduler's completed serial against the serial at eviction). The range-upload
+    contract is widened to cover such withdrawn ranges, whose contents are
+    discarded.
+  - **Streamer (asset layer, main-thread tick).** Requests in, sorted by priority
+    and age; a page is installed only when the pages holding its coarser clusters
+    are resident, otherwise those are requested first; least-recently-used eviction
+    of pages with no resident finer page, never a root page. Reads are ranged reads
+    of the child artifact on background tasks (CRC-32C per page, decode, build the
+    GPU page), installs go through deferred upload scopes with one ticket per page
+    and a shared per-tick byte budget with textures.
+  - **Carried risks.** GPU access to host-visible tables and the per-frame readback
+    copy are untimed until gate 4. Cached shadow maps are not yet invalidated when
+    caster pages arrive.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
