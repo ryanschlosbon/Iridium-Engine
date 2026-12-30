@@ -394,6 +394,29 @@ product schema, the graph and executor, or CMake.
   format; this is a lead decision within director decision 1, open to the owner's
   veto at plan approval.
 
+- **2026-12-30 - M8b.0 baselines** (lane `C:\ir-m8b`, Release, unmodified code at
+  `395d9e8`).
+  - Tests: 160 of 160 pass in the lane (the short path avoids the worktree failures).
+  - Frozen set against `m8-vis` and `m8-gb`: identical on every fixture except
+    **F6-probecap**, which is not repeatable on unmodified code. Three runs gave two
+    different scene-linear images and two different final-SDR images; the runs differ
+    from the baseline and from each other by 7 to 25 pixels, at most 0.00024
+    scene-linear. This is pre-existing (finding 13) and predates this branch. It is
+    investigated with the ordering work in M8b.2 (the probe-capture fixture drew
+    differently from M8.7c on); until then F6-probecap is compared by difference, not
+    by hash.
+  - Cluster-path repeatability, three capture runs of the 31 dense fixtures
+    (`--geometry-path virtualized`, final SDR, 4K): the scans, spheres, terrain and
+    ivy are byte-identical run to run. Not repeatable: `intel_sponza_mid` (max
+    52/255), `intel_sponza_far` (49 to 51), `intel_sponza_cut` (27),
+    `intel_sponza_walk` (0 or 38), `intel_sponza_close` (0 or 2),
+    `khronos_sponza_plants` (43) and `thin_mid` (0 or 1); every one below 0.005% of
+    pixels and none with pixels over 8/255 at the reported precision. These seven are
+    the acceptance list for D2.
+  - Lane cook cache `out/m8/ddc`: 6.86 GB (31 fixtures' models, clustered).
+    Evidence: `out/m8b/*.log`, `out/m8/captures/m8b0-c1..c3`,
+    `out/m7r/captures/m8b0-*` (pruned to summaries).
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
