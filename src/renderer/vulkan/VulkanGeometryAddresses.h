@@ -22,7 +22,9 @@ namespace Iridium {
     struct VulkanGeometryClusterAddress {
         VkDeviceAddress data = 0;
         uint32_t clusterCount = 0;
-        uint32_t padding = 0;
+        // Nodes on the longest root-to-leaf path of the hierarchy (0:
+        // unknown). The CPU sizes the traversal with it; shaders ignore it.
+        uint32_t hierarchyDepth = 0;
     };
     static_assert(sizeof(VulkanGeometryClusterAddress) == 16);
 

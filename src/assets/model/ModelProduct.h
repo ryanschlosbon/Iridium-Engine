@@ -220,6 +220,8 @@ namespace Iridium {
             uint32_t primitiveIndex = 0;
             uint64_t byteOffset = 0;
             uint32_t clusterCount = 0;
+            // Nodes on the longest root-to-leaf path of the hierarchy.
+            uint32_t hierarchyDepth = 0;
         };
         std::vector<std::byte> blob;
         std::vector<Range> ranges;

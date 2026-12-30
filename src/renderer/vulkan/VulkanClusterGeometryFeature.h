@@ -362,7 +362,16 @@ namespace Iridium {
         static_assert(sizeof(Counters) == 312);
         // More steps than any hierarchy is deep (eight children per node:
         // sixteen levels cover 2^48 groups); an empty step dispatches nothing.
+        // The most traversal steps a selection issues. A selection issues as
+        // many as its deepest hierarchy has nodes on a root-to-leaf path
+        // (traversalSteps), or all of them when a depth is unknown.
         static constexpr uint32_t TraversalSteps = 16;
+        [[nodiscard]] static constexpr uint32_t traversalSteps(uint32_t current,
+                uint32_t hierarchyDepth) noexcept {
+            const uint32_t wanted = hierarchyDepth == 0u || hierarchyDepth > TraversalSteps
+                ? TraversalSteps : hierarchyDepth;
+            return current > wanted ? current : wanted;
+        }
         // The occlusion depth pyramid: farthest depth, level 0 at half
         // resolution, kept in GENERAL layout.
         struct Pyramid {
@@ -571,6 +580,7 @@ namespace Iridium {
             std::vector<ShadowView> views;
             uint32_t itemCount = 0;
             uint32_t chunks = 0;
+            uint32_t traversalSteps = 0;
             uint32_t classMask = 0;
             uint32_t plannedFrame = UINT32_MAX;
             ShadowStatistics statistics{};
@@ -590,6 +600,7 @@ namespace Iridium {
         std::vector<uint32_t> indexedOrder_;
         uint32_t itemCount_ = 0;
         uint32_t totalChunks_ = 0;
+        uint32_t traversalSteps_ = 0;
         uint32_t classMask_ = 0;
         uint32_t plannedFrame_ = UINT32_MAX;
         VkDescriptorSet globalSet_ = VK_NULL_HANDLE;

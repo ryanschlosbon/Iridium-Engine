@@ -21,6 +21,33 @@ namespace Iridium {
             destination[3] = bounds.radius;
         }
 
+        // Nodes on the longest root-to-leaf path (the traversal steps a
+        // selection needs); the roots are nodes [0, levelCount).
+        uint32_t hierarchyDepth(const ModelClusterDag& dag) {
+            std::vector<uint32_t> depth(dag.nodes.size(), 0u);
+            std::vector<uint32_t> stack;
+            uint32_t deepest = 0;
+            for (uint32_t root = 0; root < dag.levelCount && root < dag.nodes.size(); ++root) {
+                depth[root] = 1u;
+                stack.push_back(root);
+            }
+            while (!stack.empty()) {
+                const uint32_t index = stack.back();
+                stack.pop_back();
+                deepest = (std::max)(deepest, depth[index]);
+                const ModelClusterNode& node = dag.nodes[index];
+                if (node.group != kNoModelClusterGroup) continue;
+                for (uint32_t child = 0; child < node.childCount; ++child) {
+                    const uint32_t childIndex = node.firstChild + child;
+                    // A malformed hierarchy reports no depth (0: unknown).
+                    if (childIndex >= dag.nodes.size() || depth[childIndex] != 0u) return 0u;
+                    depth[childIndex] = depth[index] + 1u;
+                    stack.push_back(childIndex);
+                }
+            }
+            return deepest;
+        }
+
     } // namespace
 
     uint64_t appendGeometryClusterBlob(std::vector<std::byte>& stream,
@@ -133,7 +160,7 @@ namespace Iridium {
             }
             const uint64_t offset = appendGeometryClusterBlob(runtime->blob, *dag);
             runtime->ranges.push_back({ reference.primitiveIndex, offset,
-                static_cast<uint32_t>(dag->clusters.size()) });
+                static_cast<uint32_t>(dag->clusters.size()), hierarchyDepth(*dag) });
         }
         // M8b.1: a child that is missing or was cooked for another cluster
         // format leaves its primitive on the indexed path; say so.

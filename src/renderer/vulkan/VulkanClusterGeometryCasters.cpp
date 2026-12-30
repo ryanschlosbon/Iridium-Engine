@@ -3,6 +3,7 @@
 #include "renderer/vulkan/DescriptorAllocator.h"
 #include "renderer/vulkan/VkContext.h"
 #include "renderer/vulkan/VulkanClusterGeometryShared.h"
+#include "renderer/vulkan/VulkanFrameScheduler.h"
 #include "renderer/vulkan/VulkanGpuSceneState.h"
 #include "renderer/vulkan/VulkanMeshLayouts.h"
 #include "renderer/vulkan/VulkanRenderGraphExecutor.h"
@@ -132,6 +133,8 @@ namespace Iridium {
         shadowTraversePipelines_[1] = createComputePipeline(
             "assets/shaders/vgeo_shadow_traverse_odd_comp.spv", shadowLayout_);
         const VkShaderModule mesh = loadShader("assets/shaders/vgeo_shadow_raster_mesh.spv");
+        const VkShaderModule opaque =
+            loadShader("assets/shaders/vgeo_shadow_raster_opaque_mesh.spv");
         const VkShaderModule masked = loadShader("assets/shaders/vgeo_shadow_mask_frag.spv");
         try {
             for (uint32_t front = 0; front < 2u; ++front) {
@@ -141,17 +144,21 @@ namespace Iridium {
                         shadowPipelines_[1][classIndex] = shadowPipelines_[0][classIndex];
                         continue;
                     }
-                    shadowPipelines_[front][classIndex] = createShadowPipeline(mesh,
+                    // Opaque casters: no fragment stage, positions only.
+                    shadowPipelines_[front][classIndex] = createShadowPipeline(
+                        (classIndex & 1u) != 0u ? mesh : opaque,
                         (classIndex & 1u) != 0u ? masked : VK_NULL_HANDLE,
                         (classIndex & 2u) != 0u, front == 1u);
                 }
             }
         } catch (...) {
             vkDestroyShaderModule(context.device, mesh, nullptr);
+            vkDestroyShaderModule(context.device, opaque, nullptr);
             vkDestroyShaderModule(context.device, masked, nullptr);
             throw;
         }
         vkDestroyShaderModule(context.device, mesh, nullptr);
+        vkDestroyShaderModule(context.device, opaque, nullptr);
         vkDestroyShaderModule(context.device, masked, nullptr);
         if (settings_.shadowSoftwareRaster && context.vk.hasFragmentStores()) {
             shadowSoftwarePipeline_ = createComputePipeline(
@@ -316,6 +323,7 @@ namespace Iridium {
         set.plannedFrame = UINT32_MAX;
         set.itemCount = 0;
         set.chunks = 0;
+        set.traversalSteps = 0;
         set.classMask = 0;
         set.software = false;
         set.views.clear();
@@ -410,6 +418,7 @@ namespace Iridium {
                 .geometryIndex = primitive.binding.y,
             };
             set.chunks += chunks;
+            set.traversalSteps = traversalSteps(set.traversalSteps, resolved.hierarchyDepth);
             // The selection moves a mirrored instance's one-sided clusters to
             // the two-sided class, so that class is drawn too (an empty list
             // costs one empty draw).
@@ -479,6 +488,8 @@ namespace Iridium {
         VkCommandBuffer cmd, uint32_t frame) {
         if (!shadowWork(kind, frame)) return;
         const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+        // One range a frame per caster set kind (they share the name).
+        const VulkanGpuScope gpuScope(context_->scheduler, "gpu.vgeo.shadow.select");
         const std::array hostBarriers{
             bufferBarrier(set.items[frame], VK_ACCESS_HOST_WRITE_BIT,
                 VK_ACCESS_SHADER_READ_BIT),
@@ -516,7 +527,7 @@ namespace Iridium {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
                 static_cast<uint32_t>(queueBarriers.size()), queueBarriers.data(), 0, nullptr);
             vkCmdDispatch(cmd, (set.itemCount + 63u) / 64u, viewCount, 1u);
-            for (uint32_t step = 0; step < TraversalSteps; ++step) {
+            for (uint32_t step = 0; step < set.traversalSteps; ++step) {
                 const uint32_t input = step & 1u;
                 const std::array stepBarriers{
                     countersReady,

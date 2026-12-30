@@ -28,6 +28,7 @@ namespace Iridium {
         plannedFrame_ = UINT32_MAX;
         itemCount_ = 0;
         totalChunks_ = 0;
+        traversalSteps_ = 0;
         classMask_ = 0;
         if (!settings_.enabled || layout_ == VK_NULL_HANDLE) return submission.order;
         ++serial_;
@@ -125,6 +126,7 @@ namespace Iridium {
                 .geometryIndex = primitive.binding.y,
             };
             totalChunks_ += chunks;
+            traversalSteps_ = traversalSteps(traversalSteps_, resolved.hierarchyDepth);
             classMask_ |= 1u << classIndex;
             candidateClusters += resolved.clusterCount;
         }
@@ -325,7 +327,7 @@ namespace Iridium {
             vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, seedPipeline_);
             vkCmdDispatch(cmd, (itemCount_ + 63u) / 64u, 1u, 1u);
-            for (uint32_t step = 0; step < TraversalSteps; ++step) {
+            for (uint32_t step = 0; step < traversalSteps_; ++step) {
                 const uint32_t input = step & 1u;
                 const std::array stepBarriers{
                     countersReady,

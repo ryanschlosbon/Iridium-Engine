@@ -251,7 +251,8 @@ namespace Iridium {
                     .clusters = clusterAddress != 0 && range.clusterCount != 0
                         ? VulkanGeometryClusterAddress{
                             .data = clusterAddress + range.clusterByteOffset,
-                            .clusterCount = range.clusterCount }
+                            .clusterCount = range.clusterCount,
+                            .hierarchyDepth = range.clusterHierarchyDepth }
                         : VulkanGeometryClusterAddress{},
                 };
                 allocation.primitiveGeometry.push_back(

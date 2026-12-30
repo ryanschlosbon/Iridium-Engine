@@ -601,6 +601,48 @@ product schema, the graph and executor, or CMake.
   - Steady-frame allocations: 0 calls and 0 bytes per frame on both sides of both
     pairs.
 
+- **2026-12-30 - Shadow cost diagnosis and fixes (owner go-ahead; hidden window,
+  1 process per side, 100 + 600 frames, `intel_sponza_sway`; for bisecting only,
+  not reportable timing).** Temporary per-cascade timers split the cost; they were
+  removed again (they would exhaust the 32 ranges a frame). Kept:
+  `gpu.vgeo.shadow.select`, one range per caster set.
+  - **`gpu.shadow.directional` never contained the selection.** Selection runs in
+    the compaction pass, which has no timer when no indexed caster is left. So the
+    1.26 ms was all drawing: mesh raster 0.98 ms (16,119 clusters), compute raster
+    0.19 ms plus merge 0.05 ms (6,173 clusters). Selection was a further 0.13 ms
+    outside the range.
+  - **The draw cost follows the cluster count, not the texel count.** Mesh only:
+    22,292 clusters 1.29 ms; 7,768 clusters (`--geometry-shadow-error-texels 4`)
+    0.49 ms; 2,048-texel cascades with 7,725 mesh clusters 0.49 ms. About 55 ns a
+    cluster.
+  - **Cause: the caster mesh stage read and wrote every vertex attribute.** Opaque
+    casters have no fragment stage, but the one mesh shader fetched all 18 floats
+    of each vertex and wrote colour, two texture coordinates and a primitive id.
+    Fix: a positions-only build of `vgeo_shadow_raster.mesh`
+    (`vgeo_shadow_raster_opaque_mesh.spv`) for the opaque classes. Mesh-only caster
+    draw 1.29 -> 0.49 ms; default (hybrid) `gpu.shadow.directional` 1.26 -> 0.74 ms;
+    indexed is 0.61 ms. 31 dense fixtures byte-identical to `m8b2-a`, validation 0.
+  - **The fixed sixteen traversal steps were overhead.** The reference selection
+    (every cluster, no hierarchy) was cheaper on this fixture: casters 0.038 against
+    0.132 ms, main view 0.132 against 0.240 ms. Fix: the cook-time hierarchy depth
+    travels with each primitive's cluster range
+    (`GeometryArenaPrimitiveRange::clusterHierarchyDepth`,
+    `VulkanGeometryClusterAddress::hierarchyDepth`, CPU only) and a selection issues
+    as many steps as its deepest hierarchy needs (at most sixteen; all sixteen when
+    a depth is unknown). Casters 0.132 -> 0.098 ms, main view 0.240 -> 0.207 ms.
+    Byte-identical on the 31 fixtures, validation 0, ctest 160/160. The traversal
+    is still dearer than the reference here; it scales with what is in view rather
+    than with the scene, so it stays, and the remaining cost (per-step dispatch
+    pairs, ordered compaction) is a gate 4 item.
+  - **After both fixes** (same hidden-window runs): GPU frame indexed 4.14 ms,
+    virtualized 4.69 ms (was 5.26); with mesh-only casters 4.47 ms.
+  - **Open, for the gate 4 timing: the compute caster rasterizer now loses.**
+    Mesh-only casters 0.52 ms against hybrid 0.74 ms on this fixture. M8 admitted
+    the hybrid when the mesh stage carried the attribute cost. The default is left
+    hybrid until `shadowsw` is re-timed on its three fixtures.
+  - Light-space depth-pyramid caster occlusion is not needed to meet the shadow
+    budget on this fixture and stays unbuilt.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

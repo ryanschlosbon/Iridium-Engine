@@ -59,6 +59,9 @@ namespace Iridium {
         // only: cooked arenas never carry clusters.
         uint64_t clusterByteOffset = 0;
         uint32_t clusterCount = 0;
+        // Nodes on the longest root-to-leaf path of the cluster hierarchy
+        // (0: unknown).
+        uint32_t clusterHierarchyDepth = 0;
 
         auto operator<=>(const GeometryArenaPrimitiveRange&) const = default;
     };
