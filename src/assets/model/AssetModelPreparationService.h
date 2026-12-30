@@ -94,6 +94,9 @@ namespace Iridium {
         void setActivityTracker(AssetActivityTracker* tracker) noexcept {
             activity_ = tracker;
         }
+        // M8.3: also load a schema 9 model's cluster DAGs (the virtualized
+        // geometry path). Set before the first request.
+        void setLoadClusters(bool enabled) noexcept { loadClusters_ = enabled; }
         void shutdown() noexcept;
 
     private:
@@ -133,6 +136,7 @@ namespace Iridium {
         // The stop state of the request being prepared or cooked, by GUID.
         std::map<AssetGuid, std::shared_ptr<AssetRequestStop>> active_;
         AssetActivityTracker* activity_ = nullptr;
+        bool loadClusters_ = false;
         bool shutdown_ = false;
         uint32_t cooksInFlight_ = 0;
         std::condition_variable cooksIdle_;

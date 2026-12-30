@@ -668,5 +668,15 @@
       "src/renderer/vulkan/VulkanVertexBackend.cpp": "b11718081dbac78f867ea99521fbbd7009d8a4426ec61d5ee90a74d0da0b84f4",
       "tests/scene/M5FixtureContractTests.cpp": "e5c3724d10d9caaf77bb09dd8ea4d447f6a351ac5cf14bf85206c0b2bd2ae6d5"
     }
+  },
+  "m8_0ImporterUpgradeSupersession": {
+    "status": "M8.0 moves the local Alfa Romeo sidecar from the frozen glTF importer 7 to importer 8 (identity and settings kept), so the manifests that pin that sidecar's content hash are re-pinned. No engine behavior or image changes: the frozen set is byte-identical to m9d-d4 on both opaque paths.",
+    "current_contract_hashes": {
+      "assets/m7-directional-shadow-lod-manifest.v1.json": "14f08548154020b8ff1faec04142aafdae05a64a7a534de095c6f0fcf6c3990c",
+      "assets/m7-point-shadow-lod-manifest.v1.json": "a9e1fec808f38b4b0ef9dcf2d710ec2b9d34c8f9a586f7630e37d4c37d272f97",
+      "assets/m7-probe-lod-admission-manifest.v1.json": "2f0f99f7fc790cb2dfe4e9efba3ab1e416a3e5279dec85e5998844d1736cfc42",
+      "assets/m7-shadow-lod-warmed-admission-manifest.v1.json": "93423af1cba66edb46f7f0d8d91f95d6bdec9b73b993fc98213e7dcba4edef5d",
+      "assets/m7-spot-shadow-lod-manifest.v1.json": "c1cda8f260aa5cf5710c314f9e5d6c9a29e46c504d3cabfa1b8404d0956da1ad"
+    }
   }
 }

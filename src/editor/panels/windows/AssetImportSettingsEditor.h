@@ -24,4 +24,10 @@ namespace AssetImportSettingsEditor {
         const Iridium::AssetThumbnailSourceDetail& detail,
         const Iridium::CompiledTransparencyPolicy* cookedTransparencyPolicy);
 
+    // M8.0: when record's sidecar uses an older importer than the registered
+    // current one, explains it and draws "Upgrade importer" (disabled unless
+    // enabled). Returns true when the button was pressed.
+    bool drawImporterUpgrade(const Iridium::AssetCatalogRecord& record,
+        bool enabled);
+
 } // namespace AssetImportSettingsEditor

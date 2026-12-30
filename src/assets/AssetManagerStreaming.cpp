@@ -224,6 +224,10 @@ namespace Iridium {
                 return std::as_bytes(std::span(geometry.data.geometryArena.uint16Indices));
             case GeometryArenaStream::UInt32Index:
                 return std::as_bytes(std::span(geometry.data.geometryArena.uint32Indices));
+            case GeometryArenaStream::Clusters:
+                return geometry.data.clusters && geometry.data.geometryArena.clusterBytes != 0
+                    ? std::span<const std::byte>(geometry.data.clusters->blob)
+                    : std::span<const std::byte>{};
             }
             return {};
         };
@@ -396,7 +400,7 @@ namespace Iridium {
                 PreparedModelGeometry& geometry = *staged.geometry;
                 const std::span<const std::byte> stream = arenaStreamBytes(geometry);
                 if (geometry.uploadOffset == stream.size()) {
-                    if (geometry.uploadStream == GeometryArenaStream::UInt32Index) {
+                    if (geometry.uploadStream == kLastGeometryArenaStream) {
                         geometry.uploaded = true;
                         ++tick.stagedGeometries;
                     } else {

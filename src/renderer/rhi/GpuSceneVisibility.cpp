@@ -93,6 +93,31 @@ namespace {
         return result;
     }
 
+    bool gpuScenePrimitiveFrustumVisible(
+        std::span<const GpuSceneAffineTransform> transforms,
+        std::span<const GpuSceneInstanceRecord> instances,
+        std::span<const GpuScenePrimitiveRecord> primitives,
+        std::span<const GpuSceneGeometryRecord> geometries,
+        const GpuSceneFrustum& frustum, uint32_t primitiveIndex) noexcept {
+        if (!frustum.valid || primitiveIndex >= primitives.size()) return true;
+        const GpuScenePrimitiveRecord& primitive = primitives[primitiveIndex];
+        if (primitive.binding.x >= instances.size()) return true;
+        const GpuSceneInstanceRecord& instance = instances[primitive.binding.x];
+        const glm::vec3 instanceMinimum{ instance.worldBoundsMin.x,
+            instance.worldBoundsMin.y, instance.worldBoundsMin.z };
+        const glm::vec3 instanceMaximum{ instance.worldBoundsMax.x,
+            instance.worldBoundsMax.y, instance.worldBoundsMax.z };
+        if (instance.references.x >= transforms.size() ||
+            (instance.state.z & GpuSceneInstanceInvalidBoundsFailVisible) != 0 ||
+            !validBounds(instanceMinimum, instanceMaximum)) return true;
+        if (rejected(frustum, instanceMinimum, instanceMaximum)) return false;
+        if (primitive.binding.y >= geometries.size()) return true;
+        glm::vec3 minimum, maximum;
+        if (!transformedBounds(transforms[instance.references.x],
+                geometries[primitive.binding.y], minimum, maximum)) return true;
+        return !rejected(frustum, minimum, maximum);
+    }
+
     // The classification of instances [instanceBegin, instanceEnd), appended
     // to the lists and added to the statistics (M7R R5c.7: shared by the
     // whole-scene and the range forms).

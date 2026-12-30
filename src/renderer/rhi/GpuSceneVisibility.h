@@ -77,6 +77,17 @@ namespace Iridium {
     // statistics and zeroes primitiveVisibility at the scene's primitive count.
     void beginGpuSceneVisibility(const GpuScenePackedTables& scene,
         GpuSceneVisibilityResult& result);
+    // M8.5c: the classifier's verdict for one primitive (instance box first,
+    // then the primitive's transformed box; anything invalid fails visible),
+    // for callers that hold the tables as spans (the qualification-side
+    // expectation of the GPU culler). Consumer masks and the enabled flag are
+    // the caller's business.
+    [[nodiscard]] bool gpuScenePrimitiveFrustumVisible(
+        std::span<const GpuSceneAffineTransform> transforms,
+        std::span<const GpuSceneInstanceRecord> instances,
+        std::span<const GpuScenePrimitiveRecord> primitives,
+        std::span<const GpuSceneGeometryRecord> geometries,
+        const GpuSceneFrustum& frustum, uint32_t primitiveIndex) noexcept;
     // Appends one part (in range order) to a result begun above.
     void mergeGpuSceneVisibility(const GpuSceneVisibilityPart& part,
         GpuSceneVisibilityResult& result);

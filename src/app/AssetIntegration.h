@@ -60,6 +60,11 @@ namespace Iridium {
         // --- Startup (Application::initRenderer order) ---
         // The asset manager over the backend; qualification probe allocations
         // (BackendReady) follow it and precede every asset service.
+        // M8.3: models the editor prepares also load their cluster DAGs.
+        // Set before createAssetManager.
+        void setClusterGeometryEnabled(bool enabled) noexcept {
+            clusterGeometryEnabled_ = enabled;
+        }
         AssetManager& createAssetManager(IRenderBackend& backend,
             IEditorRenderBridge* editorBridge,
             TransparencyExecutionMode transparencyExecutionMode,
@@ -177,6 +182,7 @@ namespace Iridium {
         AssetActivityTracker assetActivity_;
         std::unique_ptr<AssetManager> assetManager_;
         TextureStreamingBudget textureStreamBudget_{};
+        bool clusterGeometryEnabled_ = false;
         std::unique_ptr<AssetCatalog> assetCatalog_;
         std::unique_ptr<AssetCatalogService> assetCatalogService_;
         std::shared_ptr<LocalDerivedDataCache> editorModelDdc_;

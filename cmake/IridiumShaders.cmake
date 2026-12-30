@@ -46,6 +46,8 @@ file(GLOB_RECURSE IRIDIUM_SHADER_SOURCES CONFIGURE_DEPENDS
         "${IRIDIUM_SHADER_SOURCE_DIR}/*.geom"
         "${IRIDIUM_SHADER_SOURCE_DIR}/*.tesc"
         "${IRIDIUM_SHADER_SOURCE_DIR}/*.tese"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/*.mesh"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/*.task"
 )
 
 # iridium_compile_shader(<source> <output .spv> [glslc options...])
@@ -84,6 +86,11 @@ foreach(_shader_source IN LISTS IRIDIUM_SHADER_SOURCES)
         # older shaders retain their frozen target.
         list(APPEND _shader_options --target-env=vulkan1.1)
     endif()
+    if(_shader_name MATCHES "\\.(mesh|task)$" OR _shader_name MATCHES "^vgeo_")
+        # M8.3: mesh shaders need SPIR-V 1.4; the virtualized-geometry shaders
+        # also use buffer device addresses.
+        list(APPEND _shader_options --target-env=vulkan1.2)
+    endif()
     if(_shader_name STREQUAL "visibility_resolve.frag")
         # M7.11b: buffer device addresses (PhysicalStorageBuffer64).
         list(APPEND _shader_options --target-env=vulkan1.2)
@@ -98,6 +105,12 @@ endforeach()
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_compact.comp"
         "${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_occlusion_compact_comp.spv"
         -DIRIDIUM_GPU_SCENE_OCCLUSION=1)
+
+# M8.5b: the indexed culler's two-pass occlusion variant (the cluster path's
+# depth pyramid, a late command buffer). The default shader is unchanged.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_compact.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/gpu_scene_frustum_twopass_compact_comp.spv"
+        -DIRIDIUM_GPU_SCENE_TWO_PASS=1)
 
 # M9c C8b: the TAA resolve that honours depth of field's defocus mark (alpha 2 +
 # amount), used only when depth of field runs before TAA; the default is unchanged.
@@ -140,6 +153,16 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/canonical_material.vert"
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
         "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_masked_frag.spv"
         -DIRIDIUM_VISIBILITY_ALPHA_MASK=1)
+# M8.4: the hierarchy traversal step reading node queue 1 (the globbed build
+# reads queue 0).
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_traverse.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_traverse_odd_comp.spv"
+        --target-env=vulkan1.2 -DIRIDIUM_VGEO_QUEUE_INPUT=1)
+# M8.3: the alpha-clipped visibility stage for cluster draws (material from
+# the primitive record).
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_masked_vgeo_frag.spv"
+        -DIRIDIUM_VISIBILITY_ALPHA_MASK=1 -DIRIDIUM_VISIBILITY_MATERIAL_FROM_PRIMITIVE=1)
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility_resolve.frag"
         "${IRIDIUM_SHADER_SOURCE_DIR}/visibility_resolve_packed_frag.spv"
         --target-env=vulkan1.2 -DIRIDIUM_PACKED_GBUFFER=1)

@@ -1,0 +1,38 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.3: cluster selection, first pass, brute force: one workgroup per chunk
+// of 64 clusters tests every cluster of every clustered primitive submitted
+// this frame (include/vgeo_cluster_test.glsl). Kept as the reference for the
+// hierarchy traversal (--geometry-traversal off), which must select the same
+// clusters.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/view_uniforms.glsl"
+#include "include/gpu_scene_records.glsl"
+#include "include/vgeo_common.glsl"
+
+VGEO_COUNTERS;
+#include "include/vgeo_cluster_test.glsl"
+
+void main() {
+    uint chunk = gl_WorkGroupID.y * VgeoDispatchWidth + gl_WorkGroupID.x;
+    if (chunk >= vgeo.totalChunks || vgeo.itemCount == 0u) return;
+    uint low = 0u;
+    uint high = vgeo.itemCount;
+    while (high - low > 1u) {
+        uint middle = (low + high) >> 1u;
+        if (vgeoItems.values[middle].firstChunk <= chunk) low = middle;
+        else high = middle;
+    }
+    VgeoItem item = vgeoItems.values[low];
+    uint cluster = (chunk - item.firstChunk) * VgeoChunkClusters + gl_LocalInvocationIndex;
+    if (cluster >= item.clusterCount) return;
+
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    GpuSceneInstance instance = instances.values[primitive.binding.x];
+    GpuSceneTransform transform = transforms.values[instance.references.x];
+    vgeoTestCluster(low, item, cluster, instance, transform, vgeoTransformScale(transform));
+}

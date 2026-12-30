@@ -1,0 +1,57 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8.3/M8.4: turns the selection counters into the mesh draws' arguments (one
+// VkDrawMeshTasksIndirectCommandEXT per visible list, clamped to the list's
+// capacity). Mode 0, after the first pass: lists 0-3 and the late pass's
+// dispatch size. Mode 1, after the late pass: lists 4-7. Mode 2, before a
+// hierarchy traversal step: that step's dispatch size.
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/vgeo_common.glsl"
+
+VGEO_COUNTERS;
+#include "include/vgeo_software_tiles.glsl"
+
+void main() {
+    if (vgeo.mode == 2u) {
+        // Before a traversal step: size it from the input queue (classIndex)
+        // and empty the output queue.
+        uint queue = vgeo.classIndex & 1u;
+        vgeoCounters.traverseDispatch[0] =
+            (min(vgeoCounters.queueCount[queue], vgeo.totalChunks) + 63u) / 64u;
+        vgeoCounters.traverseDispatch[1] = 1u;
+        vgeoCounters.traverseDispatch[2] = 1u;
+        vgeoCounters.queueCount[1u - queue] = 0u;
+        return;
+    }
+    uint first = vgeo.mode == 0u ? 0u : VgeoClassCount;
+    for (uint list = first; list < first + VgeoClassCount; ++list) {
+        vgeoCounters.drawArguments[list * 3u] =
+            min(vgeoCounters.visibleCount[list], vgeo.capacity);
+        vgeoCounters.drawArguments[list * 3u + 1u] = 1u;
+        vgeoCounters.drawArguments[list * 3u + 2u] = 1u;
+    }
+    // M8.6: the software rasterizer's dispatch for this pass, one workgroup
+    // per cluster in rows of VgeoDispatchWidth.
+    uint software = min(vgeoCounters.softwareCount[vgeo.mode], vgeo.softwareCapacity);
+    vgeoCounters.softwareDispatch[vgeo.mode * 3u] = min(software, VgeoDispatchWidth);
+    vgeoCounters.softwareDispatch[vgeo.mode * 3u + 1u] =
+        (software + VgeoDispatchWidth - 1u) / VgeoDispatchWidth;
+    vgeoCounters.softwareDispatch[vgeo.mode * 3u + 2u] = 1u;
+    // The pass's merge draw: skipped when nothing was routed to compute.
+    // Otherwise one instance (a quad) per screen tile.
+    vgeoCounters.mergeDraw[vgeo.mode * 4u] = 6u;
+    vgeoCounters.mergeDraw[vgeo.mode * 4u + 1u] = software == 0u ? 0u :
+        vgeoSoftwareTiles(vgeo.viewportWidth) * vgeoSoftwareTiles(uint(vgeo.viewportHeight));
+    vgeoCounters.mergeDraw[vgeo.mode * 4u + 2u] = 0u;
+    vgeoCounters.mergeDraw[vgeo.mode * 4u + 3u] = 0u;
+    if (vgeo.mode == 0u) {
+        vgeoCounters.lateDispatch[0] =
+            (min(vgeoCounters.retestCount, vgeo.capacity) + 63u) / 64u;
+        vgeoCounters.lateDispatch[1] = 1u;
+        vgeoCounters.lateDispatch[2] = 1u;
+    }
+}

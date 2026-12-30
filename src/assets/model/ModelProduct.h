@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -22,6 +23,14 @@ namespace Iridium {
     // (MTR1 references instead of the MTX1 payloads). Decodes to the same
     // CookedModelProductData; schema 7 stays the self-contained form.
     inline constexpr uint32_t kReferencedCookedModelSchemaVersion = 8;
+    // M8.2: schema 8 data plus an MCR1 section that names each clustered
+    // primitive's cluster-DAG child artifact. CookedModelPrimitive::
+    // meshletSection is the primitive's index into those references.
+    inline constexpr uint32_t kClusteredCookedModelSchemaVersion = 9;
+    [[nodiscard]] constexpr bool referencesChildArtifacts(uint32_t modelSchema) noexcept {
+        return modelSchema == kReferencedCookedModelSchemaVersion ||
+            modelSchema == kClusteredCookedModelSchemaVersion;
+    }
     inline constexpr uint32_t kPreviousCookedModelSchemaVersion = 6;
     inline constexpr uint32_t kLegacyCookedModelSchemaVersion = 5;
     inline constexpr uint32_t kCookedModelIndexSectionSchemaVersion = 2;
@@ -184,6 +193,38 @@ namespace Iridium {
         bool operator==(const CookedModelTextureView&) const = default;
     };
 
+    // M8.2: one clustered primitive's cluster DAG, stored as a child artifact
+    // (assets/model/ModelClusterProduct.h). The counts let a consumer size
+    // buffers before it fetches the child.
+    struct CookedModelClusterReference {
+        uint32_t primitiveIndex = 0;
+        uint32_t clusterCount = 0;
+        uint32_t groupCount = 0;
+        uint32_t nodeCount = 0;
+        uint32_t levelCount = 0;
+        uint32_t vertexRefCount = 0;
+        uint32_t localIndexCount = 0;
+        uint32_t maxTriangles = 0;
+        uint32_t maxVertices = 0;
+        std::string cookKey;
+        std::string artifactHash;
+
+        bool operator==(const CookedModelClusterReference&) const = default;
+    };
+
+    // M8.3: a model's cluster DAGs in GPU layout (renderer/rhi/
+    // GeometryClusters.h), built when the product is read with
+    // CookedModelReadOptions::loadClusters. Never serialized.
+    struct CookedModelClusterRuntime {
+        struct Range {
+            uint32_t primitiveIndex = 0;
+            uint64_t byteOffset = 0;
+            uint32_t clusterCount = 0;
+        };
+        std::vector<std::byte> blob;
+        std::vector<Range> ranges;
+    };
+
     struct CookedModelMaterial {
         AssetGuid materialGuid;
         std::string sourceKey;
@@ -202,6 +243,10 @@ namespace Iridium {
         std::vector<std::array<float, 3>> rtPositions;
         std::vector<uint32_t> rtIndices;
         std::vector<CookedModelLodChain> lodChains;
+        // Schema 9 only; empty otherwise.
+        std::vector<CookedModelClusterReference> clusterReferences;
+        // Runtime only (see CookedModelClusterRuntime); null unless requested.
+        std::shared_ptr<const CookedModelClusterRuntime> clusterRuntime;
 
         bool operator==(const CookedModelProductData&) const = default;
     };
@@ -267,16 +312,24 @@ namespace Iridium {
         const CookedModelProductData& data);
     [[nodiscard]] std::vector<CookDiagnostic> validateModelProduct(
         const CookedModelProductData& data);
-    // Schema 8 output needs one child per texture view (its CookKey and
+    // Schema 8 and 9 output needs one child per texture view (its CookKey and
     // artifact hash); schemas 6 and 7 embed the payloads and take none.
+    // Schema 9 is required exactly when data.clusterReferences is not empty.
     [[nodiscard]] CookProduct makeCookedModelProduct(
         const CookedModelProductData& data,
         uint32_t outputSchemaVersion = kCookedModelSchemaVersion,
         std::span<const CookedModelTextureChild> textureChildren = {});
     // Schema 8 parents resolve their texture children through `resolver`
     // (MODEL_TEXTURE_CHILD_MISSING without one).
+    struct CookedModelReadOptions {
+        // M8.3: also fetch a schema 9 model's cluster children and build
+        // CookedModelProductData::clusterRuntime. Unavailable children are
+        // not an error: those primitives keep the indexed path.
+        bool loadClusters = false;
+    };
     [[nodiscard]] CookedModelReadResult readCookedModelProduct(
         const CookedArtifact& artifact,
-        const CookedArtifactResolver* resolver = nullptr);
+        const CookedArtifactResolver* resolver = nullptr,
+        const CookedModelReadOptions& options = {});
 
 } // namespace Iridium

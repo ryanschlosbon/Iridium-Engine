@@ -148,6 +148,11 @@ public:
     void setEmissiveBalance(float strength) {   // M9d D7
         uiState.outputSettings.emissiveBalance = strength;
     }
+    void setGeometryDetail(float errorPixels, float shadowErrorTexels, bool virtualized) {   // M8
+        uiState.outputSettings.geometryErrorPixels = errorPixels;
+        uiState.outputSettings.geometryShadowErrorTexels = shadowErrorTexels;
+        uiState.outputSettings.geometryVirtualized = virtualized;
+    }
     void setOutputTransportStatus(
         Iridium::Color::OutputTransport requested,
         Iridium::Color::OutputTransport effective,

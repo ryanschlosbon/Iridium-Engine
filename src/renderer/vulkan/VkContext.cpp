@@ -451,9 +451,18 @@ void VkContext::createLogicalDevice() {
         supportedVulkan12.descriptorBindingVariableDescriptorCount == VK_TRUE &&
         supportedVulkan12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE;
 	drawIndirectCountEnabled = supportedVulkan12.drawIndirectCount == VK_TRUE;
+	// M8.6 (ADR-0019): 64-bit atomics on a storage buffer, for the software
+	// cluster rasterizer's per-pixel depth-and-name buffer.
+	int64AtomicsEnabled = supportedFeatures.shaderInt64 == VK_TRUE &&
+		supportedVulkan12.shaderBufferInt64Atomics == VK_TRUE;
+	deviceFeatures.shaderInt64 = int64AtomicsEnabled ? VK_TRUE : VK_FALSE;
+	// M8 gate 4: the software raster merge empties the buffer it reads.
+	fragmentStoresEnabled = supportedFeatures.fragmentStoresAndAtomics == VK_TRUE;
+	deviceFeatures.fragmentStoresAndAtomics = fragmentStoresEnabled ? VK_TRUE : VK_FALSE;
 
     VkPhysicalDeviceVulkan12Features enabledVulkan12{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+    enabledVulkan12.shaderBufferInt64Atomics = int64AtomicsEnabled ? VK_TRUE : VK_FALSE;
     if (descriptorIndexingEnabled) {
         enabledVulkan12.runtimeDescriptorArray = VK_TRUE;
         enabledVulkan12.descriptorBindingPartiallyBound = VK_TRUE;
@@ -534,6 +543,9 @@ void VkContext::createLogicalDevice() {
 		if (strcmp(extension.extensionName,
 				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) == 0)
 			fragmentShaderBarycentricEnabled = true;
+		// M8.3: mesh shaders draw cluster geometry (virtualized path).
+		if (strcmp(extension.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME) == 0)
+			meshShaderEnabled = true;
 		if (diagnosticCheckpointsRequested && strcmp(extension.extensionName,
 				VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) == 0) {
 			deviceExtensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
@@ -578,6 +590,36 @@ void VkContext::createLogicalDevice() {
 		}
 	}
 
+	// M8.3: only the mesh stage is used; task shaders, multiview and
+	// per-primitive shading rate stay off.
+	VkPhysicalDeviceMeshShaderFeaturesEXT enabledMeshShader{
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
+	if (meshShaderEnabled) {
+		VkPhysicalDeviceMeshShaderFeaturesEXT supportedMeshShader{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
+		VkPhysicalDeviceFeatures2 meshFeatures2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+		meshFeatures2.pNext = &supportedMeshShader;
+		vkGetPhysicalDeviceFeatures2(physicalDevice, &meshFeatures2);
+		VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT };
+		VkPhysicalDeviceProperties2 meshProperties2{
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+		meshProperties2.pNext = &meshProperties;
+		vkGetPhysicalDeviceProperties2(physicalDevice, &meshProperties2);
+		// The cluster format needs 128 vertices and 128 triangles per mesh
+		// shader invocation; the specification's minimum is 256 of each.
+		meshShaderEnabled = supportedMeshShader.meshShader == VK_TRUE &&
+			meshProperties.maxMeshOutputVertices >= 128u &&
+			meshProperties.maxMeshOutputPrimitives >= 128u;
+		if (meshShaderEnabled) {
+			deviceExtensions.push_back(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+			enabledMeshShader.meshShader = VK_TRUE;
+			maxMeshWorkGroupCount_ = meshProperties.maxMeshWorkGroupCount[0];
+			maxMeshWorkGroupTotalCount_ = meshProperties.maxMeshWorkGroupTotalCount;
+		}
+	}
+
     // 4. Create the Logical Device
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -596,6 +638,10 @@ void VkContext::createLogicalDevice() {
 	if (fragmentShaderBarycentricEnabled) {
 		enabledBarycentric.pNext = const_cast<void*>(createInfo.pNext);
 		createInfo.pNext = &enabledBarycentric;
+	}
+	if (meshShaderEnabled) {
+		enabledMeshShader.pNext = const_cast<void*>(createInfo.pNext);
+		createInfo.pNext = &enabledMeshShader;
 	}
 
     // Pass the dynamically created list of extensions

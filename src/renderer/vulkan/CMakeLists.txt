@@ -33,6 +33,7 @@ add_library(iridium_vulkan STATIC
         VulkanIndexedTextureTable.cpp
         VulkanIndirectCullerShared.cpp
         VulkanIndirectViewCuller.cpp
+        VulkanClusterGeometryFeature.cpp
         VulkanOpaqueFeature.cpp
         VulkanVisibilityResolve.cpp
         VulkanOpaqueIndirectCuller.cpp

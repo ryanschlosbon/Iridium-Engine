@@ -51,6 +51,7 @@ namespace Iridium {
             .depthOcclusionQuery = config.experimentalDepthOcclusionQuery ||
                 config.experimentalDepthOcclusionRejection,
             .depthOcclusionRejection = config.experimentalDepthOcclusionRejection,
+            .indexedOcclusion = config.indexedOcclusion,
             .lodErrorPixels = config.experimentalGpuLodErrorPixels,
             .lodMaximumLevel = (std::min)(config.gpuLodMaximumLevel,
                 MaximumGpuSceneLodLevels - 1u),
@@ -58,6 +59,25 @@ namespace Iridium {
             .forceDirectGBufferReference = config.forceDirectGBufferReference,
             .opaquePath = config.opaquePath,
         });
+        clusterGeometry_.configure({
+            // M8.5b: the indexed culler's occlusion uses this feature's depth
+            // pyramid and late pass, so it exists for that alone as well.
+            .enabled = config.geometryPath != GeometryPath::Indexed ||
+                (config.indexedOcclusion && !config.experimentalDepthOcclusionRejection),
+            .clusters = config.geometryPath != GeometryPath::Indexed,
+            .required = config.geometryPath == GeometryPath::Virtualized,
+            .indexedOcclusion = config.indexedOcclusion &&
+                !config.experimentalDepthOcclusionRejection,
+            .errorPixels = config.geometryErrorPixels,
+            .occlusion = config.geometryOcclusion,
+            .traversal = config.geometryTraversal,
+            .shadowCasters = config.geometryShadowCasters,
+            .shadowErrorTexels = config.geometryShadowErrorTexels,
+            .softwareRaster = config.geometrySoftwareRaster,
+            .softwareTrianglePixels = config.geometrySoftwareTrianglePixels,
+            .shadowSoftwareRaster = config.geometryShadowSoftwareRaster,
+        });
+        geometryTriangleDebug_ = config.geometryTriangleDebug;
         oit_.configure(config.weightedOitOrderSeed);
         forceDirectGBufferReference_ = config.forceDirectGBufferReference;
         forceDirectShadowReference_ = config.forceDirectShadowReference;
@@ -251,7 +271,8 @@ namespace Iridium {
         meshLayouts.init(vkContext->getDevice(),
             lighting_.setLayout(),
             resources_.textureTable().materialViewLayout(),
-            resources_.textureTable().samplerLayout());
+            resources_.textureTable().samplerLayout(),
+            vkContext->hasMeshShader() ? VK_SHADER_STAGE_MESH_BIT_EXT : 0u);
         // R3c.6: the probe owner's capture pass and targets.
         probes_.configure(clusterConfig_, probeViewSettings(), casterScratch_,
             lighting_.setLayout(), clusterLighting_, { this,
@@ -357,6 +378,20 @@ namespace Iridium {
         opaque_.resolveOpaquePath(vkContext->hasBufferDeviceAddress() &&
             vkContext->hasFragmentShaderBarycentric());
         opaque_.create(*featureContext_);
+        // M8.3: the virtualized path draws inside the visibility raster.
+        if (clusterGeometry_.enabled() && !opaque_.visibilityEnabled()) {
+            if (clusterGeometry_.clusters() && clusterGeometry_.required())
+                throw std::runtime_error(
+                    "--geometry-path virtualized requires the visibility opaque path");
+            // --geometry-path auto or --indexed-occlusion asked for it: off on
+            // the G-buffer path, and clustered models draw through indexed.
+            clusterGeometry_.disable();
+        }
+        clusterGeometry_.create(*featureContext_);
+        opaque_.setClusterGeometry(&clusterGeometry_);
+        shadows_.setClusterGeometry(&clusterGeometry_);
+        localShadows_.setClusterGeometry(&clusterGeometry_);
+        probes_.setClusterGeometry(&clusterGeometry_);
 
         // M9.1: velocity-writing direct draws push 144 B (Vulkan guarantees
         // 128; every supported desktop GPU exposes 256).
@@ -643,6 +678,7 @@ namespace Iridium {
         view_.destroy(resourceAllocator);
         gpuScene_.destroy();
         opaque_.destroy();
+        clusterGeometry_.destroy();
 
 
         lighting_.destroy();
@@ -710,6 +746,7 @@ namespace Iridium {
         return {
             .depthPyramid = opaque_.depthPyramidEnabled(),
             .visibility = opaque_.visibilityEnabled(),
+            .virtualizedGeometry = clusterGeometry_.enabled(),
             .virtualShadowWorkingSetBytes = shadows_.virtualShadows().initialized()
                 ? shadows_.virtualShadows().info().workingSetLayout.totalBytes : 0,
             // The CPU profiler's enabled state is fixed for the process.
@@ -1912,7 +1949,8 @@ namespace Iridium {
         opaque_.updateView(view, history);
         gpuScene_.views()[scheduler.currentFrameIndex()] = view;
         view_.update(scheduler.currentFrameIndex(), view,
-            forward_.pyramidResidency().enabled(), debugView_);
+            forward_.pyramidResidency().enabled(), debugView_,
+            geometryTriangleDebug_);
     }
 
     void VulkanVertexBackend::submitLightingPass(const ViewTransportRecord& view,

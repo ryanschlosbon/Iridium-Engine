@@ -46,11 +46,17 @@ Claude Code took over from Codex on 2026-10-02.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **Next:** M8 virtualized geometry (Ready; entry hand-off
-  `docs/milestones/M9d-to-M8-handoff.md`; lead prompt `docs/milestones/M8-task-lead-prompt.md`):
-  a cooked cluster DAG (meshoptimizer clusterlod), GPU per-cluster LOD and culling, mesh
-  shaders plus a measured software rasterizer, CLAS-ready for M11. Then M8b (proposed
-  cluster streaming), resumed M7.8 Virtual Shadow Maps, M10b,
+- **M8 virtualized geometry is accepted** (2026-12-29,
+  branch `m8-virtualized-geometry`; completion report in
+  `docs/milestones/M8-virtualized-geometry.md`; hand-off
+  `docs/milestones/M8-to-M8b-handoff.md`). Models cooked with `generate_clusters`
+  carry a cluster DAG (meshoptimizer clusterlod) and draw through GPU per-cluster LOD
+  and culling, mesh shaders and a compute rasterizer for small clusters
+  (`--geometry-path auto`, the default; `indexed` is the fallback and the measurement
+  route). Known cost: Intel Sponza is slower on the cluster path, and its cluster
+  shadow casters exceed the shadow row under camera motion (M8b).
+- **Next:** M8b (proposed
+  cluster streaming and caster culling), resumed M7.8 Virtual Shadow Maps, M10b,
   M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
   the colour reference.
 - **Shared-shader rule from M9d gate 4:** a branch added to a shared material shader is

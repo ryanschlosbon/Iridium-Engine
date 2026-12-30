@@ -42,7 +42,8 @@ namespace Iridium {
             VkDescriptorSetLayout materialLayout,
             VkDescriptorSetLayout samplerLayout,
             VkDescriptorSetLayout sceneLayout,
-            VkDescriptorSetLayout gpuSceneLayout);
+            VkDescriptorSetLayout gpuSceneLayout,
+            VkShaderStageFlags extraFaceStages = 0);
         void cleanup() noexcept;
 
         [[nodiscard]] VkPipelineLayout graphicsLayout() const noexcept {
@@ -71,6 +72,11 @@ namespace Iridium {
         void bindFaceDescriptors(VkCommandBuffer commandBuffer,
             uint32_t frameIndex, uint32_t recordIndex,
             VkDescriptorSet sceneDescriptor) const;
+        // M8.7: sets 0 to 3 (face, materials are the caller's, lighting)
+        // through another graphics layout with the same first four sets.
+        void bindFaceDescriptors(VkCommandBuffer commandBuffer,
+            VkPipelineLayout pipelineLayout, uint32_t frameIndex,
+            uint32_t recordIndex, VkDescriptorSet sceneDescriptor) const;
         void bindFaceComputeDescriptor(VkCommandBuffer commandBuffer,
             VkPipelineLayout pipelineLayout, uint32_t frameIndex,
             uint32_t recordIndex) const;

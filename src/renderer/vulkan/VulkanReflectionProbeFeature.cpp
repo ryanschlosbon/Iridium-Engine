@@ -14,6 +14,8 @@
 #include "renderer/rhi/ReflectionProbeTypes.h"
 #include "profiling/CpuProfiler.h"
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -38,7 +40,8 @@ namespace Iridium {
             context.allocator, context.descriptors,
             context.resources.textureTable().materialViewLayout(),
             context.resources.textureTable().samplerLayout(),
-            lightingSetLayout_, context.meshLayouts.getGpuSceneSetLayout());
+            lightingSetLayout_, context.meshLayouts.getGpuSceneSetLayout(),
+            context.vk.hasMeshShader() ? VK_SHADER_STAGE_MESH_BIT_EXT : 0u);
         captureTargets_.init(context.device, context.vk.getPhysicalDevice(),
             context.allocator);
         captureTargets_.setDeferredDestruction(&context.scheduler);
@@ -57,6 +60,18 @@ namespace Iridium {
             activeIndirectOracle(context_->extensions,
                 VulkanIndirectOracleView::ReflectionProbe));
         culler_.resize(512u, context_->frameOpen);
+    }
+
+    void VulkanReflectionProbeFeature::setClusterGeometry(
+        VulkanClusterGeometryFeature* clusters) {
+        clusterGeometry_ = clusters;
+        if (clusters == nullptr) return;
+        const std::array<VkDescriptorSetLayout, 4> layouts{
+            capturePass_.captureSetLayout(),
+            context_->resources.textureTable().materialViewLayout(),
+            context_->resources.textureTable().samplerLayout(), lightingSetLayout_ };
+        clusters->createProbeCasters(layouts);
+        clusterViews_.reserve(VulkanReflectionProbeCapturePass::MaximumFaceRecords);
     }
 
     void VulkanReflectionProbeFeature::createInitialBuffers(VkExtent2D sceneExtent) {
@@ -648,8 +663,65 @@ namespace Iridium {
         const VkDescriptorSet sceneSet = self.stagedSceneSet_;
         const VkPipelineLayout layout = capturePass.graphicsLayout();
         const VkPipelineLayout gpuSceneLayout = capturePass.gpuSceneGraphicsLayout();
+        // The GPU-scene instance a capture does not draw (the probe's own
+        // object), from the casters as submitted.
+        const std::span<const uint32_t> submittedCasters =
+            probeCasters.gpuScenePrimitiveIndices;
+        const auto ownerInstance = [&](const ReflectionProbeCaptureScheduleEntry& capture) {
+            const VulkanGpuSceneState::CpuMirror& scene = feature.gpuScene.mirror(frameIndex);
+            uint32_t instance = InvalidGpuSceneIndex;
+            for (uint32_t primitiveIndex : submittedCasters) {
+                if (primitiveIndex >= scene.primitives.size() ||
+                    primitiveIndex >= scene.primitiveIdentities.size() ||
+                    scene.primitiveIdentities[primitiveIndex].owner != capture.owner)
+                    continue;
+                const uint32_t instanceIndex = scene.primitives[primitiveIndex].binding.x;
+                if (instance != InvalidGpuSceneIndex && instance != instanceIndex)
+                    throw std::logic_error(
+                        "Reflection-probe owner spans multiple GPU-scene instances");
+                instance = instanceIndex;
+            }
+            return instance;
+        };
+        // M8.7: clustered primitives leave the indexed caster list (and the
+        // direct-fallback scratch) and are drawn as clusters selected per face.
+        bool clusterCasters = false;
+        VulkanClusterGeometryFeature* const clusterGeometry = self.clusterGeometry_;
+        if (clusterGeometry != nullptr && clusterGeometry->probeCastersEnabled()) {
+            self.clusterViews_.clear();
+            for (const ReflectionProbeCaptureScheduleEntry& capture : self.stagedCaptures_) {
+                if (capture.scheduledFaceMask == 0u) continue;
+                const uint32_t excluded = ownerInstance(capture);
+                for (uint32_t face = 0; face < kReflectionProbeCaptureFaceCount; ++face) {
+                    if ((capture.scheduledFaceMask & (1u << face)) == 0u) continue;
+                    VulkanClusterGeometryFeature::ShadowView view =
+                        VulkanClusterGeometryFeature::perspectiveShadowView(
+                            glm::value_ptr(capture.faces[face].worldToClip),
+                            static_cast<float>(capture.resolution),
+                            static_cast<uint32_t>(self.clusterViews_.size()));
+                    view.excludedInstance = excluded;
+                    self.clusterViews_.push_back(view);
+                }
+            }
+            const VulkanIndirectScene scene = feature.gpuScene.indirectScene(frameIndex);
+            self.stagedCasters_.gpuScenePrimitiveIndices =
+                clusterGeometry->planShadowCasters(
+                    VulkanClusterGeometryFeature::ShadowSetKind::Probe, frameIndex,
+                    submittedCasters, scene, self.clusterViews_);
+            clusterCasters = clusterGeometry->shadowWork(
+                VulkanClusterGeometryFeature::ShadowSetKind::Probe, frameIndex);
+        }
         resolveCasters(feature.gpuScene.indirectScene(frameIndex), probeCasters,
             GpuSceneConsumerProbe, scratch);
+        if (clusterCasters) {
+            const VulkanIndirectScene scene = feature.gpuScene.indirectScene(frameIndex);
+            std::erase_if(scratch.casters, [&](const VulkanResolvedCaster& caster) {
+                return caster.gpuScenePrimitiveIndex != InvalidGpuSceneIndex &&
+                    clusterGeometry->clustered(scene, caster.gpuScenePrimitiveIndex);
+            });
+            clusterGeometry->recordShadowSelect(
+                VulkanClusterGeometryFeature::ShadowSetKind::Probe, cmd, frameIndex);
+        }
         const bool indirectValid = self.prepareIndirect(cmd, frameIndex);
         IVulkanIndirectOracle* const shadowOracle = activeIndirectOracle(
             feature.extensions, VulkanIndirectOracleView::ReflectionProbe);
@@ -677,19 +749,12 @@ namespace Iridium {
             if (indirectValid) {
                 const VulkanGpuSceneState::CpuMirror& scene =
                     feature.gpuScene.mirror(frameIndex);
+                excludedInstanceIndex = ownerInstance(capture);
                 for (uint32_t primitiveIndex : probeCasters.gpuScenePrimitiveIndices) {
-                    if (primitiveIndex >= scene.primitives.size() ||
-                        primitiveIndex >= scene.primitiveIdentities.size() ||
-                        scene.primitiveIdentities[primitiveIndex].owner != capture.owner)
-                        continue;
-                    const uint32_t instanceIndex =
-                        scene.primitives[primitiveIndex].binding.x;
-                    if (excludedInstanceIndex != InvalidGpuSceneIndex &&
-                        excludedInstanceIndex != instanceIndex)
-                        throw std::logic_error(
-                            "Reflection-probe owner spans multiple GPU-scene instances");
-                    excludedInstanceIndex = instanceIndex;
-                    ++gpuOwnerPrimitiveCount;
+                    if (primitiveIndex < scene.primitives.size() &&
+                        primitiveIndex < scene.primitiveIdentities.size() &&
+                        scene.primitiveIdentities[primitiveIndex].owner == capture.owner)
+                        ++gpuOwnerPrimitiveCount;
                 }
                 if (!probeQualificationOracle)
                     ownerFaceExclusions +=
@@ -823,6 +888,16 @@ namespace Iridium {
                         ++directFaceDraws;
                     }
                     ++casterFaceDraws;
+                }
+                if (clusterCasters) {
+                    // The cluster pipelines' layout has its own push block, so
+                    // the capture's sets are bound again through it.
+                    const VkPipelineLayout clusterLayout =
+                        clusterGeometry->probeCasterLayout();
+                    capturePass.bindFaceDescriptors(cmd, clusterLayout, frameIndex,
+                        faceRecord, sceneSet);
+                    feature.resources.bindMaterialDescriptors(cmd, frameIndex, clusterLayout);
+                    clusterGeometry->recordProbeView(cmd, frameIndex, faceRecord);
                 }
                 capturePass.endFace(cmd, target, face);
                 ++faceRecord;

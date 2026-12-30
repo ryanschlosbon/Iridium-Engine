@@ -493,7 +493,8 @@ namespace Iridium {
                         "Catalog model artifact validation failed.");
                 }
                 CookedModelReadResult product =
-                    readCookedModelProduct(*artifact.artifact, &children);
+                    readCookedModelProduct(*artifact.artifact, &children,
+                        { .loadClusters = loadClusters_ });
                 return std::pair{ std::move(artifact), std::move(product) };
             };
             auto [artifact, product] = decode(*cooked.blob);

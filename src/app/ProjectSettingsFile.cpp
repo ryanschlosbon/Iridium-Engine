@@ -530,6 +530,18 @@ namespace Iridium {
             read(*textures, "anisotropy", anisotropy);
             if (validTextureAnisotropy(anisotropy)) config.textureAnisotropy = anisotropy;
         }
+        // M8: the virtualized geometry detail level (ignored on the indexed path).
+        if (const auto geometry = root.find("geometry");
+            geometry != root.end() && geometry->is_object()) {
+            float pixels = config.geometryErrorPixels;
+            float texels = config.geometryShadowErrorTexels;
+            read(*geometry, "error_pixels", pixels);
+            read(*geometry, "shadow_error_texels", texels);
+            if (std::isfinite(pixels))
+                config.geometryErrorPixels = std::clamp(pixels, 0.25f, 16.0f);
+            if (std::isfinite(texels))
+                config.geometryShadowErrorTexels = std::clamp(texels, 0.1f, 16.0f);
+        }
         if (const auto shadows = root.find("shadows"); shadows != root.end() && shadows->is_object())
             readShadows(*shadows, config.shadowSettings);
         if (const auto probes = root.find("reflection_probes"); probes != root.end() && probes->is_object())
@@ -636,6 +648,8 @@ namespace Iridium {
             { "depth_of_field", depthOfFieldJson(config.depthOfField) },
             { "lens_effects", lensEffectsJson(config.lensEffects) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
+            { "geometry", { { "error_pixels", config.geometryErrorPixels },
+                { "shadow_error_texels", config.geometryShadowErrorTexels } } },
             { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },
             { "reflection_probes", probeJson(config.reflectionProbeSettings) },

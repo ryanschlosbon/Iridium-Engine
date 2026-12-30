@@ -1,4 +1,5 @@
 #include "VulkanOpaqueFeature.h"
+#include "renderer/vulkan/VulkanClusterGeometryFeature.h"
 
 #include "VulkanExtensionHooks.h"
 #include "VulkanFrameTargets.h"
@@ -92,6 +93,7 @@ namespace Iridium {
         culler_.init(services_, {
                 .depthOcclusionQuery = settings_.depthOcclusionQuery,
                 .depthOcclusionRejection = settings_.depthOcclusionRejection,
+                .twoPassOcclusion = twoPassOcclusion(),
                 .lodErrorPixels = settings_.lodErrorPixels,
                 .lodMaximumLevel = settings_.lodMaximumLevel,
                 .lodHysteresisFraction = settings_.lodHysteresisFraction,
@@ -103,7 +105,7 @@ namespace Iridium {
                 .depthPyramid = &depthPyramid_,
             },
             createOpaqueCullPipelines(context.device, context.pipelineCache,
-                settings_.depthOcclusionRejection,
+                settings_.depthOcclusionRejection, twoPassOcclusion(),
                 context.meshLayouts.getGlobalSetLayout(),
                 context.meshLayouts.getGpuSceneSetLayout()));
         if (settings_.depthPyramid) depthPyramid_.init(context.device, context.pipelineCache,
@@ -288,6 +290,22 @@ namespace Iridium {
     void VulkanOpaqueFeature::submit(const FrameInputs& inputs) {
         CpuScope recordScope(context_->profiler, "cpu.render.record.gbuffer");
         staged_ = inputs;
+        // M8.3: clustered primitives leave the indexed order here, before the
+        // culler plans; wireframe frames keep everything indexed.
+        if (clusterGeometry_ != nullptr && clusterGeometry_->enabled() &&
+            visibilityEnabled() && !inputs.wireframe) {
+            const uint32_t frame = context_->scheduler.currentFrameIndex();
+            clusterGeometry_->setTurnsSinceCut(
+                context_->gpuScene.views()[frame].temporalInfo.y);
+            staged_.opaque.order = clusterGeometry_->plan(frame, inputs.opaque,
+                context_->gpuScene.indirectScene(frame), inputs.globalSet,
+                context_->frameTargets.extent());
+            if (twoPassOcclusion())
+                clusterGeometry_->setIndexedLateHooks({ this, &lateCompact, &lateDraw });
+        }
+        else if (clusterGeometry_ != nullptr) {
+            clusterGeometry_->skipFrame();
+        }
         stagedCompact_ = false;
         stagedIndirectValid_ = false;
         stagedWireframeIndirect_ = false;
@@ -309,6 +327,13 @@ namespace Iridium {
                 }, frame);
             }
             else {
+                OpaqueTwoPassOcclusion twoPass{};
+                if (twoPassOcclusion() && clusterGeometry_ != nullptr &&
+                        clusterGeometry_->enabled()) {
+                    const auto pyramids = clusterGeometry_->indexedOcclusion(frame);
+                    twoPass = { pyramids.previous, pyramids.current, pyramids.sampler,
+                        pyramids.active, pyramids.historyValid };
+                }
                 stagedIndirectValid_ = culler_.plan({
                     .submission = &staged_.opaque,
                     .scene = context_->gpuScene.indirectScene(frame),
@@ -318,6 +343,7 @@ namespace Iridium {
                         historyDecision_.eligible,
                     .view = &context_->gpuScene.views()[frame],
                     .collectCounters = context_->telemetry.collecting(),
+                    .twoPass = twoPass,
                 }, frame);
                 stagedCompact_ = stagedIndirectValid_;
             }
@@ -366,7 +392,7 @@ namespace Iridium {
         VulkanRenderingOverrides rendering{};
         rendering.renderArea = { { 0, 0 }, frameTargets.extent() };
         context.beginRendering(rendering);
-        if (!stagedIndirectValid_ || staged_.wireframe) {
+        if (staged_.wireframe) {
             context.endRendering();
             return;
         }
@@ -375,7 +401,36 @@ namespace Iridium {
             static_cast<float>(frameTargets.extent().height), 0.0f, 1.0f };
         vkCmdSetViewport(cmd, 0, 1, &viewport);
         vkCmdSetScissor(cmd, 0, 1, &rendering.renderArea);
+        // M8.3: the cluster draws do not depend on the indexed plan.
+        if (clusterGeometry_ != nullptr)
+            clusterGeometry_->recordRaster(cmd, frame);
+        if (stagedIndirectValid_)
+            recordVisibilityBins(cmd, frame, culler_.buffers().commands[frame].buffer,
+                culler_.buffers().counts[frame].buffer);
+        context.endRendering();
+    }
 
+    void VulkanOpaqueFeature::lateCompact(void* owner, VkCommandBuffer cmd,
+        uint32_t frame) {
+        auto& self = *static_cast<VulkanOpaqueFeature*>(owner);
+        if (!self.stagedIndirectValid_ || !self.culler_.lateActive(frame)) return;
+        self.context_->telemetry.counters().dispatchRecorded +=
+            self.culler_.recordLateCompaction(cmd, frame, {
+                .globalSet = self.staged_.globalSet,
+                .gpuSceneSet = self.context_->gpuScene.descriptorSets()[frame],
+                .retainedView = self.retainedView_,
+            });
+    }
+
+    void VulkanOpaqueFeature::lateDraw(void* owner, VkCommandBuffer cmd, uint32_t frame) {
+        auto& self = *static_cast<VulkanOpaqueFeature*>(owner);
+        if (!self.stagedIndirectValid_ || !self.culler_.lateActive(frame)) return;
+        self.recordVisibilityBins(cmd, frame, self.culler_.lateCommands(frame),
+            self.culler_.lateCounts(frame));
+    }
+
+    void VulkanOpaqueFeature::recordVisibilityBins(VkCommandBuffer cmd, uint32_t frame,
+        VkBuffer commandBuffer, VkBuffer countBuffer) {
         VulkanResourceRegistry& resources = context_->resources;
         VulkanFrameTelemetry& telemetry = context_->telemetry;
         const VulkanPipelineLibrary& pipelineLibrary = context_->pipelines;
@@ -426,16 +481,14 @@ namespace Iridium {
             vkCmdPushConstants(cmd, layout,
                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                 0u, sizeof(push), &push);
-            vkCmdDrawIndexedIndirectCount(cmd,
-                culler_.buffers().commands[frame].buffer,
+            vkCmdDrawIndexedIndirectCount(cmd, commandBuffer,
                 static_cast<VkDeviceSize>(bin.commandBegin) *
                     sizeof(GpuSceneIndexedIndirectCommand),
-                culler_.buffers().counts[frame].buffer,
+                countBuffer,
                 static_cast<VkDeviceSize>(binIndex) * sizeof(uint32_t),
                 bin.commandCount, sizeof(GpuSceneIndexedIndirectCommand));
             ++binIndex;
         }
-        context.endRendering();
     }
 
     void VulkanOpaqueFeature::executeDepthPyramid(void* owner, VulkanPassContext& context) {
@@ -487,8 +540,11 @@ namespace Iridium {
         // into the attachments first. Direct packets (and the whole direct
         // fallback) then draw conventionally, depth-tested against the
         // raster's depth.
-        const bool resolvedBins = visibilityEnabled() && stagedIndirectValid_ &&
-            !staged_.wireframe;
+        // M8.3: cluster draws write the payload even when no indexed bin did.
+        const bool clustersDrawn = clusterGeometry_ != nullptr &&
+            clusterGeometry_->drawsThisFrame(frame);
+        const bool resolvedBins = visibilityEnabled() &&
+            (stagedIndirectValid_ || clustersDrawn) && !staged_.wireframe;
         if (resolvedBins) {
             VulkanGpuRangeToken resolveGpuRange =
                 scheduler.beginGpuRange("gpu.visibility.resolve");

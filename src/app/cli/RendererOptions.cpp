@@ -191,6 +191,105 @@ namespace Iridium::AppCli {
                 if (!path) throw std::invalid_argument("unknown opaque path");
                 c.opaquePath = *path;
             });
+        addValueOption(registry, owner, "--geometry-path", "NAME",
+            "auto (default: virtualized when supported), indexed, or virtualized "
+            "(models cooked with clusters are drawn through mesh shaders)",
+            "--geometry-path requires auto, indexed or virtualized",
+            [&c](std::string_view value) {
+                const auto path = parseGeometryPath(value);
+                if (!path) throw std::invalid_argument("unknown geometry path");
+                c.geometryPath = *path;
+            });
+        addValueOption(registry, owner, "--geometry-error-pixels", "PIXELS",
+            "Virtualized geometry detail: allowed error in pixels, 0.25 to 16 (default 1)",
+            "--geometry-error-pixels requires a value in [0.25,16]",
+            [&c](std::string_view value) {
+                const float pixels = std::stof(std::string(value));
+                if (!(pixels >= 0.25f && pixels <= 16.0f))
+                    throw std::invalid_argument("geometry error pixels out of range");
+                c.geometryErrorPixels = pixels;
+            });
+        addValueOption(registry, owner, "--geometry-occlusion", "STATE",
+            "on (default) or off: two-pass occlusion culling of virtualized geometry",
+            "--geometry-occlusion requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryOcclusion = true;
+                else if (value == "off") c.geometryOcclusion = false;
+                else throw std::invalid_argument("unknown geometry occlusion state");
+            });
+        addValueOption(registry, owner, "--geometry-traversal", "STATE",
+            "on (default) or off: select clusters through the hierarchy, or test every "
+            "cluster (the reference; same result)",
+            "--geometry-traversal requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryTraversal = true;
+                else if (value == "off") c.geometryTraversal = false;
+                else throw std::invalid_argument("unknown geometry traversal state");
+            });
+        addValueOption(registry, owner, "--geometry-shadow-casters", "STATE",
+            "on (default) or off: virtualized geometry casts shadows and is captured "
+            "by reflection probes as clusters, or through the indexed paths",
+            "--geometry-shadow-casters requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryShadowCasters = true;
+                else if (value == "off") c.geometryShadowCasters = false;
+                else throw std::invalid_argument("unknown geometry shadow caster state");
+            });
+        addValueOption(registry, owner, "--geometry-shadow-error-texels", "TEXELS",
+            "Virtualized shadow caster detail: allowed error in shadow texels, 0.1 to 16 "
+            "(default 1)",
+            "--geometry-shadow-error-texels requires a value in [0.1,16]",
+            [&c](std::string_view value) {
+                const float texels = std::stof(std::string(value));
+                if (!(texels >= 0.1f && texels <= 16.0f))
+                    throw std::invalid_argument("geometry shadow error texels out of range");
+                c.geometryShadowErrorTexels = texels;
+            });
+        addValueOption(registry, owner, "--geometry-raster", "NAME",
+            "hybrid (default) or mesh: rasterize clusters of small triangles in "
+            "compute, or draw every cluster through mesh shaders (ADR-0019)",
+            "--geometry-raster requires mesh or hybrid",
+            [&c](std::string_view value) {
+                if (value == "hybrid") c.geometrySoftwareRaster = true;
+                else if (value == "mesh") c.geometrySoftwareRaster = false;
+                else throw std::invalid_argument("unknown geometry rasterizer");
+            });
+        addValueOption(registry, owner, "--geometry-shadow-raster", "NAME",
+            "hybrid (default) or mesh: cluster shadow casters of small triangles "
+            "rasterized in compute (directional cascades), or all through mesh shaders",
+            "--geometry-shadow-raster requires mesh or hybrid",
+            [&c](std::string_view value) {
+                if (value == "hybrid") c.geometryShadowSoftwareRaster = true;
+                else if (value == "mesh") c.geometryShadowSoftwareRaster = false;
+                else throw std::invalid_argument("unknown geometry shadow rasterizer");
+            });
+        addValueOption(registry, owner, "--geometry-raster-pixels", "PIXELS",
+            "Hybrid rasterizers: clusters whose triangles are at most this many pixels "
+            "(shadow texels) across take the compute path, 0.5 to 32 (default 4)",
+            "--geometry-raster-pixels requires a value in [0.5,32]",
+            [&c](std::string_view value) {
+                const float pixels = std::stof(std::string(value));
+                if (!(pixels >= 0.5f && pixels <= 32.0f))
+                    throw std::invalid_argument("geometry raster pixels out of range");
+                c.geometrySoftwareTrianglePixels = pixels;
+            });
+        addValueOption(registry, owner, "--indexed-occlusion", "STATE",
+            "off (default) or on: two-pass occlusion culling of indexed opaque "
+            "geometry (visibility path)",
+            "--indexed-occlusion requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.indexedOcclusion = true;
+                else if (value == "off") c.indexedOcclusion = false;
+                else throw std::invalid_argument("unknown indexed occlusion state");
+            });
+        addValueOption(registry, owner, "--geometry-debug", "NAME",
+            "off (default) or triangles (colour every opaque triangle)",
+            "--geometry-debug requires off or triangles",
+            [&c](std::string_view value) {
+                if (value == "triangles") c.geometryTriangleDebug = true;
+                else if (value == "off") c.geometryTriangleDebug = false;
+                else throw std::invalid_argument("unknown geometry debug view");
+            });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",
             "--exposure-ev requires a value",

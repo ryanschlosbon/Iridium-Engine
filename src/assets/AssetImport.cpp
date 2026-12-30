@@ -11,6 +11,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace Iridium {
 
@@ -87,7 +88,8 @@ namespace Iridium {
         const std::filesystem::path& requestedSourcePath,
         const ImporterRegistry& importers,
         const nlohmann::json* settingsOverride,
-        std::stop_token stopToken) {
+        std::stop_token stopToken,
+        bool writeSidecar = true) {
         const std::filesystem::path source =
             std::filesystem::absolute(requestedSourcePath).lexically_normal();
         if (!std::filesystem::is_regular_file(source)) {
@@ -164,6 +166,8 @@ namespace Iridium {
         };
         if (existingMetadata) {
             result.metadata = *existingMetadata;
+            result.previousImporterVersion =
+                existingMetadata->importerVersion;
         }
         else {
             result.metadata.assetGuid = createAssetGuidV7();
@@ -203,6 +207,15 @@ namespace Iridium {
                     match.discovered.structuralFingerprint,
             });
         }
+        for (const SubassetMetadata& previous :
+                result.metadata.subassets) {
+            if (std::ranges::none_of(updated,
+                    [&previous](const SubassetMetadata& kept) {
+                        return kept.guid == previous.guid;
+                    })) {
+                ++result.removedSubassets;
+            }
+        }
         result.metadata.subassets = std::move(updated);
         result.dependencyCount = parsed.dependencies.size();
 
@@ -210,9 +223,35 @@ namespace Iridium {
             throw std::runtime_error(
                 "Asset import cancelled.");
         }
+        if (!writeSidecar) return result;
+        // M8.0: an importer version change keeps the previous sidecar beside
+        // the new one, so the change can be put back by hand or by
+        // restoreAssetImporterBackup.
+        if (existingMetadata &&
+            existingMetadata->importerVersion !=
+                descriptor.implementationVersion) {
+            const std::filesystem::path backup =
+                assetImporterBackupPath(
+                    sidecar, existingMetadata->importerVersion);
+            std::error_code copyError;
+            std::filesystem::copy_file(sidecar, backup,
+                std::filesystem::copy_options::overwrite_existing,
+                copyError);
+            if (copyError) {
+                throw std::runtime_error(
+                    "Could not back up the metadata sidecar: " +
+                    copyError.message() +
+                    "; metadata was not changed.");
+            }
+            result.backupPath = backup;
+        }
         std::string writeError;
         if (!writeAssetMetadataAtomic(
             sidecar, result.metadata, writeError)) {
+            if (!result.backupPath.empty()) {
+                std::error_code ignored;
+                std::filesystem::remove(result.backupPath, ignored);
+            }
             throw std::runtime_error(writeError);
         }
         return result;
@@ -237,6 +276,127 @@ namespace Iridium {
         return importAssetSourceImpl(
             sourcePath, importers, &settings,
             stopToken);
+    }
+
+    std::filesystem::path assetImporterBackupPath(
+        const std::filesystem::path& sidecarPath, uint32_t version) {
+        std::filesystem::path backup = sidecarPath;
+        backup += ".bak-v" + std::to_string(version);
+        return backup;
+    }
+
+    std::optional<uint32_t> latestImporterVersion(
+        const ImporterRegistry& importers, std::string_view importerId) {
+        std::optional<uint32_t> latest;
+        for (const ImporterDescriptor& descriptor :
+                importers.descriptors()) {
+            if (descriptor.id != importerId) continue;
+            latest = std::max(latest.value_or(0u),
+                descriptor.implementationVersion);
+        }
+        return latest;
+    }
+
+    AssetImporterUpgradeResult upgradeAssetImporter(
+        const std::filesystem::path& sourcePath,
+        const ImporterRegistry& importers,
+        bool dryRun,
+        std::stop_token stopToken) {
+        const std::filesystem::path source =
+            std::filesystem::absolute(sourcePath).lexically_normal();
+        const std::filesystem::path sidecar =
+            assetMetadataSidecarPath(source);
+        if (!std::filesystem::is_regular_file(sidecar)) {
+            throw std::runtime_error(
+                "Importer upgrade needs an existing metadata sidecar.");
+        }
+        const AssetMetadataReadResult existing =
+            readAssetMetadata(sidecar);
+        if (!existing.metadata || existing.hasErrors()) {
+            throw std::runtime_error(
+                "Existing metadata sidecar is invalid.");
+        }
+
+        AssetImporterUpgradeResult result;
+        result.previousVersion = existing.metadata->importerVersion;
+        // The first pass never writes: it proves that the current importer
+        // accepts the source and the settings and that every subasset
+        // matches, and it tells an up-to-date sidecar from an old one.
+        result.import = importAssetSourceImpl(
+            source, importers, nullptr, stopToken, false);
+        result.currentVersion = result.import.metadata.importerVersion;
+        if (existing.metadata->settings.is_object()) {
+            for (const auto& [key, value] :
+                    existing.metadata->settings.items()) {
+                if (!result.import.metadata.settings.contains(key)) {
+                    result.droppedSettings.push_back(key);
+                }
+            }
+        }
+        if (result.currentVersion == result.previousVersion) {
+            result.status = AssetImporterUpgradeStatus::AlreadyCurrent;
+            return result;
+        }
+        if (dryRun) {
+            result.status = AssetImporterUpgradeStatus::WouldUpgrade;
+            return result;
+        }
+        result.import = importAssetSourceImpl(
+            source, importers, nullptr, stopToken, true);
+        result.status = AssetImporterUpgradeStatus::Upgraded;
+        return result;
+    }
+
+    std::filesystem::path restoreAssetImporterBackup(
+        const std::filesystem::path& sourcePath) {
+        const std::filesystem::path sidecar = assetMetadataSidecarPath(
+            std::filesystem::absolute(sourcePath).lexically_normal());
+        const std::string prefix =
+            sidecar.filename().string() + ".bak-v";
+        std::optional<uint32_t> newest;
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(
+                sidecar.parent_path(), error)) {
+            const std::string name = entry.path().filename().string();
+            if (!entry.is_regular_file() || !name.starts_with(prefix) ||
+                name.size() == prefix.size()) {
+                continue;
+            }
+            const std::string digits = name.substr(prefix.size());
+            if (digits.size() > 9 || !std::ranges::all_of(digits,
+                    [](char c) { return c >= '0' && c <= '9'; })) {
+                continue;
+            }
+            newest = std::max(newest.value_or(0u),
+                static_cast<uint32_t>(std::stoul(digits)));
+        }
+        if (!newest) {
+            throw std::runtime_error(
+                "No importer backup exists beside " +
+                sidecar.generic_string() + ".");
+        }
+        const std::filesystem::path backup =
+            assetImporterBackupPath(sidecar, *newest);
+        const AssetMetadataReadResult parsed = readAssetMetadata(backup);
+        if (!parsed.metadata || parsed.hasErrors()) {
+            throw std::runtime_error(
+                "The importer backup is not a valid metadata sidecar.");
+        }
+        // Copy, then replace, so the sidecar is never half-written and its
+        // bytes equal the backup's.
+        std::filesystem::path temporary = sidecar;
+        temporary += ".restore.tmp";
+        std::filesystem::copy_file(backup, temporary,
+            std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::rename(temporary, sidecar, error);
+        if (error) {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            throw std::runtime_error(
+                "Could not restore the metadata sidecar: " +
+                error.message());
+        }
+        return backup;
     }
 
 } // namespace Iridium

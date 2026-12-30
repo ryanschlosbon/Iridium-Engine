@@ -693,6 +693,7 @@ foreach(_asset_test IN ITEMS
         AssetCatalogTests
         AssetContentOperationsTests
         AssetEnvironmentPreparationServiceTests
+        AssetImporterUpgradeTests
         AssetModelPreparationServiceTests
         AssetReimportSchedulerTests
         AssetRuntimePublisherTests
@@ -706,6 +707,8 @@ foreach(_asset_test IN ITEMS
         GltfModelLodCacheTests
         GltfParsedIntermediateTests
         MaterialEmissionTests
+        ModelClusterBuilderTests
+        TriangleOrderEquivalenceTests
         MaterialProvenanceTests
         ModelProductTests
         SourceChangeTrackerTests

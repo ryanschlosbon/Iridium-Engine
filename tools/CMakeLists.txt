@@ -15,6 +15,8 @@ foreach(_tool IN ITEMS
         InspectAssetSource
         ImportAsset
         InspectCookedModel
+        ObjToGltf
+        ClusterDagProbe
         InspectCookedScene)
     iridium_add_executable(Iridium${_tool}
             SOURCES ${_tool}.cpp

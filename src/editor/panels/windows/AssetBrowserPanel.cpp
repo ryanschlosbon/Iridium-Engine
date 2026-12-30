@@ -1508,6 +1508,22 @@ void AssetBrowserPanel::drawSettingsEditor(
     const bool settingsJobBlocked = !catalogService_ ||
         catalogService_->busy() || settingsTransactions_.pending();
 
+    if (AssetImportSettingsEditor::drawImporterUpgrade(selected.record,
+            !settingsDirty_ && publishedSettingsAvailable &&
+            !settingsJobBlocked)) {
+        // An unchanged settings update reimports the source, which moves the
+        // sidecar to the current importer and queues the recook (M8.0).
+        try {
+            (void)catalogService_->requestUpdateSettings(
+                rootGuid, publishedSettings);
+            actionDiagnostic_ = "Importer upgrade queued.";
+        }
+        catch (const std::exception& exception) {
+            actionDiagnostic_ = std::string("Importer upgrade failed: ") +
+                exception.what();
+        }
+    }
+
     ImGui::SeparatorText("Asset settings history");
     const bool canUndoSettings = !settingsDirty_ &&
         publishedSettingsAvailable && !settingsJobBlocked &&

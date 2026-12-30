@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <map>
 #include <numeric>
+#include <queue>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -146,61 +147,83 @@ namespace Iridium {
                     adjacency[indices[triangle * 3 + corner]].push_back(
                         filteredIndex);
             }
+            // Greedy order: of the triangles adjacent to anything emitted so
+            // far (the candidates), emit the one with the most corners in a
+            // 32-entry most-recently-used vertex cache, lowest triangle first
+            // on a tie. M8.1: the candidates used to be scanned linearly for
+            // every emitted triangle, which took hours on a 35M-triangle scan.
+            // Each triangle's hit count is now kept up to date as vertices
+            // enter and leave the cache, and candidates wait in one min-heap
+            // per hit count. The order produced is exactly the same.
             std::vector<bool> emitted(filtered.size(), false);
             std::vector<bool> candidatePresent(filtered.size(), false);
-            std::vector<uint32_t> candidates;
+            std::vector<uint8_t> hits(filtered.size(), 0);
+            using CandidateHeap = std::priority_queue<uint32_t,
+                std::vector<uint32_t>, std::greater<uint32_t>>;
+            std::array<CandidateHeap, 4> candidates;
+            size_t candidateCount = 0;
+            // filtered is ascending, so a lower candidate is a lower triangle.
+            const auto addCandidate = [&](uint32_t candidate) {
+                candidatePresent[candidate] = true;
+                candidates[hits[candidate]].push(candidate);
+                ++candidateCount;
+            };
+            const auto changeHits = [&](uint32_t vertex, int delta) {
+                for (uint32_t adjacent : adjacency[vertex]) {
+                    hits[adjacent] = static_cast<uint8_t>(hits[adjacent] + delta);
+                    if (candidatePresent[adjacent]) {
+                        candidates[hits[adjacent]].push(adjacent);
+                    }
+                }
+            };
             std::vector<uint32_t> cache;
-            cache.reserve(32);
+            cache.reserve(33);
             std::vector<uint32_t> optimized;
             optimized.reserve(filtered.size());
             size_t nextUnemitted = 0;
             while (optimized.size() != filtered.size()) {
                 while (nextUnemitted < emitted.size() &&
                     emitted[nextUnemitted]) ++nextUnemitted;
-                if (candidates.empty()) {
-                    candidates.push_back(
-                        static_cast<uint32_t>(nextUnemitted));
-                    candidatePresent[nextUnemitted] = true;
+                if (candidateCount == 0) {
+                    addCandidate(static_cast<uint32_t>(nextUnemitted));
                 }
-                size_t bestPosition = 0;
-                uint32_t bestHits = 0;
-                uint32_t bestTriangle = UINT32_MAX;
-                for (size_t position = 0; position < candidates.size();
-                        ++position) {
-                    const uint32_t candidate = candidates[position];
-                    if (emitted[candidate]) continue;
-                    const uint32_t triangle = filtered[candidate];
-                    uint32_t hits = 0;
-                    for (uint32_t corner = 0; corner < 3; ++corner) {
-                        hits += std::ranges::find(cache,
-                            indices[triangle * 3 + corner]) != cache.end();
+                uint32_t selected = UINT32_MAX;
+                for (size_t bucket = candidates.size(); bucket-- > 0 &&
+                        selected == UINT32_MAX;) {
+                    CandidateHeap& heap = candidates[bucket];
+                    // Entries left behind by a hit-count change are stale.
+                    while (!heap.empty() && (!candidatePresent[heap.top()] ||
+                            hits[heap.top()] != bucket)) {
+                        heap.pop();
                     }
-                    if (hits > bestHits ||
-                        (hits == bestHits && triangle < bestTriangle)) {
-                        bestHits = hits;
-                        bestTriangle = triangle;
-                        bestPosition = position;
+                    if (!heap.empty()) {
+                        selected = heap.top();
+                        heap.pop();
                     }
                 }
-                const uint32_t selected = candidates[bestPosition];
-                candidates[bestPosition] = candidates.back();
-                candidates.pop_back();
                 candidatePresent[selected] = false;
-                if (emitted[selected]) continue;
+                --candidateCount;
                 emitted[selected] = true;
                 const uint32_t triangle = filtered[selected];
                 optimized.push_back(triangle);
                 for (uint32_t corner = 0; corner < 3; ++corner) {
                     const uint32_t vertex = indices[triangle * 3 + corner];
                     const auto found = std::ranges::find(cache, vertex);
-                    if (found != cache.end()) cache.erase(found);
+                    if (found != cache.end()) {
+                        cache.erase(found);
+                    } else {
+                        changeHits(vertex, 1);
+                    }
                     cache.insert(cache.begin(), vertex);
-                    if (cache.size() > 32) cache.pop_back();
+                    if (cache.size() > 32) {
+                        const uint32_t evicted = cache.back();
+                        cache.pop_back();
+                        changeHits(evicted, -1);
+                    }
                     for (uint32_t adjacent : adjacency[vertex]) {
                         if (!emitted[adjacent] &&
                                 !candidatePresent[adjacent]) {
-                            candidates.push_back(adjacent);
-                            candidatePresent[adjacent] = true;
+                            addCandidate(adjacent);
                         }
                     }
                 }

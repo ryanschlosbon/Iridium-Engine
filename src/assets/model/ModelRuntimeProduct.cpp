@@ -140,6 +140,27 @@ namespace Iridium {
             return result;
         }
         runtime.geometryArena = std::move(*arena.data);
+        // M8.3: clustered primitives name their place in the cluster stream.
+        if (product.clusterRuntime) {
+            for (const CookedModelClusterRuntime::Range& range :
+                    product.clusterRuntime->ranges) {
+                const CookedModelPrimitive& source =
+                    product.manifest.primitives[range.primitiveIndex];
+                const auto found = std::ranges::find(runtime.geometryArena.primitives,
+                    GeometryArenaPrimitiveIdentity{
+                        source.sourcePrimitiveGuid, source.primitiveGuid },
+                    &GeometryArenaPrimitiveRange::identity);
+                if (found == runtime.geometryArena.primitives.end() ||
+                    found->vertexOffset < 0 ||
+                    static_cast<uint64_t>(found->vertexOffset) != source.firstVertex) {
+                    continue;
+                }
+                found->clusterByteOffset = range.byteOffset;
+                found->clusterCount = range.clusterCount;
+            }
+            runtime.clusters = product.clusterRuntime;
+            runtime.geometryArena.clusterBytes = product.clusterRuntime->blob.size();
+        }
         runtime.primitives.reserve(product.manifest.primitives.size());
         for (const CookedModelVertex& source : product.vertices) {
             runtime.vertices.push_back({

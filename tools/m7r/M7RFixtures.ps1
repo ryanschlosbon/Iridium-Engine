@@ -324,7 +324,11 @@ function Get-M7RRouteArgs([string] $exe) {
             $(if ($usage -match '--dispersion-samples ') { '--dispersion-samples'; '8' })
             $(if ($usage -match '--dispersion-static-samples ') { '--dispersion-static-samples'; '8' })
             # M9d D7: emitters as authored (auto exposure is off on this route).
-            $(if ($usage -match '--emissive-balance ') { '--emissive-balance'; '0' }))
+            $(if ($usage -match '--emissive-balance ') { '--emissive-balance'; '0' })
+            # M8: measurement routes stay on indexed geometry so the frozen sets and
+            # admission baselines stay comparable (the product default is auto since
+            # gate 4); M8 captures pass --geometry-path themselves.
+            $(if ($usage -match '--geometry-path ') { '--geometry-path'; 'indexed' }))
     }
     return $M7RRouteSupport[$exe]
 }

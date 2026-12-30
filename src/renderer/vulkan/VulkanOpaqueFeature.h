@@ -38,15 +38,27 @@
 
 namespace Iridium {
 
+    class VulkanClusterGeometryFeature;
+
     class VulkanOpaqueFeature final : public IVulkanFeature {
     public:
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
+
+        // M8.3: the virtualized-geometry feature, which takes clustered
+        // primitives out of the indexed order and draws them inside the
+        // visibility raster. Null or disabled: nothing changes.
+        void setClusterGeometry(VulkanClusterGeometryFeature* clusters) noexcept {
+            clusterGeometry_ = clusters;
+        }
 
         struct Settings {
             GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
             bool depthPyramid = false;
             bool depthOcclusionQuery = false;
             bool depthOcclusionRejection = false;
+            // M8.5b: two-pass occlusion of the indexed bins (visibility path
+            // only; needs the cluster feature's depth pyramid).
+            bool indexedOcclusion = false;
             float lodErrorPixels = 0.0f;       // > 0 enables GPU LOD
             uint32_t lodMaximumLevel = 15u;
             float lodHysteresisFraction = 0.15f;
@@ -137,6 +149,17 @@ namespace Iridium {
         static void executeGBuffer(void* owner, VulkanPassContext& context);
         static void executeVisibilityRaster(void* owner, VulkanPassContext& context);
         void recordVisibilityRaster(VulkanPassContext& context);
+        // The indexed bins from the given command and count buffers, inside a
+        // visibility rendering scope with viewport and scissor set.
+        void recordVisibilityBins(VkCommandBuffer cmd, uint32_t frame,
+            VkBuffer commandBuffer, VkBuffer countBuffer);
+        // M8.5b: the cluster feature's late hooks.
+        static void lateCompact(void* owner, VkCommandBuffer cmd, uint32_t frame);
+        static void lateDraw(void* owner, VkCommandBuffer cmd, uint32_t frame);
+        [[nodiscard]] bool twoPassOcclusion() const noexcept {
+            return settings_.indexedOcclusion && !settings_.depthOcclusionRejection &&
+                visibilityEnabled();
+        }
         static void executeDepthPyramid(void* owner, VulkanPassContext& context);
         void recordGBuffer(VulkanPassContext& context);
         [[nodiscard]] DepthPyramidHistoryOwner historyOwner() const noexcept;
@@ -148,6 +171,7 @@ namespace Iridium {
         VulkanOpaqueIndirectCuller culler_;
         VulkanDepthPyramid depthPyramid_;
         VulkanVisibilityResolve visibilityResolve_;
+        VulkanClusterGeometryFeature* clusterGeometry_ = nullptr;
 
         RenderGraph::PassId compactPass_{};
         RenderGraph::PassId gBufferPassId_{};

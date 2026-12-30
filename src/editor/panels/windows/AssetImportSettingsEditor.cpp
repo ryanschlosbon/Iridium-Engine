@@ -5,6 +5,7 @@
 #include "editor/panels/windows/TransparencyPolicyEditor.h"
 #include "editor/MaterialParameterEditor.h"
 
+#include "assets/AssetImport.h"
 #include "assets/environment/EnvironmentConvolution.h"
 #include "assets/environment/EnvironmentProduct.h"
 #include "assets/thumbnail/AssetThumbnailService.h"
@@ -140,7 +141,7 @@ namespace AssetImportSettingsEditor {
             if (record.assetType == "iridium.material") {
                 ImGui::BeginDisabled(record.importerVersion < 8);
                 if (record.importerVersion < 8)
-                    ImGui::TextWrapped("Material authoring requires importer 8. This asset uses the frozen legacy importer.");
+                    ImGui::TextWrapped("Material authoring requires importer 8. This asset uses the frozen legacy importer; use Upgrade importer below.");
                 const auto source = detail.materialSourceValues.find(record.guid);
                 if (source != detail.materialSourceValues.end())
                     changed |= Iridium::drawMaterialParameterEditor(settings,
@@ -447,6 +448,31 @@ namespace AssetImportSettingsEditor {
         ImGui::TextDisabled(
             "This importer has no editable settings UI.");
         return false;
+    }
+
+    bool drawImporterUpgrade(const Iridium::AssetCatalogRecord& record,
+        bool enabled) {
+        // The standard registry is fixed for the process; build it once.
+        static const Iridium::ImporterRegistry registry =
+            Iridium::createStandardAssetImporterRegistry();
+        const std::optional<uint32_t> latest =
+            Iridium::latestImporterVersion(registry, record.importerId);
+        if (!latest || record.importerVersion >= *latest) return false;
+        ImGui::SeparatorText("Importer");
+        ImGui::TextWrapped(
+            "This asset uses importer %u; the current importer is %u.",
+            record.importerVersion, *latest);
+        ImGui::BeginDisabled(!enabled);
+        const bool pressed = ImGui::Button("Upgrade importer");
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip(
+                "Moves the asset to the current importer and recooks it. "
+                "Asset identity and settings are kept; the previous sidecar "
+                "stays beside the new one as a .bak file. Apply or revert "
+                "unsaved settings first.");
+        }
+        return pressed;
     }
 
 } // namespace AssetImportSettingsEditor

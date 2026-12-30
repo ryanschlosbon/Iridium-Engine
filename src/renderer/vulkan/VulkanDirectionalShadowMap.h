@@ -71,6 +71,10 @@ namespace Iridium {
         [[nodiscard]] VkDescriptorBufferInfo sampleBuffer(
             uint32_t frameIndex) const noexcept;
         [[nodiscard]] uint32_t resolution() const noexcept { return resolution_; }
+        // The cascades' depth bias (setCascadeState), for casters that are not
+        // rasterized by the hardware.
+        static constexpr float DepthBiasConstant = 0.5f;
+        static constexpr float DepthBiasSlope = 1.0f;
         // The cascade array (graph import "shadow.directional").
         [[nodiscard]] const VulkanImageResource& image() const noexcept { return image_; }
 

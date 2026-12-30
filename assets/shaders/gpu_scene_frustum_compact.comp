@@ -3,6 +3,13 @@
 #ifndef IRIDIUM_GPU_SCENE_OCCLUSION
 #define IRIDIUM_GPU_SCENE_OCCLUSION 0
 #endif
+// M8.5b: two-pass occlusion against the cluster path's depth pyramid. A
+// candidate that last frame's depth hid (tested where it was last frame) gets
+// an empty command here and its real command in the late buffer;
+// gpu_scene_late_occlusion.comp retests it against this frame's depth.
+#ifndef IRIDIUM_GPU_SCENE_TWO_PASS
+#define IRIDIUM_GPU_SCENE_TWO_PASS 0
+#endif
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
@@ -79,6 +86,13 @@ layout(std430, set = 2, binding = 4) writeonly buffer OcclusionResults {
 } occlusionResults;
 layout(set = 2, binding = 5) uniform sampler2D depthPyramid;
 #endif
+#if IRIDIUM_GPU_SCENE_TWO_PASS
+layout(set = 2, binding = 5) uniform sampler2D previousPyramid;
+layout(std430, set = 2, binding = 6) writeonly buffer LateCommands {
+    IndexedCommand values[];
+} lateCommands;
+#include "include/vgeo_occlusion.glsl"
+#endif
 
 layout(push_constant) uniform Parameters {
     uint candidateCount;
@@ -90,7 +104,7 @@ layout(push_constant) uniform Parameters {
     uint historyCapacity;
     uint viewFrame;
     float hysteresisFraction;
-    uint occlusionEnabled;
+    uint occlusionEnabled;      // two-pass variant: 3 = test last frame's pyramid
     uint occlusionResultEnabled;
 } parameters;
 
@@ -264,7 +278,33 @@ bool evaluateCandidate(uint candidateIndex, Candidate candidate);
 // thread scheduling (no order-deciding atomics).
 void writeCulled(uint candidateIndex, uint primitiveIndex) {
     commands.values[candidateIndex] = IndexedCommand(0u, 0u, 0u, 0, primitiveIndex);
+#if IRIDIUM_GPU_SCENE_TWO_PASS
+    lateCommands.values[candidateIndex] = IndexedCommand(0u, 0u, 0u, 0, primitiveIndex);
+#endif
 }
+
+#if IRIDIUM_GPU_SCENE_TWO_PASS
+// The bounding sphere of the geometry's box under a transform (conservative
+// under non-uniform scale: the largest axis scale).
+bool previousSphereHidden(Geometry base, Transform previous) {
+    vec3 minimum = base.localBoundsMin.xyz;
+    vec3 maximum = base.localBoundsMax.xyz;
+    if (any(greaterThan(minimum, maximum)) || !finite3(minimum) || !finite3(maximum))
+        return false;
+    float scale = sqrt(max(max(
+        dot(vec3(previous.row0.x, previous.row1.x, previous.row2.x),
+            vec3(previous.row0.x, previous.row1.x, previous.row2.x)),
+        dot(vec3(previous.row0.y, previous.row1.y, previous.row2.y),
+            vec3(previous.row0.y, previous.row1.y, previous.row2.y))),
+        dot(vec3(previous.row0.z, previous.row1.z, previous.row2.z),
+            vec3(previous.row0.z, previous.row1.z, previous.row2.z))));
+    vec3 centre = transformPoint(previous, 0.5 * (minimum + maximum));
+    float radius = 0.5 * length(maximum - minimum) * scale;
+    if (!finite3(centre) || !finiteValue(radius)) return false;
+    return vgeoOccluded(previousPyramid, ubo.previousViewProjection, ubo.proj,
+        centre, radius);
+}
+#endif
 
 void main() {
     uint candidateIndex = gl_GlobalInvocationID.x;
@@ -325,8 +365,20 @@ bool evaluateCandidate(uint candidateIndex, Candidate candidate) {
     if (validSlot) lodHistory.values[candidate.historySlot] = uvec4(
         candidate.historyTokenLow, candidate.historyTokenHigh,
         selected == primitive.binding.y ? 0u : uint(geometry.localBoundsMax.w), parameters.viewFrame);
-    commands.values[candidateIndex] = IndexedCommand(
+    IndexedCommand command = IndexedCommand(
         geometry.draw.y, 1u, geometry.draw.x,
         int(geometry.draw.z), candidate.primitiveIndex);
+#if IRIDIUM_GPU_SCENE_TWO_PASS
+    IndexedCommand empty = IndexedCommand(0u, 0u, 0u, 0, candidate.primitiveIndex);
+    bool hidden = false;
+    if (parameters.occlusionEnabled == 3u &&
+            candidateInstance.references.y < parameters.transformCount)
+        hidden = previousSphereHidden(geometries.values[primitive.binding.y],
+            transforms.values[candidateInstance.references.y]);
+    commands.values[candidateIndex] = hidden ? empty : command;
+    lateCommands.values[candidateIndex] = hidden ? command : empty;
+#else
+    commands.values[candidateIndex] = command;
+#endif
     return true;
 }

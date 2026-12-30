@@ -13,6 +13,11 @@ tests/scene/fixtures/m4_acceptance_schema1.iridium.scene.json text eol=lf
 assets/*.json text eol=lf
 assets/scenes/** text eol=lf
 tests/**/fixtures/** text eol=lf
+# M8.0: manifests and cook tests hash these fixtures' bytes too.
+tests/assets/*.gltf text eol=lf
+tests/assets/*.iridium.meta text eol=lf
+tests/assets/*.irtest text eol=lf
+tests/assets/*.txt text eol=lf
 docs/** text eol=lf
 *.md text eol=lf
 

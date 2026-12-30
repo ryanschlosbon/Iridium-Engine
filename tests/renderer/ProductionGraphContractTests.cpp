@@ -1018,6 +1018,38 @@ namespace {
 
 } // namespace
 
+    // M8.3/M8.4: --geometry-path virtualized. Cluster selection precedes the
+    // visibility raster, which reads its mesh-draw arguments; the late pass
+    // (two-pass occlusion) reads the first pass's depth, then loads the same
+    // payload and depth before "gbuffer" resolves. Without the feature, or
+    // without the visibility path, nothing is declared.
+    bool testVirtualizedGeometryDeclaration() {
+        const RenderGraph::CompiledGraph compiled = layeredGraph({},
+            VulkanProductionGraphFeatures{ .visibility = true, .virtualizedGeometry = true });
+        const GraphQuery graph(compiled);
+        IRIDIUM_CHECK(graph.ordered({ "vgeo.select", "visibility.raster", "vgeo.reselect",
+            "vgeo.raster.late", "gbuffer", "lighting" }));
+        IRIDIUM_CHECK(graph.reads("visibility.raster", "vgeo.draw-arguments",
+            Access::IndirectRead));
+        IRIDIUM_CHECK(graph.reads("vgeo.reselect", "depth.opaque", Access::SampledRead));
+        IRIDIUM_CHECK(graph.reads("vgeo.raster.late", "vgeo.draw-arguments",
+            Access::IndirectRead));
+        IRIDIUM_CHECK(graph.writes("vgeo.raster.late", "visibility.payload",
+            Access::ColorAttachment, LoadOp::Load));
+        IRIDIUM_CHECK(graph.writes("vgeo.raster.late", "depth.opaque",
+            Access::DepthAttachmentWrite, LoadOp::Load));
+        IRIDIUM_CHECK(graph.reads("gbuffer", "visibility.payload", Access::SampledRead));
+
+        for (const VulkanProductionGraphFeatures& features : {
+                VulkanProductionGraphFeatures{ .visibility = true },
+                VulkanProductionGraphFeatures{ .virtualizedGeometry = true } }) {
+            const RenderGraph::CompiledGraph without = layeredGraph({}, features);
+            const GraphQuery query(without);
+            IRIDIUM_CHECK(query.resource("vgeo.draw-arguments") == nullptr);
+        }
+        return true;
+    }
+
     // M7.11b: --opaque-path visibility. The opaque compaction feeds
     // "visibility.raster" (cleared payload and depth); "gbuffer" samples the
     // payload, clears its six attachments as before and keeps the depth.
@@ -1077,6 +1109,7 @@ int main() {
         { "depth of field declaration (M9c C8)", testDepthOfFieldDeclaration },
         { "lens flare declaration (M9c C9b)", testLensFlareDeclaration },
         { "visibility path declaration (M7.11b)", testVisibilityDeclaration },
+        { "virtualized geometry declaration (M8.3, M8.4)", testVirtualizedGeometryDeclaration },
     };
     return Iridium::Test::runTests(tests);
 }

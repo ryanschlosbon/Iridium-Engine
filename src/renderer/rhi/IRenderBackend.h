@@ -324,6 +324,15 @@ namespace Iridium {
             (void)settings;
         }
 
+        // M8: the virtualized geometry detail level, applied from the next
+        // frame: the allowed error in pixels for the main view (0.25 to 16) and
+        // in shadow texels for cluster shadow casters (0.1 to 16). No effect on
+        // the indexed path or on a backend without virtualized geometry.
+        virtual void setGeometryDetail(float errorPixels, float shadowErrorTexels) {
+            (void)errorPixels;
+            (void)shadowErrorTexels;
+        }
+
         virtual void setEnvironmentLighting(
             const EnvironmentLightingHandles& environment) = 0;
         [[nodiscard]] virtual EnvironmentLightingHandles getEnvironmentLighting() const { return {}; }

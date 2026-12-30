@@ -29,6 +29,12 @@ layout(std430, set = 1, binding = 0) readonly buffer MaterialTable {
 layout(set = 1, binding = 1) uniform texture2D materialTextureViews[];
 layout(set = 2, binding = 0) uniform sampler materialSamplers[];
 
+#if defined(IRIDIUM_VISIBILITY_MATERIAL_FROM_PRIMITIVE)
+// M8.3: cluster draws mix materials in one draw, so the material comes from
+// the primitive record (as the resolve reads it) instead of a push constant.
+#include "include/gpu_scene_records.glsl"
+uint clipMaterialIndex() { return primitives.values[fragPrimitive].binding.z & 0x000fffffu; }
+#else
 layout(push_constant) uniform CanonicalPushConstants {
     mat4 renderMatrix;
     uint materialIndex;
@@ -36,9 +42,11 @@ layout(push_constant) uniform CanonicalPushConstants {
     uint padding1;
     uint padding2;
 } push;
+uint clipMaterialIndex() { return push.materialIndex; }
+#endif
 
 bool clipped() {
-    PackedMaterial material = materials[push.materialIndex];
+    PackedMaterial material = materials[clipMaterialIndex()];
     vec4 baseSample = vec4(1.0);
     if (packedMaterialHasTexture(material, MATERIAL_TEXTURE_BASE_COLOR)) {
         vec2 uv = packedMaterialUv(material, MATERIAL_TEXTURE_BASE_COLOR,

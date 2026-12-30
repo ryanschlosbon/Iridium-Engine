@@ -21,7 +21,7 @@
       "warmup_frames": 500, "measured_frames": 10000,
       "content_files": [
         { "path": "models/alfa_romeo/alfa_romeo.gltf", "sha256": "96f80eb8b302219aaec343920431877386cebb0ea5bf1a4a6df6e97b38456816" },
-        { "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta", "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169" }
+        { "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta", "sha256": "82cf84fb18714906d4d70c47b86e32a48368b252a5cdda26ce5d58b07fcf0217" }
       ],
       "expected_behavior": [
         "An oblique camera separates near, middle and far car silhouettes for LOD comparison; the frozen frontal near/mid/far fixture self-occludes.",

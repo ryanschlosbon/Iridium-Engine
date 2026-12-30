@@ -262,6 +262,17 @@ namespace Iridium {
             .weightedOitOrderSeed = routing.weightedOitOrderSeed,
             .gBufferLayout = config_.gBufferLayout,
             .opaquePath = config_.opaquePath,
+            .geometryPath = config_.geometryPath,
+            .geometryErrorPixels = config_.geometryErrorPixels,
+            .geometryOcclusion = config_.geometryOcclusion,
+            .geometryTraversal = config_.geometryTraversal,
+            .geometryShadowCasters = config_.geometryShadowCasters,
+            .geometryShadowErrorTexels = config_.geometryShadowErrorTexels,
+            .geometrySoftwareRaster = config_.geometrySoftwareRaster,
+            .geometryShadowSoftwareRaster = config_.geometryShadowSoftwareRaster,
+            .indexedOcclusion = config_.indexedOcclusion,
+            .geometrySoftwareTrianglePixels = config_.geometrySoftwareTrianglePixels,
+            .geometryTriangleDebug = config_.geometryTriangleDebug,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,
             .directionalShadowResolution =
@@ -298,6 +309,8 @@ namespace Iridium {
         // serialized LegacyTwoBucket values remain readable but never select it.
         const TransparencyExecutionMode runtimeTransparencyExecutionMode =
             TransparencyExecutionMode::Classified;
+        assets_.setClusterGeometryEnabled(
+            config_.geometryPath != GeometryPath::Indexed);
         AssetManager& assetManager = assets_.createAssetManager(
             *renderBackend, editorBridge_.get(),
             runtimeTransparencyExecutionMode,
@@ -307,6 +320,9 @@ namespace Iridium {
                 .bytes = routing.textureStreamBudgetBytes,
                 .cpuMilliseconds = routing.textureStreamBudgetMilliseconds,
             });
+        // M8.3: the virtualized path needs each model's cluster data resident.
+        assetManager.setClusterGeometryEnabled(
+            config_.geometryPath != GeometryPath::Indexed);
         extractor_.attachAssets(assetManager);
         // Qualification probe allocations made here shift texture and material
         // indices, so they precede every asset service.

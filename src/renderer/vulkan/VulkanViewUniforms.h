@@ -33,7 +33,8 @@ namespace Iridium {
         // The slot's camera uniforms; renderInfo.w carries the refraction
         // pyramid availability and the debug view.
         void update(uint32_t frame, const ViewTransportRecord& view,
-            bool refractionPyramidsAvailable, RenderDebugView debugView);
+            bool refractionPyramidsAvailable, RenderDebugView debugView,
+            bool geometryTriangleDebug = false);
         void destroy(VulkanResourceAllocator& allocator) noexcept;
 
         [[nodiscard]] VkDescriptorSet globalSet(uint32_t frame) const noexcept {

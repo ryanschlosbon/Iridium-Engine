@@ -18,6 +18,7 @@
 #include "renderer/rhi/DisplayCalibrationPattern.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/GBufferLayout.h"
+#include "renderer/rhi/GeometryPath.h"
 #include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/RenderBackendConfig.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
@@ -42,6 +43,20 @@ namespace Iridium {
         GBufferLayout gBufferLayout = GBufferLayout::CanonicalReference;
         // M7.11: --opaque-path auto|gbuffer|visibility (auto since M7.11f).
         OpaquePath opaquePath = OpaquePath::Auto;
+        // M8: --geometry-path auto|indexed|virtualized.
+        GeometryPath geometryPath = GeometryPath::Auto;
+        // M8: --geometry-error-pixels (the virtualized path's quality level)
+        // and --geometry-debug triangles.
+        float geometryErrorPixels = 1.0f;
+        bool geometryOcclusion = true;   // --geometry-occlusion on|off
+        bool geometryTraversal = true;   // --geometry-traversal on|off
+        bool geometryShadowCasters = true;   // --geometry-shadow-casters on|off
+        float geometryShadowErrorTexels = 1.0f;   // --geometry-shadow-error-texels
+        bool geometrySoftwareRaster = true;   // --geometry-raster mesh|hybrid
+        bool geometryShadowSoftwareRaster = true;   // --geometry-shadow-raster mesh|hybrid
+        bool indexedOcclusion = false;   // --indexed-occlusion on|off
+        float geometrySoftwareTrianglePixels = 4.0f;   // --geometry-raster-pixels
+        bool geometryTriangleDebug = false;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

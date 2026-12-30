@@ -17,7 +17,10 @@ namespace Iridium {
 
         void init(VkDevice device, VkDescriptorSetLayout lightingSetLayout,
             VkDescriptorSetLayout indexedMaterialSetLayout,
-            VkDescriptorSetLayout indexedSamplerSetLayout);
+            VkDescriptorSetLayout indexedSamplerSetLayout,
+            // M8.3: extra stages that read the view block and the GPU-scene
+            // tables (the mesh stage when the device has mesh shaders).
+            VkShaderStageFlags extraSceneStages = 0);
         void cleanup() noexcept;
 
         VkDescriptorSetLayout getGlobalSetLayout() const noexcept { return globalSetLayout_; }

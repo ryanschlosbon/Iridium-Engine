@@ -1,4 +1,5 @@
 #include "assets/cooker/CookedArtifact.h"
+#include "assets/model/ModelClusterProduct.h"
 #include "assets/model/ModelLodGenerator.h"
 #include "assets/model/ModelProduct.h"
 #include "assets/model/ModelRuntimeProduct.h"
@@ -863,6 +864,38 @@ int main(int argc, char** argv) {
                 { "cookedMaterials", model.data->materials.size() },
                 { "matched", matched },
                 { "mismatches", std::move(mismatches) },
+            };
+        }
+        // M8.2: every cluster child is fetched and validated against its
+        // reference, so a clean report means the DAGs are usable.
+        if (!model.data->clusterReferences.empty()) {
+            uint64_t clusters = 0, groups = 0, clusterTriangles = 0, payloadBytes = 0;
+            uint32_t levels = 0;
+            for (const CookedModelClusterReference& reference :
+                    model.data->clusterReferences) {
+                std::vector<CookDiagnostic> diagnostics;
+                const std::optional<ModelClusterDag> dag = resolveModelClusterDag(
+                    reference, model.data->manifest.primitives[reference.primitiveIndex],
+                    children ? &*children : nullptr, diagnostics);
+                if (!dag) {
+                    throw std::runtime_error("Cluster child failed validation: " +
+                        (diagnostics.empty() ? std::string("unknown")
+                                             : diagnostics.front().message));
+                }
+                clusters += dag->clusters.size();
+                groups += dag->groups.size();
+                levels = std::max(levels, dag->levelCount);
+                for (const ModelCluster& cluster : dag->clusters)
+                    clusterTriangles += cluster.triangleCount;
+                payloadBytes += encodeModelClusterDag(*dag).size();
+            }
+            output["clusters"] = {
+                { "primitives", model.data->clusterReferences.size() },
+                { "clusters", clusters },
+                { "groups", groups },
+                { "maxLevels", levels },
+                { "trianglesInAllLevels", clusterTriangles },
+                { "payloadBytes", payloadBytes },
             };
         }
         std::cout << output.dump(2) << '\n';

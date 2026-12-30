@@ -50,7 +50,7 @@
         },
         {
           "path": "models/alfa_romeo/alfa_romeo.gltf.iridium.meta",
-          "sha256": "4102702841eb79a375961f1ed13683fbdb54cf1c2f90f60d79c59a572ec5d169"
+          "sha256": "82cf84fb18714906d4d70c47b86e32a48368b252a5cdda26ce5d58b07fcf0217"
         }
       ],
       "expected_behavior": [

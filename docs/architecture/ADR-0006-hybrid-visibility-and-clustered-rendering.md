@@ -146,7 +146,16 @@ for standard opaque surfaces (`--opaque-path auto`), with conventional deferred
   fragment-shader barycentrics. Identity qualification of the indirect against
   the direct route pins `gbuffer`.
 - Decision point 5 (a fused path that bypasses the cache) remains open and needs
-  its own matched evidence.
+  its own matched evidence. M8.8 (2026-12-28) built a candidate
+  (`--opaque-lighting fused`, default `deferred`): the lighting pass shades from
+  the visibility payload and the resolve is skipped on frames with no other opaque
+  writer and no debug view; every other frame runs the deferred path unchanged. The
+  G-buffer attachments are not filled on fused frames, which is acceptable today
+  only because the lighting pass is their sole reader. Timed at M8 gate 4 and
+  **rejected as built** (owner, 2026-12-29): the lighting pass grew by almost what
+  the resolve saved (net 0 to -0.10 ms, a worse p99 on Intel Sponza, +128 MB of
+  graph memory). The code was removed; decision point 5 stays open for a design
+  that also drops the G-buffer attachments.
 
 ## References
 

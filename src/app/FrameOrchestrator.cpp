@@ -93,6 +93,9 @@ namespace Iridium {
         editorHost_.setDispersionSettings(config_.dispersion, config_.dispersionStrength,
             config_.dispersionSamples, config_.dispersionStaticSamples);   // M9d D6
         editorHost_.setEmissiveBalance(config_.emissiveBalance);   // M9d D7
+        editorHost_.setGeometryDetail(config_.geometryErrorPixels,
+            config_.geometryShadowErrorTexels,
+            config_.geometryPath != GeometryPath::Indexed);   // M8
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -452,6 +455,14 @@ namespace Iridium {
             config_.dispersionSamples = outputSettings.dispersionSamples;
             config_.dispersionStaticSamples = outputSettings.dispersionStaticSamples;
             config_.emissiveBalance = outputSettings.emissiveBalance;   // M9d D7
+            if (outputSettings.geometryErrorPixels != config_.geometryErrorPixels ||
+                outputSettings.geometryShadowErrorTexels !=
+                    config_.geometryShadowErrorTexels) {   // M8
+                config_.geometryErrorPixels = outputSettings.geometryErrorPixels;
+                config_.geometryShadowErrorTexels = outputSettings.geometryShadowErrorTexels;
+                renderBackend->setGeometryDetail(config_.geometryErrorPixels,
+                    config_.geometryShadowErrorTexels);
+            }
         }
         if (requests.shadows) {
             ProjectShadowSettings shadowSettings = *requests.shadows;
