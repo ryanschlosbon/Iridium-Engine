@@ -472,6 +472,32 @@ namespace Iridium {
             std::span<const GeometryHandle> primitiveGeometry,
             GeometryArenaStream stream, uint64_t byteOffset,
             std::span<const std::byte> bytes) override;
+        bool createClusterPagePool(uint64_t bytes, uint32_t maxPages) override {
+            return resources_.createClusterPagePool(bytes, maxPages);
+        }
+        [[nodiscard]] GeometryClusterPagePoolState clusterPagePoolState() const override {
+            return resources_.clusterPagePool().state();
+        }
+        uint32_t registerClusterPageTable(std::span<const uint32_t> firstClusters) override {
+            return resources_.clusterPagePool().registerTable(firstClusters);
+        }
+        void releaseClusterPageTable(uint32_t table) override {
+            resources_.clusterPagePool().releaseTable(table);
+        }
+        void setGeometryClusterPageTable(GeometryHandle geometry, uint32_t table) override {
+            resources_.setGeometryClusterPageTable(geometry, table);
+        }
+        void uploadClusterPoolBytes(uint64_t byteOffset,
+            std::span<const std::byte> bytes) override {
+            resources_.clusterPagePool().upload(byteOffset, bytes);
+        }
+        void setClusterPage(uint32_t table, uint32_t page, uint32_t offsetUnits) override {
+            resources_.clusterPagePool().setPage(table, page, offsetUnits);
+        }
+        [[nodiscard]] std::span<const GeometryClusterPageRequest>
+            clusterPageRequests() const override {
+            return resources_.clusterPagePool().requests();
+        }
 
         TextureHandle allocateTextureLevels(const TextureDesc& desc,
             uint32_t firstResidentLevel, std::span<const std::byte> levelBytes) override;

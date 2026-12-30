@@ -92,14 +92,23 @@ void vgeoShadowTestCluster(uint viewIndex, VgeoShadowView view, uint itemIndex,
         record.refinedError, transform, scale);
     float parentTexels = vgeoShadowTexels(view, record.parentSphere,
         record.parentError, transform, scale);
-    if (!(parentTexels > view.errorTexels && (refinedTexels <= view.errorTexels ||
-            !vgeoRefinedAvailable(item, record.refinedPage)))) return;
+    if (!(parentTexels > view.errorTexels)) return;
+    // As the main view's test: a resident finer page replaces this cluster,
+    // an absent one is requested and this cluster stands in.
+    bool finerWanted = refinedTexels > view.errorTexels;
+    bool finerMissing = finerWanted && !vgeoRefinedAvailable(item, record.refinedPage);
+    if (finerWanted && !finerMissing) {
+        vgeoRequestPage(item, vgeoClusterPage(item, cluster), refinedTexels);
+        return;
+    }
 
     vec3 centre = vgeoShadowPoint(transform, record.boundsSphere.xyz);
     float radius = record.boundsSphere.w * scale;
     vec4 clip;
     vec2 clipRadius;
     if (vgeoShadowOutside(view, centre, radius, clip, clipRadius)) return;
+    vgeoRequestPage(item, vgeoClusterPage(item, cluster), parentTexels);
+    if (finerMissing) vgeoRequestPage(item, record.refinedPage, refinedTexels);
 
     // Back faces: a one-sided cluster whose every triangle faces away from
     // the view draws nothing. As the main view's test (vgeo_cluster_test.glsl):

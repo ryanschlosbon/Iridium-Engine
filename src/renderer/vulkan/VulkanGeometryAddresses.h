@@ -34,7 +34,11 @@ namespace Iridium {
         // With everything resident both lie inside `data`.
         VkDeviceAddress pageBase = 0;
         VkDeviceAddress pageTable = 0;
+        // Streamed primitives: the id of their page table in the page pool
+        // (pageTable is then per frame slot and resolved by the consumer).
+        uint32_t pageTableId = 0xffffffffu;
+        uint32_t reserved = 0;
     };
-    static_assert(sizeof(VulkanGeometryClusterAddress) == 32);
+    static_assert(sizeof(VulkanGeometryClusterAddress) == 40);
 
 } // namespace Iridium

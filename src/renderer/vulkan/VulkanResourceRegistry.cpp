@@ -1068,7 +1068,30 @@ namespace Iridium {
             }));
     }
 
+    void VulkanResourceRegistry::setGeometryClusterPageTable(GeometryHandle geometry,
+        uint32_t table) {
+        VulkanGeometryPayload* const payload = geometryVault_.get(geometry);
+        if (!payload) throw std::invalid_argument("Cluster page table: unknown geometry");
+        if (table == GeometryClusterNoPageTable || !clusterPages_.active()) {
+            // No pages to draw from: the primitive keeps the indexed path.
+            payload->clusters = {};
+            payload->addresses.clusters = 0;
+            return;
+        }
+        // The primitive's pages, vertex names and page table are the pool's.
+        payload->clusters.pageBase = clusterPages_.address();
+        payload->clusters.pageTable = 0;
+        payload->clusters.pageTableId = table;
+        payload->addresses.clusters = clusterPages_.address();
+    }
+
+    bool VulkanResourceRegistry::createClusterPagePool(uint64_t bytes, uint32_t maxPages) {
+        if (geometryShaderReadUsage() == 0) return false;
+        return clusterPages_.create(*allocator_, *uploads_, *scheduler_, bytes, maxPages);
+    }
+
     void VulkanResourceRegistry::destroyResources() noexcept {
+        clusterPages_.destroy();
         geometryVault_.forEach([this](VulkanGeometryPayload& payload) {
             if (payload.arenaAllocation) {
                 if (!payload.ownsArenaBuffers) return;

@@ -332,8 +332,10 @@ namespace Iridium {
             // M8b.4: VgeoItem's pageBase and pageTable (vgeo_common.glsl).
             uint64_t pageBase = 0;
             uint64_t pageTable = 0;
+            uint32_t flags = 0;     // bit 0: streamed
+            uint32_t reserved = 0;
         };
-        static_assert(sizeof(Item) == 40);
+        static_assert(sizeof(Item) == 48);
         static constexpr uint32_t ListCount = 8;
         struct Counters {
             uint32_t visible[ListCount];

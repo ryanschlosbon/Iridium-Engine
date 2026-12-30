@@ -44,12 +44,17 @@ struct VgeoItem {
     // M8b.4: where the primitive's pages are. pageBase is the address page
     // offsets, vertex names and index offsets count from (the cluster data
     // itself when everything is resident, the page pool when streaming);
-    // pageTable is this frame's page table for the primitive: two words per
+    // pageTable is this frame's page table for the primitive: four words per
     // page, the page's offset from pageBase in 16-byte units (0: not
-    // resident) and its first cluster.
+    // resident), its first cluster, and the frame's request word
+    // (vgeoRequestPage).
     uvec2 pageBase;
     uvec2 pageTable;
+    uint flags;            // bit 0: streamed (selection writes request words)
+    uint reserved;
 };
+const uint VgeoItemStreamed = 1u;
+const uint VgeoPageEntryWords = 4u;
 
 const uint VgeoClassCount = 4u;
 const uint VgeoListCount = 8u;
@@ -250,7 +255,7 @@ vec4 vgeoSphere(VgeoWords words, uint base) {
 
 // M8b.4: pages may be absent. A page table entry's first word is zero then.
 bool vgeoPageResident(VgeoItem item, uint page) {
-    return VgeoWords(item.pageTable).values[page * 2u] != 0u;
+    return VgeoWords(item.pageTable).values[page * VgeoPageEntryWords] != 0u;
 }
 uint vgeoClusterPage(VgeoItem item, uint cluster) {
     VgeoWords words = VgeoWords(item.clusterData);
@@ -265,6 +270,18 @@ bool vgeoClusterResident(VgeoItem item, uint cluster) {
 // and the cut stays closed. Sound only while a page is never resident without
 // the pages of the coarser groups above it (page order guarantees that for a
 // prefix; the streamer keeps it true).
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer
+    VgeoPageTable { uint values[]; };
+// M8b.4 streaming: records that this frame used (a resident page) or wanted
+// (an absent one) `page` of a streamed primitive, with a priority (the
+// projected error involved, larger is more urgent). The CPU reads the words
+// once the frame has retired: this is the engine's one GPU readback.
+void vgeoRequestPage(VgeoItem item, uint page, float priority) {
+    if ((item.flags & VgeoItemStreamed) == 0u) return;
+    atomicMax(VgeoPageTable(item.pageTable).values[page * VgeoPageEntryWords + 2u],
+        floatBitsToUint(max(priority, 1.0e-6)));
+}
+
 bool vgeoRefinedAvailable(VgeoItem item, uint refinedPage) {
     return refinedPage == 0xffffffffu || vgeoPageResident(item, refinedPage);
 }
@@ -274,7 +291,7 @@ VgeoCluster vgeoReadCluster(VgeoItem item, uint cluster) {
     // The cluster's page, then the page's place (in 16-byte units) and its
     // first cluster.
     VgeoWords table = VgeoWords(item.pageTable);
-    uint entry = vgeoClusterPage(item, cluster) * 2u;
+    uint entry = vgeoClusterPage(item, cluster) * VgeoPageEntryWords;
     uint pageWord = table.values[entry] * 4u;
     VgeoWords words = VgeoWords(item.pageBase);
     uint base = pageWord + (cluster - table.values[entry + 1u]) * VgeoRecordWords;

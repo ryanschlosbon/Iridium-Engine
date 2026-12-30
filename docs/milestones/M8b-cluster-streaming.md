@@ -789,6 +789,57 @@ product schema, the graph and executor, or CMake.
     copy are untimed until gate 4. Cached shadow maps are not yet invalidated when
     caster pages arrive.
 
+### 2026-12-30 - M8b.4c: the page pool and the streamer, first working version
+
+- **Built as designed above**, with these differences:
+  - **No copy pass for requests.** The request word lives in the page table entry
+    (now 16 bytes); the page table is per frame slot and host-visible, so the GPU
+    writes requests where the CPU reads them once the slot has retired, exactly as
+    the feature's counters already work. `VulkanClusterPagePool::beginFrame` reads
+    the slot's words, then refreshes its table from the master copy.
+  - **The pool has two ends.** Fixed 256 KiB slots grow from the start, tightly
+    packed root pages from the end.
+  - **Parent pages are cooked.** Each page lists the other pages holding a cluster
+    that refines into it (cluster schema 4, `model-clusters-v4`, builder ABI 5), so
+    the streamer never has to decode pages to learn the order they must load in.
+  - **`--geometry-page-budget-mb N` is now the pool size** (0: everything
+    resident). The static page prefix of M8b.4a is gone; its unit test of the
+    selection rule stays.
+- **Pieces.** `VulkanClusterPagePool` (pool buffer, per-slot tables, request
+  read-out, residency revision); seven `IRenderBackend` calls for the streamer;
+  `ClusterPageStreamer` in the asset layer (requests, parent-first loading on
+  background tasks, deferred uploads with a ticket per page, publish when visible,
+  least-recently-used eviction with a keep window, slot reuse gated on the
+  completed frame serial); a streamed model loads only its cluster index and root
+  pages. Statistics are printed at exit as `IRIDIUM_VGEO_STREAM`.
+- **Cached shadows.** Caster revisions add the pool's residency revision, so cached
+  shadow maps re-render when any page arrives or leaves. Coarse (any page, not only
+  caster pages), but it is what makes shadows converge.
+- **Evidence (correctness tier).**
+  - Everything resident, new cook: byte-identical to `m8b3-a` (`m8b4c-full`).
+  - 2 GiB pool, 400 warm-up frames (`m8b4c-stream2`): **byte-identical** to the
+    fully resident images on the sphere, sphere grid, Washington and Intel Sponza
+    close views; validation clean; no evictions.
+  - What a view needs: Washington close 401 of 4,659 pages (92 MiB of 1,019);
+    Intel Sponza close 976 of 1,492 (135 MiB of 227); sphere grid 550 of 557.
+  - 64 MiB pool (`m8b4c-small`, `m8b4c-move`): validation clean on Washington,
+    mammoth and Intel Sponza, still and moving; evictions and reuse of slots
+    exercised (up to 96 evictions, 307 installs in a run); the pool stays full at
+    256 pages; images differ only by late detail.
+  - 160/160 tests.
+- **Known, to do within M8b.4:**
+  - **Cold-start latency.** Detail arrives one level per round trip (request, load,
+    upload visible, next request), a few frames per level; a 6-frame capture has
+    loaded 5 pages. Needs measuring in frames-to-converge and a remedy (loading a
+    wanted page's descendants ahead, or a larger first request).
+  - The coded child is held in memory; the ranged file reader replaces it.
+  - The 72-byte vertex stream is still uploaded (indexed fallback not done).
+  - The upload budget is the streamer's own (16 MiB a tick), not yet shared with
+    textures; deferred batches still allocate.
+  - Eviction scans every page; page decode allocates a scratch buffer per page.
+  - No project setting or editor UI yet; no residency debug view.
+  - Real-asset cook determinism for the v4 child not yet rerun.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

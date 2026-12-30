@@ -64,6 +64,9 @@ namespace Iridium {
         uint32_t clusterHierarchyDepth = 0;
         // M8b.4: the page table's byte offset within the primitive's cluster data.
         uint32_t clusterPageTableOffset = 0;
+        // M8b.4: the primitive's entry in its model's cluster runtime ranges
+        // (CookedModelClusterRuntime), or 0xffffffff. Runtime only.
+        uint32_t clusterRange = 0xffffffffu;
 
         auto operator<=>(const GeometryArenaPrimitiveRange&) const = default;
     };

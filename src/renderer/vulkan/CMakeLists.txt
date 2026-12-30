@@ -34,6 +34,7 @@ add_library(iridium_vulkan STATIC
         VulkanIndirectCullerShared.cpp
         VulkanIndirectViewCuller.cpp
         VulkanClusterGeometryCasters.cpp
+        VulkanClusterPagePool.cpp
         VulkanClusterGeometryFeature.cpp
         VulkanClusterGeometrySelect.cpp
         VulkanOpaqueFeature.cpp

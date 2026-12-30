@@ -263,6 +263,23 @@ namespace Iridium {
 
     AssetManager::~AssetManager() {
         processMaterialPreviews({});
+        if (clusterPages_.active()) {
+            // M8b.4: one line for capture and timing scripts.
+            const ClusterPageStreamer::Statistics& pages = clusterPages_.statistics();
+            std::cerr << "IRIDIUM_VGEO_STREAM {\"pool_bytes\":" << pages.poolBytes
+                << ",\"primitives\":" << pages.primitives << ",\"pages\":" << pages.pages
+                << ",\"resident_pages\":" << pages.residentPages
+                << ",\"peak_resident_pages\":" << pages.peakResidentPages
+                << ",\"resident_bytes\":" << pages.residentBytes
+                << ",\"root_bytes\":" << pages.rootBytes
+                << ",\"installs\":" << pages.installs
+                << ",\"installed_bytes\":" << pages.installedBytes
+                << ",\"evictions\":" << pages.evictions
+                << ",\"requests\":" << pages.requests
+                << ",\"starved\":" << pages.starved
+                << ",\"failed_loads\":" << pages.failedLoads
+                << ",\"ticks\":" << pages.ticks << "}" << std::endl;
+        }
         // M7.9.3d: staged revisions hold shared-texture references and
         // arenas of their own; their geometry jobs finish first.
         for (StagedRevision& staged : stagedRevisions_)
@@ -326,7 +343,7 @@ namespace Iridium {
             auto asset = pair.second;
             if (!asset->ownsGeometry) continue;
             if (!asset->geometryArena.empty()) {
-                renderBackend->freeGeometryArena(asset->geometryArena);
+                freeModelArena(asset->geometryArena);
                 for (GeometryHandle handle : asset->geometryArena)
                     freedGeometry.insert(handle);
             }
@@ -477,8 +494,7 @@ namespace Iridium {
         if (!allocation.valid() || allocation.primitiveGeometry.size() !=
                 geometry.geometryArena.primitives.size()) {
             if (!allocation.primitiveGeometry.empty())
-                renderBackend->freeGeometryArena(
-                    allocation.primitiveGeometry);
+                freeModelArena(allocation.primitiveGeometry);
             throw std::runtime_error(
                 "Backend returned an incomplete geometry arena allocation");
         }
@@ -487,7 +503,50 @@ namespace Iridium {
             renderBackend->uploadGeometryArenaBytes(allocation.primitiveGeometry,
                 GeometryArenaStream::Clusters, 0, geometry.clusters->blob);
         }
+        attachClusterStreams(geometry, allocation);
         return allocation;
+    }
+
+    void AssetManager::setClusterGeometryEnabled(bool enabled, uint64_t pageBudgetBytes) {
+        clusterGeometryEnabled_ = enabled;
+        clusterPageBudgetBytes_ = 0;
+        if (enabled && pageBudgetBytes != 0 && clusterPages_.create(*renderBackend, tasks_,
+                { .poolBytes = pageBudgetBytes })) {
+            clusterPageBudgetBytes_ = pageBudgetBytes;
+        }
+    }
+
+    void AssetManager::streamClusterPages() { clusterPages_.tick(); }
+
+    void AssetManager::attachClusterStreams(const RuntimeModelCpuData& geometry,
+        const GeometryArenaAllocation& allocation) {
+        if (!geometry.clusters || allocation.primitiveGeometry.empty()) return;
+        std::vector<uint32_t> tables;
+        for (size_t index = 0; index < geometry.geometryArena.primitives.size(); ++index) {
+            const GeometryArenaPrimitiveRange& range = geometry.geometryArena.primitives[index];
+            if (range.clusterRange >= geometry.clusters->ranges.size()) continue;
+            const CookedModelClusterRuntime::Range& cluster =
+                geometry.clusters->ranges[range.clusterRange];
+            if (!cluster.stream) continue;
+            // A primitive the pool has no room for keeps the indexed path.
+            const uint32_t table = clusterPages_.add(cluster.stream);
+            renderBackend->setGeometryClusterPageTable(
+                allocation.primitiveGeometry[index], table);
+            if (table != GeometryClusterNoPageTable) tables.push_back(table);
+        }
+        if (!tables.empty())
+            clusterPageTables_[allocation.primitiveGeometry.front().id] = std::move(tables);
+    }
+
+    void AssetManager::freeModelArena(std::span<const GeometryHandle> primitiveGeometry) {
+        if (!primitiveGeometry.empty()) {
+            const auto found = clusterPageTables_.find(primitiveGeometry.front().id);
+            if (found != clusterPageTables_.end()) {
+                for (const uint32_t table : found->second) clusterPages_.remove(table);
+                clusterPageTables_.erase(found);
+            }
+        }
+        renderBackend->freeGeometryArena(primitiveGeometry);
     }
 
     GeometryArenaAllocation AssetManager::reserveModelArena(
@@ -497,10 +556,11 @@ namespace Iridium {
         if (!allocation.valid() || allocation.primitiveGeometry.size() !=
                 geometry.geometryArena.primitives.size()) {
             if (!allocation.primitiveGeometry.empty())
-                renderBackend->freeGeometryArena(allocation.primitiveGeometry);
+                freeModelArena(allocation.primitiveGeometry);
             throw std::runtime_error(
                 "Backend returned an incomplete geometry arena reservation");
         }
+        attachClusterStreams(geometry, allocation);
         return allocation;
     }
 
@@ -575,8 +635,7 @@ namespace Iridium {
         }
         catch (...) {
             if (ownsAllocation)
-                renderBackend->freeGeometryArena(
-                    allocation.primitiveGeometry);
+                freeModelArena(allocation.primitiveGeometry);
             throw;
         }
         asset->geometryArena = std::move(
@@ -607,7 +666,7 @@ namespace Iridium {
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
                 { .loadClusters = clusterGeometryEnabled_,
-                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
+                    .streamClusterPages = clusterPages_.active() });
         if (!decoded.valid()) {
             std::string message = "Cooked model artifact validation failed";
             for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
@@ -854,7 +913,7 @@ namespace Iridium {
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
                 { .loadClusters = clusterGeometryEnabled_,
-                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
+                    .streamClusterPages = clusterPages_.active() });
         if (!decoded.valid()) {
             std::string message =
                 "Complete cooked model artifact validation failed";
@@ -1044,7 +1103,7 @@ namespace Iridium {
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
                 { .loadClusters = clusterGeometryEnabled_,
-                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
+                    .streamClusterPages = clusterPages_.active() });
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model validation failed.");
@@ -1299,7 +1358,7 @@ namespace Iridium {
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
                 { .loadClusters = clusterGeometryEnabled_,
-                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
+                    .streamClusterPages = clusterPages_.active() });
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model replacement validation failed.");
@@ -1393,8 +1452,7 @@ namespace Iridium {
         if (keepArena) replacement->ownsGeometry = false;
         if (replacement->ownsGeometry &&
             !replacement->geometryArena.empty()) {
-            renderBackend->freeGeometryArena(
-                replacement->geometryArena);
+            freeModelArena(replacement->geometryArena);
             replacement->ownsGeometry = false;
         }
         else if (replacement->ownsGeometry &&

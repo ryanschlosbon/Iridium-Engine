@@ -1526,6 +1526,9 @@ namespace Iridium {
         opaque_.onFrameFenceCompleted(completedFrameIndex, scheduler.completedSerial());
         for (IVulkanFeature* feature : features())
             feature->onFrameSlotRetired(completedFrameIndex);
+        // M8b.4: the slot's page requests are final; its page table is
+        // refreshed for the frame about to be built.
+        resources_.clusterPagePool().beginFrame(frameSlot);
         opaque_.culler().collect(completedFrameIndex);
         collectIndirectViewValidations(completedFrameIndex);
         {
@@ -1625,7 +1628,8 @@ namespace Iridium {
                 .frameSerial = scheduler.lastSubmittedSerial() + 1u,
                 .scene = &scene, .resources = &resources_,
                 .casters = &shadowCasters, .revisions = { &revision, 1u } });
-        return revision;
+        // M8b.4: cluster casters change with the pages that are resident.
+        return revision + resources_.clusterPagePool().residencyRevision();
     }
 
     std::array<uint64_t, kDirectionalShadowCascadeCount>
@@ -1648,6 +1652,9 @@ namespace Iridium {
                 .frameSerial = scheduler.lastSubmittedSerial() + 1u,
                 .scene = &scene, .resources = &resources_,
                 .casters = &shadowCasters, .plan = &plan, .revisions = revisions });
+        // M8b.4: cluster casters change with the pages that are resident.
+        for (uint64_t& revision : revisions)
+            revision += resources_.clusterPagePool().residencyRevision();
         return revisions;
     }
 

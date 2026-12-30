@@ -9,6 +9,7 @@
 #include "renderer/rhi/ResourcePool.h"
 
 #include "VulkanFrameScheduler.h"
+#include "VulkanClusterPagePool.h"
 #include "VulkanGeometryAddresses.h"
 #include "VulkanIndexedTextureTable.h"
 #include "VulkanResourceAllocator.h"
@@ -117,6 +118,16 @@ namespace Iridium {
         // ADR-0014 geometry record's storage.x carries it); zero otherwise.
         [[nodiscard]] VulkanGeometryClusterAddress geometryClusters(
             uint32_t legacyGeometryId) const noexcept;
+        // M8b.4: the page pool of streamed cluster geometry (inactive until
+        // createClusterPagePool).
+        bool createClusterPagePool(uint64_t bytes, uint32_t maxPages);
+        // Makes a clustered primitive draw from the pool through `table`.
+        // Before the geometry is first published.
+        void setGeometryClusterPageTable(GeometryHandle geometry, uint32_t table);
+        [[nodiscard]] VulkanClusterPagePool& clusterPagePool() noexcept { return clusterPages_; }
+        [[nodiscard]] const VulkanClusterPagePool& clusterPagePool() const noexcept {
+            return clusterPages_;
+        }
         [[nodiscard]] VulkanGeometryAddresses geometryAddresses(
             uint32_t legacyGeometryId) const noexcept;
         [[nodiscard]] GeometryVault& geometries() noexcept { return geometryVault_; }
@@ -264,6 +275,7 @@ namespace Iridium {
         VulkanResourceAllocator* allocator_ = nullptr;
         VulkanUploadContext* uploads_ = nullptr;
         VulkanFrameScheduler* scheduler_ = nullptr;
+        VulkanClusterPagePool clusterPages_;
         VulkanPipelineLibrary* pipelines_ = nullptr;
         CpuProfiler* profiler_ = nullptr;
         const bool* frameOpen_ = nullptr;

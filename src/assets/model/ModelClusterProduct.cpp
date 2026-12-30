@@ -32,18 +32,13 @@ namespace Iridium {
         constexpr std::array<char, 8> kReferenceMagic{ 'I', 'R', 'M', 'C', 'R', 'E', 'F', '1' };
         constexpr std::array<char, 8> kDagMagic{ 'I', 'R', 'M', 'C', 'P', 'A', 'G', '1' };
         constexpr size_t kReferenceRecordSize = 10 * 4 + 64 + 64;
-        constexpr size_t kDagHeaderSize = 8 + 10 * 4;
+        constexpr size_t kDagHeaderSize = 8 + 11 * 4;
         static_assert(sizeof(ModelClusterPage) == 32);
         static_assert(std::is_trivially_copyable_v<ModelClusterPage>);
         static_assert(std::is_trivially_copyable_v<GeometryClusterVertex>);
 
-        // Where a page's coded bytes are, after its ModelClusterPage.
-        struct PageLocation {
-            uint32_t offset = 0;    // from the start of the coded area
-            uint32_t size = 0;
-            uint32_t checksum = 0;  // CRC-32C of the coded bytes
-            uint32_t reserved = 0;
-        };
+        using PageLocation = ModelClusterPageLocation;
+        static_assert(sizeof(PageLocation) == 16);
 
         // CRC-32C (Castagnoli), bitwise-reflected, table driven.
         uint32_t crc32c(std::span<const std::byte> bytes) {
@@ -123,8 +118,10 @@ namespace Iridium {
             return output;
         }
 
-        // Decodes a page into the DAG's arrays, which are already sized.
-        bool decodePage(ModelClusterDag& dag, const ModelClusterPage& page,
+        // Decodes a page into arrays sized for it (clusterCount clusters,
+        // vertexCount vertices, localIndexCount indices).
+        bool decodePageInto(ModelCluster* clusters, GeometryClusterVertex* vertices,
+            uint8_t* localIndices, const ModelClusterPage& page,
             std::span<const std::byte> coded) {
             uint32_t sizes[3]{};
             if (coded.size() < sizeof(sizes)) return false;
@@ -135,19 +132,25 @@ namespace Iridium {
                 return false;
             }
             std::vector<uint8_t> triangles(size_t{ page.localIndexCount } / 3u * 4u);
-            if (!decodeStream(dag.clusters.data() + page.firstCluster, page.clusterCount,
+            if (!decodeStream(clusters, page.clusterCount,
                     sizeof(ModelCluster), coded.first(sizes[0])) ||
                 !decodeStream(triangles.data(), triangles.size() / 4u, 4,
                     coded.subspan(sizes[0], sizes[1])) ||
-                !decodeStream(dag.vertices.data() + page.firstVertex, page.vertexCount,
+                !decodeStream(vertices, page.vertexCount,
                     sizeof(GeometryClusterVertex), coded.subspan(sizes[0] + sizes[1]))) {
                 return false;
             }
             for (size_t triangle = 0; triangle < triangles.size() / 4u; ++triangle) {
-                std::memcpy(dag.localIndices.data() + page.firstLocalIndex + triangle * 3u,
-                    triangles.data() + triangle * 4u, 3);
+                std::memcpy(localIndices + triangle * 3u, triangles.data() + triangle * 4u, 3);
             }
             return true;
+        }
+
+        bool decodePage(ModelClusterDag& dag, const ModelClusterPage& page,
+            std::span<const std::byte> coded) {
+            return decodePageInto(dag.clusters.data() + page.firstCluster,
+                dag.vertices.data() + page.firstVertex,
+                dag.localIndices.data() + page.firstLocalIndex, page, coded);
         }
 
         struct Reader {
@@ -326,6 +329,28 @@ namespace Iridium {
                 static_cast<uint32_t>(bytes.size()), crc32c(bytes), 0u });
             coded.insert(coded.end(), bytes.begin(), bytes.end());
         }
+        // Each page's parents: the other pages holding a cluster that refines
+        // to one of its groups. A page may be resident only with them.
+        std::vector<uint32_t> groupPage(dag.groups.size(), 0u);
+        for (uint32_t page = 0; page < dag.pages.size(); ++page) {
+            for (uint32_t item = 0; item < dag.pages[page].groupCount; ++item)
+                groupPage[dag.pages[page].firstGroup + item] = page;
+        }
+        std::vector<std::vector<uint32_t>> parentLists(dag.pages.size());
+        for (const ModelCluster& cluster : dag.clusters) {
+            if (cluster.refinedGroup == kNoModelClusterGroup) continue;
+            const uint32_t page = groupPage[cluster.group];
+            const uint32_t refined = groupPage[cluster.refinedGroup];
+            if (page != refined) parentLists[refined].push_back(page);
+        }
+        std::vector<uint32_t> parentOffsets{ 0u };
+        std::vector<uint32_t> parents;
+        for (std::vector<uint32_t>& list : parentLists) {
+            std::ranges::sort(list);
+            list.erase(std::unique(list.begin(), list.end()), list.end());
+            parents.insert(parents.end(), list.begin(), list.end());
+            parentOffsets.push_back(static_cast<uint32_t>(parents.size()));
+        }
         std::vector<std::byte> output;
         output.reserve(kDagHeaderSize + dag.groups.size() * sizeof(ModelClusterGroup) +
             dag.nodes.size() * sizeof(ModelClusterNode) +
@@ -342,12 +367,15 @@ namespace Iridium {
         put(output, static_cast<uint32_t>(dag.localIndices.size()));
         put(output, kModelClusterPageBytes);
         put(output, kModelClusterRootPageBytes);
+        put(output, static_cast<uint32_t>(parents.size()));
         putArray(output, dag.groups);
         putArray(output, dag.nodes);
         for (size_t index = 0; index < dag.pages.size(); ++index) {
             put(output, dag.pages[index]);
             put(output, locations[index]);
         }
+        putArray(output, parentOffsets);
+        putArray(output, parents);
         output.insert(output.end(), coded.begin(), coded.end());
         return output;
     }
@@ -436,64 +464,175 @@ namespace Iridium {
         return true;
     }
 
-    std::optional<ModelClusterDag> decodeModelClusterDag(std::span<const std::byte> bytes) {
+    std::optional<ModelClusterIndex> readModelClusterIndex(std::span<const std::byte> bytes) {
         Reader reader{ bytes };
         std::string magic;
         uint32_t schema = 0;
-        uint32_t clusterCount = 0, groupCount = 0, nodeCount = 0, pageCount = 0;
-        uint32_t vertexCount = 0, localIndexCount = 0, pageBytes = 0, rootPageBytes = 0;
-        ModelClusterDag dag;
+        uint32_t groupCount = 0, nodeCount = 0, pageCount = 0;
+        uint32_t pageBytes = 0, rootPageBytes = 0, parentCount = 0;
+        ModelClusterIndex index;
         if (!reader.getText(magic, kDagMagic.size()) ||
             magic != std::string_view(kDagMagic.data(), kDagMagic.size()) ||
             !reader.get(schema) || schema != kCookedModelClusterSchemaVersion ||
-            !reader.get(dag.levelCount) || !reader.get(clusterCount) ||
+            !reader.get(index.levelCount) || !reader.get(index.clusterCount) ||
             !reader.get(groupCount) || !reader.get(nodeCount) || !reader.get(pageCount) ||
-            !reader.get(vertexCount) || !reader.get(localIndexCount) ||
+            !reader.get(index.vertexCount) || !reader.get(index.localIndexCount) ||
             !reader.get(pageBytes) || !reader.get(rootPageBytes) ||
+            !reader.get(parentCount) ||
             pageBytes != kModelClusterPageBytes ||
             rootPageBytes != kModelClusterRootPageBytes ||
-            !reader.getArray(dag.groups, groupCount) ||
-            !reader.getArray(dag.nodes, nodeCount) ||
+            !reader.getArray(index.groups, groupCount) ||
+            !reader.getArray(index.nodes, nodeCount) ||
             pageCount > (bytes.size() - reader.offset) /
                 (sizeof(ModelClusterPage) + sizeof(PageLocation))) {
             return std::nullopt;
         }
-        std::vector<PageLocation> locations(pageCount);
-        dag.pages.resize(pageCount);
-        for (uint32_t index = 0; index < pageCount; ++index) {
-            if (!reader.get(dag.pages[index]) || !reader.get(locations[index]))
+        index.locations.resize(pageCount);
+        index.pages.resize(pageCount);
+        for (uint32_t page = 0; page < pageCount; ++page) {
+            if (!reader.get(index.pages[page]) || !reader.get(index.locations[page]))
                 return std::nullopt;
         }
-        const std::span<const std::byte> coded = bytes.subspan(reader.offset);
-        // The counts bound what a page may write before anything is decoded.
-        uint64_t nextCluster = 0, nextVertex = 0, nextIndex = 0, nextCoded = 0;
-        for (uint32_t index = 0; index < pageCount; ++index) {
-            const ModelClusterPage& page = dag.pages[index];
-            if (page.firstCluster != nextCluster || page.firstVertex != nextVertex ||
-                page.firstLocalIndex != nextIndex || locations[index].offset != nextCoded ||
+        if (!reader.getArray(index.parentOffsets, size_t{ pageCount } + 1u) ||
+            !reader.getArray(index.parents, parentCount) ||
+            index.parentOffsets.front() != 0u || index.parentOffsets.back() != parentCount) {
+            return std::nullopt;
+        }
+        for (uint32_t page = 0; page < pageCount; ++page) {
+            if (index.parentOffsets[page] > index.parentOffsets[page + 1u]) return std::nullopt;
+            // A parent holds coarser clusters, so it is an earlier page.
+            for (uint32_t item = index.parentOffsets[page];
+                    item < index.parentOffsets[page + 1u]; ++item) {
+                if (index.parents[item] >= page) return std::nullopt;
+            }
+        }
+        index.codedOffset = reader.offset;
+        const uint64_t codedSize = bytes.size() - reader.offset;
+        // The counts bound what a page may write before anything is decoded,
+        // and the pages cover everything in order with no gaps.
+        uint64_t nextGroup = 0, nextCluster = 0, nextVertex = 0, nextIndex = 0, nextCoded = 0;
+        for (uint32_t item = 0; item < pageCount; ++item) {
+            const ModelClusterPage& page = index.pages[item];
+            if (page.firstGroup != nextGroup || page.firstCluster != nextCluster ||
+                page.firstVertex != nextVertex || page.firstLocalIndex != nextIndex ||
+                index.locations[item].offset != nextCoded || page.groupCount == 0 ||
                 page.clusterCount == 0 || page.vertexCount == 0 ||
                 page.localIndexCount == 0 ||
                 modelClusterPageGpuBytes(page.clusterCount, page.localIndexCount,
                     page.vertexCount) > kModelClusterPageBytes) {
                 return std::nullopt;
             }
+            nextGroup += page.groupCount;
             nextCluster += page.clusterCount;
             nextVertex += page.vertexCount;
             nextIndex += page.localIndexCount;
-            nextCoded += locations[index].size;
+            nextCoded += index.locations[item].size;
         }
-        if (nextCluster != clusterCount || nextVertex != vertexCount ||
-            nextIndex != localIndexCount || nextCoded != coded.size()) {
+        if (pageCount == 0 || nextGroup != groupCount || nextCluster != index.clusterCount ||
+            nextVertex != index.vertexCount || nextIndex != index.localIndexCount ||
+            nextCoded != codedSize || index.levelCount == 0 || nodeCount < index.levelCount) {
             return std::nullopt;
         }
-        dag.clusters.resize(clusterCount);
-        dag.vertices.resize(vertexCount);
-        dag.localIndices.resize(localIndexCount);
-        for (uint32_t index = 0; index < pageCount; ++index) {
+        // Groups: coarsest level first, clusters in order, whole groups per page.
+        nextCluster = 0;
+        uint32_t depth = index.levelCount;
+        for (const ModelClusterGroup& group : index.groups) {
+            if (group.depth >= index.levelCount || group.depth > depth ||
+                group.clusterCount == 0 || group.firstCluster != nextCluster) {
+                return std::nullopt;
+            }
+            depth = group.depth;
+            nextCluster += group.clusterCount;
+        }
+        if (nextCluster != index.clusterCount) return std::nullopt;
+        for (const ModelClusterPage& page : index.pages) {
+            const ModelClusterGroup& last =
+                index.groups[page.firstGroup + page.groupCount - 1u];
+            if (index.groups[page.firstGroup].firstCluster != page.firstCluster ||
+                last.firstCluster + last.clusterCount != page.firstCluster + page.clusterCount) {
+                return std::nullopt;
+            }
+        }
+        for (const ModelClusterNode& node : index.nodes) {
+            if (node.group != kNoModelClusterGroup) {
+                if (node.group >= groupCount) return std::nullopt;
+            } else if (node.firstChild > nodeCount ||
+                    node.childCount > nodeCount - node.firstChild) {
+                return std::nullopt;
+            }
+        }
+        return index;
+    }
+
+    bool decodeModelClusterPage(const ModelClusterIndex& index, uint32_t pageIndex,
+        std::span<const std::byte> coded, ModelClusterPageData& data) {
+        if (pageIndex >= index.pages.size()) return false;
+        const ModelClusterPage& page = index.pages[pageIndex];
+        if (coded.size() != index.locations[pageIndex].size ||
+            crc32c(coded) != index.locations[pageIndex].checksum) {
+            return false;
+        }
+        data.clusters.resize(page.clusterCount);
+        data.vertices.resize(page.vertexCount);
+        data.localIndices.resize(page.localIndexCount);
+        if (!decodePageInto(data.clusters.data(), data.vertices.data(),
+                data.localIndices.data(), page, coded)) {
+            return false;
+        }
+        // Every cluster lies in the page, in order, and names valid groups.
+        uint64_t nextVertex = page.firstVertex;
+        uint64_t nextIndex = page.firstLocalIndex;
+        for (uint32_t item = 0; item < page.clusterCount; ++item) {
+            const ModelCluster& cluster = data.clusters[item];
+            if (cluster.group < page.firstGroup ||
+                cluster.group >= page.firstGroup + page.groupCount ||
+                (cluster.refinedGroup != kNoModelClusterGroup &&
+                    cluster.refinedGroup >= index.groups.size()) ||
+                cluster.triangleCount == 0 ||
+                cluster.triangleCount > kModelClusterMaxTriangles ||
+                cluster.vertexCount == 0 || cluster.vertexCount > kModelClusterMaxVertices ||
+                cluster.firstVertex != nextVertex || cluster.firstLocalIndex != nextIndex) {
+                return false;
+            }
+            const ModelClusterGroup& group = index.groups[cluster.group];
+            const uint32_t clusterIndex = page.firstCluster + item;
+            if (clusterIndex < group.firstCluster ||
+                clusterIndex >= group.firstCluster + group.clusterCount) {
+                return false;
+            }
+            nextVertex += cluster.vertexCount;
+            nextIndex += cluster.triangleCount * 3u;
+            if (nextVertex > uint64_t{ page.firstVertex } + page.vertexCount ||
+                nextIndex > uint64_t{ page.firstLocalIndex } + page.localIndexCount) {
+                return false;
+            }
+            const uint8_t* const local = data.localIndices.data() +
+                (cluster.firstLocalIndex - page.firstLocalIndex);
+            for (uint32_t corner = 0; corner < cluster.triangleCount * 3u; ++corner) {
+                if (local[corner] >= cluster.vertexCount) return false;
+            }
+        }
+        return nextVertex == uint64_t{ page.firstVertex } + page.vertexCount &&
+            nextIndex == uint64_t{ page.firstLocalIndex } + page.localIndexCount;
+    }
+
+    std::optional<ModelClusterDag> decodeModelClusterDag(std::span<const std::byte> bytes) {
+        std::optional<ModelClusterIndex> index = readModelClusterIndex(bytes);
+        if (!index) return std::nullopt;
+        ModelClusterDag dag;
+        dag.levelCount = index->levelCount;
+        dag.groups = std::move(index->groups);
+        dag.nodes = std::move(index->nodes);
+        dag.pages = std::move(index->pages);
+        dag.clusters.resize(index->clusterCount);
+        dag.vertices.resize(index->vertexCount);
+        dag.localIndices.resize(index->localIndexCount);
+        const std::span<const std::byte> coded = bytes.subspan(index->codedOffset);
+        for (size_t item = 0; item < dag.pages.size(); ++item) {
             const std::span<const std::byte> page =
-                coded.subspan(locations[index].offset, locations[index].size);
-            if (crc32c(page) != locations[index].checksum ||
-                !decodePage(dag, dag.pages[index], page)) {
+                coded.subspan(index->locations[item].offset, index->locations[item].size);
+            if (crc32c(page) != index->locations[item].checksum ||
+                !decodePage(dag, dag.pages[item], page)) {
                 return std::nullopt;
             }
         }
@@ -516,7 +655,7 @@ namespace Iridium {
                 sha256(std::as_bytes(localTriangleIndices)),
             .dependencies = {},
             .target = target,
-            .cookerFeatureVersion = "model-clusters-v3",
+            .cookerFeatureVersion = "model-clusters-v4",
         });
     }
 
@@ -577,6 +716,41 @@ namespace Iridium {
             .alreadyStored = false,
         };
         return result;
+    }
+
+    std::optional<std::vector<std::byte>> resolveModelClusterSection(
+        const CookedModelClusterReference& reference,
+        const CookedModelPrimitive& primitive, const CookedArtifactResolver* resolver,
+        std::vector<CookDiagnostic>& diagnostics) {
+        const std::string field = "/cluster_references/" +
+            std::to_string(reference.primitiveIndex);
+        std::optional<CookedArtifactBlob> blob =
+            resolver ? resolver->resolve(reference.cookKey) : std::nullopt;
+        if (!blob) {
+            addError(diagnostics, "MODEL_CLUSTER_CHILD_MISSING", field,
+                "Cluster child " + reference.cookKey + " is not available" +
+                    (resolver ? "." : " (no resolver)."));
+            return std::nullopt;
+        }
+        if (blob->artifactHash != reference.artifactHash) {
+            addError(diagnostics, "MODEL_CLUSTER_CHILD_HASH", field,
+                "Cluster child artifact hash does not match its parent reference.");
+            return std::nullopt;
+        }
+        CookedArtifactReadResult artifact = readCookedArtifact(blob->bytes, blob->artifactHash);
+        if (!artifact.valid() || artifact.artifact->assetGuid != primitive.primitiveGuid ||
+            artifact.artifact->artifactType != kCookedModelClusterArtifactType ||
+            artifact.artifact->artifactSchemaVersion != kCookedModelClusterSchemaVersion ||
+            artifact.artifact->cookKey != reference.cookKey ||
+            artifact.artifact->sections.size() != 1 ||
+            artifact.artifact->sections.front().id != kCookedModelClusterSection ||
+            artifact.artifact->sections.front().schemaVersion !=
+                kCookedModelClusterSchemaVersion) {
+            addError(diagnostics, "MODEL_CLUSTER_CHILD_INVALID", field,
+                "Cluster child does not match its parent reference.");
+            return std::nullopt;
+        }
+        return std::move(artifact.artifact->sections.front().bytes);
     }
 
     std::optional<ModelClusterDag> resolveModelClusterDag(

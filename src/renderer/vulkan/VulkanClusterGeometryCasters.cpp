@@ -415,7 +415,11 @@ namespace Iridium {
                 .clusterCount = resolved.clusterCount,
                 .classIndex = classIndex,
                 .pageBase = resolved.pageBase,
-                .pageTable = resolved.pageTable,
+                .pageTable = resolved.pageTableId != GeometryClusterNoPageTable
+                    ? context_->resources.clusterPagePool().tableAddress(frame,
+                        resolved.pageTableId)
+                    : resolved.pageTable,
+                .flags = resolved.pageTableId != GeometryClusterNoPageTable ? 1u : 0u,
             };
             set.chunks += chunks;
             set.traversalSteps = traversalSteps(set.traversalSteps, resolved.hierarchyDepth);

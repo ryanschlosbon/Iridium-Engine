@@ -460,6 +460,11 @@ namespace Iridium {
             "asset.retirements",
             assetStats.publisher.retired);
 
+        // M8b.4: cluster page requests in, loads, installs and evictions.
+        {
+            CpuScope pageScope(cpuProfiler_, "cpu.asset_runtime.cluster_pages");
+            assetManager_->streamClusterPages();
+        }
         // M7.9.3c/d: after this tick's publications, so a model published
         // now starts streaming, or a revision staging, in the same frame.
         if (assetManager_->pendingTextureStreams() == 0 &&

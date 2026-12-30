@@ -70,8 +70,17 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         transform, scale);
     float parent = vgeoProjectedError(record.parentSphere, record.parentError,
         transform, scale);
-    if (!(parent > vgeo.errorPixels && (refined <= vgeo.errorPixels ||
-            !vgeoRefinedAvailable(item, record.refinedPage)))) return;
+    if (!(parent > vgeo.errorPixels)) return;
+    // A finer group is wanted. When its page is resident this cluster is not
+    // drawn (it still marks its own page as in use: a page under use by its
+    // finer pages must not be evicted first); when it is absent this cluster
+    // stands in and the page is requested below.
+    bool finerWanted = refined > vgeo.errorPixels;
+    bool finerMissing = finerWanted && !vgeoRefinedAvailable(item, record.refinedPage);
+    if (finerWanted && !finerMissing) {
+        vgeoRequestPage(item, vgeoClusterPage(item, cluster), refined);
+        return;
+    }
 
     // Frustum: the bounding sphere against the four side planes and the near
     // plane.
@@ -79,6 +88,8 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
     float radius = record.boundsSphere.w * scale;
     vec4 clip;
     if (vgeoOutsideFrustum(centre, radius, clip)) return;
+    vgeoRequestPage(item, vgeoClusterPage(item, cluster), parent);
+    if (finerMissing) vgeoRequestPage(item, record.refinedPage, refined);
 
     // Back faces: when every triangle of a one-sided cluster faces away from
     // the camera nothing of it can be drawn. The cone is in object space, so

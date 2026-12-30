@@ -219,6 +219,7 @@ namespace Iridium {
     // M8.3: a model's cluster DAGs in GPU layout (renderer/rhi/
     // GeometryClusters.h), built when the product is read with
     // CookedModelReadOptions::loadClusters. Never serialized.
+    struct ModelClusterStreamSource;
     struct CookedModelClusterRuntime {
         struct Range {
             uint32_t primitiveIndex = 0;
@@ -228,6 +229,9 @@ namespace Iridium {
             uint32_t hierarchyDepth = 0;
             // M8b.4: the page table's byte offset within the primitive's blob.
             uint32_t pageTableOffset = 0;
+            // M8b.4 streaming: set when the primitive's pages are streamed
+            // (the blob then holds only its index).
+            std::shared_ptr<const ModelClusterStreamSource> stream;
         };
         std::vector<std::byte> blob;
         std::vector<Range> ranges;
@@ -334,8 +338,9 @@ namespace Iridium {
         // CookedModelProductData::clusterRuntime. Unavailable children are
         // not an error: those primitives keep the indexed path.
         bool loadClusters = false;
-        // M8b.4: bytes of cluster pages kept resident for the model (0: all).
-        uint64_t clusterPageBudgetBytes = 0;
+        // M8b.4: build only each primitive's cluster index; the streamer
+        // brings its pages into the backend's page pool.
+        bool streamClusterPages = false;
     };
     [[nodiscard]] CookedModelReadResult readCookedModelProduct(
         const CookedArtifact& artifact,

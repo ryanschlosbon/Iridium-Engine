@@ -225,8 +225,9 @@ against the 72-byte path, and no measurable fetch-time difference.
 
 ### 8. Versions and rejection
 
-- Model schema 10; child section `MCP1` (cluster schema 3, reference section
-  schema 2); cooker feature `model-clusters-v3`; builder ABI 4; GPU layout ABI 4.
+- Model schema 10; child section `MCP1` (cluster schema 4 since M8b.4, when each
+  page gained the list of its parent pages; reference section schema 2); cooker
+  feature `model-clusters-v4`; builder ABI 5; GPU layout ABI 4.
 - Older products are rejected and recooked. A stale or invalid cluster child becomes
   a **visible diagnostic** instead of today's silent fall-back to the indexed path
   (plan finding 4).

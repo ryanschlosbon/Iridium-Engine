@@ -32,8 +32,8 @@ namespace Iridium {
     inline constexpr uint32_t kCookedModelClusterReferenceSectionSchemaVersion = 2;
     inline constexpr uint32_t kCookedModelClusterSection = 0x4d435031; // MCP1
     // 2 (M8b.1): nodes carry a culling sphere. 3 (M8b.3): paged, clusters own
-    // their vertices.
-    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 3;
+    // their vertices. 4 (M8b.4): each page lists its parent pages.
+    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 4;
     inline constexpr const char* kCookedModelClusterArtifactType = "iridium.model-clusters";
 
     [[nodiscard]] std::vector<std::byte> serializeModelClusterReferences(
@@ -51,6 +51,46 @@ namespace Iridium {
     // True when every offset, count and index is in range and consistent,
     // and everything is stored in page order.
     [[nodiscard]] bool isValidModelClusterDag(const ModelClusterDag& dag) noexcept;
+
+    // M8b.4 streaming: the always-resident part of a child's payload, and its
+    // pages one at a time.
+    struct ModelClusterPageLocation {
+        uint32_t offset = 0;    // from codedOffset
+        uint32_t size = 0;
+        uint32_t checksum = 0;  // CRC-32C of the coded bytes
+        uint32_t reserved = 0;
+    };
+    struct ModelClusterIndex {
+        uint32_t levelCount = 0;
+        uint32_t clusterCount = 0;
+        uint32_t vertexCount = 0;
+        uint32_t localIndexCount = 0;
+        std::vector<ModelClusterGroup> groups;
+        std::vector<ModelClusterNode> nodes;
+        std::vector<ModelClusterPage> pages;
+        std::vector<ModelClusterPageLocation> locations;
+        // Page p's parents are parents[parentOffsets[p] .. parentOffsets[p + 1]):
+        // the other pages holding a cluster that refines to one of p's
+        // groups. A page may be resident only when all of them are; each is
+        // an earlier page.
+        std::vector<uint32_t> parentOffsets;
+        std::vector<uint32_t> parents;
+        // Where the coded pages start in the payload.
+        uint64_t codedOffset = 0;
+    };
+    // Validates everything but the pages' contents.
+    [[nodiscard]] std::optional<ModelClusterIndex> readModelClusterIndex(
+        std::span<const std::byte> bytes);
+    // One page's clusters (with the DAG's own offsets), vertices and indices.
+    struct ModelClusterPageData {
+        std::vector<ModelCluster> clusters;
+        std::vector<GeometryClusterVertex> vertices;
+        std::vector<uint8_t> localIndices;
+    };
+    // `coded` is the page's coded bytes. Checks the checksum, decodes and
+    // validates; reuses data's storage. Safe on any thread.
+    [[nodiscard]] bool decodeModelClusterPage(const ModelClusterIndex& index,
+        uint32_t page, std::span<const std::byte> coded, ModelClusterPageData& data);
 
     [[nodiscard]] std::string modelClusterCookKey(const AssetGuid& primitiveGuid,
         std::span<const CookedModelVertex> vertices,
@@ -73,6 +113,14 @@ namespace Iridium {
         std::span<const CookedModelVertex> vertices,
         std::span<const uint32_t> localTriangleIndices,
         const ModelClusterBuildSettings& settings, std::stop_token stopToken = {});
+
+    // Fetches one primitive's child and returns its payload (the MCP1
+    // section) after the container's checks; the pages are not decoded.
+    [[nodiscard]] std::optional<std::vector<std::byte>> resolveModelClusterSection(
+        const CookedModelClusterReference& reference,
+        const CookedModelPrimitive& primitive,
+        const CookedArtifactResolver* resolver,
+        std::vector<CookDiagnostic>& diagnostics);
 
     // Fetches and validates one primitive's DAG. MODEL_CLUSTER_CHILD_MISSING
     // when there is no resolver or the child is unavailable.

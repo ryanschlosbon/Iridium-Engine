@@ -16,6 +16,7 @@
 #include "ViewportGridOverlay.h"
 #include "GpuScene.h"
 #include "GeometryArena.h"
+#include "GeometryClusters.h"
 #include "DepthPyramid.h"
 #include "OutputScreenshot.h"
 #include <array>
@@ -273,6 +274,61 @@ namespace Iridium {
             std::span<const GeometryHandle> primitiveGeometry,
             GeometryArenaStream stream, uint64_t byteOffset,
             std::span<const std::byte> bytes) = 0;
+
+        // M8b.4 (ADR-0021) cluster page streaming. The backend holds one page
+        // pool and a page table per streamed primitive; the caller (the asset
+        // layer's streamer) decides what lives where.
+        //   createClusterPagePool   once, before any streamed model is
+        //       loaded; false when the backend cannot stream (models then
+        //       load with every page resident).
+        //   registerClusterPageTable  a table of one entry per page (each
+        //       page's first cluster), none resident.
+        //   setGeometryClusterPageTable  makes a clustered primitive of a
+        //       reserved arena draw from the pool through a table; before the
+        //       geometry is first published. GeometryClusterNoPageTable leaves
+        //       the primitive without clusters (the indexed path).
+        //   uploadClusterPoolBytes  writes pool bytes [byteOffset, +size);
+        //       may be deferred (beginDeferredUploads). The range must be one
+        //       no frame can still read: never used, or withdrawn at a
+        //       frameSerial that completedSerial has since reached.
+        //   setClusterPage  publishes a page's place in the pool, in units of
+        //       GeometryClusterPageAlignment bytes (0 withdraws it), for
+        //       frames begun afterwards. A page is published only when its
+        //       upload is visible, and never without the pages that hold the
+        //       coarser clusters above it.
+        //   clusterPageRequests  what the most recently retired frame used
+        //       or wanted, highest priority first.
+        virtual bool createClusterPagePool(uint64_t bytes, uint32_t maxPages) {
+            (void)bytes;
+            (void)maxPages;
+            return false;
+        }
+        [[nodiscard]] virtual GeometryClusterPagePoolState clusterPagePoolState() const {
+            return {};
+        }
+        virtual uint32_t registerClusterPageTable(std::span<const uint32_t> firstClusters) {
+            (void)firstClusters;
+            return GeometryClusterNoPageTable;
+        }
+        virtual void releaseClusterPageTable(uint32_t table) { (void)table; }
+        virtual void setGeometryClusterPageTable(GeometryHandle geometry, uint32_t table) {
+            (void)geometry;
+            (void)table;
+        }
+        virtual void uploadClusterPoolBytes(uint64_t byteOffset,
+            std::span<const std::byte> bytes) {
+            (void)byteOffset;
+            (void)bytes;
+        }
+        virtual void setClusterPage(uint32_t table, uint32_t page, uint32_t offsetUnits) {
+            (void)table;
+            (void)page;
+            (void)offsetUnits;
+        }
+        [[nodiscard]] virtual std::span<const GeometryClusterPageRequest>
+            clusterPageRequests() const {
+            return {};
+        }
 
         // --- TEXTURES ---
         virtual TextureHandle allocateTexture(const TextureDesc& desc,

@@ -56,12 +56,35 @@ namespace Iridium {
     static_assert(sizeof(GeometryClusterHeader) == 32);
 
     struct GeometryClusterPageEntry {
-        // The page's offset from the start of the header, in units of
-        // GeometryClusterPageAlignment bytes; 0 when the page is not resident.
+        // The page's offset from the primitive's page base (its own cluster
+        // data when everything is resident, the page pool when streaming),
+        // in units of GeometryClusterPageAlignment bytes; 0 when the page is
+        // not resident.
         uint32_t offset = 0;
         uint32_t firstCluster = 0;
+        // M8b.4 streaming: written by the selection each frame, the largest
+        // priority (a positive float's bits) with which the frame used or
+        // wanted the page; 0 when it did neither.
+        uint32_t request = 0;
+        uint32_t reserved = 0;
     };
-    static_assert(sizeof(GeometryClusterPageEntry) == 8);
+    static_assert(sizeof(GeometryClusterPageEntry) == 16);
+
+    // M8b.4: what a frame said about a page of a streamed primitive.
+    struct GeometryClusterPageRequest {
+        uint32_t table = 0;     // registerClusterPageTable's id
+        uint32_t page = 0;
+        float priority = 0.0f;
+    };
+    // The page pool's state for a streamer: its size, the serial of the frame
+    // being built (a range withdrawn now may still be read up to and including
+    // it), and the last serial the GPU has finished.
+    struct GeometryClusterPagePoolState {
+        uint64_t bytes = 0;
+        uint64_t frameSerial = 0;
+        uint64_t completedSerial = 0;
+    };
+    inline constexpr uint32_t GeometryClusterNoPageTable = 0xffffffffu;
 
     struct GeometryClusterRecord {
         // Centre and radius of the cluster's own triangles (culling).
