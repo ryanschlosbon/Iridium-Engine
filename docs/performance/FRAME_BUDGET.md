@@ -382,6 +382,38 @@ unchanged. At most 0.025 ms of the 6.94 ms budget, for the largest texture-fidel
 measured at grazing angles (lettering error against a 4x4-supersampled reference 2.2–2.7x
 lower per pixel).
 
+### M8 virtualized geometry outcome (2026-12-29, `m8-virtualized-geometry`)
+
+Clustered models take the cluster path by default (`--geometry-path auto`); the
+hybrid compute rasterizer is the default for the main view and directional shadows.
+Native 4K, visible window, 3 fresh Release processes a side, 300 + 2,000 frames;
+A = indexed, B = cluster path. Budget-row effects:
+
+- **Visibility, depth and surface data (1.20 ms):** selection, raster and resolve
+  together are 0.40 ms (Washington mid, 16.9M triangles), 0.62 (Washington close),
+  0.97 (sphere grid) and 1.13 to 1.15 ms (Intel Sponza), against 1.05, 1.23, 1.89
+  and 0.80 to 0.86 ms indexed. Every measured fixture is inside the row; Intel
+  Sponza is 0.27 to 0.35 ms slower than indexed. No dressed scene with many cluster
+  instances has been measured.
+- **Shadows (1.00 ms):** while cascades are redrawn under camera motion, cluster
+  casters cost 0.26 ms on the scan against 3.45 ms indexed, and **1.35 ms on Intel
+  Sponza against 0.62 ms indexed, over the row** (brute-force selection, two-sided
+  draws; carried to M8b). Static views cache their cascades and pay nothing.
+- **Hybrid rasterizer, against mesh shaders only:** main view +0.03 to +0.10 ms
+  where few small clusters are visible, -0.20 to -0.47 ms on the sphere fixtures;
+  directional shadows +0.12 ms (Washington, moving), -0.08 (Intel Sponza, moving),
+  -1.17 ms (moving spheres).
+- **Memory:** +190 to +380 MB persistent for cluster data and lists, +95 MB for the
+  hybrid buffers; transient graph memory unchanged (998 MB).
+- **CPU and allocations:** 0 steady-frame allocations and 0 drains on both sides.
+
+Proposed budget lines (owner approval pending): the cluster path is charged to the
+existing 1.20 ms surface row and 1.00 ms shadow row with no new line; the Intel
+Sponza shadow overrun is a recorded exception until M8b's caster culling. Evidence:
+`out/m9/timing/g4-*`, `g4t-*`, `g4v-*` (summaries); detail in the M8 completion
+report. The first moving-camera fixtures of this gate were invalid (the camera left
+the model) and were replaced by `*_sway` fixtures before these numbers.
+
 ## Evidence tiers (owner decision, 2026-10-02)
 
 | Change type | Required evidence |

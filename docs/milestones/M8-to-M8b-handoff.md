@@ -1,11 +1,10 @@
-# M8 to M8b hand-off (draft: M8 is still in progress)
+# M8 to M8b hand-off
 
-- Status: **Draft**, written 2026-12-20 while M8 is in progress, so that the state
-  survives a change of session. It becomes final at M8 acceptance.
+- Status: **Final for M8.9** (2026-12-29); M8 awaits owner acceptance.
 - Source of truth: `docs/milestones/M8-virtualized-geometry.md` (plan, decision
   log, "Unattended session summary"). This document says where things are and what
   the next lead needs to know; it does not repeat the log.
-- Branch: `m8-virtualized-geometry` (pushed, no pull request yet).
+- Branch: `m8-virtualized-geometry` (one pull request into `main`).
 
 ## 1. What exists
 
@@ -41,10 +40,14 @@ nodes, group ranges). Whole-model residency: **everything is resident**.
   per view inside each owner's compaction pass and drawn depth-only, two-sided, in
   each view's scope.
 
-**Switches** (all on the command line): `--geometry-path indexed|virtualized`
-(default `indexed`), `--geometry-error-pixels`, `--geometry-occlusion`,
-`--geometry-traversal`, `--geometry-shadow-casters`, `--geometry-shadow-error-texels`,
-`--geometry-debug triangles`.
+**Switches** (all on the command line): `--geometry-path auto|indexed|virtualized`
+(default `auto`: clusters when the model has them and the device has mesh shaders),
+`--geometry-error-pixels`, `--geometry-occlusion`, `--geometry-traversal`,
+`--geometry-shadow-casters`, `--geometry-shadow-error-texels`,
+`--geometry-raster hybrid|mesh` and `--geometry-shadow-raster hybrid|mesh` (default
+`hybrid`, ADR-0019), `--geometry-raster-pixels`, `--indexed-occlusion on|off`
+(default off), `--geometry-debug triangles`. The measurement route pins
+`--geometry-path indexed`.
 
 **Tools:** `tools/m8/` (fixture generator, dense manifest generator, capture and
 comparison scripts, cluster sidecar variant, eye-check script), `IridiumObjToGltf`,
@@ -88,9 +91,12 @@ Each has a decision-log entry with the evidence.
    driver loses the device (unexplained; see the decision log).
 5. **Shadow selection is brute force** (every cluster per cascade), without
    occlusion. A compute rasterizer draws small directional casters by default
-   since gate 4 (`--geometry-shadow-raster hybrid|mesh`, M8.7d): +0.01 to +0.03 ms
-   on sparse moving views, -1.17 ms with tens of thousands of small clusters in
-   the cascades. Spot, point and probe casters are mesh-only.
+   since gate 4 (`--geometry-shadow-raster hybrid|mesh`, M8.7d): +0.12 ms on the
+   moving Washington view, -0.08 ms on moving Intel Sponza, -1.17 ms with tens of
+   thousands of small clusters in the cascades. Spot, point and probe casters are
+   mesh-only. **On Intel Sponza the cluster casters cost 1.35 ms against 0.62 ms
+   indexed while cascades are redrawn** (21,300 clusters selected over four
+   cascades, 251,000 tested), over the 1.00 ms shadow row: the first thing to fix.
 6. **Hierarchy nodes are not frustum- or occlusion-culled**; only clusters are.
 7. **Editor:** catalog-loaded models request clusters since the last M8.7 commit,
    but that path has not been run in the live editor, and there is no editor UI for
@@ -100,8 +106,9 @@ Each has a decision-log entry with the evidence.
 9. **Orthographic main views** are not handled by the level-of-detail projection.
 10. **One compiler command-line warning** (D9025) from the exception setting of
     `ModelClusterBuilder.cpp`.
-11. **Not started:** M8.5 indexed follow-ups; M8.6 is built and timed (gate 3: opt-in candidate, default `mesh`, fixed cost of 0.2 to 0.3 ms a frame to cut in the gate 4 batch); M8.8 candidates (64-triangle clusters, compact vertices, fused raster and
-    resolve, tighter cluster records), M8.9 qualification, and the gate 4 timing.
+11. **Not measured in M8:** a dressed scene with many cluster instances; a heavily
+    occluded scene; spot, point and probe cluster caster cost; the fallback on a
+    device without mesh shaders.
 12. **Mirrored opaque instances** render inside-out on both geometry paths
     (pre-existing: no mirrored pipeline for opaque draws).
 13. **Local content state:** resolved 2026-12-28 (Porsche 930 manifests re-pinned).
@@ -131,6 +138,19 @@ Each has a decision-log entry with the evidence.
 19. **The cluster feature allocates its list and queue buffers at start-up** even
     when no clustered model is loaded (`--geometry-path auto` is the default since
     gate 4). Allocate them when the first clustered model becomes resident.
+20. **Moving-camera timing uses the `*_sway` fixtures.** `washington_strafe` and
+    `intel_sponza_walk` leave their model within a few dozen frames; they are valid
+    only for first-frames correctness captures. A new moving fixture needs an
+    `oscillation`, and a capture late in the run to prove the model is in view.
+21. **Level-of-detail stability under TAA was checked by direct comparison only**
+    (clusters against indexed, 0.07 to 0.09% of pixels over 8/255, steady). The M9
+    reference-based motion metric is tied to the M9 fixtures; extend it to the
+    clustered fixtures.
+22. **Intel Sponza is slower on the cluster path** (static +0.25 ms, moving +1.13 ms,
+    most of it item 5's shadow cost; the rest is selection and raster of 5,800
+    visible clusters against cheap indexed draws).
+23. **Read the allocation column of timing summaries.** The cluster path allocated
+    twice a frame through gate 4 unnoticed (fixed at M8.9).
 
 ## 4. How to check the work
 
@@ -150,5 +170,9 @@ Reference checks that must keep holding:
 - `--geometry-occlusion off` and the default give byte-identical images on the scan
   fixtures, static and moving.
 - The frozen set on the indexed path stays identical to `m9d-d4-vis`.
-- Two tests fail for known local reasons: `BenchmarkManifestTests` (Porsche 930 pin)
-  and `CookSceneCliTests` (worktree path length).
+- The frozen fixture F6-probecap changed in M8.7c (a material-handle mask in the
+  probe-capture shader, a correctness fix); its re-baseline is the owner's decision.
+- Clustered captures compare with the `depth-tie` tolerance class, not byte-exact
+  (item 15).
+- One test fails for a known local reason: `CookSceneCliTests` (worktree path
+  length).

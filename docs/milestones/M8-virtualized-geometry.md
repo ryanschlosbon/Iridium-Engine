@@ -1,12 +1,12 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid rasterizers optimised twice, retimed, and **made the default for the main view and directional shadow casters 2026-12-29**; M8.9 remains)
+- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid rasterizers optimised twice, retimed, and **made the default for the main view and directional shadow casters 2026-12-29**; **M8.9 done 2026-12-29: complete, awaiting owner acceptance**)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
 - Entry: `docs/milestones/M9d-to-M8-handoff.md`, `M7-to-M9c-handoff.md` section 6,
   `docs/milestones/M8-task-lead-prompt.md`
-- Last updated: 2026-12-20
+- Last updated: 2026-12-29
 
 ## Objective and user-visible outcome
 
@@ -1629,6 +1629,123 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     The shadow hybrid is mixed: it does not earn its default on these two
     fixtures, only on the moving spheres.
 
+- **M8.9: sway retime on the visible window (2026-12-29, valid).** Owner
+  go-ahead given; `-WindowMonitor 0 -RequireQuiet`, 8 pairs, none failed, spread
+  at most 0.045 ms, 0 allocations and 0 drains on every side (the allocation fix
+  holds). It confirms the off-protocol attempt within 0.04 ms. Summaries under
+  `out/m9/timing/g4v-*`. GPU frame, B minus A, ms:
+
+  | Pair | Washington sway | Intel Sponza sway |
+  |---|---:|---:|
+  | virtualized minus indexed | 5.071 -> 1.370 (-3.70) | 4.094 -> 5.223 (+1.13) |
+  | cluster casters on minus off | -3.09 (shadows 3.44 -> 0.26) | +0.77 (shadows 0.62 -> 1.35) |
+  | shadow raster hybrid minus mesh | +0.12 (shadows 0.14 -> 0.26) | -0.08 |
+  | main raster hybrid minus mesh | +0.03 | +0.10 |
+
+  - *Reading.* On the scan the cluster path removes 3.2 ms of directional
+    shadow redraw and 0.6 ms of main-view geometry. On Intel Sponza, cluster
+    casters cost twice the indexed casters while cascades are redrawn: 21,300
+    clusters are selected over four cascades at 1 texel of error
+    (251,000 tested, brute force) and drawn two-sided, where the indexed
+    casters draw one-sided discrete shadow LODs. Directional shadows there are
+    1.35 ms, over the 1.00 ms shadow row. The shadow hybrid costs 0.12 ms on
+    the scan, saves 0.08 ms on Sponza and 1.17 ms on the moving spheres.
+  - *Open for the owner:* (1) the Intel Sponza shadow cost: accept and carry
+    to M8b (lead's recommendation: the fixes are hierarchy and occlusion
+    culling for casters and the one-sided draw, hand-off items 2, 5 and 6),
+    or hold the milestone for them; (2) whether the shadow hybrid stays the
+    default now that its cost on a sparse moving view is +0.12 ms, not the
+    +0.01 to +0.03 ms the approval rested on (lead's recommendation: keep,
+    the loss is bounded and the gain is ten times larger where it applies).
+
 ## Completion report
 
-To be written at acceptance.
+Written 2026-12-29 at `m8-virtualized-geometry`; acceptance is the owner's.
+
+**Changed behaviour and architecture**
+
+- Cooked models are schema 9 and material sidecars version 8; every local asset was
+  upgraded in place (M8.0).
+- A glTF import setting, `generate_clusters`, cooks one cluster DAG per opaque or
+  alpha-masked primitive (meshoptimizer 1.3 and `clusterlod.h`; child artifact
+  `iridium.model-clusters`).
+- `--geometry-path auto` (the default) draws clustered models through the cluster
+  path when the device has mesh shaders: GPU hierarchy traversal and per-cluster
+  level of detail with no readback, frustum, cone and two-pass occlusion culling, and
+  the same visibility payload as the indexed path. Models without clusters, and every
+  model on `--geometry-path indexed`, take the indexed path unchanged.
+- Small clusters are drawn by a compute rasterizer and merged (ADR-0019); this hybrid
+  is the default for the main view and directional shadows, `mesh` selectable.
+- Directional, spot and point shadows and reflection-probe captures draw clustered
+  models as clusters.
+- The CPU visibility pass is narrowed to forward-opaque primitives. Indexed
+  occlusion exists behind `--indexed-occlusion` (default off).
+- Switches: `--geometry-path`, `--geometry-error-pixels`, `--geometry-occlusion`,
+  `--geometry-traversal`, `--geometry-shadow-casters`,
+  `--geometry-shadow-error-texels`, `--geometry-raster`, `--geometry-raster-pixels`,
+  `--geometry-shadow-raster`, `--geometry-debug`, `--indexed-occlusion`.
+
+**Files and interfaces**
+
+- Cook and runtime data: `src/assets/model/ModelCluster{Builder,Product,Runtime}.*`,
+  `src/renderer/rhi/GeometryClusters.h`, `GeometryArenaStream::Clusters`.
+- Renderer: `src/renderer/vulkan/VulkanClusterGeometryFeature.*`, shaders
+  `assets/shaders/vgeo_*`; `RenderBackendConfig` and `ApplicationConfig` geometry
+  settings; `src/app/cli/RendererOptions.cpp`.
+- Tools: `tools/m8/`, `IridiumObjToGltf`, `IridiumClusterDagProbe`, cluster report in
+  `IridiumInspectCookedModel`. Fixtures: `assets/m8-dense-manifest.v1.json`.
+- Third party: meshoptimizer and clusterlod (MIT), in `THIRD_PARTY_NOTICES.md`.
+
+**Verification**
+
+- ctest 159 of 160; the failure is `CookSceneCliTests`, a path-length limit of the
+  lane worktree.
+- Vulkan validation: 0 messages on every capture run named in the decision log.
+- Frozen set with the cluster path off, both opaque paths: 20 of 22 identical to
+  `m9d-d4-vis` and `m9d-d4-gb`, F4-woit within tolerance, **F6-probecap changed by a
+  correctness fix** (material-handle mask in the probe-capture shader; re-baseline
+  open for the owner).
+- Cluster path: traversal on and off, and occlusion on and off, byte-identical on the
+  scan fixtures; three repeats byte-identical except a handful of pixels on Intel
+  Sponza (draw-order race, carried).
+- Zero steady-frame allocations on the cluster path after the M8.9 fix.
+
+**Visual and performance comparison** (native 4K, visible window, 3 processes a side,
+300 + 2,000 frames; indexed against the cluster path)
+
+| Fixture | GPU frame, ms | Geometry and surface, ms | Directional shadows, ms |
+|---|---|---|---|
+| Washington mid (16.9M triangles) | 1.536 -> 0.882 | 1.045 -> 0.401 | cached |
+| Washington close | 1.854 -> 1.227 | 1.234 -> 0.617 | cached |
+| Washington, moving camera | 5.071 -> 1.370 | 1.089 -> 0.482 | 3.450 -> 0.259 |
+| Sphere grid | 2.454 -> 1.523 | 1.889 -> 0.968 | cached |
+| Intel Sponza mid (3.7M triangles) | 3.594 -> 3.843 | 0.861 -> 1.129 | cached |
+| Intel Sponza, moving camera | 4.094 -> 5.223 | 0.800 -> 1.146 | 0.621 -> 1.349 |
+
+The static rows were timed with the mesh rasterizer; the hybrid default changes them
+by +0.05, +0.03 and -0.47 ms (Sponza mid, Washington mid, sphere grid). Memory: the
+cluster path adds 190 to 380 MB persistent and the hybrid buffers 95 MB. Images: at
+1 pixel of error the cluster path differs from full-detail indexed geometry on 0.14
+to 0.21% of pixels by more than 8/255 without AA and 0.07 to 0.09% with TAA, steady
+from frame to frame. The owner compared stills at gate 2 and could tell close views
+apart only under further zoom.
+
+**Risks and deferred work** (detail in `M8-to-M8b-handoff.md`, section 3)
+
+- Intel Sponza is slower on the cluster path, static (+0.25 ms) and moving
+  (+1.13 ms); its directional shadows exceed the 1.00 ms row while cascades are
+  redrawn.
+- Not measured: a dressed scene with many cluster instances; a heavily occluded
+  scene; spot, point and probe cluster casters; the fallback on a device without
+  mesh shaders; start-up memory with no clustered model; the M9 reference motion
+  metric; an owner eye check in motion.
+- The first two gate 4 moving-camera fixtures were invalid for timing and were
+  replaced (M8.9 finding).
+- Thin disconnected geometry, per-level vertex attributes, deterministic draw order,
+  streaming: M8b.
+
+**ADR and roadmap status**
+
+- ADR-0019 (hybrid rasterizer payload) Accepted; ADR-0020 (compact vertex fetch)
+  Rejected; ADR-0006 point 5 (fused lighting) timed and not adopted.
+- ROADMAP M8: complete, awaiting owner acceptance. M8b stays Proposed.
