@@ -84,14 +84,17 @@ bool vgeoShadowOutside(VgeoShadowView view, vec3 centre, float radius,
 void vgeoShadowTestCluster(uint viewIndex, VgeoShadowView view, uint itemIndex,
         VgeoItem item, uint cluster, GpuSceneTransform transform, float scale,
         bool mirrored) {
-    VgeoCluster record = vgeoReadCluster(VgeoWords(item.clusterData), cluster);
+    VgeoWords words = VgeoWords(item.clusterData);
+    if (!vgeoClusterResident(words, cluster)) return;
+    VgeoCluster record = vgeoReadCluster(words, cluster);
     atomicAdd(vgeoCounters.values[VgeoShadowTestedWord], 1u);
 
     float refinedTexels = vgeoShadowTexels(view, record.refinedSphere,
         record.refinedError, transform, scale);
     float parentTexels = vgeoShadowTexels(view, record.parentSphere,
         record.parentError, transform, scale);
-    if (!(parentTexels > view.errorTexels && refinedTexels <= view.errorTexels)) return;
+    if (!(parentTexels > view.errorTexels && (refinedTexels <= view.errorTexels ||
+            !vgeoRefinedAvailable(words, record.refinedPage)))) return;
 
     vec3 centre = vgeoShadowPoint(transform, record.boundsSphere.xyz);
     float radius = record.boundsSphere.w * scale;

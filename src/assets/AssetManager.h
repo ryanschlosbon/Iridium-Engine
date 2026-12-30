@@ -133,8 +133,11 @@ namespace Iridium {
         // M8.3: load the cluster DAGs of schema 10 models and upload them with
         // the model's geometry (the virtualized geometry path). Off by
         // default; set before any model is loaded.
-        void setClusterGeometryEnabled(bool enabled) noexcept {
+        // M8b.4: pageBudgetBytes limits each model's resident cluster pages
+        // (0: everything resident).
+        void setClusterGeometryEnabled(bool enabled, uint64_t pageBudgetBytes = 0) noexcept {
             clusterGeometryEnabled_ = enabled;
+            clusterPageBudgetBytes_ = pageBudgetBytes;
         }
 
         // M7.9.3c progressive texture publication. When enabled, a model's
@@ -478,6 +481,7 @@ namespace Iridium {
             TransparencyExecutionMode::Classified;
         uint32_t minimumResidentLodLevel_ = 0;
         bool clusterGeometryEnabled_ = false;
+        uint64_t clusterPageBudgetBytes_ = 0;
 
         std::unordered_map<AssetGuid, std::shared_ptr<ModelAsset>, AssetGuidHash>
             cookedModelCache;

@@ -10,7 +10,8 @@
 // The cut: a cluster is drawn when its own group's simplified error projects
 // above the pixel threshold and the group it was simplified from projects at
 // or below it. All clusters of a group share those two values, so
-// neighbouring clusters always agree and the surface has no cracks.
+// neighbouring clusters always agree and the surface has no cracks. M8b.4: a
+// cluster whose finer group's page is not resident is drawn in its place.
 
 layout(set = 5, binding = 3) uniform sampler2D vgeoPyramid;
 layout(std430, set = 5, binding = 4) writeonly buffer VgeoRetest {
@@ -60,7 +61,9 @@ bool vgeoOutsideFrustum(vec3 centre, float radius, out vec4 clip) {
 
 void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         GpuSceneInstance instance, GpuSceneTransform transform, float scale) {
-    VgeoCluster record = vgeoReadCluster(VgeoWords(item.clusterData), cluster);
+    VgeoWords words = VgeoWords(item.clusterData);
+    if (!vgeoClusterResident(words, cluster)) return;
+    VgeoCluster record = vgeoReadCluster(words, cluster);
     atomicAdd(vgeoCounters.testedClusters, 1u);
 
     // Level of detail first: most clusters of a deep hierarchy fail it.
@@ -68,7 +71,8 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         transform, scale);
     float parent = vgeoProjectedError(record.parentSphere, record.parentError,
         transform, scale);
-    if (!(parent > vgeo.errorPixels && refined <= vgeo.errorPixels)) return;
+    if (!(parent > vgeo.errorPixels && (refined <= vgeo.errorPixels ||
+            !vgeoRefinedAvailable(words, record.refinedPage)))) return;
 
     // Frustum: the bounding sphere against the four side planes and the near
     // plane.

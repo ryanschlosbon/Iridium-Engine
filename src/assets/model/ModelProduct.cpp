@@ -2085,7 +2085,8 @@ namespace Iridium {
             validation.begin(), validation.end());
         if (!hasCookErrors(result.diagnostics)) {
             if (options.loadClusters) {
-                data.clusterRuntime = loadModelClusterRuntime(data, resolver);
+                data.clusterRuntime = loadModelClusterRuntime(data, resolver,
+                    options.clusterPageBudgetBytes);
             }
             result.data = std::move(data);
         }

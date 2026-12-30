@@ -332,6 +332,8 @@ namespace Iridium {
         // CookedModelProductData::clusterRuntime. Unavailable children are
         // not an error: those primitives keep the indexed path.
         bool loadClusters = false;
+        // M8b.4: bytes of cluster pages kept resident for the model (0: all).
+        uint64_t clusterPageBudgetBytes = 0;
     };
     [[nodiscard]] CookedModelReadResult readCookedModelProduct(
         const CookedArtifact& artifact,

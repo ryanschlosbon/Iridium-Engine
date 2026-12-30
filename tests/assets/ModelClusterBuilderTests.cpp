@@ -393,6 +393,62 @@ namespace {
         return true;
     }
 
+    // M8b.4: the selection rule with missing pages. Only the first
+    // `residentPages` pages are resident; a cluster whose finer group's page
+    // is absent is drawn in that group's place.
+    std::vector<Triangle> cutResident(const ModelClusterDag& dag, float threshold,
+        uint32_t residentPages, PositionIds& ids) {
+        std::vector<uint32_t> groupPage(dag.groups.size());
+        for (uint32_t page = 0; page < dag.pages.size(); ++page) {
+            for (uint32_t item = 0; item < dag.pages[page].groupCount; ++item)
+                groupPage[dag.pages[page].firstGroup + item] = page;
+        }
+        std::vector<Triangle> triangles;
+        for (const ModelCluster& cluster : dag.clusters) {
+            if (groupPage[cluster.group] >= residentPages) continue;
+            const bool ownGroupTooCoarse =
+                dag.groups[cluster.group].simplified.error > threshold;
+            const bool fineEnough = cluster.refinedGroup == kNoModelClusterGroup ||
+                dag.groups[cluster.refinedGroup].simplified.error <= threshold ||
+                groupPage[cluster.refinedGroup] >= residentPages;
+            if (!ownGroupTooCoarse || !fineEnough) continue;
+            const std::vector<Triangle> own = clusterTriangles(dag, cluster, ids);
+            triangles.insert(triangles.end(), own.begin(), own.end());
+        }
+        return triangles;
+    }
+
+    // Any prefix of the pages gives closed cuts at every threshold, and with
+    // every page resident the rule is the ordinary one.
+    bool testPartialResidency() {
+        const Mesh mesh = makeTorus(256, 192);
+        const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices);
+        const uint32_t pages = static_cast<uint32_t>(dag.pages.size());
+        CHECK(pages > 8u);
+        PositionIds ids;
+        std::vector<float> thresholds{ 0.0f, 1.0e30f };
+        for (size_t index = 0; index < dag.groups.size(); index += dag.groups.size() / 12u + 1u) {
+            if (dag.groups[index].simplified.error < FLT_MAX)
+                thresholds.push_back(dag.groups[index].simplified.error);
+        }
+        for (const float threshold : thresholds) {
+            CHECK(cutResident(dag, threshold, pages, ids).size() ==
+                cut(dag, threshold, ids).size());
+            size_t previous = 0;
+            for (const uint32_t resident : { 1u, 2u, 3u, pages / 8u, pages / 3u,
+                    pages / 2u, pages - 1u, pages }) {
+                const std::vector<Triangle> triangles =
+                    cutResident(dag, threshold, resident, ids);
+                CHECK(!triangles.empty());
+                CHECK(isClosed(triangles));
+                // More pages never give a coarser cut.
+                CHECK(triangles.size() >= previous);
+                previous = triangles.size();
+            }
+        }
+        return true;
+    }
+
     // The 40-byte vertex: position and both texture coordinate sets exact,
     // directions within a hundredth of a degree, colour within half a step.
     bool testVertexPacking() {
@@ -680,6 +736,7 @@ int main() {
         { "64-triangle clusters", testSmallerClusters },
         { "vertex update switch", testVertexUpdateSwitch },
         { "40-byte vertex packing", testVertexPacking },
+        { "partial residency: closed cuts", testPartialResidency },
         { "determinism", testDeterminism },
         { "empty, malformed and stopped builds", testEdgeCases },
         { "payload encoding round trip", testEncodingRoundTrip },

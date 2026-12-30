@@ -226,6 +226,16 @@ namespace Iridium::AppCli {
                 else if (value == "off") c.geometryTraversal = false;
                 else throw std::invalid_argument("unknown geometry traversal state");
             });
+        addValueOption(registry, owner, "--geometry-page-budget-mb", "MIB",
+            "cluster pages kept resident per model, in MiB; 0 (default) keeps "
+            "everything resident",
+            "--geometry-page-budget-mb requires a size in MiB",
+            [&c](std::string_view value) {
+                const uint64_t size = parseUnsigned(value, "--geometry-page-budget-mb");
+                if (size > 65536u)
+                    throw std::invalid_argument("geometry page budget out of range");
+                c.geometryPageBudgetMiB = static_cast<uint32_t>(size);
+            });
         addValueOption(registry, owner, "--geometry-shadow-casters", "STATE",
             "on (default) or off: virtualized geometry casts shadows and is captured "
             "by reflection probes as clusters, or through the indexed paths",

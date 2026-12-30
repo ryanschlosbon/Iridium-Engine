@@ -720,6 +720,34 @@ product schema, the graph and executor, or CMake.
   by the unit test only (eight threads, identical bytes); the one branch added to
   the resolve is timed at gate 4; selection reads two more words per cluster.
 
+### 2026-12-30 - M8b.4a: selection with missing pages
+
+- **Rule.** A cluster is drawn when its own group is too coarse for the threshold
+  and its finer group is either fine enough or **not resident**; a cluster whose own
+  page is absent is skipped. Every cluster simplified from one group names the same
+  finer page, so neighbours agree. Both selectors use it (main view and casters,
+  traversal and reference). It is sound only while no page is resident without the
+  pages of the coarser groups above it; page order gives that for any prefix, and
+  the streamer must keep it.
+- **`--geometry-page-budget-mb N`** (0, the default: everything resident). For now
+  it keeps a static prefix of each primitive's pages (root page always), sharing the
+  budget between a model's primitives by size. It becomes the pool budget when the
+  streamer lands, and then a project setting.
+- **Evidence.**
+  - Unit test: for a torus, every prefix of pages gives a closed cut at every
+    threshold, more pages never give a coarser cut, and with every page resident
+    the rule equals the ordinary one.
+  - With every page resident the images are byte-identical to `m8b3-a` (9 fixtures).
+  - With 24 MiB per model (about a tenth of Intel Sponza and a fortieth of
+    Washington): validation clean, and the triangle view shows a continuous surface
+    of very large triangles with no gaps. The dark streaks on the rock sphere and
+    under Sponza's arches are the shading and shadows of very coarse geometry.
+  - Thin geometry starves badly: the grass fixture loses most of its blades at
+    coarse levels (hand-off item 1, M8b.5). The streamer's priorities and the
+    thin-geometry work both bear on it.
+- The static prefix is not view-aware; the request readback and the streamer
+  (next) replace it. CLI parity counts moved to 177 options.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

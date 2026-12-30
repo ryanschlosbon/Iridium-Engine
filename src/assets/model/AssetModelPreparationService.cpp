@@ -494,7 +494,8 @@ namespace Iridium {
                 }
                 CookedModelReadResult product =
                     readCookedModelProduct(*artifact.artifact, &children,
-                        { .loadClusters = loadClusters_ });
+                        { .loadClusters = loadClusters_,
+                            .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
                 return std::pair{ std::move(artifact), std::move(product) };
             };
             auto [artifact, product] = decode(*cooked.blob);

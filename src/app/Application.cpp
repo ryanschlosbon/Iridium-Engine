@@ -311,7 +311,8 @@ namespace Iridium {
         const TransparencyExecutionMode runtimeTransparencyExecutionMode =
             TransparencyExecutionMode::Classified;
         assets_.setClusterGeometryEnabled(
-            config_.geometryPath != GeometryPath::Indexed);
+            config_.geometryPath != GeometryPath::Indexed,
+            uint64_t{ config_.geometryPageBudgetMiB } << 20u);
         AssetManager& assetManager = assets_.createAssetManager(
             *renderBackend, editorBridge_.get(),
             runtimeTransparencyExecutionMode,
@@ -323,7 +324,8 @@ namespace Iridium {
             });
         // M8.3: the virtualized path needs each model's cluster data resident.
         assetManager.setClusterGeometryEnabled(
-            config_.geometryPath != GeometryPath::Indexed);
+            config_.geometryPath != GeometryPath::Indexed,
+            uint64_t{ config_.geometryPageBudgetMiB } << 20u);
         extractor_.attachAssets(assetManager);
         // Qualification probe allocations made here shift texture and material
         // indices, so they precede every asset service.

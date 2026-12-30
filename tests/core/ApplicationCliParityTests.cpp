@@ -92,6 +92,7 @@ namespace {
         flag("geometryTriangleDebug", c.geometryTriangleDebug);
         flag("geometryOcclusion", c.geometryOcclusion);
         flag("geometryTraversal", c.geometryTraversal);
+        field("geometryPageBudgetMiB", exact(c.geometryPageBudgetMiB));
         flag("geometryShadowCasters", c.geometryShadowCasters);
         flag("geometryShadowOneSided", c.geometryShadowOneSided);
         field("geometryShadowErrorTexels", exact(c.geometryShadowErrorTexels));
@@ -592,6 +593,10 @@ namespace {
             { "--geometry-traversal", G, "off", {}, [](C& c) { c.geometryTraversal = false; },
                 "--geometry-traversal requires on or off",
                 { { "maybe", "unknown geometry traversal state" } } },
+            { "--geometry-page-budget-mb", G, "256", {}, [](C& c) {
+                c.geometryPageBudgetMiB = 256; },
+                "--geometry-page-budget-mb requires a size in MiB",
+                { { "70000", "geometry page budget out of range" } } },
             { "--geometry-shadow-casters", G, "off", {}, [](C& c) {
                 c.geometryShadowCasters = false; },
                 "--geometry-shadow-casters requires on or off",
@@ -1273,8 +1278,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 176);
-        CHECK(registry.options().size() == 176);
+        CHECK(table.size() == 177);
+        CHECK(registry.options().size() == 177);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1399,7 +1404,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 95);
+        CHECK(ownerCounts[G] == 96);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1451,7 +1456,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 176);
+        CHECK(optionLines(usage).size() == 177);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1470,7 +1475,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 114);
+        CHECK(registry.options().size() == 115);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
@@ -1532,7 +1537,7 @@ int main() {
     };
 
     constexpr TestCase tests[] = {
-        { "Per-flag table (95 flags)", testFlagTable },
+        { "Per-flag table (96 flags)", testFlagTable },
         { "Aliases and removed flags", testAliasesAndRemovedFlags },
         { "Usage parity", testUsageParity },
         { "Registry without qualification", testRegistryWithoutQualification },

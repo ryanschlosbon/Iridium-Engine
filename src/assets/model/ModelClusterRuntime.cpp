@@ -51,7 +51,8 @@ namespace Iridium {
     } // namespace
 
     uint64_t appendGeometryClusterBlob(std::vector<std::byte>& stream,
-        const ModelClusterDag& dag) {
+        const ModelClusterDag& dag, uint32_t residentPages) {
+        residentPages = (std::max)(residentPages, 1u);
         const auto align = [](uint64_t value) {
             return (value + GeometryClusterPageAlignment - 1u) &
                 ~uint64_t{ GeometryClusterPageAlignment - 1u };
@@ -69,9 +70,10 @@ namespace Iridium {
         size += dag.clusters.size() * sizeof(uint32_t);
         header.pageTableOffset = static_cast<uint32_t>(size);
         size = align(size + dag.pages.size() * sizeof(GeometryClusterPageEntry));
-        // Every page is resident, packed one after another.
-        std::vector<uint64_t> pageOffsets(dag.pages.size());
-        for (size_t index = 0; index < dag.pages.size(); ++index) {
+        // Resident pages are packed one after another; offset 0 marks an
+        // absent page.
+        std::vector<uint64_t> pageOffsets(dag.pages.size(), 0u);
+        for (size_t index = 0; index < dag.pages.size() && index < residentPages; ++index) {
             const ModelClusterPage& page = dag.pages[index];
             pageOffsets[index] = size;
             size = align(size + modelClusterPageGpuBytes(page.clusterCount,
@@ -121,6 +123,12 @@ namespace Iridium {
                 page.firstCluster };
             std::memcpy(base + header.pageTableOffset + pageIndex * sizeof(entry), &entry,
                 sizeof(entry));
+            for (uint32_t item = 0; item < page.clusterCount; ++item) {
+                std::memcpy(base + header.clusterPageOffset +
+                    (page.firstCluster + item) * sizeof(uint32_t), &pageIndex,
+                    sizeof(uint32_t));
+            }
+            if (pageOffsets[pageIndex] == 0u) continue;
             std::byte* const pageBase = base + pageOffsets[pageIndex];
             const uint32_t indexBase =
                 page.clusterCount * static_cast<uint32_t>(sizeof(GeometryClusterRecord));
@@ -155,8 +163,6 @@ namespace Iridium {
                 record.counts = cluster.triangleCount | (cluster.vertexCount << 8u);
                 record.level = group.depth;
                 std::memcpy(pageBase + item * sizeof(record), &record, sizeof(record));
-                std::memcpy(base + header.clusterPageOffset + index * sizeof(uint32_t),
-                    &pageIndex, sizeof(uint32_t));
             }
             std::memcpy(pageBase + indexBase, dag.localIndices.data() + page.firstLocalIndex,
                 page.localIndexCount);
@@ -167,7 +173,8 @@ namespace Iridium {
     }
 
     std::shared_ptr<const CookedModelClusterRuntime> loadModelClusterRuntime(
-        const CookedModelProductData& data, const CookedArtifactResolver* resolver) {
+        const CookedModelProductData& data, const CookedArtifactResolver* resolver,
+        uint64_t pageBudgetBytes) {
         if (data.clusterReferences.empty() || resolver == nullptr) return nullptr;
         auto runtime = std::make_shared<CookedModelClusterRuntime>();
         uint64_t reserve = 0;
@@ -182,7 +189,13 @@ namespace Iridium {
                 uint64_t{ reference.vertexCount } * sizeof(GeometryClusterVertex) +
                 reference.localIndexCount;
         }
-        runtime->blob.reserve(static_cast<size_t>(reserve));
+        runtime->blob.reserve(static_cast<size_t>(
+            pageBudgetBytes != 0 ? (std::min)(reserve, pageBudgetBytes * 2u) : reserve));
+        uint64_t modelPageBytes = 0;
+        for (const CookedModelClusterReference& reference : data.clusterReferences) {
+            modelPageBytes += modelClusterPageGpuBytes(reference.clusterCount,
+                reference.localIndexCount, reference.vertexCount);
+        }
         size_t unavailable = 0;
         for (const CookedModelClusterReference& reference : data.clusterReferences) {
             std::vector<CookDiagnostic> diagnostics;
@@ -192,7 +205,24 @@ namespace Iridium {
                 ++unavailable;
                 continue;
             }
-            const uint64_t offset = appendGeometryClusterBlob(runtime->blob, *dag);
+            // The primitive's share of the budget, as a prefix of its pages.
+            uint32_t residentPages = 0xffffffffu;
+            if (pageBudgetBytes != 0 && modelPageBytes > pageBudgetBytes) {
+                const double share = static_cast<double>(pageBudgetBytes) *
+                    static_cast<double>(modelClusterPageGpuBytes(reference.clusterCount,
+                        reference.localIndexCount, reference.vertexCount)) /
+                    static_cast<double>(modelPageBytes);
+                uint64_t bytes = 0;
+                residentPages = 0;
+                for (const ModelClusterPage& page : dag->pages) {
+                    bytes += modelClusterPageGpuBytes(page.clusterCount,
+                        page.localIndexCount, page.vertexCount);
+                    if (residentPages != 0 && static_cast<double>(bytes) > share) break;
+                    ++residentPages;
+                }
+            }
+            const uint64_t offset =
+                appendGeometryClusterBlob(runtime->blob, *dag, residentPages);
             runtime->ranges.push_back({ reference.primitiveIndex, offset,
                 static_cast<uint32_t>(dag->clusters.size()), hierarchyDepth(*dag) });
         }

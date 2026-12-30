@@ -50,6 +50,9 @@ namespace Iridium {
         float geometryErrorPixels = 1.0f;
         bool geometryOcclusion = true;   // --geometry-occlusion on|off
         bool geometryTraversal = true;   // --geometry-traversal on|off
+        // M8b.4: --geometry-page-budget-mb. Cluster pages kept resident per
+        // model, in MiB; 0 keeps everything resident (streaming off).
+        uint32_t geometryPageBudgetMiB = 0;
         bool geometryShadowCasters = true;   // --geometry-shadow-casters on|off
         bool geometryShadowOneSided = true;   // --geometry-shadow-one-sided on|off
         float geometryShadowErrorTexels = 1.0f;   // --geometry-shadow-error-texels

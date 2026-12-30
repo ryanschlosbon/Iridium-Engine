@@ -239,6 +239,24 @@ vec4 vgeoSphere(VgeoWords words, uint base) {
         uintBitsToFloat(words.values[base + 3u]));
 }
 
+// M8b.4: pages may be absent. A page table entry's first word is zero then.
+bool vgeoPageResident(VgeoWords words, uint page) {
+    return words.values[(words.values[1] >> 2u) + page * 2u] != 0u;
+}
+bool vgeoClusterResident(VgeoWords words, uint cluster) {
+    return vgeoPageResident(words, words.values[(words.values[2] >> 2u) + cluster]);
+}
+// The cut with missing pages: a cluster whose finer group is fine enough to
+// replace it stays drawn while that group's page is absent. Every cluster
+// simplified from one group names the same finer page, so neighbours agree
+// and the cut stays closed. Sound only while a page is never resident without
+// the pages of the coarser groups above it (page order guarantees that for a
+// prefix; the streamer keeps it true).
+bool vgeoRefinedAvailable(VgeoWords words, uint refinedPage) {
+    return refinedPage == 0xffffffffu || vgeoPageResident(words, refinedPage);
+}
+
+// The cluster's page must be resident (vgeoClusterResident).
 VgeoCluster vgeoReadCluster(VgeoWords words, uint cluster) {
     // The cluster's page, then the page's place in the data (in 16-byte
     // units) and its first cluster.

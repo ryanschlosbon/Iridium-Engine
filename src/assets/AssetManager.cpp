@@ -606,7 +606,8 @@ namespace Iridium {
 
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
-                { .loadClusters = clusterGeometryEnabled_ });
+                { .loadClusters = clusterGeometryEnabled_,
+                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
         if (!decoded.valid()) {
             std::string message = "Cooked model artifact validation failed";
             for (const CookDiagnostic& diagnostic : decoded.diagnostics) {
@@ -852,7 +853,8 @@ namespace Iridium {
 
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
-                { .loadClusters = clusterGeometryEnabled_ });
+                { .loadClusters = clusterGeometryEnabled_,
+                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
         if (!decoded.valid()) {
             std::string message =
                 "Complete cooked model artifact validation failed";
@@ -1041,7 +1043,8 @@ namespace Iridium {
         }
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
-                { .loadClusters = clusterGeometryEnabled_ });
+                { .loadClusters = clusterGeometryEnabled_,
+                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model validation failed.");
@@ -1295,7 +1298,8 @@ namespace Iridium {
             const CookedArtifactResolver* children) {
         const CookedModelReadResult decoded =
             readCookedModelProduct(artifact, children,
-                { .loadClusters = clusterGeometryEnabled_ });
+                { .loadClusters = clusterGeometryEnabled_,
+                    .clusterPageBudgetBytes = clusterPageBudgetBytes_ });
         if (!decoded.valid()) {
             throw std::runtime_error(
                 "Self-contained cooked model replacement validation failed.");
