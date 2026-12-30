@@ -1,6 +1,6 @@
 # M8 to M8b hand-off
 
-- Status: **Final for M8.9** (2026-12-29); M8 awaits owner acceptance.
+- Status: **Final**; M8 was accepted by the owner on 2026-12-29.
 - Source of truth: `docs/milestones/M8-virtualized-geometry.md` (plan, decision
   log, "Unattended session summary"). This document says where things are and what
   the next lead needs to know; it does not repeat the log.
@@ -169,9 +169,11 @@ Reference checks that must keep holding:
   byte-identical images on the scan fixtures.
 - `--geometry-occlusion off` and the default give byte-identical images on the scan
   fixtures, static and moving.
-- The frozen set on the indexed path stays identical to `m9d-d4-vis`.
+- The frozen set on the indexed path stays identical to `m8-vis` (and `m8-gb` with
+  `--opaque-path gbuffer`); both live in the main checkout's `out/m7r/captures`.
 - The frozen fixture F6-probecap changed in M8.7c (a material-handle mask in the
-  probe-capture shader, a correctness fix); its re-baseline is the owner's decision.
+  probe-capture shader, a correctness fix); the owner accepted the new image, which
+  is why the baselines are `m8-*` and no longer `m9d-d4-*`.
 - Clustered captures compare with the `depth-tie` tolerance class, not byte-exact
   (item 15).
 - One test fails for a known local reason: `CookSceneCliTests` (worktree path

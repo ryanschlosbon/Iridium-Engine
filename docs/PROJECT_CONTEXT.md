@@ -46,7 +46,7 @@ Claude Code took over from Codex on 2026-10-02.
 - **Carried costs to know:** a shadowed point light costs about +1.5 ms on the PC3 owner
   case, mostly filtered point-shadow sampling; the visibility resolve loses 4–8% on
   scenes dominated by a large, cheaply shaded surface (the fused path is M8 work).
-- **M8 virtualized geometry is complete and awaits owner acceptance** (2026-12-29,
+- **M8 virtualized geometry is accepted** (2026-12-29,
   branch `m8-virtualized-geometry`; completion report in
   `docs/milestones/M8-virtualized-geometry.md`; hand-off
   `docs/milestones/M8-to-M8b-handoff.md`). Models cooked with `generate_clusters`

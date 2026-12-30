@@ -1,6 +1,6 @@
 # M8 — Virtualized geometry: cluster DAG and mesh-shader path
 
-- Status: **In progress** (plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid rasterizers optimised twice, retimed, and **made the default for the main view and directional shadow casters 2026-12-29**; **M8.9 done 2026-12-29: complete, awaiting owner acceptance**)
+- Status: **Accepted 2026-12-29** (history: plan approved 2026-12-20; M8.0 accepted, gate 1 passed; M8.1 done; M8.2 done; M8.3 and M8.4 done except the cluster/level view; **gate 2 passed 2026-12-28**; ADR-0019 accepted; M8.6 candidate built and timed; **gate 3 decided 2026-12-28: hybrid stays an opt-in candidate, default `mesh`**; M8.5 done as candidates (a, b) and a narrowed CPU pass (c); M8.7 and M8.8 done; **gate 4 first timing batch and owner decisions 2026-12-29: `--geometry-path auto` (virtualized when supported) is the default; fused lighting, compact vertex fetch and device-local count bins rejected and removed**; hybrid rasterizers optimised twice, retimed, and **made the default for the main view and directional shadow casters 2026-12-29**; **M8.9 done and M8 accepted by the owner 2026-12-29**)
 - Lead: M8 milestone lead (Claude Code), branch `m8-virtualized-geometry`, one PR into `main`
 - ADRs: 0001, 0003, 0006 (decision points 5 and 6), 0010, 0014, 0016, 0017
 - Dependencies: M3, M7 (accepted), M9/M9c/M9d contracts
@@ -1657,10 +1657,20 @@ Nothing has been timed (owner rule). The default geometry path is still `indexed
     default now that its cost on a sparse moving view is +0.12 ms, not the
     +0.01 to +0.03 ms the approval rested on (lead's recommendation: keep,
     the loss is bounded and the gain is ten times larger where it applies).
+- **Owner decision, 2026-12-29: M8 is accepted** ("Accept M8"), with the lead's
+  four recommendations: (1) the Intel Sponza cluster-caster shadow cost is
+  carried to M8b as a recorded overrun of the shadow row; (2) the shadow hybrid
+  stays the default; (3) the corrected F6-probecap is the new frozen image;
+  (4) no new budget line: the cluster path is charged to the existing surface
+  and shadow rows.
+  - *Frozen baselines:* `m8-vis` and `m8-gb` in the main checkout's
+    `out/m7r/captures` are `m9d-d4-vis` and `m9d-d4-gb` with F6-probecap
+    replaced by the M8.9 captures; the M8.9 runs compare against them with 0
+    failures (F4-woit within tolerance). The `m9d-d4-*` sets are left in place.
 
 ## Completion report
 
-Written 2026-12-29 at `m8-virtualized-geometry`; acceptance is the owner's.
+Written 2026-12-29 at `m8-virtualized-geometry`; accepted by the owner the same day.
 
 **Changed behaviour and architecture**
 
@@ -1703,8 +1713,8 @@ Written 2026-12-29 at `m8-virtualized-geometry`; acceptance is the owner's.
 - Vulkan validation: 0 messages on every capture run named in the decision log.
 - Frozen set with the cluster path off, both opaque paths: 20 of 22 identical to
   `m9d-d4-vis` and `m9d-d4-gb`, F4-woit within tolerance, **F6-probecap changed by a
-  correctness fix** (material-handle mask in the probe-capture shader; re-baseline
-  open for the owner).
+  correctness fix** (material-handle mask in the probe-capture shader; re-baselined
+  as `m8-vis` and `m8-gb` on acceptance).
 - Cluster path: traversal on and off, and occlusion on and off, byte-identical on the
   scan fixtures; three repeats byte-identical except a handful of pixels on Intel
   Sponza (draw-order race, carried).
@@ -1748,4 +1758,4 @@ apart only under further zoom.
 
 - ADR-0019 (hybrid rasterizer payload) Accepted; ADR-0020 (compact vertex fetch)
   Rejected; ADR-0006 point 5 (fused lighting) timed and not adopted.
-- ROADMAP M8: complete, awaiting owner acceptance. M8b stays Proposed.
+- ROADMAP M8: Accepted 2026-12-29. M8b stays Proposed.

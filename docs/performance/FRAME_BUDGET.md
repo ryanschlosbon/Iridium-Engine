@@ -407,7 +407,7 @@ A = indexed, B = cluster path. Budget-row effects:
   hybrid buffers; transient graph memory unchanged (998 MB).
 - **CPU and allocations:** 0 steady-frame allocations and 0 drains on both sides.
 
-Proposed budget lines (owner approval pending): the cluster path is charged to the
+Budget lines (owner-approved 2026-12-29): the cluster path is charged to the
 existing 1.20 ms surface row and 1.00 ms shadow row with no new line; the Intel
 Sponza shadow overrun is a recorded exception until M8b's caster culling. Evidence:
 `out/m9/timing/g4-*`, `g4t-*`, `g4v-*` (summaries); detail in the M8 completion

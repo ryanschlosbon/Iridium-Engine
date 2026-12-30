@@ -1060,7 +1060,7 @@ temporally stable under TAA and costs nothing on non-dispersive materials.
 
 ### M8 - Virtualized geometry: cluster DAG and mesh-shader path
 
-Status: `Complete, awaiting owner acceptance` (2026-12-29; branch `m8-virtualized-geometry`:
+Status: `Accepted` (2026-12-29; branch `m8-virtualized-geometry`:
 format upgrade accepted, cluster DAG cooked, clusters drawn through mesh shaders with
 hierarchical selection, two-pass occlusion and cluster shadow casters behind
 `--geometry-path virtualized` (the default, as `auto`, since owner gate 4 on 2026-12-29); owner gate 2, first virtualized
