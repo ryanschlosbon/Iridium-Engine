@@ -12,16 +12,11 @@
 // or below it. All clusters of a group share those two values, so
 // neighbouring clusters always agree and the surface has no cracks.
 
-layout(std430, set = 5, binding = 2) writeonly buffer VgeoVisible {
-    uvec2 values[];
-} vgeoVisible;
 layout(set = 5, binding = 3) uniform sampler2D vgeoPyramid;
 layout(std430, set = 5, binding = 4) writeonly buffer VgeoRetest {
     uvec2 values[];
 } vgeoRetest;
-layout(std430, set = 5, binding = 7) writeonly buffer VgeoSoftwareList {
-    uvec2 values[];
-} vgeoSoftwareList;
+VGEO_MARKS;
 #include "vgeo_software.glsl"
 
 vec3 vgeoTransformPoint(GpuSceneTransform transform, vec3 point) {
@@ -125,18 +120,13 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         }
     }
 
-    // M8.6: small-triangle clusters go to the compute rasterizer.
+    // Chosen: one mark, in the software plane for small-triangle clusters
+    // (M8.6). "vgeo.compact" writes the lists from the marks in a fixed order.
     if (vgeoSoftwareRoute(item.classIndex, record.triangleCount, clip, radius, ubo.proj)) {
-        bool appended;
-        VGEO_SOFTWARE_APPEND(0u, uvec2(itemIndex, cluster), appended)
-        if (appended) return;
+        VGEO_MARK(1u, item, cluster);
+    } else {
+        VGEO_MARK(0u, item, cluster);
     }
-    uint slot = atomicAdd(vgeoCounters.visibleCount[item.classIndex], 1u);
-    if (slot >= vgeo.capacity) {
-        atomicAdd(vgeoCounters.overflowCount[item.classIndex], 1u);
-        return;
-    }
-    vgeoVisible.values[item.classIndex * vgeo.capacity + slot] = uvec2(itemIndex, cluster);
 }
 
 #endif

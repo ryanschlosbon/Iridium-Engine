@@ -19,6 +19,15 @@
 //      (item, cluster)
 //   8  M8.6: one uint64 per pixel, depth bits << 32 | triangle name
 //      (include/vgeo_software.glsl)
+//   9  M8b.2: the selection's marks. The selection sets one bit per chosen
+//      cluster (race-free, order-free); "vgeo.compact" then writes the visible
+//      and software lists in (work item, cluster) order, so equal-depth
+//      surfaces resolve the same way every run. Layout, in 32-bit words:
+//        per pass (first, late), per block of 1024 chunks, five counts
+//        (the four pipeline classes, then software), turned into each
+//        block's first slot by the finalize pass;
+//        then four planes of two words per chunk: first pass mesh, first
+//        pass software, late pass mesh, late pass software.
 // Pipeline classes: bit 0 alpha-masked, bit 1 two-sided. Lists 0-3 are the
 // first pass's classes, lists 4-7 the late pass's.
 
@@ -58,7 +67,28 @@ layout(push_constant) uniform VgeoParameters {
     uint softwareCapacity; // M8.6: software clusters per pass
     float softwarePixels;  // M8.6: the routing threshold (triangle size in pixels)
     uint viewportWidth;
+    uint markChunks;       // M8b.2: chunks the marks buffer holds (a multiple of 1024)
 } vgeo;
+
+const uint VgeoMarkBlockChunks = 1024u;
+const uint VgeoMarkLists = 5u;         // the four pipeline classes, then software
+const uint VgeoMarkSoftwareList = 4u;
+#define VGEO_MARKS \
+    layout(std430, set = 5, binding = 9) buffer VgeoMarks { \
+        uint values[]; \
+    } vgeoMarks
+uint vgeoMarkBlockWord(uint pass, uint block, uint list) {
+    return (pass * (vgeo.markChunks / VgeoMarkBlockChunks) + block) * VgeoMarkLists + list;
+}
+// The first of a chunk's two words in a plane (pass * 2 + software).
+uint vgeoMarkWord(uint plane, uint chunk) {
+    return 2u * (vgeo.markChunks / VgeoMarkBlockChunks) * VgeoMarkLists +
+        (plane * vgeo.markChunks + chunk) * 2u;
+}
+// Marks a cluster of a work item as chosen for a plane.
+#define VGEO_MARK(plane, item, cluster) \
+    atomicOr(vgeoMarks.values[vgeoMarkWord(plane, (item).firstChunk + ((cluster) >> 6u)) + \
+        (((cluster) >> 5u) & 1u)], 1u << ((cluster) & 31u))
 #else
 // M8.7: a shadow view's raster (one view per draw), and since M8b.1 the
 // view-generic caster selection (every view of a caster set in one traversal;

@@ -2,7 +2,7 @@
 
 - Status: **In Progress** (plan approved by the owner 2026-12-30, including the
   Phase A node-bounds format step and the procedural dressed scene instead of
-  Bistro). Active slice: M8b.2 (deterministic order, lazy allocation); M8b.1 done.
+  Bistro). Phase A (M8b.1, M8b.2) done; waiting at owner gate 1.
 - Lead: M8b milestone lead (Claude Code). Lead prompt:
   `docs/milestones/M8b-task-lead-prompt.md`.
 - Entry hand-off: `docs/milestones/M8-to-M8b-handoff.md` (23 known problems, cited
@@ -521,6 +521,56 @@ product schema, the graph and executor, or CMake.
     has a command-line switch but no project setting yet.
   - Evidence: `out/m8b/*.log`, `out/m8/captures/m8b1-*` (pruned to summaries;
     `m8b1-e` kept as the cluster-path reference for M8b.2).
+
+- **2026-12-30 - M8b.2 done: fixed draw order, on-demand allocation. Phase A is
+  complete; owner gate 1 is next.**
+  - *Order.* The main view's selection (traversal, reference and the late retest)
+    no longer appends to lists. It sets one bit per chosen cluster in a marks buffer
+    (four planes: first and late pass, mesh and software). `vgeo_compact.comp` then
+    counts the marks per block of 1024 chunks, the finalize pass turns the counts
+    into each block's first slot, and a second compact dispatch writes the visible
+    and software lists in (work item, cluster) order. The marks buffer grows with
+    the frame's chunks (64 KiB at Intel Sponza's size). A full software list now
+    drops its last clusters (counted) instead of sending them to the mesh path;
+    its capacity is one million clusters.
+  - *Result.* Two capture runs of all 31 dense fixtures are **byte-identical**
+    (`Compare-DenseCaptures.py --identical`), including the seven that were not
+    repeatable at M8b.0. The traversal and the reference selection are now also
+    byte-identical on all 31. Against M8b.1 the images move by at most 0.002% of
+    pixels over 8/255 (the depth ties, now resolved one fixed way). Hybrid against
+    mesh-only raster at most 0.031%. Validation 0 messages on every run. Tests 160
+    of 160. Frozen set against `m8-vis`: identical except F6-probecap.
+  - *Candidates.* The plan promised two orderings built far enough to measure. Only
+    the marking one is built: its key (the cluster's global index) is unique and
+    dense, so it is a one-pass counting sort, where sorting the appended lists needs
+    several passes over them and the same finalize. Its cost follows the number of
+    candidate chunks, not of visible clusters, so the place to watch is a scene of
+    many instances (M8b.6). The sort is built only if the gate 1 timing or that
+    scene shows the compaction matters.
+  - *Not ordered, with reasons.* The caster sets' lists stay appended: a depth-only
+    view's result does not depend on draw order (the nearest depth wins whatever
+    comes first, alpha-masked casters included). The reflection-probe set is a
+    colour view and does depend on it; its lists are still appended, so a probe
+    capture of clustered geometry with depth ties can vary. Open, small, to do with
+    the probe work in M8b.5 or sooner if a fixture shows it.
+  - *`depth-tie` class.* No dense fixture needs a tolerance any more; the class
+    remains only for the frozen set's indexed F7-lod.
+  - *Allocation (D3).* Only the counters exist from start-up. The work items,
+    visible, retest and software lists and the node queues (about 140 MiB) are
+    created with the first clustered primitive or cluster caster; the pixel buffer
+    and the marks with the first frame that has cluster work; the pyramids when
+    cluster work or the indexed culler's occlusion needs them. Checked: an
+    unclustered model with the cluster feature enabled runs with 0 validation
+    messages and gives the same image, byte for byte, as with the feature pinned
+    off. The memory saved is by construction; it was not read from a counter.
+  - *F6-probecap (finding 13).* Not a draw-order problem: the indexed culler's
+    compaction has had no order-deciding atomics since M9 G8, and across six runs of
+    unmodified and modified code the fixture has given three different scene images
+    differing by a few pixels. The cause is something time-dependent (streaming or
+    probe scheduling are the suspects). It is carried to M8b.4, where captures must
+    wait for streaming to settle in any case.
+  - Evidence: `out/m8b/*.log`, `out/m8/captures/m8b2-*` (pruned to summaries;
+    `m8b2-a` kept as the cluster-path reference).
 
 ## Completion report
 

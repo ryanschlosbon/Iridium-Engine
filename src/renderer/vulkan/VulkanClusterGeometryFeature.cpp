@@ -166,7 +166,7 @@ namespace Iridium {
         softwareCapacity_ = softwareActive_
             ? (std::min)(settings_.softwareCapacity, 1u << 20u) : 1u;
 
-        std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 10> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
             bindings[binding] = { binding, binding == 3u
                     ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
@@ -210,6 +210,8 @@ namespace Iridium {
         reselectPipeline_ =
             createComputePipeline("assets/shaders/vgeo_reselect_comp.spv", layout_);
         seedPipeline_ = createComputePipeline("assets/shaders/vgeo_seed_comp.spv", layout_);
+        compactPipeline_ =
+            createComputePipeline("assets/shaders/vgeo_compact_comp.spv", layout_);
         if (softwareActive_) {
             softwarePipeline_ =
                 createComputePipeline("assets/shaders/vgeo_swraster_comp.spv", layout_);
@@ -285,6 +287,31 @@ namespace Iridium {
         vkDestroyShaderModule(context.device, opaque, nullptr);
         vkDestroyShaderModule(context.device, masked, nullptr);
 
+        // Only the counters exist from the start (the graph binds them as the
+        // draw arguments); the rest waits for the first clustered primitive.
+        const VkMemoryPropertyFlags hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        for (uint32_t frame = 0; frame < FrameCount; ++frame) {
+            counters_[frame] = context.allocator.createBuffer(sizeof(Counters),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+                hostMemory, true, ProfileMemoryCategory::GpuScene);
+            Counters initial{};
+            for (uint32_t list = 0; list < ListCount; ++list) {
+                initial.drawArguments[list * 3u + 1u] = 1u;
+                initial.drawArguments[list * 3u + 2u] = 1u;
+            }
+            initial.lateDispatch[1] = initial.lateDispatch[2] = 1u;
+            std::memcpy(counters_[frame].mapped, &initial, sizeof(initial));
+            sets_[frame] = context.descriptors.allocate(setLayout_);
+            lateSets_[frame] = context.descriptors.allocate(setLayout_);
+        }
+        indexedOrder_.reserve(4096);
+        if (settings_.shadowCasters) createShadowResources();
+    }
+
+    void VulkanClusterGeometryFeature::ensureClusterBuffers() {
+        if (clusterBuffers_) return;
+        const VulkanFeatureContext& context = *context_;
         const VkMemoryPropertyFlags hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         for (uint32_t frame = 0; frame < FrameCount; ++frame) {
@@ -292,9 +319,6 @@ namespace Iridium {
                 static_cast<VkDeviceSize>(settings_.itemCapacity) * sizeof(Item),
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, hostMemory, true,
                 ProfileMemoryCategory::GpuScene);
-            counters_[frame] = context.allocator.createBuffer(sizeof(Counters),
-                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                hostMemory, true, ProfileMemoryCategory::GpuScene);
             visible_[frame] = context.allocator.createBuffer(
                 static_cast<VkDeviceSize>(settings_.visibleCapacity) * ListCount *
                     2u * sizeof(uint32_t),
@@ -314,18 +338,23 @@ namespace Iridium {
                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                     false, ProfileMemoryCategory::GpuScene);
             }
-            Counters initial{};
-            for (uint32_t list = 0; list < ListCount; ++list) {
-                initial.drawArguments[list * 3u + 1u] = 1u;
-                initial.drawArguments[list * 3u + 2u] = 1u;
-            }
-            initial.lateDispatch[1] = initial.lateDispatch[2] = 1u;
-            std::memcpy(counters_[frame].mapped, &initial, sizeof(initial));
-            sets_[frame] = context.descriptors.allocate(setLayout_);
-            lateSets_[frame] = context.descriptors.allocate(setLayout_);
         }
-        indexedOrder_.reserve(4096);
-        if (settings_.shadowCasters) createShadowResources();
+        clusterBuffers_ = true;
+    }
+
+    // Two words per chunk in each of four planes, after the per-block counts
+    // of both passes (include/vgeo_common.glsl). Grows in powers of two.
+    void VulkanClusterGeometryFeature::ensureMarks(uint32_t chunks) {
+        uint32_t wanted = (std::max)(markChunks_, 1024u);
+        while (wanted < chunks && wanted < (1u << 30u)) wanted *= 2u;
+        if (marks_.buffer != VK_NULL_HANDLE && wanted == markChunks_) return;
+        if (marks_.buffer != VK_NULL_HANDLE) context_->scheduler.retire(marks_);
+        const VkDeviceSize words = static_cast<VkDeviceSize>(wanted / 1024u) * 5u * 2u +
+            static_cast<VkDeviceSize>(wanted) * 2u * 4u;
+        marks_ = context_->allocator.createBuffer(words * sizeof(uint32_t),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
+        markChunks_ = wanted;
     }
 
     void VulkanClusterGeometryFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
@@ -408,7 +437,7 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::writeSets(uint32_t frame) {
         const Pyramid& current = pyramids_[currentPyramid_];
         const Pyramid& previous = pyramids_[currentPyramid_ ^ 1u];
-        const std::array<VkDescriptorBufferInfo, 8> buffers{
+        const std::array<VkDescriptorBufferInfo, 9> buffers{
             VkDescriptorBufferInfo{ items_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ counters_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ visible_[frame].buffer, 0, VK_WHOLE_SIZE },
@@ -417,6 +446,7 @@ namespace Iridium {
             VkDescriptorBufferInfo{ queues_[frame][1].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ software_[frame].buffer, 0, VK_WHOLE_SIZE },
             VkDescriptorBufferInfo{ pixels_.buffer, 0, VK_WHOLE_SIZE },
+            VkDescriptorBufferInfo{ marks_.buffer, 0, VK_WHOLE_SIZE },
         };
         const std::array<VkDescriptorImageInfo, 2> pyramidImages{
             VkDescriptorImageInfo{ sampler_, previous.image.view, VK_IMAGE_LAYOUT_GENERAL },
@@ -425,7 +455,7 @@ namespace Iridium {
         // Member scratch: this runs every frame and must not allocate once warm.
         std::vector<VkWriteDescriptorSet>& writes = setWrites_;
         writes.clear();
-        writes.reserve(18u + current.levelViews.size() * 2u);
+        writes.reserve(20u + current.levelViews.size() * 2u);
         const auto bufferWrite = [&](VkDescriptorSet set, uint32_t binding, uint32_t buffer) {
             VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
             write.dstSet = set;
@@ -445,7 +475,9 @@ namespace Iridium {
             write.pImageInfo = image;
             writes.push_back(write);
         };
-        for (uint32_t pass = 0; pass < 2u; ++pass) {
+        // The cluster sets are written only in frames with cluster work (the
+        // buffers exist from the first of them).
+        for (uint32_t pass = 0; pass < 2u && clusterBuffers_ && itemCount_ != 0u; ++pass) {
             const VkDescriptorSet set = pass == 0u ? sets_[frame] : lateSets_[frame];
             bufferWrite(set, 0u, 0u);
             bufferWrite(set, 1u, 1u);
@@ -457,10 +489,17 @@ namespace Iridium {
             bufferWrite(set, 6u, 5u);
             bufferWrite(set, 7u, 6u);
             bufferWrite(set, 8u, 7u);
+            bufferWrite(set, 9u, 8u);
         }
         // Pyramid build: level 0 reads the scene depth, level n reads the
         // pyramid itself (level n - 1) and writes level n.
         std::vector<VkDescriptorImageInfo>& levelImages = setLevelImages_;
+        if (current.image.image == VK_NULL_HANDLE) {
+            if (!writes.empty())
+                vkUpdateDescriptorSets(context_->device, static_cast<uint32_t>(writes.size()),
+                    writes.data(), 0, nullptr);
+            return;
+        }
         levelImages.assign(current.levelViews.size() * 2u, VkDescriptorImageInfo{});
         const VkImageView depthView = depth_.isValid()
             ? context_->graph.image(frame, depth_).view : VK_NULL_HANDLE;
@@ -598,8 +637,12 @@ namespace Iridium {
         }
         context_->allocator.destroy(pixels_);
         pixels_ = {};
+        context_->allocator.destroy(marks_);
+        marks_ = {};
+        markChunks_ = 0;
+        clusterBuffers_ = false;
         pixelsExtent_ = {};
-        for (VkPipeline* pipeline : { &selectPipeline_, &finalizePipeline_,
+        for (VkPipeline* pipeline : { &selectPipeline_, &finalizePipeline_, &compactPipeline_,
                  &softwarePipeline_, &mergePipeline_,
                  &reselectPipeline_, &pyramidPipeline_, &seedPipeline_,
                  &traversePipelines_[0], &traversePipelines_[1], &shadowSelectPipeline_,

@@ -186,6 +186,8 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::ensureShadowSet(ShadowSet& set, ShadowSetKind kind,
         uint32_t softwareResolution) {
         if (set.created) return;
+        // The set's descriptors name the node queues.
+        ensureClusterBuffers();
         const VulkanFeatureContext& context = *context_;
         // The software texel buffer exists from the set's first use, so its
         // descriptor is never written into a set a frame in flight has bound.

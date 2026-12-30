@@ -1,0 +1,137 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8b.2: writes a pass's visible and software lists from the selection's
+// marks (set 5, binding 9) in (work item, cluster) order. The selection only
+// sets bits, so nothing here depends on which thread finished first.
+//
+// One workgroup per block of 1024 chunks; each thread owns 16 consecutive
+// chunks. Stage 0 (mode 0 or 1: the pass) adds the block's marks per list into
+// the block's counts. The finalize pass turns the counts into each block's
+// first slot. Stage 1 (mode 2 or 3) then writes the entries: a thread's first
+// slot is its block's plus the marks of the block's earlier threads.
+//
+// A list that overflows its capacity loses its last entries in this order
+// (counted by the finalize pass), the same ones every run.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "include/vgeo_common.glsl"
+
+VGEO_MARKS;
+layout(std430, set = 5, binding = 2) writeonly buffer VgeoVisible {
+    uvec2 values[];
+} vgeoVisible;
+layout(std430, set = 5, binding = 7) writeonly buffer VgeoSoftwareList {
+    uvec2 values[];
+} vgeoSoftwareList;
+
+const uint ThreadChunks = VgeoMarkBlockChunks / 64u;
+shared uint sharedCounts[64u * VgeoMarkLists];
+
+// The work item a chunk belongs to (items are ordered by firstChunk).
+uint itemOfChunk(uint chunk) {
+    uint low = 0u;
+    uint high = vgeo.itemCount;
+    while (high - low > 1u) {
+        uint middle = (low + high) >> 1u;
+        if (vgeoItems.values[middle].firstChunk <= chunk) low = middle;
+        else high = middle;
+    }
+    return low;
+}
+
+void main() {
+    uint pass = vgeo.mode & 1u;
+    bool scatter = (vgeo.mode & 2u) != 0u;
+    uint block = gl_WorkGroupID.x;
+    uint thread = gl_LocalInvocationIndex;
+    uint firstChunk = block * VgeoMarkBlockChunks + thread * ThreadChunks;
+    uint endChunk = min(firstChunk + ThreadChunks, vgeo.totalChunks);
+
+    uint counts[VgeoMarkLists];
+    for (uint list = 0u; list < VgeoMarkLists; ++list) counts[list] = 0u;
+    uint itemIndex = 0u;
+    uint itemEnd = 0u;       // first chunk past the current item
+    uint classIndex = 0u;
+    for (uint chunk = firstChunk; chunk < endChunk; ++chunk) {
+        uint mesh = vgeoMarkWord(pass * 2u, chunk);
+        uint software = vgeoMarkWord(pass * 2u + 1u, chunk);
+        uint meshBits = bitCount(vgeoMarks.values[mesh]) + bitCount(vgeoMarks.values[mesh + 1u]);
+        uint softwareBits = bitCount(vgeoMarks.values[software]) +
+            bitCount(vgeoMarks.values[software + 1u]);
+        if (meshBits + softwareBits == 0u) continue;
+        if (chunk >= itemEnd) {
+            itemIndex = itemOfChunk(chunk);
+            VgeoItem item = vgeoItems.values[itemIndex];
+            itemEnd = item.firstChunk + (item.clusterCount + VgeoChunkClusters - 1u) /
+                VgeoChunkClusters;
+            classIndex = item.classIndex;
+        }
+        counts[classIndex] += meshBits;
+        counts[VgeoMarkSoftwareList] += softwareBits;
+    }
+
+    if (!scatter) {
+        for (uint list = 0u; list < VgeoMarkLists; ++list) {
+            if (counts[list] != 0u)
+                atomicAdd(vgeoMarks.values[vgeoMarkBlockWord(pass, block, list)], counts[list]);
+        }
+        return;
+    }
+
+    for (uint list = 0u; list < VgeoMarkLists; ++list)
+        sharedCounts[thread * VgeoMarkLists + list] = counts[list];
+    barrier();
+    uint slots[VgeoMarkLists];
+    uint pending = 0u;
+    for (uint list = 0u; list < VgeoMarkLists; ++list) {
+        slots[list] = vgeoMarks.values[vgeoMarkBlockWord(pass, block, list)];
+        for (uint earlier = 0u; earlier < thread; ++earlier)
+            slots[list] += sharedCounts[earlier * VgeoMarkLists + list];
+        pending += counts[list];
+    }
+    if (pending == 0u) return;
+
+    uint visibleBase = (pass * VgeoClassCount) * vgeo.capacity;
+    uint softwareBase = pass * vgeo.softwareCapacity;
+    itemEnd = 0u;
+    uint itemFirstChunk = 0u;
+    for (uint chunk = firstChunk; chunk < endChunk; ++chunk) {
+        uint mesh = vgeoMarkWord(pass * 2u, chunk);
+        uint software = vgeoMarkWord(pass * 2u + 1u, chunk);
+        for (uint part = 0u; part < 2u; ++part) {
+            uint meshBits = vgeoMarks.values[mesh + part];
+            uint softwareBits = vgeoMarks.values[software + part];
+            if ((meshBits | softwareBits) == 0u) continue;
+            if (chunk >= itemEnd) {
+                itemIndex = itemOfChunk(chunk);
+                VgeoItem item = vgeoItems.values[itemIndex];
+                itemFirstChunk = item.firstChunk;
+                itemEnd = item.firstChunk + (item.clusterCount + VgeoChunkClusters - 1u) /
+                    VgeoChunkClusters;
+                classIndex = item.classIndex;
+            }
+            uint clusterBase = (chunk - itemFirstChunk) * VgeoChunkClusters + part * 32u;
+            while (meshBits != 0u) {
+                uint bit = uint(findLSB(meshBits));
+                meshBits &= meshBits - 1u;
+                uint slot = slots[classIndex]++;
+                if (slot < vgeo.capacity) {
+                    vgeoVisible.values[visibleBase + classIndex * vgeo.capacity + slot] =
+                        uvec2(itemIndex, clusterBase + bit);
+                }
+            }
+            while (softwareBits != 0u) {
+                uint bit = uint(findLSB(softwareBits));
+                softwareBits &= softwareBits - 1u;
+                uint slot = slots[VgeoMarkSoftwareList]++;
+                if (slot < vgeo.softwareCapacity) {
+                    vgeoSoftwareList.values[softwareBase + slot] =
+                        uvec2(itemIndex, clusterBase + bit);
+                }
+            }
+        }
+    }
+}

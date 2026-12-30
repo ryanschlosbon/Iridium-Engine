@@ -384,6 +384,7 @@ namespace Iridium {
             uint32_t softwareCapacity;
             float softwarePixels;
             uint32_t viewportWidth;
+            uint32_t markChunks;
         };
         struct PyramidParameters {
             int32_t sourceSize[2];
@@ -450,6 +451,14 @@ namespace Iridium {
         // (outside rendering; pass 0 after the first selection, 1 after the late).
         void recordSoftwareRaster(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t pass);
         void ensurePixels(VkExtent2D extent);
+        // M8b.2: the lists, queues and marks exist from the first frame with a
+        // clustered primitive (or cluster caster); nothing before.
+        void ensureClusterBuffers();
+        // The marks buffer holds at least `chunks` chunks (it only grows).
+        void ensureMarks(uint32_t chunks);
+        // Writes the pass's lists from the selection's marks (count, the
+        // finalize pass, scatter); `finalizeMode` is the finalize pass's.
+        void recordCompact(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t pass);
         void bindCompute(VkCommandBuffer commandBuffer, uint32_t frame, VkDescriptorSet set);
         void ensurePyramids(VkExtent2D extent);
         void destroyPyramid(Pyramid& pyramid, bool deferred) noexcept;
@@ -518,6 +527,12 @@ namespace Iridium {
         uint32_t pixelsUnmerged_ = 0;
         VkPipeline softwarePipeline_ = VK_NULL_HANDLE;
         VkPipeline mergePipeline_ = VK_NULL_HANDLE;
+        // M8b.2: the selection's marks (one for the renderer, as pixels_) and
+        // the pass that writes the lists from them in a fixed order.
+        VkPipeline compactPipeline_ = VK_NULL_HANDLE;
+        VulkanBufferResource marks_{};
+        uint32_t markChunks_ = 0;
+        bool clusterBuffers_ = false;
         bool softwareActive_ = false;
         uint32_t softwareCapacity_ = 1;
         void (*drawMeshTasksIndirect_)(VkCommandBuffer, VkBuffer, VkDeviceSize,

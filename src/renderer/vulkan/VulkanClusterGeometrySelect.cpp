@@ -77,7 +77,7 @@ namespace Iridium {
 
         const uint32_t primitiveCount = scene.published.primitives;
         const uint32_t geometryCount = scene.published.geometries;
-        Item* const items = static_cast<Item*>(items_[frame].mapped);
+        Item* items = clusterBuffers_ ? static_cast<Item*>(items_[frame].mapped) : nullptr;
         indexedOrder_.clear();
         uint32_t resolvedHandle = UINT32_MAX;
         VulkanGeometryClusterAddress resolved{};
@@ -110,6 +110,11 @@ namespace Iridium {
             const uint32_t classIndex =
                 ((primitive.state.y & GpuScenePrimitiveAlphaMask) != 0u ? 1u : 0u) |
                 ((primitive.state.y & GpuScenePrimitiveTwoSided) != 0u ? 2u : 0u);
+            if (items == nullptr) {
+                // The first clustered primitive this run: its buffers.
+                ensureClusterBuffers();
+                items = static_cast<Item*>(items_[frame].mapped);
+            }
             items[itemCount_++] = {
                 .primitiveIndex = entry,
                 .firstChunk = totalChunks_,
@@ -132,11 +137,19 @@ namespace Iridium {
         // This frame builds into the pyramid the last frame did not; the
         // other one is the history when it was built last frame for the same
         // view (no cut since).
-        ensurePyramids(extent);
-        ensurePixels(extent);
-        currentPyramid_ ^= 1u;
         const bool latePasses = reselectPass_.isValid() && lateRasterPass_.isValid() &&
             depth_.isValid();
+        // M8b.2: nothing is created until something needs it. The pyramids
+        // serve cluster work (their binding is in the cluster sets) and the
+        // indexed culler's occlusion; the pixel buffer and the marks serve
+        // cluster work only.
+        if (itemCount_ != 0u || (latePasses && settings_.indexedOcclusion))
+            ensurePyramids(extent);
+        if (itemCount_ != 0u) {
+            ensurePixels(extent);
+            ensureMarks(totalChunks_);
+        }
+        currentPyramid_ ^= 1u;
         occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 && latePasses;
         // M8.5b: the indexed culler's occlusion needs the pyramid too.
         pyramidThisFrame_ = latePasses && (occlusionThisFrame_ || settings_.indexedOcclusion);
@@ -164,6 +177,7 @@ namespace Iridium {
             .softwareCapacity = softwareCapacity_,
             .softwarePixels = settings_.softwareTrianglePixels,
             .viewportWidth = extent_.width,
+            .markChunks = markChunks_,
         };
     }
 
@@ -279,15 +293,30 @@ namespace Iridium {
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &clear, 0, nullptr);
         }
 
+        // M8b.2: no cluster is marked yet. Only the part of each plane this
+        // frame's chunks use is cleared, and both passes' block counts.
+        {
+            VkBufferMemoryBarrier clear = bufferBarrier(marks_, kShaderReadWrite,
+                VK_ACCESS_TRANSFER_WRITE_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &clear, 0, nullptr);
+            const VkDeviceSize blockBytes = static_cast<VkDeviceSize>(markChunks_ / 1024u) *
+                5u * 2u * sizeof(uint32_t);
+            vkCmdFillBuffer(cmd, marks_.buffer, 0, blockBytes, 0u);
+            for (uint32_t plane = 0; plane < 4u; ++plane) {
+                vkCmdFillBuffer(cmd, marks_.buffer, blockBytes +
+                        static_cast<VkDeviceSize>(plane) * markChunks_ * 2u * sizeof(uint32_t),
+                    static_cast<VkDeviceSize>(totalChunks_) * 2u * sizeof(uint32_t), 0u);
+            }
+            clear = bufferBarrier(marks_, VK_ACCESS_TRANSFER_WRITE_BIT, kShaderReadWrite);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &clear, 0, nullptr);
+        }
+
         bindCompute(cmd, frame, sets_[frame]);
         Parameters push = parameters(0);
         const VkBufferMemoryBarrier countersReady = bufferBarrier(counters_[frame],
             VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
-        const auto syncCounters = [&] {
-            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady,
-                0, nullptr);
-        };
         if (settings_.traversal) {
             // Walk each primitive's hierarchy: seed the roots, then a fixed
             // number of steps, each sized on the GPU from the queue the
@@ -333,9 +362,7 @@ namespace Iridium {
             vkCmdDispatch(cmd, (std::min)(totalChunks_, kDispatchWidth),
                 (totalChunks_ + kDispatchWidth - 1u) / kDispatchWidth, 1u);
         }
-        syncCounters();
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
-        vkCmdDispatch(cmd, 1u, 1u, 1u);
+        recordCompact(cmd, frame, 0u);
 
         // The mesh stage reads the visible lists, the draws read their
         // arguments, and the late pass reads the retest list and the counters
@@ -352,6 +379,41 @@ namespace Iridium {
             0, 0, nullptr, static_cast<uint32_t>(drawBarriers.size()),
             drawBarriers.data(), 0, nullptr);
         if (softwareActive_) recordSoftwareRaster(cmd, frame, 0u);
+    }
+
+    // M8b.2: the pass's lists from the selection's marks, in (work item,
+    // cluster) order: the marks counted per block, the finalize pass (each
+    // block's first slot, the list sizes and the draw arguments), then the
+    // entries written. The caller's selection has bound the compute sets.
+    void VulkanClusterGeometryFeature::recordCompact(VkCommandBuffer cmd, uint32_t frame,
+        uint32_t pass) {
+        const uint32_t blocks = (totalChunks_ + 1023u) / 1024u;
+        const std::array ready{
+            bufferBarrier(marks_, kShaderReadWrite, kShaderReadWrite),
+            bufferBarrier(counters_[frame], VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite),
+        };
+        const auto sync = [&] {
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr,
+                static_cast<uint32_t>(ready.size()), ready.data(), 0, nullptr);
+        };
+        Parameters push = parameters(0);
+        sync();
+        push.mode = pass;
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compactPipeline_);
+        vkCmdDispatch(cmd, blocks, 1u, 1u);
+        sync();
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
+        vkCmdDispatch(cmd, 1u, 1u, 1u);
+        sync();
+        push.mode = 2u | pass;
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, compactPipeline_);
+        vkCmdDispatch(cmd, blocks, 1u, 1u);
+        // The callers' pushes follow from parameters() again.
+        push = parameters(0);
+        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
     }
 
     // M8.6: the pass's software clusters into the per-pixel buffer, then the
@@ -453,14 +515,7 @@ namespace Iridium {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, reselectPipeline_);
         vkCmdDispatchIndirect(cmd, counters_[frame].buffer, offsetof(Counters, lateDispatch));
 
-        const VkBufferMemoryBarrier countersReady = bufferBarrier(counters_[frame],
-            VK_ACCESS_SHADER_WRITE_BIT, kShaderReadWrite);
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
-        push.mode = 1u;
-        vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline_);
-        vkCmdDispatch(cmd, 1u, 1u, 1u);
+        recordCompact(cmd, frame, 1u);
 
         const std::array drawBarriers{
             bufferBarrier(visible_[frame], VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
