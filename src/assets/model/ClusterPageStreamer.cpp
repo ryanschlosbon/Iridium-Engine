@@ -103,6 +103,16 @@ namespace Iridium {
         return true;
     }
 
+    bool ClusterPageStreamer::parentsPresent(const Primitive& primitive,
+        uint32_t page) const noexcept {
+        const ModelClusterIndex& index = primitive.source->index;
+        for (uint32_t item = index.parentOffsets[page];
+                item < index.parentOffsets[page + 1u]; ++item) {
+            if (primitive.pages[index.parents[item]].state == PageState::Absent) return false;
+        }
+        return true;
+    }
+
     void ClusterPageStreamer::pinParents(Primitive& primitive, uint32_t page,
         int delta) noexcept {
         const ModelClusterIndex& index = primitive.source->index;
@@ -289,10 +299,9 @@ namespace Iridium {
             uint32_t missing = GeometryClusterNoPage;
             for (uint32_t item = index.parentOffsets[page];
                     item < index.parentOffsets[page + 1u]; ++item) {
-                const PageState parent = primitive.pages[index.parents[item]].state;
-                if (parent == PageState::Resident) continue;
-                // A parent on its way: wait for it.
-                if (parent != PageState::Absent) return;
+                // A parent that is resident or on its way is enough to start
+                // loading: the page is published only after its parents.
+                if (primitive.pages[index.parents[item]].state != PageState::Absent) continue;
                 missing = index.parents[item];
                 break;
             }
@@ -351,7 +360,17 @@ namespace Iridium {
         for (size_t item = 0; item < uploading_.size();) {
             Primitive& primitive = primitives_[uploading_[item].primitive];
             Page& page = primitive.pages[uploading_[item].page];
-            if (!backend_->deferredUploadsVisible(page.ticket)) {
+            if (!parentsPresent(primitive, uploading_[item].page)) {
+                // A parent failed to load: this page cannot be published.
+                release(uint64_t{ page.offsetUnits } * GeometryClusterPageAlignment, 0u);
+                setAbsent(primitive, uploading_[item].page);
+                uploading_[item] = uploading_.back();
+                uploading_.pop_back();
+                continue;
+            }
+            // Published only once its upload is visible and after its parents.
+            if (!backend_->deferredUploadsVisible(page.ticket) ||
+                !parentsResident(primitive, uploading_[item].page)) {
                 ++item;
                 continue;
             }
@@ -434,7 +453,7 @@ namespace Iridium {
                 const Candidate& candidate = candidates_[next];
                 Primitive& primitive = primitives_[candidate.primitive];
                 if (primitive.pages[candidate.page].state == PageState::Absent &&
-                    parentsResident(primitive, candidate.page)) {
+                    parentsPresent(primitive, candidate.page)) {
                     break;
                 }
                 ++next;

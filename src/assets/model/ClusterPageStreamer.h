@@ -123,6 +123,9 @@ namespace Iridium {
         void pinParents(Primitive& primitive, uint32_t page, int delta) noexcept;
         [[nodiscard]] bool parentsResident(const Primitive& primitive,
             uint32_t page) const noexcept;
+        // No parent is absent (each is resident or on its way).
+        [[nodiscard]] bool parentsPresent(const Primitive& primitive,
+            uint32_t page) const noexcept;
         [[nodiscard]] bool takeSlot(uint64_t& offset);
         [[nodiscard]] bool evictOne();
         [[nodiscard]] bool takeRootRange(uint64_t bytes, uint64_t& offset);

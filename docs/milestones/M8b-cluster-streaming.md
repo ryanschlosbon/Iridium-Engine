@@ -840,6 +840,32 @@ product schema, the graph and executor, or CMake.
   - No project setting or editor UI yet; no residency debug view.
   - Real-asset cook determinism for the v4 child not yet rerun.
 
+### 2026-12-30 - M8b.4d: cold-start latency
+
+- **Cause.** Requests came only from a drawn cluster whose finer page was absent,
+  so each level needed its own round trip; and the streamer would not start loading
+  a page until its parents were published.
+- **Changes.**
+  - The hierarchy traversal (main view and casters) requests the page of every
+    group the view wants whose page is absent, with the node's projected error as
+    priority. The nodes are always resident, so one frame asks for every level.
+  - A page may start loading while its parents are loading or uploading; it is
+    still published only after them, and dropped if a parent fails.
+- **Result** (2 GiB pool, cold start, frames until capture; correctness runs, not
+  timing; validation clean):
+
+  | Frames | Washington close: pages, pixels changed | Intel Sponza close |
+  |---:|---|---|
+  | 14, before | 6 pages, 17.2% | 545 pages, 13.2% |
+  | 14, after | 46 pages, 11.4% | 545 pages, 22.3% |
+  | 30, after | 302 pages, 0.47% | 801 pages, 5.5% |
+  | 54, after | 402 pages, **identical** | 982 pages, **identical** |
+
+  Before these changes Washington was at 46 pages after 30 frames and identical
+  only after about 100. Intel Sponza is limited by the sixteen load jobs across its
+  401 primitives (160 installs in 14 frames either way); job count and the per-tick
+  upload budget are tuning knobs for gate 4.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

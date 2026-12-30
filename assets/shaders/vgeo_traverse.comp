@@ -49,8 +49,8 @@ void main() {
     GpuSceneInstance instance = instances.values[primitive.binding.x];
     GpuSceneTransform transform = transforms.values[instance.references.x];
     float scale = vgeoTransformScale(transform);
-    if (!(vgeoProjectedError(node.sphere, node.error, transform, scale) > vgeo.errorPixels))
-        return;
+    float nodeError = vgeoProjectedError(node.sphere, node.error, transform, scale);
+    if (!(nodeError > vgeo.errorPixels)) return;
     // The reference selection (--geometry-traversal off) tests every cluster,
     // so on-versus-off checks this cull as well.
     vec4 nodeClip;
@@ -72,6 +72,13 @@ void main() {
         return;
     }
     uvec2 range = vgeoReadGroup(words, node.group);
+    // M8b.4: a group the view wants whose page is absent is requested here, so
+    // every level the view needs is asked for in one frame (the streamer loads
+    // the coarser pages first) instead of one level per round trip.
+    if (!vgeoClusterResident(item, range.x)) {
+        vgeoRequestPage(item, vgeoClusterPage(item, range.x), nodeError);
+        return;
+    }
     for (uint cluster = range.x; cluster < range.x + range.y; ++cluster)
         vgeoTestCluster(entry.x, item, cluster, instance, transform, scale);
 }
