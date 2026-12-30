@@ -1127,16 +1127,52 @@ Acceptance gate: mesh shaders produce matching images and visibility identities 
 
 ### M8b - Cluster streaming and geometry follow-ups
 
-Status: `Proposed` (2026-12-20; placement confirmed by the owner 2026-12-20: after M8,
-before resumed M7.8 Virtual Shadow Maps)
+Status: `Ready` (2026-12-29; placement confirmed by the owner 2026-12-20: after M8,
+before resumed M7.8 Virtual Shadow Maps). Entry hand-off
+`docs/milestones/M8-to-M8b-handoff.md`; lead prompt
+`docs/milestones/M8b-task-lead-prompt.md`; execution plan (to be written by the lead)
+`docs/milestones/M8b-cluster-streaming.md`; branch `m8b-cluster-streaming`.
 
 Dependencies: M8 cluster DAG and format hooks, M7.9 residency and publication.
 
+Director decisions (2026-12-29):
+
+- **Carried M8 debts first.** Hierarchical, view-generic shadow caster selection with
+  node culling, caster occlusion and one-sided casting fixes the accepted Intel Sponza
+  shadow overrun (1.35 ms against 0.62 ms indexed, 1.00 ms row) and gives M7.8 VSM the
+  per-page caster interface it needs. Ordered compaction makes cluster draws
+  deterministic.
+- **A paged cluster format** (new ADR) replaces the shared vertex stream: fixed-size,
+  self-contained pages with their own vertex data, per-level positions and attributes
+  (fixing coarse-level normals and enabling thin-geometry treatment), on-disk
+  compression, and CLAS-readiness kept so M11 builds acceleration structures per
+  resident page.
+- **The streamer:** partial residency in GPU selection, one small delayed readback of
+  page requests (the only readback), always-resident root pages, error- and age-based
+  priority, LRU eviction, installs through the M7.9 staged-upload path within its
+  admitted budgets, and a pool budget as a project setting. Late detail is acceptable;
+  holes, cracks and flicker are not. Hardware decompression is an owner-approved
+  candidate only.
+- **Scale:** committed dressed-scene and heavily occluded scene generators, instance
+  culling as evidence demands, mirrored opaque instances fixed.
+
+Deliverables:
+
 - Demand-driven cluster/page streaming with bounded memory, last-known-good parents
-  as fallbacks, and no visible popping.
+  as fallbacks, and no visible popping, proven under fast motion with a deliberately
+  small pool.
+- Caster culling, deterministic draw order, hierarchy-node culling, lazy buffer
+  allocation, orthographic level of detail, a cluster/level debug view, the
+  no-mesh-shader fallback tested, editor UI for clusters and streaming.
+- Indexed-path LOD chains cooked from DAG cuts, with the per-level attribute work.
 - Measured candidates deferred from M8: programmable displacement/tessellation on the
-  DAG, voxel or assembly fallbacks for foliage, and any software-raster work not
-  admitted in M8.
+  DAG, and assembly or voxel representations for foliage at scale. At M8b's timing
+  gate the owner decides whether they finish in M8b or move to a new M8c.
+
+Acceptance gate: scenes whose cluster geometry exceeds the pool budget render with
+bounded memory, no holes or cracks, and stable images under TAA; the shadow row holds
+on Intel Sponza; and with streaming off or the cluster path off the established images
+are unchanged.
 
 ### M9 - Temporal rendering and reconstruction
 
@@ -1563,7 +1599,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 -> M8b -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 virtualized geometry (accepted 2026-12-29) -> M8b cluster streaming -> M7.8 Virtual Shadow Maps
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14

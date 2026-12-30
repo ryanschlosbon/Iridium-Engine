@@ -55,8 +55,8 @@ Claude Code took over from Codex on 2026-10-02.
   (`--geometry-path auto`, the default; `indexed` is the fallback and the measurement
   route). Known cost: Intel Sponza is slower on the cluster path, and its cluster
   shadow casters exceed the shadow row under camera motion (M8b).
-- **Next:** M8b (proposed
-  cluster streaming and caster culling), resumed M7.8 Virtual Shadow Maps, M10b,
+- **Next:** M8b cluster streaming and caster culling (ready; lead prompt
+  `docs/milestones/M8b-task-lead-prompt.md`), resumed M7.8 Virtual Shadow Maps, M10b,
   M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
   the colour reference.
 - **Shared-shader rule from M9d gate 4:** a branch added to a shared material shader is
