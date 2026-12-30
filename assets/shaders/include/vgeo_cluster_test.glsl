@@ -61,9 +61,8 @@ bool vgeoOutsideFrustum(vec3 centre, float radius, out vec4 clip) {
 
 void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         GpuSceneInstance instance, GpuSceneTransform transform, float scale) {
-    VgeoWords words = VgeoWords(item.clusterData);
-    if (!vgeoClusterResident(words, cluster)) return;
-    VgeoCluster record = vgeoReadCluster(words, cluster);
+    if (!vgeoClusterResident(item, cluster)) return;
+    VgeoCluster record = vgeoReadCluster(item, cluster);
     atomicAdd(vgeoCounters.testedClusters, 1u);
 
     // Level of detail first: most clusters of a deep hierarchy fail it.
@@ -72,7 +71,7 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
     float parent = vgeoProjectedError(record.parentSphere, record.parentError,
         transform, scale);
     if (!(parent > vgeo.errorPixels && (refined <= vgeo.errorPixels ||
-            !vgeoRefinedAvailable(words, record.refinedPage)))) return;
+            !vgeoRefinedAvailable(item, record.refinedPage)))) return;
 
     // Frustum: the bounding sphere against the four side planes and the near
     // plane.

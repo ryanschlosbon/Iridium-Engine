@@ -35,8 +35,8 @@ void main() {
     }
     uvec2 entry = vgeoVisible.values[vgeo.classIndex * vgeo.capacity + gl_WorkGroupID.x];
     VgeoItem item = vgeoItems.values[entry.x];
-    VgeoWords words = VgeoWords(item.clusterData);
-    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    VgeoWords pages = VgeoWords(item.pageBase);
+    VgeoCluster record = vgeoReadCluster(item, entry.y);
     SetMeshOutputsEXT(record.vertexCount, record.triangleCount);
 
     GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
@@ -46,7 +46,7 @@ void main() {
 
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
         uint vertexWord = record.vertexWord + vertex * VgeoVertexWords;
-        IridiumVertex source = vgeoFetchVertex(words, vertexWord);
+        IridiumVertex source = vgeoFetchVertex(pages, vertexWord);
         vec4 worldPos = renderMatrix * vec4(source.position, 1.0);
         gl_MeshVerticesEXT[vertex].gl_Position = viewProjection * worldPos;
         fragColor[vertex] = source.color;
@@ -60,7 +60,7 @@ void main() {
         uvec3 corners;
         for (uint corner = 0u; corner < 3u; ++corner) {
             uint byteIndex = localIndexBase + triangle * 3u + corner;
-            corners[corner] = (words.values[byteIndex >> 2u] >>
+            corners[corner] = (pages.values[record.pageWord + (byteIndex >> 2u)] >>
                 ((byteIndex & 3u) * 8u)) & 0xffu;
         }
         gl_PrimitiveTriangleIndicesEXT[triangle] = corners;

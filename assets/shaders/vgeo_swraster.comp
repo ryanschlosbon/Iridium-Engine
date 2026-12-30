@@ -45,8 +45,8 @@ void main() {
     if (index >= count) return;
     uvec2 entry = vgeoSoftwareList.values[pass * vgeo.softwareCapacity + index];
     VgeoItem item = vgeoItems.values[entry.x];
-    VgeoWords words = VgeoWords(item.clusterData);
-    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    VgeoWords pages = VgeoWords(item.pageBase);
+    VgeoCluster record = vgeoReadCluster(item, entry.y);
     uint thread = gl_LocalInvocationIndex;
     ivec2 extent = ivec2(int(vgeo.viewportWidth), int(vgeo.viewportHeight));
 
@@ -54,7 +54,7 @@ void main() {
         GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
         uvec4 references = instances.values[primitive.binding.x].references;
         mat4 renderMatrix = affineMatrix(references.x);
-        vec3 sourcePosition = vgeoVertexPosition(words,
+        vec3 sourcePosition = vgeoVertexPosition(pages,
             record.vertexWord + thread * VgeoVertexWords);
         vec4 clip = ubo.jitteredProjection * ubo.view *
             (renderMatrix * vec4(sourcePosition, 1.0));
@@ -95,7 +95,7 @@ void main() {
     uvec3 corners;
     for (uint corner = 0u; corner < 3u; ++corner) {
         uint byteIndex = localIndexBase + thread * 3u + corner;
-        corners[corner] = (words.values[byteIndex >> 2u] >> ((byteIndex & 3u) * 8u)) & 0xffu;
+        corners[corner] = (pages.values[record.pageWord + (byteIndex >> 2u)] >> ((byteIndex & 3u) * 8u)) & 0xffu;
     }
     ivec2 p0 = sharedPosition[corners.x];
     ivec2 p1 = sharedPosition[corners.y];

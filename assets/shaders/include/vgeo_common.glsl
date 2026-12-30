@@ -5,8 +5,9 @@
 // renderer/rhi/GeometryClusters.h and VulkanClusterGeometryFeature. Requires
 // GL_EXT_buffer_reference and GL_EXT_buffer_reference_uvec2.
 // M8b.3 (ADR-0021): a primitive's cluster data is an index (hierarchy nodes,
-// groups, each cluster's page, the page table) followed by its pages; a page
-// holds whole groups' records, local indices and the clusters' own vertices.
+// groups, each cluster's page) and its pages; a page holds whole groups'
+// records, local indices and the clusters' own vertices. M8b.4: the pages and
+// the page table are reached through the work item (pageBase, pageTable).
 //
 // Set 5 belongs to the feature:
 //   0  work items: one per clustered primitive drawn this frame, ordered by
@@ -40,8 +41,14 @@ struct VgeoItem {
     uvec2 clusterData;     // device address of the GeometryClusterHeader
     uint clusterCount;
     uint classIndex;
-    uint baseVertex;       // unused since M8b.3 (clusters own their vertices)
-    uint geometryIndex;    // base geometry record
+    // M8b.4: where the primitive's pages are. pageBase is the address page
+    // offsets, vertex names and index offsets count from (the cluster data
+    // itself when everything is resident, the page pool when streaming);
+    // pageTable is this frame's page table for the primitive: two words per
+    // page, the page's offset from pageBase in 16-byte units (0: not
+    // resident) and its first cluster.
+    uvec2 pageBase;
+    uvec2 pageTable;
 };
 
 const uint VgeoClassCount = 4u;
@@ -221,9 +228,11 @@ struct VgeoCluster {
     vec4 coneAxisCutoff;   // back-face cone; cutoff 1 means no usable cone
     float refinedError;
     float parentError;
-    // From the start of the primitive's cluster data: the word of the
-    // cluster's first vertex (VgeoVertexWords each) and the byte of its
-    // first local index.
+    // In VgeoWords(item.pageBase): the word the cluster's page starts at,
+    // the word of its first vertex (VgeoVertexWords each; also the vertex's
+    // name in the visibility payload), and, from the start of the page, the
+    // byte of its first local index.
+    uint pageWord;
     uint vertexWord;
     uint localIndexByte;
     uint triangleCount;
@@ -240,11 +249,15 @@ vec4 vgeoSphere(VgeoWords words, uint base) {
 }
 
 // M8b.4: pages may be absent. A page table entry's first word is zero then.
-bool vgeoPageResident(VgeoWords words, uint page) {
-    return words.values[(words.values[1] >> 2u) + page * 2u] != 0u;
+bool vgeoPageResident(VgeoItem item, uint page) {
+    return VgeoWords(item.pageTable).values[page * 2u] != 0u;
 }
-bool vgeoClusterResident(VgeoWords words, uint cluster) {
-    return vgeoPageResident(words, words.values[(words.values[2] >> 2u) + cluster]);
+uint vgeoClusterPage(VgeoItem item, uint cluster) {
+    VgeoWords words = VgeoWords(item.clusterData);
+    return words.values[(words.values[2] >> 2u) + cluster];
+}
+bool vgeoClusterResident(VgeoItem item, uint cluster) {
+    return vgeoPageResident(item, vgeoClusterPage(item, cluster));
 }
 // The cut with missing pages: a cluster whose finer group is fine enough to
 // replace it stays drawn while that group's page is absent. Every cluster
@@ -252,19 +265,21 @@ bool vgeoClusterResident(VgeoWords words, uint cluster) {
 // and the cut stays closed. Sound only while a page is never resident without
 // the pages of the coarser groups above it (page order guarantees that for a
 // prefix; the streamer keeps it true).
-bool vgeoRefinedAvailable(VgeoWords words, uint refinedPage) {
-    return refinedPage == 0xffffffffu || vgeoPageResident(words, refinedPage);
+bool vgeoRefinedAvailable(VgeoItem item, uint refinedPage) {
+    return refinedPage == 0xffffffffu || vgeoPageResident(item, refinedPage);
 }
 
 // The cluster's page must be resident (vgeoClusterResident).
-VgeoCluster vgeoReadCluster(VgeoWords words, uint cluster) {
-    // The cluster's page, then the page's place in the data (in 16-byte
-    // units) and its first cluster.
-    uint page = words.values[(words.values[2] >> 2u) + cluster];
-    uint entry = (words.values[1] >> 2u) + page * 2u;
-    uint pageWord = words.values[entry] * 4u;
-    uint base = pageWord + (cluster - words.values[entry + 1u]) * VgeoRecordWords;
+VgeoCluster vgeoReadCluster(VgeoItem item, uint cluster) {
+    // The cluster's page, then the page's place (in 16-byte units) and its
+    // first cluster.
+    VgeoWords table = VgeoWords(item.pageTable);
+    uint entry = vgeoClusterPage(item, cluster) * 2u;
+    uint pageWord = table.values[entry] * 4u;
+    VgeoWords words = VgeoWords(item.pageBase);
+    uint base = pageWord + (cluster - table.values[entry + 1u]) * VgeoRecordWords;
     VgeoCluster result;
+    result.pageWord = pageWord;
     result.boundsSphere = vgeoSphere(words, base);
     result.refinedSphere = vgeoSphere(words, base + 4u);
     result.parentSphere = vgeoSphere(words, base + 8u);
@@ -272,7 +287,7 @@ VgeoCluster vgeoReadCluster(VgeoWords words, uint cluster) {
     result.refinedError = uintBitsToFloat(words.values[base + 16u]);
     result.parentError = uintBitsToFloat(words.values[base + 17u]);
     result.vertexWord = pageWord + words.values[base + 18u];
-    result.localIndexByte = pageWord * 4u + words.values[base + 19u];
+    result.localIndexByte = words.values[base + 19u];
     uint counts = words.values[base + 20u];
     result.triangleCount = counts & 0xffu;
     result.vertexCount = (counts >> 8u) & 0xffu;

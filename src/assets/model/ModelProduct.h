@@ -226,6 +226,8 @@ namespace Iridium {
             uint32_t clusterCount = 0;
             // Nodes on the longest root-to-leaf path of the hierarchy.
             uint32_t hierarchyDepth = 0;
+            // M8b.4: the page table's byte offset within the primitive's blob.
+            uint32_t pageTableOffset = 0;
         };
         std::vector<std::byte> blob;
         std::vector<Range> ranges;

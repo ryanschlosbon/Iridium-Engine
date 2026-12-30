@@ -414,8 +414,8 @@ namespace Iridium {
                 .clusterData = resolved.data,
                 .clusterCount = resolved.clusterCount,
                 .classIndex = classIndex,
-                .baseVertex = geometry.draw.z,
-                .geometryIndex = primitive.binding.y,
+                .pageBase = resolved.pageBase,
+                .pageTable = resolved.pageTable,
             };
             set.chunks += chunks;
             set.traversalSteps = traversalSteps(set.traversalSteps, resolved.hierarchyDepth);

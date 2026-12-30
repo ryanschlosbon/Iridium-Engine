@@ -36,8 +36,8 @@ void main() {
     uint list = vgeoShadow.listBase + vgeoShadow.classIndex;
     uvec2 entry = vgeoVisible.values[list * vgeoShadow.capacity + gl_WorkGroupID.x];
     VgeoItem item = vgeoItems.values[entry.x];
-    VgeoWords words = VgeoWords(item.clusterData);
-    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    VgeoWords pages = VgeoWords(item.pageBase);
+    VgeoCluster record = vgeoReadCluster(item, entry.y);
     SetMeshOutputsEXT(record.vertexCount, record.triangleCount);
 
     GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
@@ -46,7 +46,7 @@ void main() {
     mat3 normalMatrix = transpose(inverse(mat3(renderMatrix)));
 
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
-        IridiumVertex source = vgeoFetchVertex(words,
+        IridiumVertex source = vgeoFetchVertex(pages,
             record.vertexWord + vertex * VgeoVertexWords);
         // The same expressions as reflection_probe_capture_gpu_scene.vert.
         vec4 worldPosition = renderMatrix * vec4(source.position, 1.0);
@@ -65,7 +65,7 @@ void main() {
         uvec3 corners;
         for (uint corner = 0u; corner < 3u; ++corner) {
             uint byteIndex = localIndexBase + triangle * 3u + corner;
-            corners[corner] = (words.values[byteIndex >> 2u] >>
+            corners[corner] = (pages.values[record.pageWord + (byteIndex >> 2u)] >>
                 ((byteIndex & 3u) * 8u)) & 0xffu;
         }
         gl_PrimitiveTriangleIndicesEXT[triangle] = corners;

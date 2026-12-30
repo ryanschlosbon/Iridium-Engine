@@ -329,10 +329,11 @@ namespace Iridium {
             uint64_t clusterData = 0;
             uint32_t clusterCount = 0;
             uint32_t classIndex = 0;
-            uint32_t baseVertex = 0;
-            uint32_t geometryIndex = 0;
+            // M8b.4: VgeoItem's pageBase and pageTable (vgeo_common.glsl).
+            uint64_t pageBase = 0;
+            uint64_t pageTable = 0;
         };
-        static_assert(sizeof(Item) == 32);
+        static_assert(sizeof(Item) == 40);
         static constexpr uint32_t ListCount = 8;
         struct Counters {
             uint32_t visible[ListCount];

@@ -62,6 +62,8 @@ namespace Iridium {
         // Nodes on the longest root-to-leaf path of the cluster hierarchy
         // (0: unknown).
         uint32_t clusterHierarchyDepth = 0;
+        // M8b.4: the page table's byte offset within the primitive's cluster data.
+        uint32_t clusterPageTableOffset = 0;
 
         auto operator<=>(const GeometryArenaPrimitiveRange&) const = default;
     };

@@ -38,7 +38,7 @@ void main() {
             transform.row2.y * transform.row2.y),
         transform.row0.z * transform.row0.z + transform.row1.z * transform.row1.z +
             transform.row2.z * transform.row2.z));
-    VgeoCluster record = vgeoReadCluster(VgeoWords(item.clusterData), entry.y);
+    VgeoCluster record = vgeoReadCluster(item, entry.y);
     vec3 centre = vec3(
         dot(transform.row0.xyz, record.boundsSphere.xyz) + transform.row0.w,
         dot(transform.row1.xyz, record.boundsSphere.xyz) + transform.row1.w,

@@ -225,6 +225,9 @@ namespace Iridium {
                 appendGeometryClusterBlob(runtime->blob, *dag, residentPages);
             runtime->ranges.push_back({ reference.primitiveIndex, offset,
                 static_cast<uint32_t>(dag->clusters.size()), hierarchyDepth(*dag) });
+            GeometryClusterHeader header;
+            std::memcpy(&header, runtime->blob.data() + offset, sizeof(header));
+            runtime->ranges.back().pageTableOffset = header.pageTableOffset;
         }
         // M8b.1: a child that is missing or was cooked for another cluster
         // format leaves its primitive on the indexed path; say so.

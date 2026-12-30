@@ -29,7 +29,12 @@ namespace Iridium {
         // Nodes on the longest root-to-leaf path of the hierarchy (0:
         // unknown). The CPU sizes the traversal with it; shaders ignore it.
         uint32_t hierarchyDepth = 0;
+        // M8b.4: the address page offsets, vertex names and index offsets
+        // count from, and the primitive's page table (GeometryClusterPageEntry).
+        // With everything resident both lie inside `data`.
+        VkDeviceAddress pageBase = 0;
+        VkDeviceAddress pageTable = 0;
     };
-    static_assert(sizeof(VulkanGeometryClusterAddress) == 16);
+    static_assert(sizeof(VulkanGeometryClusterAddress) == 32);
 
 } // namespace Iridium

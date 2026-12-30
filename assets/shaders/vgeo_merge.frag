@@ -40,14 +40,14 @@ void main() {
     uvec2 entry = vgeoSoftwareList.values[pass * vgeo.softwareCapacity +
         (name & VgeoSoftwareEntryMask)];
     VgeoItem item = vgeoItems.values[entry.x];
-    VgeoWords words = VgeoWords(item.clusterData);
-    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    VgeoWords pages = VgeoWords(item.pageBase);
+    VgeoCluster record = vgeoReadCluster(item, entry.y);
     uint triangle = (name >> VgeoSoftwareEntryBits) & 0x7fu;
     uint localIndexBase = record.localIndexByte;
     uvec3 vertices;
     for (uint corner = 0u; corner < 3u; ++corner) {
         uint byteIndex = localIndexBase + triangle * 3u + corner;
-        uint local = (words.values[byteIndex >> 2u] >> ((byteIndex & 3u) * 8u)) & 0xffu;
+        uint local = (pages.values[record.pageWord + (byteIndex >> 2u)] >> ((byteIndex & 3u) * 8u)) & 0xffu;
         vertices[corner] = record.vertexWord + local * VgeoVertexWords;
     }
     outVisibility = iridiumPackVisibility(
