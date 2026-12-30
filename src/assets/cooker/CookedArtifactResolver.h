@@ -24,6 +24,13 @@ namespace Iridium {
         // Implementations must be safe to call from several threads.
         [[nodiscard]] virtual std::optional<CookedArtifactBlob> resolve(
             std::string_view cookKey) const = 0;
+        // M8b.4: the file that holds the artifact, when it is a file on
+        // disk, for readers that fetch parts of it (cluster pages).
+        [[nodiscard]] virtual std::optional<std::filesystem::path> artifactPath(
+            std::string_view cookKey) const {
+            (void)cookKey;
+            return std::nullopt;
+        }
     };
 
     // Reads through a derived-data cache (validating, quarantining corrupt
@@ -32,6 +39,8 @@ namespace Iridium {
     public:
         explicit DerivedDataArtifactResolver(DerivedDataCache& cache) : cache_(cache) {}
         [[nodiscard]] std::optional<CookedArtifactBlob> resolve(
+            std::string_view cookKey) const override;
+        [[nodiscard]] std::optional<std::filesystem::path> artifactPath(
             std::string_view cookKey) const override;
 
     private:
@@ -44,6 +53,8 @@ namespace Iridium {
     public:
         explicit DirectoryArtifactResolver(std::filesystem::path root) : root_(std::move(root)) {}
         [[nodiscard]] std::optional<CookedArtifactBlob> resolve(
+            std::string_view cookKey) const override;
+        [[nodiscard]] std::optional<std::filesystem::path> artifactPath(
             std::string_view cookKey) const override;
         [[nodiscard]] const std::filesystem::path& root() const noexcept { return root_; }
 

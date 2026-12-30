@@ -17,6 +17,7 @@
 #include "assets/model/ModelProduct.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -33,8 +34,9 @@ namespace Iridium {
     inline constexpr uint32_t kCookedModelClusterSection = 0x4d435031; // MCP1
     // 2 (M8b.1): nodes carry a culling sphere. 3 (M8b.3): paged, clusters own
     // their vertices. 4 (M8b.4): each page lists its parent pages. 5: the
-    // indexed fallback mesh.
-    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 5;
+    // indexed fallback mesh. 6: the index carries its own checksum and its
+    // size is known from the header (ranged reads).
+    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 6;
     inline constexpr const char* kCookedModelClusterArtifactType = "iridium.model-clusters";
 
     [[nodiscard]] std::vector<std::byte> serializeModelClusterReferences(
@@ -82,9 +84,17 @@ namespace Iridium {
         // Where the coded pages start in the payload.
         uint64_t codedOffset = 0;
     };
-    // Validates everything but the pages' contents.
+    // The payload starts with a header of this many bytes, which says how
+    // long the index is (modelClusterIndexBytes): a ranged reader fetches the
+    // header, then the index, then pages as they are wanted.
+    inline constexpr size_t kModelClusterIndexHeaderBytes = 72;
+    [[nodiscard]] std::optional<uint64_t> modelClusterIndexBytes(
+        std::span<const std::byte> header);
+    // Validates everything but the pages' contents, including the index's
+    // own checksum. `bytes` holds at least the index; payloadBytes is the
+    // whole payload's size (0: bytes is the whole payload).
     [[nodiscard]] std::optional<ModelClusterIndex> readModelClusterIndex(
-        std::span<const std::byte> bytes);
+        std::span<const std::byte> bytes, uint64_t payloadBytes = 0);
     // One page's clusters (with the DAG's own offsets), vertices and indices.
     struct ModelClusterPageData {
         std::vector<ModelCluster> clusters;
@@ -117,6 +127,24 @@ namespace Iridium {
         std::span<const CookedModelVertex> vertices,
         std::span<const uint32_t> localTriangleIndices,
         const ModelClusterBuildSettings& settings, std::stop_token stopToken = {});
+
+    // M8b.4: where a child's payload is in its artifact file, with the
+    // index read from it and nothing else: the artifact's header, the
+    // index's checksum and later each page's checksum are what is verified
+    // (the parent's whole-file hash of the child is not, since that would
+    // mean reading all of it). Nothing when the child is not a file.
+    struct ModelClusterFileSource {
+        std::filesystem::path path;
+        uint64_t payloadOffset = 0;
+        ModelClusterIndex index;
+    };
+    [[nodiscard]] std::optional<ModelClusterFileSource> openModelClusterFile(
+        const CookedModelClusterReference& reference,
+        const CookedArtifactResolver* resolver);
+    // The coded bytes of one page, read from the file. Safe on any thread.
+    [[nodiscard]] bool readModelClusterPageBytes(const std::filesystem::path& path,
+        uint64_t payloadOffset, const ModelClusterIndex& index, uint32_t page,
+        std::vector<std::byte>& coded);
 
     // Fetches one primitive's child and returns its payload (the MCP1
     // section) after the container's checks; the pages are not decoded.

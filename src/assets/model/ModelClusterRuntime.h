@@ -16,10 +16,13 @@
 namespace Iridium {
 
     // M8b.4: what the streamer needs to bring a streamed primitive's pages:
-    // the child's payload (coded pages; kept in memory for now, a ranged file
-    // reader replaces it) and its index. Immutable once built, so worker
-    // threads may read it.
+    // its index, and where its coded pages are. A child that is a file on
+    // disk is read in ranges (path, payloadOffset); one that is not (an
+    // in-memory resolver) keeps its payload in `section`. Immutable once
+    // built, so worker threads may read it.
     struct ModelClusterStreamSource {
+        std::filesystem::path path;
+        uint64_t payloadOffset = 0;
         std::vector<std::byte> section;
         ModelClusterIndex index;
         // The page of each group.

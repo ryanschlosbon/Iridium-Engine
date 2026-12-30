@@ -358,17 +358,26 @@ namespace Iridium {
                 data.manifest.primitives[reference.primitiveIndex];
             if (streamPages) {
                 // Only the index is resident; the streamer brings the pages.
-                std::optional<std::vector<std::byte>> section = resolveModelClusterSection(
-                    reference, primitive, resolver, diagnostics);
-                std::optional<ModelClusterIndex> index =
-                    section ? readModelClusterIndex(*section) : std::nullopt;
+                // A child on disk is read in ranges: its index now, its pages
+                // as they are wanted.
+                auto source = std::make_shared<ModelClusterStreamSource>();
+                std::optional<ModelClusterIndex> index;
+                if (std::optional<ModelClusterFileSource> file =
+                        openModelClusterFile(reference, resolver)) {
+                    source->path = std::move(file->path);
+                    source->payloadOffset = file->payloadOffset;
+                    index = std::move(file->index);
+                } else if (std::optional<std::vector<std::byte>> section =
+                        resolveModelClusterSection(reference, primitive, resolver,
+                            diagnostics)) {
+                    index = readModelClusterIndex(*section);
+                    source->section = std::move(*section);
+                }
                 if (!index || index->clusterCount != reference.clusterCount ||
                     index->pages.size() != reference.pageCount) {
                     ++unavailable;
                     continue;
                 }
-                auto source = std::make_shared<ModelClusterStreamSource>();
-                source->section = std::move(*section);
                 source->groupPages =
                     modelClusterGroupPages(index->pages, index->groups.size());
                 source->index = std::move(*index);

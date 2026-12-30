@@ -38,9 +38,19 @@ namespace Iridium {
             ok = false;
             try {
                 const ModelClusterPageLocation& location = source->index.locations[page];
-                const std::span<const std::byte> coded = std::span(source->section).subspan(
-                    static_cast<size_t>(source->index.codedOffset) + location.offset,
-                    location.size);
+                std::span<const std::byte> coded;
+                if (!source->path.empty()) {
+                    // A ranged read of the child artifact.
+                    if (!readModelClusterPageBytes(source->path, source->payloadOffset,
+                            source->index, page, coded_)) {
+                        return;
+                    }
+                    coded = coded_;
+                } else {
+                    coded = std::span(source->section).subspan(
+                        static_cast<size_t>(source->index.codedOffset) + location.offset,
+                        location.size);
+                }
                 if (!decodeModelClusterPage(source->index, page, coded, data_)) return;
                 buildGeometryClusterPage(*source, page, data_, bytes);
                 ok = true;
@@ -48,6 +58,7 @@ namespace Iridium {
             }
         }
         ModelClusterPageData data_;
+        std::vector<std::byte> coded_;
     };
 
     ClusterPageStreamer::ClusterPageStreamer() = default;

@@ -38,6 +38,27 @@ namespace Iridium {
         }
     }
 
+    std::optional<std::filesystem::path> DirectoryArtifactResolver::artifactPath(
+        std::string_view cookKey) const {
+        if (!isCookKeyText(cookKey)) return std::nullopt;
+        std::filesystem::path path = root_ / std::string(cookKey.substr(0, 2)) /
+            (std::string(cookKey.substr(2)) + ".irartifact");
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
+        return path;
+    }
+
+    std::optional<std::filesystem::path> DerivedDataArtifactResolver::artifactPath(
+        std::string_view cookKey) const {
+        // Only a local cache keeps its entries as files.
+        const auto* const local = dynamic_cast<const LocalDerivedDataCache*>(&cache_);
+        if (local == nullptr || !isCookKeyText(cookKey)) return std::nullopt;
+        std::filesystem::path path = local->entryPath(cookKey);
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
+        return path;
+    }
+
     void InMemoryArtifactResolver::add(std::string cookKey, CookedArtifactBlob blob) {
         std::lock_guard lock(mutex_);
         blobs_.insert_or_assign(std::move(cookKey), std::move(blob));

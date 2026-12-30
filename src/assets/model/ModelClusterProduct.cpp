@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -32,7 +33,8 @@ namespace Iridium {
         constexpr std::array<char, 8> kReferenceMagic{ 'I', 'R', 'M', 'C', 'R', 'E', 'F', '1' };
         constexpr std::array<char, 8> kDagMagic{ 'I', 'R', 'M', 'C', 'P', 'A', 'G', '1' };
         constexpr size_t kReferenceRecordSize = 10 * 4 + 64 + 64;
-        constexpr size_t kDagHeaderSize = 8 + 14 * 4;
+        constexpr size_t kDagHeaderSize = 8 + 16 * 4;
+        static_assert(kDagHeaderSize == kModelClusterIndexHeaderBytes);
         static_assert(sizeof(ModelClusterPage) == 32);
         static_assert(std::is_trivially_copyable_v<ModelClusterPage>);
         static_assert(std::is_trivially_copyable_v<GeometryClusterVertex>);
@@ -381,6 +383,10 @@ namespace Iridium {
         put(output, static_cast<uint32_t>(dag.fallbackVertices.size()));
         put(output, static_cast<uint32_t>(dag.fallbackIndices.size()));
         put(output, static_cast<uint32_t>(fallbackVertexStream.size()));
+        put(output, static_cast<uint32_t>(fallbackIndexStream.size()));
+        // The index's CRC-32C, filled in below.
+        const size_t checksumAt = output.size();
+        put(output, uint32_t{ 0 });
         putArray(output, dag.groups);
         putArray(output, dag.nodes);
         for (size_t index = 0; index < dag.pages.size(); ++index) {
@@ -389,9 +395,11 @@ namespace Iridium {
         }
         putArray(output, parentOffsets);
         putArray(output, parents);
-        put(output, static_cast<uint32_t>(fallbackIndexStream.size()));
         output.insert(output.end(), fallbackVertexStream.begin(), fallbackVertexStream.end());
         output.insert(output.end(), fallbackIndexStream.begin(), fallbackIndexStream.end());
+        const uint32_t indexChecksum =
+            crc32c(std::span(output).subspan(kDagHeaderSize));
+        std::memcpy(output.data() + checksumAt, &indexChecksum, sizeof(indexChecksum));
         output.insert(output.end(), coded.begin(), coded.end());
         return output;
     }
@@ -480,14 +488,42 @@ namespace Iridium {
         return true;
     }
 
-    std::optional<ModelClusterIndex> readModelClusterIndex(std::span<const std::byte> bytes) {
-        Reader reader{ bytes };
+    std::optional<uint64_t> modelClusterIndexBytes(std::span<const std::byte> header) {
+        Reader reader{ header };
+        std::string magic;
+        uint32_t fields[16]{};
+        if (!reader.getText(magic, kDagMagic.size()) ||
+            magic != std::string_view(kDagMagic.data(), kDagMagic.size())) {
+            return std::nullopt;
+        }
+        for (uint32_t& field : fields) {
+            if (!reader.get(field)) return std::nullopt;
+        }
+        // schema, levels, clusters, groups, nodes, pages, vertices, indices,
+        // page bytes, root page bytes, parents, fallback vertices, fallback
+        // indices, fallback vertex bytes, fallback index bytes, checksum.
+        if (fields[0] != kCookedModelClusterSchemaVersion) return std::nullopt;
+        return uint64_t{ kDagHeaderSize } +
+            uint64_t{ fields[3] } * sizeof(ModelClusterGroup) +
+            uint64_t{ fields[4] } * sizeof(ModelClusterNode) +
+            uint64_t{ fields[5] } * (sizeof(ModelClusterPage) + sizeof(PageLocation)) +
+            (uint64_t{ fields[5] } + 1u + fields[10]) * sizeof(uint32_t) +
+            fields[13] + fields[14];
+    }
+
+    std::optional<ModelClusterIndex> readModelClusterIndex(std::span<const std::byte> bytes,
+        uint64_t payloadBytes) {
+        if (payloadBytes == 0) payloadBytes = bytes.size();
+        const std::optional<uint64_t> indexBytes = modelClusterIndexBytes(bytes);
+        if (!indexBytes || *indexBytes > bytes.size() || *indexBytes > payloadBytes)
+            return std::nullopt;
+        Reader reader{ bytes.first(static_cast<size_t>(*indexBytes)) };
         std::string magic;
         uint32_t schema = 0;
         uint32_t groupCount = 0, nodeCount = 0, pageCount = 0;
         uint32_t pageBytes = 0, rootPageBytes = 0, parentCount = 0;
         uint32_t fallbackVertexCount = 0, fallbackIndexCount = 0;
-        uint32_t fallbackVertexBytes = 0, fallbackIndexBytes = 0;
+        uint32_t fallbackVertexBytes = 0, fallbackIndexBytes = 0, indexChecksum = 0;
         ModelClusterIndex index;
         if (!reader.getText(magic, kDagMagic.size()) ||
             magic != std::string_view(kDagMagic.data(), kDagMagic.size()) ||
@@ -498,11 +534,15 @@ namespace Iridium {
             !reader.get(pageBytes) || !reader.get(rootPageBytes) ||
             !reader.get(parentCount) || !reader.get(fallbackVertexCount) ||
             !reader.get(fallbackIndexCount) || !reader.get(fallbackVertexBytes) ||
+            !reader.get(fallbackIndexBytes) || !reader.get(indexChecksum) ||
+            // The index is checked as a whole before any of it is used.
+            crc32c(bytes.subspan(kDagHeaderSize,
+                static_cast<size_t>(*indexBytes) - kDagHeaderSize)) != indexChecksum ||
             pageBytes != kModelClusterPageBytes ||
             rootPageBytes != kModelClusterRootPageBytes ||
             !reader.getArray(index.groups, groupCount) ||
             !reader.getArray(index.nodes, nodeCount) ||
-            pageCount > (bytes.size() - reader.offset) /
+            pageCount > (reader.bytes.size() - reader.offset) /
                 (sizeof(ModelClusterPage) + sizeof(PageLocation))) {
             return std::nullopt;
         }
@@ -526,8 +566,8 @@ namespace Iridium {
             }
         }
         // The fallback mesh: bounded by its coded size before it is decoded.
-        if (!reader.get(fallbackIndexBytes) ||
-            uint64_t{ fallbackVertexBytes } + fallbackIndexBytes > bytes.size() - reader.offset ||
+        if (uint64_t{ fallbackVertexBytes } + fallbackIndexBytes !=
+                reader.bytes.size() - reader.offset ||
             fallbackIndexCount % 3u != 0u ||
             (fallbackIndexCount == 0u) != (fallbackVertexCount == 0u) ||
             // The fallback is a welded cut of the clusters.
@@ -552,7 +592,7 @@ namespace Iridium {
         }
         reader.offset += size_t{ fallbackVertexBytes } + fallbackIndexBytes;
         index.codedOffset = reader.offset;
-        const uint64_t codedSize = bytes.size() - reader.offset;
+        const uint64_t codedSize = payloadBytes - reader.offset;
         // The counts bound what a page may write before anything is decoded,
         // and the pages cover everything in order with no gaps.
         uint64_t nextGroup = 0, nextCluster = 0, nextVertex = 0, nextIndex = 0, nextCoded = 0;
@@ -702,7 +742,7 @@ namespace Iridium {
                 sha256(std::as_bytes(localTriangleIndices)),
             .dependencies = {},
             .target = target,
-            .cookerFeatureVersion = "model-clusters-v5",
+            .cookerFeatureVersion = "model-clusters-v6",
         });
     }
 
@@ -763,6 +803,54 @@ namespace Iridium {
             .alreadyStored = false,
         };
         return result;
+    }
+
+    std::optional<ModelClusterFileSource> openModelClusterFile(
+        const CookedModelClusterReference& reference,
+        const CookedArtifactResolver* resolver) {
+        const std::optional<std::filesystem::path> path =
+            resolver ? resolver->artifactPath(reference.cookKey) : std::nullopt;
+        if (!path) return std::nullopt;
+        const std::optional<CookedArtifactSectionLocation> section =
+            locateCookedArtifactSection(*path, reference.cookKey, kCookedModelClusterSection);
+        if (!section || section->schemaVersion != kCookedModelClusterSchemaVersion ||
+            section->artifactSchemaVersion != kCookedModelClusterSchemaVersion ||
+            section->size < kModelClusterIndexHeaderBytes) {
+            return std::nullopt;
+        }
+        std::ifstream input(*path, std::ios::binary);
+        std::vector<std::byte> bytes(kModelClusterIndexHeaderBytes);
+        input.seekg(static_cast<std::streamoff>(section->offset));
+        if (!input || !input.read(reinterpret_cast<char*>(bytes.data()),
+                static_cast<std::streamsize>(bytes.size()))) {
+            return std::nullopt;
+        }
+        const std::optional<uint64_t> indexBytes = modelClusterIndexBytes(bytes);
+        if (!indexBytes || *indexBytes > section->size) return std::nullopt;
+        bytes.resize(static_cast<size_t>(*indexBytes));
+        if (!input.read(reinterpret_cast<char*>(bytes.data() + kModelClusterIndexHeaderBytes),
+                static_cast<std::streamsize>(bytes.size() - kModelClusterIndexHeaderBytes))) {
+            return std::nullopt;
+        }
+        std::optional<ModelClusterIndex> index = readModelClusterIndex(bytes, section->size);
+        if (!index || index->clusterCount != reference.clusterCount ||
+            index->pages.size() != reference.pageCount) {
+            return std::nullopt;
+        }
+        return ModelClusterFileSource{ *path, section->offset, std::move(*index) };
+    }
+
+    bool readModelClusterPageBytes(const std::filesystem::path& path,
+        uint64_t payloadOffset, const ModelClusterIndex& index, uint32_t page,
+        std::vector<std::byte>& coded) {
+        if (page >= index.locations.size()) return false;
+        const ModelClusterPageLocation& location = index.locations[page];
+        std::ifstream input(path, std::ios::binary);
+        coded.resize(location.size);
+        input.seekg(static_cast<std::streamoff>(
+            payloadOffset + index.codedOffset + location.offset));
+        return input && input.read(reinterpret_cast<char*>(coded.data()),
+            static_cast<std::streamsize>(coded.size()));
     }
 
     std::optional<std::vector<std::byte>> resolveModelClusterSection(

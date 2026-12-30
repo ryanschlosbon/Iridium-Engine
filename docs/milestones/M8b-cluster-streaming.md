@@ -895,6 +895,36 @@ product schema, the graph and executor, or CMake.
   off, so it still loads full meshes; the CPU still reads the whole parent artifact
   at load (the ranged reader is separate work).
 
+### 2026-12-30 - M8b.4f: ranged reads of cluster children
+
+- **What.** A streamed child that is a file on disk is no longer read whole. At
+  load the artifact's header and section table locate the payload
+  (`locateCookedArtifactSection`), then only the index is read; each page is read
+  by range on a background task when it is wanted. Resolvers gained
+  `artifactPath`; a child that is not a file (in-memory resolver) keeps the old
+  whole-payload path.
+- **Format.** The payload's 72-byte header now gives the index's size and its
+  CRC-32C (cluster schema 6, `model-clusters-v6`, builder ABI 7).
+- **What is verified, deliberately:** the artifact header's own checksum and cook
+  key, the index's checksum and full structural validation, and each page's
+  checksum when it is read. The parent's whole-file hash of the child is **not**
+  checked on this path, because that needs the whole file. The non-streaming path
+  still checks it.
+- **Evidence.** Unit tests (header gives the index size; the index decodes alone
+  and rejects a flipped byte; a page decodes from its own bytes; every non-root
+  page has a parent and parents are earlier pages). Everything resident:
+  byte-identical to `m8b3-a`. 2 GiB pool, 96 frames: byte-identical to resident on
+  the sphere, Washington, mammoth and Intel Sponza close views. 64 MiB pool:
+  evictions and reuse, 0 failed loads. Validation clean; 160/160 tests.
+- **Pages a view needs** (2 GiB pool): mammoth close 276 of 9,210; Washington
+  close 402 of 4,659; Intel Sponza close 982 of 1,492; sphere close 551 of 557.
+- **Still open in M8b.4:** a project setting and editor UI for the pool (CLI only
+  today); a residency debug view; the per-tick upload budget shared with textures
+  and allocation-free deferred batches; per-page file opens and a per-decode
+  scratch allocation on worker threads; eviction scans every page; shadow caches
+  invalidate on any page change; real-asset cook determinism for the final format;
+  Lucy; the parent artifact is still read whole at load.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

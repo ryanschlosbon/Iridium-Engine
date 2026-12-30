@@ -38,7 +38,7 @@ namespace Iridium {
 
     // Part of every cooked cluster product's key. Advance on any change to the
     // builder, its configuration or the pinned meshoptimizer revision.
-    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 6;
+    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 7;
 
     inline constexpr uint32_t kNoModelClusterGroup = 0xffffffffu;
     inline constexpr uint32_t kModelClusterMaxTriangles = 128;

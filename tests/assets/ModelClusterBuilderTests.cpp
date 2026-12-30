@@ -595,6 +595,37 @@ namespace {
         std::vector<std::byte> damaged = bytes;
         damaged[damaged.size() - 9u] ^= std::byte{ 0x10 };
         CHECK(!decodeModelClusterDag(damaged));
+        // M8b.4 ranged reads: the header gives the index's size; the index
+        // alone decodes (with the payload's size) and carries its own
+        // checksum; a page decodes from its own bytes.
+        const std::optional<uint64_t> indexBytes = modelClusterIndexBytes(
+            std::span(bytes).first(kModelClusterIndexHeaderBytes));
+        CHECK(indexBytes && *indexBytes < bytes.size());
+        const std::optional<ModelClusterIndex> index = readModelClusterIndex(
+            std::span(bytes).first(static_cast<size_t>(*indexBytes)), bytes.size());
+        CHECK(index && index->pages == dag.pages && index->codedOffset == *indexBytes);
+        CHECK(index->fallbackIndices == dag.fallbackIndices);
+        std::vector<std::byte> damagedIndex = bytes;
+        damagedIndex[kModelClusterIndexHeaderBytes + 9u] ^= std::byte{ 0x01 };
+        CHECK(!readModelClusterIndex(damagedIndex));
+        const uint32_t lastPage = static_cast<uint32_t>(dag.pages.size() - 1u);
+        const ModelClusterPageLocation& location = index->locations[lastPage];
+        ModelClusterPageData page;
+        CHECK(decodeModelClusterPage(*index, lastPage, std::span(bytes).subspan(
+            static_cast<size_t>(index->codedOffset) + location.offset, location.size), page));
+        CHECK(page.clusters.size() == dag.pages[lastPage].clusterCount);
+        CHECK(std::memcmp(page.vertices.data(),
+            dag.vertices.data() + dag.pages[lastPage].firstVertex,
+            page.vertices.size() * sizeof(GeometryClusterVertex)) == 0);
+        // Every parent is an earlier page, and every page but the root has one.
+        for (uint32_t item = 1; item < index->pages.size(); ++item) {
+            CHECK(index->parentOffsets[item + 1u] > index->parentOffsets[item]);
+            for (uint32_t parent = index->parentOffsets[item];
+                    parent < index->parentOffsets[item + 1u]; ++parent) {
+                CHECK(index->parents[parent] < item);
+            }
+        }
+
         ModelClusterDag broken = dag;
         broken.clusters.front().group = static_cast<uint32_t>(dag.groups.size());
         CHECK(!isValidModelClusterDag(broken));
