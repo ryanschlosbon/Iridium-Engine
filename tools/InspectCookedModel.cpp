@@ -881,6 +881,7 @@ int main(int argc, char** argv) {
         if (!model.data->clusterReferences.empty()) {
             uint64_t clusters = 0, groups = 0, clusterTriangles = 0, payloadBytes = 0;
             uint64_t pages = 0, vertices = 0, residentBytes = 0, rootBytes = 0;
+            uint64_t fallbackVertices = 0, fallbackTriangles = 0;
             uint32_t levels = 0;
             std::vector<uint64_t> levelTriangles;
             struct Variant {
@@ -931,6 +932,8 @@ int main(int argc, char** argv) {
                 groups += dag->groups.size();
                 pages += dag->pages.size();
                 vertices += dag->vertices.size();
+                fallbackVertices += dag->fallbackVertices.size();
+                fallbackTriangles += dag->fallbackIndices.size() / 3u;
                 levels = std::max(levels, dag->levelCount);
                 for (const ModelCluster& cluster : dag->clusters)
                     clusterTriangles += cluster.triangleCount;
@@ -1041,6 +1044,8 @@ int main(int argc, char** argv) {
                 { "payloadBytes", payloadBytes },
                 { "residentBytes", residentBytes },
                 { "rootPageBytes", rootBytes },
+                { "fallbackVertices", fallbackVertices },
+                { "fallbackTriangles", fallbackTriangles },
                 { "levelTriangles", levelTriangles },
             };
             for (const Variant& variant : variants) {

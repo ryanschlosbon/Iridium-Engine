@@ -357,6 +357,31 @@ namespace {
         const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices, settings);
         CHECK(checkStructure(mesh, dag, settings));
         CHECK(checkCuts(mesh, dag));
+
+        // M8b.4: the indexed fallback is a closed, welded mesh within its
+        // triangle budget, and coarser than the source.
+        const size_t sourceTriangles = mesh.indices.size() / 3u;
+        const size_t budget = std::max<size_t>(kModelClusterFallbackMinTriangles,
+            sourceTriangles / settings.fallbackTriangleDivisor);
+        CHECK(!dag.fallbackIndices.empty() && dag.fallbackIndices.size() % 3u == 0u);
+        CHECK(dag.fallbackIndices.size() / 3u <= budget);
+        CHECK(dag.fallbackVertices.size() < mesh.vertices.size());
+        PositionIds ids;
+        std::vector<Triangle> fallback;
+        for (size_t corner = 0; corner < dag.fallbackIndices.size(); corner += 3u) {
+            for (size_t item = 0; item < 3u; ++item)
+                CHECK(dag.fallbackIndices[corner + item] < dag.fallbackVertices.size());
+            fallback.push_back(canonical(
+                positionId(ids, dag.fallbackVertices[dag.fallbackIndices[corner]].position.data()),
+                positionId(ids,
+                    dag.fallbackVertices[dag.fallbackIndices[corner + 1u]].position.data()),
+                positionId(ids,
+                    dag.fallbackVertices[dag.fallbackIndices[corner + 2u]].position.data())));
+        }
+        CHECK(isClosed(fallback));
+        ModelClusterBuildSettings none;
+        none.fallbackTriangleDivisor = 0;
+        CHECK(buildModelClusterDag(mesh.vertices, mesh.indices, none).fallbackIndices.empty());
         return true;
     }
 

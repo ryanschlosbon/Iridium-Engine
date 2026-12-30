@@ -866,6 +866,35 @@ product schema, the graph and executor, or CMake.
   401 primitives (160 installs in 14 frames either way); job count and the per-tick
   upload budget are tuning knobs for gate 4.
 
+### 2026-12-30 - M8b.4e: indexed fallback mesh (memory is now bounded)
+
+- **What.** The cook adds a coarse indexed mesh to every cluster child: the finest
+  uniform cut of the DAG with at most 1/64 of the source's triangles (and at least
+  2,048 where a finer cut has them), welded. A uniform cut is crack-free by
+  construction. Cluster schema 5, `model-clusters-v5`, builder ABI 6; setting
+  `fallbackTriangleDivisor` is part of the cook key.
+- **Streaming on:** `readCookedModelProduct` replaces the full-detail mesh of each
+  streamed clustered primitive with its fallback before the geometry arena is
+  built, so the 72-byte stream of that primitive is never uploaded. Whatever draws
+  the primitive through the indexed path (indexed casters, anything not yet on
+  clusters) draws the fallback. Primitives that carry a generated LOD chain keep
+  their mesh, because their levels share its vertices (limitation, recorded).
+- **Streaming off:** nothing changes; the fallback is ignored.
+- **Evidence.**
+  - Unit test: the fallback is closed, welded, within budget and smaller than the
+    source; divisor 0 gives none.
+  - Everything resident: byte-identical to `m8b3-a`. 2 GiB pool, 96 frames:
+    byte-identical to resident on the sphere, Washington and Intel Sponza close
+    views. Indexed casters on streamed models (`--geometry-shadow-casters off`):
+    0.11% of pixels changed on Washington, 0.00% on Intel Sponza. Validation clean.
+  - Sizes: Washington 9,022,298 vertices (650 MiB) become 168,394 (12 MiB), 262,812
+    triangles; Intel Sponza 2,035,036 become 233,975 (many small primitives sit at
+    the 2,048-triangle floor). With streaming on, Washington's geometry memory is
+    the pool budget plus about 13 MiB, against 833 MiB in M8.
+- **Not covered:** `--geometry-path indexed` turns the cluster path and streaming
+  off, so it still loads full meshes; the CPU still reads the whole parent artifact
+  at load (the ranged reader is separate work).
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

@@ -231,6 +231,106 @@ namespace Iridium {
             data.clusters.data(), data.vertices.data(), data.localIndices.data());
     }
 
+    bool applyModelClusterFallbacks(CookedModelProductData& data) {
+        if (!data.clusterRuntime) return false;
+        const std::vector<CookedModelPrimitive>& primitives = data.manifest.primitives;
+        // Primitives in a LOD chain share vertices with their levels.
+        std::vector<uint8_t> chained(primitives.size(), 0u);
+        for (const CookedModelLodChain& chain : data.lodChains) {
+            if (chain.basePrimitiveIndex < chained.size()) chained[chain.basePrimitiveIndex] = 1u;
+            for (const CookedModelLodLevel& level : chain.levels) {
+                if (level.primitiveIndex < chained.size()) chained[level.primitiveIndex] = 1u;
+            }
+        }
+        std::vector<const ModelClusterIndex*> fallback(primitives.size(), nullptr);
+        bool any = false;
+        for (const CookedModelClusterRuntime::Range& range : data.clusterRuntime->ranges) {
+            if (!range.stream || range.stream->index.fallbackIndices.empty() ||
+                range.primitiveIndex >= primitives.size() ||
+                chained[range.primitiveIndex] != 0u ||
+                primitives[range.primitiveIndex].lodSection != kNoModelSection) {
+                continue;
+            }
+            fallback[range.primitiveIndex] = &range.stream->index;
+            any = true;
+        }
+        if (!any) return false;
+
+        // The vertex and index ranges the other primitives still use, merged.
+        struct Interval { uint64_t first, end, moved; };
+        const auto merged = [&](bool vertices) {
+            std::vector<Interval> intervals;
+            for (size_t index = 0; index < primitives.size(); ++index) {
+                if (fallback[index] != nullptr) continue;
+                const CookedModelPrimitive& primitive = primitives[index];
+                const uint64_t first = vertices ? primitive.firstVertex : primitive.firstIndex;
+                const uint64_t count = vertices ? primitive.vertexCount : primitive.indexCount;
+                if (count != 0) intervals.push_back({ first, first + count, 0u });
+            }
+            std::ranges::sort(intervals, {}, &Interval::first);
+            std::vector<Interval> result;
+            for (const Interval& interval : intervals) {
+                if (!result.empty() && interval.first <= result.back().end) {
+                    result.back().end = (std::max)(result.back().end, interval.end);
+                } else {
+                    result.push_back(interval);
+                }
+            }
+            uint64_t next = 0;
+            for (Interval& interval : result) {
+                interval.moved = next;
+                next += interval.end - interval.first;
+            }
+            return result;
+        };
+        const std::vector<Interval> vertexIntervals = merged(true);
+        const std::vector<Interval> indexIntervals = merged(false);
+        const auto moved = [](const std::vector<Interval>& intervals, uint64_t value) {
+            auto found = std::ranges::upper_bound(intervals, value, {}, &Interval::first);
+            if (found == intervals.begin()) return value;
+            --found;
+            return value - found->first + found->moved;
+        };
+
+        std::vector<CookedModelVertex> vertices;
+        std::vector<uint32_t> indices;
+        for (const Interval& interval : vertexIntervals) {
+            vertices.insert(vertices.end(),
+                data.vertices.begin() + static_cast<ptrdiff_t>(interval.first),
+                data.vertices.begin() + static_cast<ptrdiff_t>(interval.end));
+        }
+        for (const Interval& interval : indexIntervals) {
+            for (uint64_t item = interval.first; item < interval.end; ++item) {
+                indices.push_back(static_cast<uint32_t>(
+                    moved(vertexIntervals, data.indices[static_cast<size_t>(item)])));
+            }
+        }
+        for (size_t index = 0; index < primitives.size(); ++index) {
+            CookedModelPrimitive& primitive = data.manifest.primitives[index];
+            if (fallback[index] == nullptr) {
+                primitive.firstVertex = moved(vertexIntervals, primitive.firstVertex);
+                primitive.firstIndex = moved(indexIntervals, primitive.firstIndex);
+                continue;
+            }
+            const ModelClusterIndex& source = *fallback[index];
+            primitive.firstVertex = vertices.size();
+            primitive.vertexCount = source.fallbackVertices.size();
+            primitive.firstIndex = indices.size();
+            primitive.indexCount = source.fallbackIndices.size();
+            vertices.insert(vertices.end(), source.fallbackVertices.begin(),
+                source.fallbackVertices.end());
+            for (const uint32_t corner : source.fallbackIndices) {
+                indices.push_back(static_cast<uint32_t>(primitive.firstVertex + corner));
+            }
+        }
+        if (vertices.size() > std::numeric_limits<uint32_t>::max()) return false;
+        data.vertices = std::move(vertices);
+        data.indices = std::move(indices);
+        data.manifest.vertexCount = data.vertices.size();
+        data.manifest.indexCount = data.indices.size();
+        return true;
+    }
+
     std::shared_ptr<const CookedModelClusterRuntime> loadModelClusterRuntime(
         const CookedModelProductData& data, const CookedArtifactResolver* resolver,
         bool streamPages) {

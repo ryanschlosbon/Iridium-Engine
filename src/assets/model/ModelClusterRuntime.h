@@ -43,6 +43,14 @@ namespace Iridium {
     void buildGeometryClusterPage(const ModelClusterStreamSource& source, uint32_t page,
         const ModelClusterPageData& data, std::vector<std::byte>& bytes);
 
+    // M8b.4 (ADR-0021): replaces the full-detail mesh of every streamed
+    // clustered primitive with its cooked fallback mesh, so the model's
+    // vertex and index streams no longer hold geometry the clusters carry.
+    // Primitives with a generated LOD chain keep their mesh (their levels
+    // share its vertices). True when anything changed; the caller rebuilds
+    // what depends on the layout (index formats).
+    bool applyModelClusterFallbacks(CookedModelProductData& data);
+
     // Fetches every cluster child of a schema 10 model and builds its stream.
     // A child that is missing or invalid leaves that primitive without
     // clusters (it stays on the indexed path); nothing when no child resolves.

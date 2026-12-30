@@ -32,7 +32,7 @@ namespace Iridium {
         constexpr std::array<char, 8> kReferenceMagic{ 'I', 'R', 'M', 'C', 'R', 'E', 'F', '1' };
         constexpr std::array<char, 8> kDagMagic{ 'I', 'R', 'M', 'C', 'P', 'A', 'G', '1' };
         constexpr size_t kReferenceRecordSize = 10 * 4 + 64 + 64;
-        constexpr size_t kDagHeaderSize = 8 + 11 * 4;
+        constexpr size_t kDagHeaderSize = 8 + 14 * 4;
         static_assert(sizeof(ModelClusterPage) == 32);
         static_assert(std::is_trivially_copyable_v<ModelClusterPage>);
         static_assert(std::is_trivially_copyable_v<GeometryClusterVertex>);
@@ -203,9 +203,10 @@ namespace Iridium {
             put(bytes, settings.permissive);
             put(bytes, settings.orientToSource);
             put(bytes, settings.updateVertices);
+            put(bytes, settings.fallbackTriangleDivisor);
             return bytes;
         }
-        static_assert(sizeof(ModelClusterBuildSettings) == 9 * sizeof(uint32_t),
+        static_assert(sizeof(ModelClusterBuildSettings) == 10 * sizeof(uint32_t),
             "ModelClusterBuildSettings changed: update canonicalSettings()");
 
         CookedModelClusterReference describe(const ModelClusterDag& dag,
@@ -351,6 +352,15 @@ namespace Iridium {
             parents.insert(parents.end(), list.begin(), list.end());
             parentOffsets.push_back(static_cast<uint32_t>(parents.size()));
         }
+        // The fallback mesh, coded as the pages are.
+        std::vector<std::byte> fallbackVertexStream;
+        std::vector<std::byte> fallbackIndexStream;
+        if (!dag.fallbackIndices.empty()) {
+            codeStream(fallbackVertexStream, dag.fallbackVertices.data(),
+                dag.fallbackVertices.size(), sizeof(CookedModelVertex));
+            codeStream(fallbackIndexStream, dag.fallbackIndices.data(),
+                dag.fallbackIndices.size(), sizeof(uint32_t));
+        }
         std::vector<std::byte> output;
         output.reserve(kDagHeaderSize + dag.groups.size() * sizeof(ModelClusterGroup) +
             dag.nodes.size() * sizeof(ModelClusterNode) +
@@ -368,6 +378,9 @@ namespace Iridium {
         put(output, kModelClusterPageBytes);
         put(output, kModelClusterRootPageBytes);
         put(output, static_cast<uint32_t>(parents.size()));
+        put(output, static_cast<uint32_t>(dag.fallbackVertices.size()));
+        put(output, static_cast<uint32_t>(dag.fallbackIndices.size()));
+        put(output, static_cast<uint32_t>(fallbackVertexStream.size()));
         putArray(output, dag.groups);
         putArray(output, dag.nodes);
         for (size_t index = 0; index < dag.pages.size(); ++index) {
@@ -376,6 +389,9 @@ namespace Iridium {
         }
         putArray(output, parentOffsets);
         putArray(output, parents);
+        put(output, static_cast<uint32_t>(fallbackIndexStream.size()));
+        output.insert(output.end(), fallbackVertexStream.begin(), fallbackVertexStream.end());
+        output.insert(output.end(), fallbackIndexStream.begin(), fallbackIndexStream.end());
         output.insert(output.end(), coded.begin(), coded.end());
         return output;
     }
@@ -470,6 +486,8 @@ namespace Iridium {
         uint32_t schema = 0;
         uint32_t groupCount = 0, nodeCount = 0, pageCount = 0;
         uint32_t pageBytes = 0, rootPageBytes = 0, parentCount = 0;
+        uint32_t fallbackVertexCount = 0, fallbackIndexCount = 0;
+        uint32_t fallbackVertexBytes = 0, fallbackIndexBytes = 0;
         ModelClusterIndex index;
         if (!reader.getText(magic, kDagMagic.size()) ||
             magic != std::string_view(kDagMagic.data(), kDagMagic.size()) ||
@@ -478,7 +496,8 @@ namespace Iridium {
             !reader.get(groupCount) || !reader.get(nodeCount) || !reader.get(pageCount) ||
             !reader.get(index.vertexCount) || !reader.get(index.localIndexCount) ||
             !reader.get(pageBytes) || !reader.get(rootPageBytes) ||
-            !reader.get(parentCount) ||
+            !reader.get(parentCount) || !reader.get(fallbackVertexCount) ||
+            !reader.get(fallbackIndexCount) || !reader.get(fallbackVertexBytes) ||
             pageBytes != kModelClusterPageBytes ||
             rootPageBytes != kModelClusterRootPageBytes ||
             !reader.getArray(index.groups, groupCount) ||
@@ -506,6 +525,32 @@ namespace Iridium {
                 if (index.parents[item] >= page) return std::nullopt;
             }
         }
+        // The fallback mesh: bounded by its coded size before it is decoded.
+        if (!reader.get(fallbackIndexBytes) ||
+            uint64_t{ fallbackVertexBytes } + fallbackIndexBytes > bytes.size() - reader.offset ||
+            fallbackIndexCount % 3u != 0u ||
+            (fallbackIndexCount == 0u) != (fallbackVertexCount == 0u) ||
+            // The fallback is a welded cut of the clusters.
+            fallbackVertexCount > index.vertexCount ||
+            fallbackIndexCount > index.localIndexCount) {
+            return std::nullopt;
+        }
+        if (fallbackIndexCount != 0u) {
+            index.fallbackVertices.resize(fallbackVertexCount);
+            index.fallbackIndices.resize(fallbackIndexCount);
+            if (!decodeStream(index.fallbackVertices.data(), fallbackVertexCount,
+                    sizeof(CookedModelVertex),
+                    bytes.subspan(reader.offset, fallbackVertexBytes)) ||
+                !decodeStream(index.fallbackIndices.data(), fallbackIndexCount,
+                    sizeof(uint32_t), bytes.subspan(reader.offset + fallbackVertexBytes,
+                        fallbackIndexBytes))) {
+                return std::nullopt;
+            }
+            for (const uint32_t corner : index.fallbackIndices) {
+                if (corner >= fallbackVertexCount) return std::nullopt;
+            }
+        }
+        reader.offset += size_t{ fallbackVertexBytes } + fallbackIndexBytes;
         index.codedOffset = reader.offset;
         const uint64_t codedSize = bytes.size() - reader.offset;
         // The counts bound what a page may write before anything is decoded,
@@ -624,6 +669,8 @@ namespace Iridium {
         dag.groups = std::move(index->groups);
         dag.nodes = std::move(index->nodes);
         dag.pages = std::move(index->pages);
+        dag.fallbackVertices = std::move(index->fallbackVertices);
+        dag.fallbackIndices = std::move(index->fallbackIndices);
         dag.clusters.resize(index->clusterCount);
         dag.vertices.resize(index->vertexCount);
         dag.localIndices.resize(index->localIndexCount);
@@ -655,7 +702,7 @@ namespace Iridium {
                 sha256(std::as_bytes(localTriangleIndices)),
             .dependencies = {},
             .target = target,
-            .cookerFeatureVersion = "model-clusters-v4",
+            .cookerFeatureVersion = "model-clusters-v5",
         });
     }
 

@@ -32,8 +32,9 @@ namespace Iridium {
     inline constexpr uint32_t kCookedModelClusterReferenceSectionSchemaVersion = 2;
     inline constexpr uint32_t kCookedModelClusterSection = 0x4d435031; // MCP1
     // 2 (M8b.1): nodes carry a culling sphere. 3 (M8b.3): paged, clusters own
-    // their vertices. 4 (M8b.4): each page lists its parent pages.
-    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 4;
+    // their vertices. 4 (M8b.4): each page lists its parent pages. 5: the
+    // indexed fallback mesh.
+    inline constexpr uint32_t kCookedModelClusterSchemaVersion = 5;
     inline constexpr const char* kCookedModelClusterArtifactType = "iridium.model-clusters";
 
     [[nodiscard]] std::vector<std::byte> serializeModelClusterReferences(
@@ -75,6 +76,9 @@ namespace Iridium {
         // an earlier page.
         std::vector<uint32_t> parentOffsets;
         std::vector<uint32_t> parents;
+        // The indexed fallback mesh (ModelClusterDag::fallbackVertices).
+        std::vector<CookedModelVertex> fallbackVertices;
+        std::vector<uint32_t> fallbackIndices;
         // Where the coded pages start in the payload.
         uint64_t codedOffset = 0;
     };

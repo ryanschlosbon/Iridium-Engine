@@ -38,7 +38,7 @@ namespace Iridium {
 
     // Part of every cooked cluster product's key. Advance on any change to the
     // builder, its configuration or the pinned meshoptimizer revision.
-    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 5;
+    inline constexpr uint32_t ModelClusterBuilderAbiVersion = 6;
 
     inline constexpr uint32_t kNoModelClusterGroup = 0xffffffffu;
     inline constexpr uint32_t kModelClusterMaxTriangles = 128;
@@ -48,6 +48,7 @@ namespace Iridium {
     // stops at the root size, but always holds at least one group.
     inline constexpr uint32_t kModelClusterPageBytes = 256u << 10u;
     inline constexpr uint32_t kModelClusterRootPageBytes = 64u << 10u;
+    inline constexpr uint32_t kModelClusterFallbackMinTriangles = 2048;
 
     struct ModelClusterBuildSettings {
         // 128/128 is the default; 64/64 is the M8.8 alternative.
@@ -83,6 +84,11 @@ namespace Iridium {
         // M8b.3: let simplification move the vertices a level keeps and refit
         // their normals. Off: every vertex keeps its source values, as in M8.
         uint32_t updateVertices = 1;
+        // M8b.4: the indexed fallback mesh (ModelClusterDag::fallbackVertices)
+        // is the finest uniform cut of the DAG with at most the source's
+        // triangle count divided by this, and never fewer than
+        // kModelClusterFallbackMinTriangles when a finer cut has them. 0: none.
+        uint32_t fallbackTriangleDivisor = 64;
 
         bool operator==(const ModelClusterBuildSettings&) const = default;
     };
@@ -176,6 +182,12 @@ namespace Iridium {
         // Page 0 is the root page.
         std::vector<ModelClusterPage> pages;
         uint32_t levelCount = 0;
+        // M8b.4: a coarse indexed mesh of the primitive: one uniform cut of
+        // the DAG (so it has no cracks), welded. A streamed primitive draws it
+        // wherever the indexed path draws the primitive, instead of keeping
+        // its full-detail mesh resident.
+        std::vector<CookedModelVertex> fallbackVertices;
+        std::vector<uint32_t> fallbackIndices;
 
         bool operator==(const ModelClusterDag&) const = default;
     };

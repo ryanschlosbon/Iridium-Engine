@@ -12,6 +12,9 @@
 #endif
 
 #include <algorithm>
+#include <cfloat>
+#include <cstring>
+#include <unordered_map>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
@@ -60,6 +63,69 @@ namespace Iridium {
             return packGeometryClusterVertex(vertex.position.data(), vertex.color.data(),
                 vertex.normal.data(), vertex.texCoord0.data(), tangent.data(),
                 vertex.texCoord1.data());
+        }
+
+        // The indexed fallback: the finest uniform cut with at most `budget`
+        // triangles (the coarsest cut when none is that small), welded.
+        void buildFallback(ModelClusterDag& dag, uint64_t budget) {
+            const auto low = [&](const ModelCluster& cluster) {
+                return cluster.refinedGroup == kNoModelClusterGroup
+                    ? 0.0f : dag.groups[cluster.refinedGroup].simplified.error;
+            };
+            // A cluster is in the cut for thresholds in [low, its group's error).
+            struct Event { float threshold; int64_t triangles; };
+            std::vector<Event> events;
+            events.reserve(dag.clusters.size() * 2u + 1u);
+            events.push_back({ 0.0f, 0 });
+            for (const ModelCluster& cluster : dag.clusters) {
+                events.push_back({ low(cluster), int64_t{ cluster.triangleCount } });
+                const float high = dag.groups[cluster.group].simplified.error;
+                if (high < FLT_MAX) events.push_back({ high, -int64_t{ cluster.triangleCount } });
+            }
+            std::ranges::stable_sort(events, {}, &Event::threshold);
+            float threshold = events.back().threshold;
+            int64_t triangles = 0;
+            for (size_t index = 0; index < events.size();) {
+                const float value = events[index].threshold;
+                for (; index < events.size() && events[index].threshold == value; ++index)
+                    triangles += events[index].triangles;
+                if (static_cast<uint64_t>(triangles) <= budget) {
+                    threshold = value;
+                    break;
+                }
+            }
+            struct Hash {
+                size_t operator()(const GeometryClusterVertex& vertex) const noexcept {
+                    uint32_t words[GeometryClusterVertexWords];
+                    std::memcpy(words, &vertex, sizeof(words));
+                    uint64_t hash = 0xcbf29ce484222325ull;
+                    for (const uint32_t word : words) hash = (hash ^ word) * 0x100000001b3ull;
+                    return static_cast<size_t>(hash);
+                }
+            };
+            std::unordered_map<GeometryClusterVertex, uint32_t, Hash> welded;
+            for (const ModelCluster& cluster : dag.clusters) {
+                if (!(low(cluster) <= threshold &&
+                        dag.groups[cluster.group].simplified.error > threshold)) {
+                    continue;
+                }
+                for (uint32_t corner = 0; corner < cluster.triangleCount * 3u; ++corner) {
+                    const GeometryClusterVertex& vertex = dag.vertices[cluster.firstVertex +
+                        dag.localIndices[cluster.firstLocalIndex + corner]];
+                    const auto [found, added] = welded.try_emplace(vertex,
+                        static_cast<uint32_t>(dag.fallbackVertices.size()));
+                    if (added) {
+                        CookedModelVertex output;
+                        std::memcpy(output.position.data(), vertex.position, 12);
+                        std::memcpy(output.texCoord0.data(), vertex.texCoord0, 8);
+                        std::memcpy(output.texCoord1.data(), vertex.texCoord1, 8);
+                        unpackGeometryClusterVertex(vertex, output.color.data(),
+                            output.normal.data(), output.tangent.data());
+                        dag.fallbackVertices.push_back(output);
+                    }
+                    dag.fallbackIndices.push_back(found->second);
+                }
+            }
         }
 
         // Puts the DAG in page order (coarsest level first, build order within
@@ -380,7 +446,13 @@ namespace Iridium {
             }
         }
         dag.levelCount = levelCount;
-        return paged(dag);
+        ModelClusterDag result = paged(dag);
+        if (settings.fallbackTriangleDivisor != 0u) {
+            const uint64_t sourceTriangles = localTriangleIndices.size() / 3u;
+            buildFallback(result, (std::max)(uint64_t{ kModelClusterFallbackMinTriangles },
+                sourceTriangles / settings.fallbackTriangleDivisor));
+        }
+        return result;
     }
 
 } // namespace Iridium

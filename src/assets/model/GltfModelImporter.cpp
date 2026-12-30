@@ -739,7 +739,8 @@ namespace Iridium {
                 std::to_string(defaults.preserveFolds) + "/" +
                 std::to_string(defaults.permissive) + "/" +
                 std::to_string(defaults.orientToSource) + "/" +
-                std::to_string(defaults.updateVertices);
+                std::to_string(defaults.updateVertices) + "/" +
+                std::to_string(defaults.fallbackTriangleDivisor);
         }
         if (result.values["bake_node_transforms"] != true ||
             result.values["preserve_rt_geometry"] != true) {
