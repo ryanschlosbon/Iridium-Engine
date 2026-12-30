@@ -17,11 +17,14 @@ foreach(_tool IN ITEMS
         InspectCookedModel
         ObjToGltf
         ClusterDagProbe
+        ClusterPageStudy
         InspectCookedScene)
     iridium_add_executable(Iridium${_tool}
             SOURCES ${_tool}.cpp
             LIBS iridium_assets)
 endforeach()
+# M8b.3: the page study measures meshoptimizer's vertex codec directly.
+target_link_libraries(IridiumClusterPageStudy PRIVATE meshoptimizer)
 
 iridium_add_executable(IridiumCookScene
         SOURCES CookScene.cpp

@@ -643,6 +643,24 @@ product schema, the graph and executor, or CMake.
   - Light-space depth-pyramid caster occlusion is not needed to meet the shadow
     budget on this fixture and stays unbuilt.
 
+### 2026-12-30 - Gate 1 closed; ADR-0021 proposed (M8b.3)
+
+- **Gate 1 closed by the owner** after the shadow diagnosis and fixes. Open items
+  carried to gate 4: the caster raster default (hybrid against mesh-only) and the
+  remaining traversal and compaction cost.
+- **ADR-0021 (paged cluster format) written as Proposed** for gate 2. Measured with
+  the new `tools/ClusterPageStudy.cpp` on the Washington, mammoth and Intel Sponza
+  cooks (summaries in `out/m8b/pagestudy`): clusters owning their vertices hold 2.6
+  times the shared stream's vertex count; a 72-byte vertex would double resident
+  size and overflow 128 KiB pages, so the ADR proposes a 40-byte vertex, 256 KiB
+  pages of whole groups, a tightly packed always-resident root page per primitive,
+  and lossless storage coding with meshoptimizer's vertex codec (to about a third,
+  no new library), decoded on the task system.
+- **Upstream `clusterlod.h` has no vertex-update option** (checked against v1.3 and
+  master), so per-level attributes need a project copy with one marked change. Put
+  to the owner in the ADR.
+- No implementation of the format until the owner approves the ADR.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
