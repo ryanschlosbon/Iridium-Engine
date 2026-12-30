@@ -209,8 +209,10 @@ Notes on this content:
   or assimp), and record the licence.
 - **Location.** Keep everything in the local asset library, never in the repo. Verify
   the licence file inside each Intel zip.
-- **Research-only extras** (Stanford Lucy, 28M triangles; Khronos DragonDispersion,
-  Stanford dragon) were **not** downloaded. Ask the owner if you want them.
+- **Research-only extras, local testing only** (owner-approved 2026-12-20; never commit,
+  redistribute or use in shipped content): `stanford_lucy/lucy.tar.gz` (Lucy, 28M
+  triangles, PLY) and `khronos_glass/DragonDispersion` (a thick, dispersive glass
+  dragon, the best dispersion stress case; Stanford dragon mesh licence).
 - **Committed fixtures.** Add engine-generated procedural dense fixtures (displaced,
   subdivided surfaces with millions of triangles, and thin, high-frequency detail);
   these can be committed.
