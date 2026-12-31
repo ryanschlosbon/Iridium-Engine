@@ -9,9 +9,11 @@
  * This code is distributed under the MIT License. See notice at the end of this file.
  *
  * IRIDIUM: project copy of demo/clusterlod.h from meshoptimizer v1.3 (ADR-0021,
- * owner-approved 2026-12-30), with one change, marked "IRIDIUM" below: the
+ * owner-approved 2026-12-30), with two changes, marked "IRIDIUM" below: the
  * simplify_update option, which lets simplification move the surviving
- * vertices and refit their weighted attributes (meshopt_simplifyWithUpdate).
+ * vertices and refit their weighted attributes (meshopt_simplifyWithUpdate),
+ * and simplify_dilate_passes, which repeats border dilation until the area a
+ * simplified group lost is back.
  */
 #pragma once
 
@@ -69,6 +71,11 @@ struct clodConfig
 	// dilate open borders for each cluster to try to mitigate area loss; most useful for foliage, should not be enabled everywhere
 	// note: this will mutate vertex_positions in place; the caller should copy positions for each cluster in the output callback as they will be overwritten by simplified clusters
 	bool simplify_dilate_borders;
+
+	// IRIDIUM: with simplify_dilate_borders, dilate up to this many times, each time by what is still missing, until
+	// the simplified group has 98% of the border area it had; one dilation is a first-order estimate that falls
+	// short where borders meet at corners. 0 or 1: one dilation, as upstream.
+	int simplify_dilate_passes;
 
 	// IRIDIUM: simplify with meshopt_simplifyWithUpdate, which moves the vertices a simplified group keeps and refits
 	// their attributes with a non-zero weight; locked (group border) vertices are never changed.
@@ -654,7 +661,7 @@ static float boundaryArea(const clodMesh& mesh, const std::vector<unsigned int>&
 	return area;
 }
 
-static void dilateBorders(const clodMesh& mesh, const std::vector<unsigned int>& merged, const std::vector<unsigned int>& simplified, const std::vector<unsigned char>& locks, const std::vector<unsigned int>& remap, clodBounds& bounds, std::vector<float>& dilate_offsets, std::vector<unsigned long long>& edge_table)
+static void dilateBorders(const clodMesh& mesh, const std::vector<unsigned int>& merged, const std::vector<unsigned int>& simplified, const std::vector<unsigned char>& locks, const std::vector<unsigned int>& remap, clodBounds& bounds, std::vector<float>& dilate_offsets, std::vector<unsigned long long>& edge_table, int passes)
 {
 	// hash table is sized to be able to track all edges
 	size_t table_size = 16;
@@ -667,76 +674,84 @@ static void dilateBorders(const clodMesh& mesh, const std::vector<unsigned int>&
 	if (old_area == 0.f)
 		return;
 
-	// limit expansion to cases of moderate area shrinkage; it may be unsafe to dilate otherwise
-	float new_area = boundaryArea(mesh, simplified, locks, remap, edge_table);
-	if (new_area >= old_area || new_area < old_area / 4)
-		return;
+	// IRIDIUM: the dilation below, up to `passes` times
+	for (int pass = 0; pass < (passes > 1 ? passes : 1); ++pass)
+	{
+		// limit expansion to cases of moderate area shrinkage; it may be unsafe to dilate otherwise
+		float new_area = boundaryArea(mesh, simplified, locks, remap, edge_table);
+		if (new_area >= old_area || new_area < old_area / 4)
+			return;
 
-	float perimeter = 0.f;
+		// IRIDIUM: later passes add what the one before left missing (old_area was measured before anything moved)
+		if (pass != 0 && new_area >= old_area * 0.98f)
+			return;
 
-	for (size_t i = 0; i < simplified.size(); i += 3)
-		for (int e = 0; e < 3; ++e)
+		float perimeter = 0.f;
+
+		for (size_t i = 0; i < simplified.size(); i += 3)
+			for (int e = 0; e < 3; ++e)
+			{
+				unsigned int a = remap[simplified[i + e]], b = remap[simplified[i + (e == 2 ? 0 : e + 1)]];
+				unsigned long long id = (unsigned long long)b << 32 | a;
+
+				// the border check must match the one in boundaryArea (we also rely on table being filled by boundaryArea to avoid extra work)
+				if ((locks[a] & locks[b] & 1) != 0 || *edgeLookup(edge_table, id) != ~0ull)
+					continue;
+
+				const float* va = &mesh.vertex_positions[simplified[i + e] * (mesh.vertex_positions_stride / sizeof(float))];
+				const float* vb = &mesh.vertex_positions[simplified[i + (e == 2 ? 0 : e + 1)] * (mesh.vertex_positions_stride / sizeof(float))];
+				const float* vc = &mesh.vertex_positions[simplified[i + (e + 2) % 3] * (mesh.vertex_positions_stride / sizeof(float))];
+
+				float ev[3] = {vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]};
+				float el = sqrtf(ev[0] * ev[0] + ev[1] * ev[1] + ev[2] * ev[2]);
+
+				// compute edge normal by projecting C onto AB
+				float cv[3] = {va[0] - vc[0], va[1] - vc[1], va[2] - vc[2]};
+				float cp = (cv[0] * ev[0] + cv[1] * ev[1] + cv[2] * ev[2]) / (el > 0.f ? el * el : 1.f);
+				float nv[3] = {cv[0] - ev[0] * cp, cv[1] - ev[1] * cp, cv[2] - ev[2] * cp};
+				float nl = sqrtf(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
+
+				// accumulate edge normals weighted by edge length; we will renormalize by perimeter before applying
+				float ns = nl > 0.f ? el / nl : 0;
+
+				if ((locks[a] & 1) == 0)
+					dilate_offsets[a * 4 + 0] += nv[0] * ns, dilate_offsets[a * 4 + 1] += nv[1] * ns, dilate_offsets[a * 4 + 2] += nv[2] * ns, dilate_offsets[a * 4 + 3] += el;
+				if ((locks[b] & 1) == 0)
+					dilate_offsets[b * 4 + 0] += nv[0] * ns, dilate_offsets[b * 4 + 1] += nv[1] * ns, dilate_offsets[b * 4 + 2] += nv[2] * ns, dilate_offsets[b * 4 + 3] += el;
+
+				perimeter += el;
+			}
+
+		float distance = perimeter > 0.f ? (old_area - new_area) / perimeter : 0.f;
+
+		for (size_t i = 0; i < simplified.size(); ++i)
 		{
-			unsigned int a = remap[simplified[i + e]], b = remap[simplified[i + (e == 2 ? 0 : e + 1)]];
-			unsigned long long id = (unsigned long long)b << 32 | a;
-
-			// the border check must match the one in boundaryArea (we also rely on table being filled by boundaryArea to avoid extra work)
-			if ((locks[a] & locks[b] & 1) != 0 || *edgeLookup(edge_table, id) != ~0ull)
+			unsigned int r = remap[simplified[i]];
+			if (locks[r] & 1)
 				continue;
 
-			const float* va = &mesh.vertex_positions[simplified[i + e] * (mesh.vertex_positions_stride / sizeof(float))];
-			const float* vb = &mesh.vertex_positions[simplified[i + (e == 2 ? 0 : e + 1)] * (mesh.vertex_positions_stride / sizeof(float))];
-			const float* vc = &mesh.vertex_positions[simplified[i + (e + 2) % 3] * (mesh.vertex_positions_stride / sizeof(float))];
+			float* vi = const_cast<float*>(&mesh.vertex_positions[simplified[i] * (mesh.vertex_positions_stride / sizeof(float))]);
+			float* vr = const_cast<float*>(&mesh.vertex_positions[r * (mesh.vertex_positions_stride / sizeof(float))]);
+			float* n = &dilate_offsets[r * 4];
 
-			float ev[3] = {vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]};
-			float el = sqrtf(ev[0] * ev[0] + ev[1] * ev[1] + ev[2] * ev[2]);
+			if (n[3] > 0.f)
+			{
+				// we average the normals and then divide by length twice: once to normalize, and once to extend the offset into a miter
+				float nx = n[0] / n[3], ny = n[1] / n[3], nz = n[2] / n[3];
+				float nn = nx * nx + ny * ny + nz * nz;
+				float ns = distance / (nn > 0.15f ? nn : 0.15f);
 
-			// compute edge normal by projecting C onto AB
-			float cv[3] = {va[0] - vc[0], va[1] - vc[1], va[2] - vc[2]};
-			float cp = (cv[0] * ev[0] + cv[1] * ev[1] + cv[2] * ev[2]) / (el > 0.f ? el * el : 1.f);
-			float nv[3] = {cv[0] - ev[0] * cp, cv[1] - ev[1] * cp, cv[2] - ev[2] * cp};
-			float nl = sqrtf(nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]);
+				vr[0] += nx * ns, vr[1] += ny * ns, vr[2] += nz * ns;
+				n[0] = n[1] = n[2] = n[3] = 0.f;
 
-			// accumulate edge normals weighted by edge length; we will renormalize by perimeter before applying
-			float ns = nl > 0.f ? el / nl : 0;
+				// expand group bounds to accommodate the offset vertex
+				float dx = vr[0] - bounds.center[0], dy = vr[1] - bounds.center[1], dz = vr[2] - bounds.center[2];
+				bounds.radius = std::max(bounds.radius, sqrtf(dx * dx + dy * dy + dz * dz));
+			}
 
-			if ((locks[a] & 1) == 0)
-				dilate_offsets[a * 4 + 0] += nv[0] * ns, dilate_offsets[a * 4 + 1] += nv[1] * ns, dilate_offsets[a * 4 + 2] += nv[2] * ns, dilate_offsets[a * 4 + 3] += el;
-			if ((locks[b] & 1) == 0)
-				dilate_offsets[b * 4 + 0] += nv[0] * ns, dilate_offsets[b * 4 + 1] += nv[1] * ns, dilate_offsets[b * 4 + 2] += nv[2] * ns, dilate_offsets[b * 4 + 3] += el;
-
-			perimeter += el;
+			// copy dilated positions back to all referencing wedges from the canonical copy updated above; no-op for vertices that weren't dilated
+			vi[0] = vr[0], vi[1] = vr[1], vi[2] = vr[2];
 		}
-
-	float distance = perimeter > 0.f ? (old_area - new_area) / perimeter : 0.f;
-
-	for (size_t i = 0; i < simplified.size(); ++i)
-	{
-		unsigned int r = remap[simplified[i]];
-		if (locks[r] & 1)
-			continue;
-
-		float* vi = const_cast<float*>(&mesh.vertex_positions[simplified[i] * (mesh.vertex_positions_stride / sizeof(float))]);
-		float* vr = const_cast<float*>(&mesh.vertex_positions[r * (mesh.vertex_positions_stride / sizeof(float))]);
-		float* n = &dilate_offsets[r * 4];
-
-		if (n[3] > 0.f)
-		{
-			// we average the normals and then divide by length twice: once to normalize, and once to extend the offset into a miter
-			float nx = n[0] / n[3], ny = n[1] / n[3], nz = n[2] / n[3];
-			float nn = nx * nx + ny * ny + nz * nz;
-			float ns = distance / (nn > 0.15f ? nn : 0.15f);
-
-			vr[0] += nx * ns, vr[1] += ny * ns, vr[2] += nz * ns;
-			n[0] = n[1] = n[2] = n[3] = 0.f;
-
-			// expand group bounds to accommodate the offset vertex
-			float dx = vr[0] - bounds.center[0], dy = vr[1] - bounds.center[1], dz = vr[2] - bounds.center[2];
-			bounds.radius = std::max(bounds.radius, sqrtf(dx * dx + dy * dy + dz * dz));
-		}
-
-		// copy dilated positions back to all referencing wedges from the canonical copy updated above; no-op for vertices that weren't dilated
-		vi[0] = vr[0], vi[1] = vr[1], vi[2] = vr[2];
 	}
 }
 
@@ -911,7 +926,7 @@ void clodBuild(clodConfig config, clodMesh mesh, void* output_context, clodOutpu
 
 			// now that we've output the group with the original clusters, we need to dilate simplified clusters if requested
 			if (config.simplify_dilate_borders)
-				dilateBorders(mesh, merged, simplified, locks, remap, bounds, dilate_offsets, dilate_table);
+				dilateBorders(mesh, merged, simplified, locks, remap, bounds, dilate_offsets, dilate_table, config.simplify_dilate_passes);
 
 			// enqueue new clusters for further processing
 			size_t cluster_offset = pending.size();

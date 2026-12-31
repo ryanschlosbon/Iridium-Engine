@@ -184,7 +184,7 @@ namespace Iridium {
         // M8.3: declared before the opaque owner in features() (its select
         // pass precedes the visibility raster).
         VulkanClusterGeometryFeature clusterGeometry_;
-        bool geometryTriangleDebug_ = false;
+        GeometryDebugView geometryDebug_ = GeometryDebugView::Off;
         using ResolvedShadowCaster = VulkanResolvedCaster;
 
         // The slot's CPU GPU-scene mirror with the published counts.

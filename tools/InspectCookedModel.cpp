@@ -884,6 +884,7 @@ int main(int argc, char** argv) {
             uint64_t fallbackVertices = 0, fallbackTriangles = 0;
             uint32_t levels = 0;
             std::vector<uint64_t> levelTriangles;
+            Json cutAreas = Json::array();
             struct Variant {
                 const char* name;
                 ModelClusterBuildSettings settings;
@@ -946,6 +947,44 @@ int main(int argc, char** argv) {
                 }
                 payloadBytes += encodeModelClusterDag(*dag).size();
                 countLevels(*dag, levelTriangles, nullptr);
+                {
+                    // M8b.5: surface area of uniform cuts (quarter steps in
+                    // triangles), against the original geometry: what thin,
+                    // disconnected geometry loses as it is simplified.
+                    const auto area = [](std::span<const CookedModelVertex> vertices,
+                            std::span<const uint32_t> indices, uint64_t base) {
+                        double total = 0.0;
+                        for (size_t corner = 0; corner + 2u < indices.size(); corner += 3u) {
+                            const auto& a = vertices[indices[corner] - base].position;
+                            const auto& b = vertices[indices[corner + 1u] - base].position;
+                            const auto& c = vertices[indices[corner + 2u] - base].position;
+                            const double ab[3]{ double(b[0]) - a[0], double(b[1]) - a[1],
+                                double(b[2]) - a[2] };
+                            const double ac[3]{ double(c[0]) - a[0], double(c[1]) - a[1],
+                                double(c[2]) - a[2] };
+                            const double n[3]{ ab[1] * ac[2] - ab[2] * ac[1],
+                                ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0] };
+                            total += 0.5 * std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                        }
+                        return total;
+                    };
+                    const double full = area(std::span(model.data->vertices).subspan(
+                            static_cast<size_t>(source.firstVertex),
+                            static_cast<size_t>(source.vertexCount)),
+                        std::span(model.data->indices).subspan(
+                            static_cast<size_t>(source.firstIndex),
+                            static_cast<size_t>(source.indexCount)), source.firstVertex);
+                    Json levels = Json::array();
+                    for (const ModelClusterCutLevel& level :
+                            buildModelClusterCutLevels(*dag, 12u)) {
+                        levels.push_back({ { "triangles", level.indices.size() / 3u },
+                            { "error", level.error },
+                            { "areaRatio", full > 0.0
+                                ? area(level.vertices, level.indices, 0u) / full : 0.0 } });
+                    }
+                    cutAreas.push_back({ { "primitive", reference.primitiveIndex },
+                        { "triangles", source.indexCount / 3u }, { "cuts", levels } });
+                }
                 const auto reportLoss = [&](const ModelClusterDag& lossDag, const char* name) {
                     const ModelClusterDag* const dag = &lossDag;
                     // Facing area along the six axes (the summed projections
@@ -1048,6 +1087,12 @@ int main(int argc, char** argv) {
                 { "fallbackTriangles", fallbackTriangles },
                 { "levelTriangles", levelTriangles },
             };
+            // The largest primitives' cuts (every primitive's would be long).
+            std::stable_sort(cutAreas.begin(), cutAreas.end(), [](const Json& a, const Json& b) {
+                return a["triangles"].get<uint64_t>() > b["triangles"].get<uint64_t>();
+            });
+            if (cutAreas.size() > 4u) cutAreas.erase(cutAreas.begin() + 4, cutAreas.end());
+            output["clusters"]["cutAreas"] = cutAreas;
             for (const Variant& variant : variants) {
                 output["clusters"]["rebuilt"][variant.name] = {
                     { "levelTriangles", variant.levelTriangles },

@@ -5,6 +5,7 @@
 // backend-owned service: the backend writes it in updateCamera and stages
 // globalSet(frame) into each owner's per-frame inputs.
 
+#include "renderer/rhi/GeometryPath.h"
 #include "renderer/rhi/Mesh.h"
 #include "renderer/rhi/RenderDebugView.h"
 
@@ -34,7 +35,7 @@ namespace Iridium {
         // pyramid availability and the debug view.
         void update(uint32_t frame, const ViewTransportRecord& view,
             bool refractionPyramidsAvailable, RenderDebugView debugView,
-            bool geometryTriangleDebug = false);
+            GeometryDebugView geometryDebug = GeometryDebugView::Off);
         void destroy(VulkanResourceAllocator& allocator) noexcept;
 
         [[nodiscard]] VkDescriptorSet globalSet(uint32_t frame) const noexcept {

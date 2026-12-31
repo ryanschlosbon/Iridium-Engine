@@ -102,6 +102,10 @@ namespace Iridium {
         editor_->setGeometryDetail(errorPixels, shadowErrorTexels, virtualized);
     }
 
+    void EditorHost::setGeometryPageBudget(uint32_t mebibytes) {
+        editor_->setGeometryPageBudget(mebibytes);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),

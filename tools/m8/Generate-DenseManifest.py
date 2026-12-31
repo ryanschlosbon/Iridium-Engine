@@ -50,6 +50,11 @@ ASSETS = [
      ["models/smithsonian_mammoth/mammoth.bin"],
      "Smithsonian woolly mammoth scan (CC0), 35,159,242 triangles, local-only content.",
      None),
+    ("lucy", "models/stanford_lucy/lucy.gltf", ["models/stanford_lucy/lucy.bin"],
+     "Stanford Lucy scan, 28,055,742 triangles, converted with "
+     "tools/m8/Convert-PlyToGltf.py. Research-only content, owner-approved for local "
+     "testing: never committed, never published.",
+     None),
     ("intel_sponza", "models/intel_sponza/NewSponza_Main_glTF_003.gltf", [],
      "Intel Sponza main scene (Intel licence: personal and educational use), local-only content.",
      [("far", [10.5311, 7.3530, 1.5283], [-3.1591, 7.6630, -0.1992]),

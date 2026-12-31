@@ -89,6 +89,16 @@ namespace Iridium {
         // triangle count divided by this, and never fewer than
         // kModelClusterFallbackMinTriangles when a finer cut has them. 0: none.
         uint32_t fallbackTriangleDivisor = 64;
+        // M8b.5: keep covered area when simplification removes it (thin,
+        // disconnected geometry: grass, leaves, wires). A simplified group
+        // that lost up to three quarters of its open-border area has its
+        // free border vertices moved outwards until the area is back, so the
+        // survivors grow as the pieces thin out. Off by default: it moves
+        // silhouettes, which is wrong for ordinary surfaces. 1: one
+        // dilation per level (the library's own); 2: repeated until 98% of
+        // the area is back (the cook setting's choice). Part of the child's
+        // key only when on.
+        uint32_t preserveCoverage = 0;
 
         bool operator==(const ModelClusterBuildSettings&) const = default;
     };
@@ -200,5 +210,21 @@ namespace Iridium {
         std::span<const uint32_t> localTriangleIndices,
         const ModelClusterBuildSettings& settings = {},
         std::stop_token stopToken = {});
+
+    // M8b.5: uniform cuts of a DAG as indexed meshes, for the indexed path's
+    // LOD chain, so both geometry paths simplify alike. Finest first; each
+    // has at most a quarter of the triangles of the one before it (the first
+    // at most a quarter of the original geometry: the chain adds about a
+    // third to the mesh), and the last is the coarsest cut when that still
+    // removes a tenth. `error` is the cut's threshold: the largest
+    // simplification error of anything in it. A uniform cut is crack-free.
+    struct ModelClusterCutLevel {
+        std::vector<CookedModelVertex> vertices;
+        std::vector<uint32_t> indices;
+        float error = 0.0f;
+    };
+    inline constexpr uint32_t kModelClusterCutLevels = 6;
+    [[nodiscard]] std::vector<ModelClusterCutLevel> buildModelClusterCutLevels(
+        const ModelClusterDag& dag, uint32_t maxLevels = kModelClusterCutLevels);
 
 } // namespace Iridium

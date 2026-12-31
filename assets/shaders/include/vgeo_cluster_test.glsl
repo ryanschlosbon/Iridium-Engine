@@ -37,10 +37,17 @@ float vgeoTransformScale(GpuSceneTransform transform) {
             transform.row2.z * transform.row2.z));
 }
 
+// M8b.5: an orthographic main view (no perspective divide: clip w is 1).
+bool vgeoOrthographic() {
+    return ubo.proj[2][3] == 0.0;
+}
+
 // Pixels of error a simplification of `error` (object units) makes at the
-// distance of its sphere.
+// distance of its sphere. Orthographic: the same at every distance.
 float vgeoProjectedError(vec4 sphere, float error, GpuSceneTransform transform,
         float scale) {
+    if (vgeoOrthographic())
+        return error * scale * (0.5 * abs(ubo.proj[1][1]) * vgeo.viewportHeight);
     vec3 centre = vgeoTransformPoint(transform, sphere.xyz);
     float distance = max(length(centre - ubo.cameraPosition.xyz) - sphere.w * scale,
         1.0e-3);
@@ -53,6 +60,11 @@ float vgeoProjectedError(vec4 sphere, float error, GpuSceneTransform transform,
 // (the traversal culls a node's subtree by the node's culling sphere).
 bool vgeoOutsideFrustum(vec3 centre, float radius, out vec4 clip) {
     clip = ubo.proj * ubo.view * vec4(centre, 1.0);
+    if (vgeoOrthographic()) {
+        // Parallel side planes; the depth range is left to the rasterizer.
+        return abs(clip.x) - clip.w > radius * abs(ubo.proj[0][0]) ||
+            abs(clip.y) - clip.w > radius * abs(ubo.proj[1][1]);
+    }
     float sideX = radius * sqrt(ubo.proj[0][0] * ubo.proj[0][0] + 1.0);
     float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
     return clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
@@ -110,9 +122,13 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
             vec3 axis = -(column0 * record.coneAxisCutoff.x +
                 column1 * record.coneAxisCutoff.y +
                 column2 * record.coneAxisCutoff.z) / largest;
-            vec3 toCluster = centre - ubo.cameraPosition.xyz;
-            if (dot(toCluster, axis) >=
-                    record.coneAxisCutoff.w * length(toCluster) + radius) {
+            // Orthographic: every ray has the view's direction (the radius
+            // term accounts for a perspective view's rays fanning out).
+            bool orthographic = vgeoOrthographic();
+            vec3 toCluster = orthographic ? -ubo.inverseView[2].xyz
+                : centre - ubo.cameraPosition.xyz;
+            if (dot(toCluster, axis) >= record.coneAxisCutoff.w * length(toCluster) +
+                    (orthographic ? 0.0 : radius)) {
                 atomicAdd(vgeoCounters.backfaceClusters, 1u);
                 return;
             }

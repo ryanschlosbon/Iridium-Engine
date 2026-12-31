@@ -76,7 +76,7 @@ void main() {
     uvec2 range = vgeoReadGroup(words, node.group);
     // As vgeo_traverse.comp: an absent page the view wants is requested here.
     if (!vgeoClusterResident(item, range.x)) {
-        vgeoRequestPage(item, vgeoClusterPage(item, range.x), nodeError);
+        vgeoRequestCasterPage(item, vgeoClusterPage(item, range.x), nodeError);
         return;
     }
     for (uint cluster = range.x; cluster < range.x + range.y; ++cluster)

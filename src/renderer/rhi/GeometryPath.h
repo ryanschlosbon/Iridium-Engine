@@ -42,4 +42,29 @@ namespace Iridium {
         return std::nullopt;
     }
 
+    // --geometry-debug: what the visibility resolve colours opaque surfaces by.
+    //   Triangles - each triangle (both geometry paths).
+    //   Clusters, Levels, Pages (M8b.4) - cluster draws by their cluster, by
+    //     their level in the DAG (0 is the original geometry), or by the page
+    //     that holds them (root pages grey); indexed draws stay neutral. Found
+    //     from the resolved triangle's vertices, so the payload is unchanged.
+    // The values are the view uniforms' field (ViewTransportGeometryDebugShift).
+    enum class GeometryDebugView : uint8_t {
+        Off = 0,
+        Triangles = 1,
+        Clusters = 2,
+        Levels = 3,
+        Pages = 4,
+    };
+
+    [[nodiscard]] constexpr std::optional<GeometryDebugView> parseGeometryDebugView(
+        std::string_view value) noexcept {
+        if (value == "off") return GeometryDebugView::Off;
+        if (value == "triangles") return GeometryDebugView::Triangles;
+        if (value == "clusters") return GeometryDebugView::Clusters;
+        if (value == "levels") return GeometryDebugView::Levels;
+        if (value == "pages") return GeometryDebugView::Pages;
+        return std::nullopt;
+    }
+
 } // namespace Iridium

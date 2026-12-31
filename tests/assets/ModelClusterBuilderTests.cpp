@@ -379,6 +379,44 @@ namespace {
                     dag.fallbackVertices[dag.fallbackIndices[corner + 2u]].position.data())));
         }
         CHECK(isClosed(fallback));
+
+        // M8b.5: the indexed LOD chain's levels are uniform cuts: closed, each
+        // with at most a quarter of the triangles of the one before (the last
+        // may be the coarsest cut instead), errors rising, the same every time.
+        const std::vector<ModelClusterCutLevel> levels = buildModelClusterCutLevels(dag);
+        CHECK(levels.size() >= 3u && levels.size() <= kModelClusterCutLevels);
+        size_t previousTriangles = sourceTriangles;
+        float previousError = 0.0f;
+        for (size_t levelIndex = 0; levelIndex < levels.size(); ++levelIndex) {
+            const ModelClusterCutLevel& level = levels[levelIndex];
+            const size_t triangles = level.indices.size() / 3u;
+            CHECK(triangles != 0 && level.indices.size() % 3u == 0u);
+            CHECK(triangles * 4u <= previousTriangles ||
+                (levelIndex + 1u == levels.size() && triangles * 10u <= previousTriangles * 9u));
+            CHECK(level.error > 0.0f && level.error >= previousError);
+            PositionIds levelIds;
+            std::vector<Triangle> cut;
+            for (size_t corner = 0; corner < level.indices.size(); corner += 3u) {
+                for (size_t item = 0; item < 3u; ++item)
+                    CHECK(level.indices[corner + item] < level.vertices.size());
+                cut.push_back(canonical(
+                    positionId(levelIds, level.vertices[level.indices[corner]].position.data()),
+                    positionId(levelIds,
+                        level.vertices[level.indices[corner + 1u]].position.data()),
+                    positionId(levelIds,
+                        level.vertices[level.indices[corner + 2u]].position.data())));
+            }
+            CHECK(isClosed(cut));
+            previousTriangles = triangles;
+            previousError = level.error;
+        }
+        const std::vector<ModelClusterCutLevel> again = buildModelClusterCutLevels(dag);
+        CHECK(again.size() == levels.size());
+        for (size_t levelIndex = 0; levelIndex < levels.size(); ++levelIndex) {
+            CHECK(again[levelIndex].indices == levels[levelIndex].indices);
+            CHECK(again[levelIndex].error == levels[levelIndex].error);
+        }
+        CHECK(buildModelClusterCutLevels(dag, 2u).size() == 2u);
         ModelClusterBuildSettings none;
         none.fallbackTriangleDivisor = 0;
         CHECK(buildModelClusterDag(mesh.vertices, mesh.indices, none).fallbackIndices.empty());
@@ -784,6 +822,77 @@ namespace {
 
 } // namespace
 
+    // M8b.5: a streamed primitive with a LOD chain starts the chain at its
+    // first level within the fallback budget, and the finer meshes go.
+    bool testStreamedChainFallback() {
+        CookedModelProductData data;
+        const uint32_t counts[4] = { 600000u, 150000u, 37500u, 9000u };
+        CookedModelLodChain chain{ .basePrimitiveIndex = 0 };
+        for (uint32_t level = 0; level < 4u; ++level) {
+            CookedModelPrimitive primitive;
+            primitive.firstVertex = data.vertices.size();
+            primitive.vertexCount = counts[level] / 6u;
+            primitive.firstIndex = data.indices.size();
+            primitive.indexCount = counts[level];
+            primitive.lodSection = kCookedModelLodSection;
+            for (uint64_t item = 0; item < primitive.vertexCount; ++item) {
+                CookedModelVertex vertex{};
+                vertex.position = { static_cast<float>(level), static_cast<float>(item), 0.0f };
+                data.vertices.push_back(vertex);
+            }
+            for (uint64_t item = 0; item < primitive.indexCount; ++item) {
+                data.indices.push_back(static_cast<uint32_t>(
+                    primitive.firstVertex + item % primitive.vertexCount));
+            }
+            data.manifest.primitives.push_back(primitive);
+            chain.levels.push_back({ level, static_cast<float>(level) });
+        }
+        // An unrelated primitive keeps its mesh.
+        CookedModelPrimitive other;
+        other.firstVertex = data.vertices.size();
+        other.vertexCount = 3;
+        other.firstIndex = data.indices.size();
+        other.indexCount = 3;
+        for (uint32_t item = 0; item < 3u; ++item) {
+            CookedModelVertex vertex{};
+            vertex.position = { 9.0f, static_cast<float>(item), 0.0f };
+            data.vertices.push_back(vertex);
+            data.indices.push_back(static_cast<uint32_t>(other.firstVertex + item));
+        }
+        data.manifest.primitives.push_back(other);
+        data.lodChains.push_back(chain);
+
+        auto runtime = std::make_shared<CookedModelClusterRuntime>();
+        runtime->ranges.push_back({ .primitiveIndex = 0,
+            .stream = std::make_shared<ModelClusterStreamSource>() });
+        data.clusterRuntime = runtime;
+        CHECK(applyModelClusterFallbacks(data));
+        const std::vector<CookedModelPrimitive>& primitives = data.manifest.primitives;
+        // 9,000 indices is the first level within max(6,144, 600,000 / 64).
+        CHECK(data.vertices.size() == 9000u / 6u + 3u);
+        CHECK(data.indices.size() == 9000u + 3u);
+        for (uint32_t level = 0; level < 4u; ++level) {
+            CHECK(primitives[level].indexCount == 9000u);
+            CHECK(primitives[level].vertexCount == 1500u);
+            CHECK(primitives[level].firstVertex == primitives[3].firstVertex);
+            CHECK(primitives[level].firstIndex == primitives[3].firstIndex);
+        }
+        for (uint64_t item = 0; item < 9000u; ++item) {
+            const uint32_t index = data.indices[static_cast<size_t>(
+                primitives[0].firstIndex + item)];
+            CHECK(index >= primitives[0].firstVertex && index < primitives[0].firstVertex + 1500u);
+            CHECK(data.vertices[index].position[0] == 3.0f);
+        }
+        CHECK(primitives[4].indexCount == 3u && primitives[4].vertexCount == 3u);
+        CHECK(data.vertices[static_cast<size_t>(primitives[4].firstVertex)].position[0] == 9.0f);
+
+        // Without streaming the chain is untouched.
+        CookedModelProductData resident;
+        resident.clusterRuntime = std::make_shared<CookedModelClusterRuntime>();
+        CHECK(!applyModelClusterFallbacks(resident));
+        return true;
+    }
+
 int main() {
     struct Test { const char* name; bool (*run)(); };
     const Test tests[] = {
@@ -798,6 +907,7 @@ int main() {
         { "payload encoding round trip", testEncodingRoundTrip },
         { "child artifact and reference section", testChildAndReferences },
         { "GPU cluster layout", testGpuLayout },
+        { "streamed chain starts at a coarse level", testStreamedChainFallback },
     };
     int failures = 0;
     for (const Test& test : tests) {

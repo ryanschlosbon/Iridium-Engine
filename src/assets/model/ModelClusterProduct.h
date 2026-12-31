@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <iosfwd>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -100,6 +101,8 @@ namespace Iridium {
         std::vector<ModelCluster> clusters;
         std::vector<GeometryClusterVertex> vertices;
         std::vector<uint8_t> localIndices;
+        // The decoder's working storage, kept between pages.
+        std::vector<uint8_t> scratch;
     };
     // `coded` is the page's coded bytes. Checks the checksum, decodes and
     // validates; reuses data's storage. Safe on any thread.
@@ -126,7 +129,10 @@ namespace Iridium {
         const AssetGuid& primitiveGuid,
         std::span<const CookedModelVertex> vertices,
         std::span<const uint32_t> localTriangleIndices,
-        const ModelClusterBuildSettings& settings, std::stop_token stopToken = {});
+        const ModelClusterBuildSettings& settings, std::stop_token stopToken = {},
+        // M8b.5: when given, receives the DAG's uniform cuts
+        // (buildModelClusterCutLevels), the same reused or built.
+        std::vector<ModelClusterCutLevel>* cutLevels = nullptr);
 
     // M8b.4: where a child's payload is in its artifact file, with the
     // index read from it and nothing else: the artifact's header, the
@@ -143,6 +149,10 @@ namespace Iridium {
         const CookedArtifactResolver* resolver);
     // The coded bytes of one page, read from the file. Safe on any thread.
     [[nodiscard]] bool readModelClusterPageBytes(const std::filesystem::path& path,
+        uint64_t payloadOffset, const ModelClusterIndex& index, uint32_t page,
+        std::vector<std::byte>& coded);
+    // As above through a file the caller keeps open (one reader at a time).
+    [[nodiscard]] bool readModelClusterPageBytes(std::ifstream& input,
         uint64_t payloadOffset, const ModelClusterIndex& index, uint32_t page,
         std::vector<std::byte>& coded);
 

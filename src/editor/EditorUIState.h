@@ -79,6 +79,10 @@ struct EditorOutputSettings {
     float geometryErrorPixels = 1.0f;
     float geometryShadowErrorTexels = 1.0f;
     bool geometryVirtualized = false;
+    // M8b.4: the cluster page pool in MiB (0 = everything resident). The saved
+    // value applies at the next start; `Active` is what this run uses.
+    uint32_t geometryPageBudgetMiB = 0;
+    uint32_t geometryPageBudgetActiveMiB = 0;
     uint32_t textureAnisotropy = Iridium::DefaultTextureAnisotropy;
     uint32_t effectiveTextureAnisotropy = Iridium::DefaultTextureAnisotropy;
     std::string textureAnisotropyDiagnostic;

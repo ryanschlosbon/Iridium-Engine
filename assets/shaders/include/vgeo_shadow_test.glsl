@@ -108,7 +108,7 @@ void vgeoShadowTestCluster(uint viewIndex, VgeoShadowView view, uint itemIndex,
     vec2 clipRadius;
     if (vgeoShadowOutside(view, centre, radius, clip, clipRadius)) return;
     vgeoRequestPage(item, vgeoClusterPage(item, cluster), parentTexels);
-    if (finerMissing) vgeoRequestPage(item, record.refinedPage, refinedTexels);
+    if (finerMissing) vgeoRequestCasterPage(item, record.refinedPage, refinedTexels);
 
     // Back faces: a one-sided cluster whose every triangle faces away from
     // the view draws nothing. As the main view's test (vgeo_cluster_test.glsl):

@@ -66,9 +66,44 @@ namespace Iridium {
         // priority (a positive float's bits) with which the frame used or
         // wanted the page; 0 when it did neither.
         uint32_t request = 0;
-        uint32_t reserved = 0;
+        // Nonzero when a caster view (a shadow map, a probe capture) of the
+        // frame wanted the page while it was absent.
+        uint32_t casterRequest = 0;
     };
     static_assert(sizeof(GeometryClusterPageEntry) == 16);
+
+    // M8b.4: the page pool begins with a directory, so a reader holding only
+    // the pool's address and a vertex's place in it (the visibility resolve's
+    // debug views) can find the page and cluster. In 16-byte entries: this
+    // header, `slotCount` slot entries, then `rootCount` root entries sorted by
+    // start. Slot k is the GeometryClusterPoolSlotBytes at
+    // slotStart * GeometryClusterPageAlignment + k * GeometryClusterPoolSlotBytes.
+    inline constexpr uint32_t GeometryClusterPoolMagic = 0x4c504756u;   // "VGPL"
+    inline constexpr uint32_t GeometryClusterPoolSlotBytes = 256u << 10u;
+    struct GeometryClusterPoolHeader {
+        // Never a GeometryClusterHeader's cluster count: tells the pool from
+        // a primitive's own cluster data.
+        uint32_t magic = GeometryClusterPoolMagic;
+        uint32_t slotCount = 0;
+        uint32_t slotStart = 0;
+        uint32_t rootCount = 0;
+    };
+    // The page in a slot (stale once the page is evicted).
+    struct GeometryClusterPoolSlot {
+        uint32_t page = 0;
+        uint32_t clusterCount = 0;
+        uint32_t firstCluster = 0;
+        uint32_t reserved = 0;
+    };
+    // A primitive's root page: its range in GeometryClusterPageAlignment units.
+    struct GeometryClusterPoolRoot {
+        uint32_t start = 0;
+        uint32_t end = 0;
+        uint32_t clusterCount = 0;
+        uint32_t reserved = 0;
+    };
+    static_assert(sizeof(GeometryClusterPoolHeader) == 16 &&
+        sizeof(GeometryClusterPoolSlot) == 16 && sizeof(GeometryClusterPoolRoot) == 16);
 
     // M8b.4: what a frame said about a page of a streamed primitive.
     struct GeometryClusterPageRequest {

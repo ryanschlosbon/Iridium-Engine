@@ -302,12 +302,14 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("unknown indexed occlusion state");
             });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
-            "off (default) or triangles (colour every opaque triangle)",
-            "--geometry-debug requires off or triangles",
+            "off (default), triangles (colour every opaque triangle), or clusters, "
+            "levels, pages (colour virtualized geometry by cluster, DAG level or "
+            "streamed page)",
+            "--geometry-debug requires off, triangles, clusters, levels or pages",
             [&c](std::string_view value) {
-                if (value == "triangles") c.geometryTriangleDebug = true;
-                else if (value == "off") c.geometryTriangleDebug = false;
-                else throw std::invalid_argument("unknown geometry debug view");
+                const auto view = parseGeometryDebugView(value);
+                if (!view) throw std::invalid_argument("unknown geometry debug view");
+                c.geometryDebug = *view;
             });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",

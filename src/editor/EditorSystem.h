@@ -148,6 +148,10 @@ public:
     void setEmissiveBalance(float strength) {   // M9d D7
         uiState.outputSettings.emissiveBalance = strength;
     }
+    void setGeometryPageBudget(uint32_t mebibytes) {   // M8b.4
+        uiState.outputSettings.geometryPageBudgetMiB = mebibytes;
+        uiState.outputSettings.geometryPageBudgetActiveMiB = mebibytes;
+    }
     void setGeometryDetail(float errorPixels, float shadowErrorTexels, bool virtualized) {   // M8
         uiState.outputSettings.geometryErrorPixels = errorPixels;
         uiState.outputSettings.geometryShadowErrorTexels = shadowErrorTexels;

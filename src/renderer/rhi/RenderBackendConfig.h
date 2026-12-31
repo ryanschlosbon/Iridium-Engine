@@ -391,8 +391,8 @@ namespace Iridium {
         // A cluster takes the software path when its triangles are about this
         // many pixels across or smaller.
         float geometrySoftwareTrianglePixels = 4.0f;
-        // Colours every opaque triangle in the visibility resolve (both paths).
-        bool geometryTriangleDebug = false;
+        // What the visibility resolve colours opaque surfaces by (GeometryPath.h).
+        GeometryDebugView geometryDebug = GeometryDebugView::Off;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

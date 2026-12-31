@@ -60,7 +60,7 @@ namespace Iridium {
         bool geometryShadowSoftwareRaster = true;   // --geometry-shadow-raster mesh|hybrid
         bool indexedOcclusion = false;   // --indexed-occlusion on|off
         float geometrySoftwareTrianglePixels = 4.0f;   // --geometry-raster-pixels
-        bool geometryTriangleDebug = false;
+        GeometryDebugView geometryDebug = GeometryDebugView::Off;
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

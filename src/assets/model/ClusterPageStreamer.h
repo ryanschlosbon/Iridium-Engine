@@ -18,6 +18,8 @@
 //   - a pool range is written again only when no frame that could read its
 //     old page is still executing;
 //   - a root page is never evicted.
+// The pool begins with a directory of its slots and root pages
+// (GeometryClusterPoolHeader), which the resolve's debug views search.
 // Main thread only; the load jobs touch nothing but their own storage.
 
 #include "assets/model/ModelClusterRuntime.h"
@@ -62,6 +64,9 @@ namespace Iridium {
             uint64_t starved = 0;
             uint64_t failedLoads = 0;
             uint32_t peakResidentPages = 0;
+            // The last tick: absent pages the view wanted, and bytes uploaded.
+            uint32_t wantedPages = 0;
+            uint64_t lastUploadBytes = 0;
         };
 
         ClusterPageStreamer();
@@ -83,7 +88,11 @@ namespace Iridium {
         // GeometryClusterNoPageTable when the pool has no room for it.
         [[nodiscard]] uint32_t add(std::shared_ptr<const ModelClusterStreamSource> source);
         void remove(uint32_t table) noexcept;
-        void tick();
+        // Once per frame. Uploads at most `uploadBudgetBytes` of pages (and at
+        // most Settings::uploadBytesPerTick; one page always goes) and
+        // returns the bytes it uploaded, so the caller can share one upload
+        // budget with its other streams.
+        uint64_t tick(uint64_t uploadBudgetBytes = ~uint64_t{ 0 });
         [[nodiscard]] const Statistics& statistics() const noexcept { return statistics_; }
 
     private:
@@ -127,7 +136,8 @@ namespace Iridium {
         [[nodiscard]] bool parentsPresent(const Primitive& primitive,
             uint32_t page) const noexcept;
         [[nodiscard]] bool takeSlot(uint64_t& offset);
-        [[nodiscard]] bool evictOne();
+        // Withdraws up to `count` of the pages unused longest.
+        void evict(uint32_t count);
         [[nodiscard]] bool takeRootRange(uint64_t bytes, uint64_t& offset);
         void release(uint64_t offset, uint64_t rootBytes);
 
@@ -148,6 +158,12 @@ namespace Iridium {
         // ranges downwards from its end.
         uint64_t slotEnd_ = 0;
         uint64_t rootBegin_ = 0;
+        // The pool's directory (GeometryClusterPoolHeader): where the slots
+        // begin, and the root pages sorted by start.
+        uint64_t poolStart_ = 0;
+        uint32_t slotCount_ = 0;
+        std::vector<GeometryClusterPoolRoot> rootDirectory_;
+        bool rootDirectoryDirty_ = false;
         uint64_t completedSerial_ = 0;
         uint64_t frameSerial_ = 0;
         uint32_t tick_ = 0;

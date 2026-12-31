@@ -273,7 +273,7 @@ namespace Iridium {
             .geometryShadowSoftwareRaster = config_.geometryShadowSoftwareRaster,
             .indexedOcclusion = config_.indexedOcclusion,
             .geometrySoftwareTrianglePixels = config_.geometrySoftwareTrianglePixels,
-            .geometryTriangleDebug = config_.geometryTriangleDebug,
+            .geometryDebug = config_.geometryDebug,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,
             .directionalShadowResolution =

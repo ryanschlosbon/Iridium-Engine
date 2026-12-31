@@ -193,6 +193,15 @@ namespace Iridium {
         ModelLodLevelCache* cache = nullptr,
         // Called from worker threads as each eligible primitive finishes
         // (completed, total); must be thread-safe.
-        const std::function<void(size_t, size_t)>& progress = {});
+        const std::function<void(size_t, size_t)>& progress = {},
+        // Nonzero entries (by primitive index) are left without a chain:
+        // theirs comes from elsewhere (M8b.5: the cluster DAG's cuts).
+        std::span<const uint8_t> skip = {});
+
+    // Appends `levels` (finest first, each with fewer indices and no smaller
+    // an error than the one before) as the LOD chain of a base primitive
+    // that has none: one child primitive per level, with its own vertices.
+    void appendModelLodChain(CookedModelProductData& product, uint32_t baseIndex,
+        std::span<const GeneratedModelLod> levels, std::stop_token stopToken = {});
 
 } // namespace Iridium

@@ -28,6 +28,7 @@ namespace Iridium {
         }
         master_.assign(maxPages, {});
         owner_.assign(maxPages, GeometryClusterNoPageTable);
+        casterWanted_.assign(maxPages, 0u);
         free_.assign(1, { 0u, maxPages });
         live_.clear();
         live_.reserve(1024);
@@ -55,6 +56,7 @@ namespace Iridium {
         address_ = 0;
         master_.clear();
         owner_.clear();
+        casterWanted_.clear();
         free_.clear();
         live_.clear();
         requests_.clear();
@@ -80,6 +82,7 @@ namespace Iridium {
             for (uint32_t page = 0; page < count; ++page) {
                 master_[first + page] = { 0u, firstClusters[page], 0u, 0u };
                 owner_[first + page] = first;
+                casterWanted_[first + page] = 0u;
             }
             live_.push_back({ first, count });
             highWater_ = (std::max)(highWater_, first + count);
@@ -116,7 +119,10 @@ namespace Iridium {
         if (index >= master_.size() || owner_[index] != table) return;
         if (master_[index].offset == offsetUnits) return;
         master_[index].offset = offsetUnits;
-        ++residencyRevision_;
+        if (offsetUnits != 0u && casterWanted_[index] != 0u) {
+            casterWanted_[index] = 0u;
+            ++residencyRevision_;
+        }
     }
 
     void VulkanClusterPagePool::upload(uint64_t byteOffset, std::span<const std::byte> bytes) {
@@ -137,6 +143,11 @@ namespace Iridium {
         for (uint32_t index = 0; index < highWater_; ++index) {
             const uint32_t word = entries[index].request;
             if (word == 0u || owner_[index] == GeometryClusterNoPageTable) continue;
+            if (entries[index].casterRequest != 0u) {
+                // Published since that frame: its caster maps lack the page.
+                if (master_[index].offset != 0u) ++residencyRevision_;
+                else casterWanted_[index] = 1u;
+            }
             if (requests_.size() == MaxRequests) {
                 ++droppedRequests_;
                 continue;
@@ -151,6 +162,7 @@ namespace Iridium {
             return a.table != b.table ? a.table < b.table : a.page < b.page;
         });
         // This frame's table, with the request words cleared.
+        frameRevision_ = residencyRevision_;
         if (highWater_ != 0) {
             std::memcpy(entries, master_.data(),
                 size_t{ highWater_ } * sizeof(GeometryClusterPageEntry));

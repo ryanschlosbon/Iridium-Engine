@@ -282,6 +282,15 @@ void vgeoRequestPage(VgeoItem item, uint page, float priority) {
         floatBitsToUint(max(priority, 1.0e-6)));
 }
 
+// A caster view (a shadow map, a probe capture) wanting an absent page also
+// says so in the entry's fourth word: a cached map is drawn again when a page
+// its view wanted arrives, and only then.
+void vgeoRequestCasterPage(VgeoItem item, uint page, float priority) {
+    if ((item.flags & VgeoItemStreamed) == 0u) return;
+    vgeoRequestPage(item, page, priority);
+    atomicMax(VgeoPageTable(item.pageTable).values[page * VgeoPageEntryWords + 3u], 1u);
+}
+
 bool vgeoRefinedAvailable(VgeoItem item, uint refinedPage) {
     return refinedPage == 0xffffffffu || vgeoPageResident(item, refinedPage);
 }

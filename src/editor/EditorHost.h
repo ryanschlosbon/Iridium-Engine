@@ -145,6 +145,7 @@ namespace Iridium {
         void setEmissiveBalance(float strength);   // M9d D7
         void setGeometryDetail(float errorPixels, float shadowErrorTexels,
             bool virtualized);   // M8
+        void setGeometryPageBudget(uint32_t mebibytes);   // M8b.4
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);

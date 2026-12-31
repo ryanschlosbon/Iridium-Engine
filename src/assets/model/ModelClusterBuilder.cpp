@@ -65,35 +65,40 @@ namespace Iridium {
                 vertex.texCoord1.data());
         }
 
-        // The indexed fallback: the finest uniform cut with at most `budget`
-        // triangles (the coarsest cut when none is that small), welded.
-        void buildFallback(ModelClusterDag& dag, uint64_t budget) {
-            const auto low = [&](const ModelCluster& cluster) {
-                return cluster.refinedGroup == kNoModelClusterGroup
-                    ? 0.0f : dag.groups[cluster.refinedGroup].simplified.error;
-            };
-            // A cluster is in the cut for thresholds in [low, its group's error).
+        // A cluster is in the uniform cut for thresholds in [low, its group's
+        // error): low is the error of the finer group it was simplified from.
+        float cutLow(const ModelClusterDag& dag, const ModelCluster& cluster) {
+            return cluster.refinedGroup == kNoModelClusterGroup
+                ? 0.0f : dag.groups[cluster.refinedGroup].simplified.error;
+        }
+
+        // The cut's triangle count after each threshold, thresholds ascending.
+        struct CutStep { float threshold; uint64_t triangles; };
+        std::vector<CutStep> cutSteps(const ModelClusterDag& dag) {
             struct Event { float threshold; int64_t triangles; };
             std::vector<Event> events;
             events.reserve(dag.clusters.size() * 2u + 1u);
             events.push_back({ 0.0f, 0 });
             for (const ModelCluster& cluster : dag.clusters) {
-                events.push_back({ low(cluster), int64_t{ cluster.triangleCount } });
+                events.push_back({ cutLow(dag, cluster), int64_t{ cluster.triangleCount } });
                 const float high = dag.groups[cluster.group].simplified.error;
                 if (high < FLT_MAX) events.push_back({ high, -int64_t{ cluster.triangleCount } });
             }
             std::ranges::stable_sort(events, {}, &Event::threshold);
-            float threshold = events.back().threshold;
+            std::vector<CutStep> steps;
             int64_t triangles = 0;
             for (size_t index = 0; index < events.size();) {
                 const float value = events[index].threshold;
                 for (; index < events.size() && events[index].threshold == value; ++index)
                     triangles += events[index].triangles;
-                if (static_cast<uint64_t>(triangles) <= budget) {
-                    threshold = value;
-                    break;
-                }
+                steps.push_back({ value, static_cast<uint64_t>(triangles) });
             }
+            return steps;
+        }
+
+        // The cut at `threshold` as an indexed mesh, welded.
+        void cutMesh(const ModelClusterDag& dag, float threshold,
+            std::vector<CookedModelVertex>& vertices, std::vector<uint32_t>& indices) {
             struct Hash {
                 size_t operator()(const GeometryClusterVertex& vertex) const noexcept {
                     uint32_t words[GeometryClusterVertexWords];
@@ -105,7 +110,7 @@ namespace Iridium {
             };
             std::unordered_map<GeometryClusterVertex, uint32_t, Hash> welded;
             for (const ModelCluster& cluster : dag.clusters) {
-                if (!(low(cluster) <= threshold &&
+                if (!(cutLow(dag, cluster) <= threshold &&
                         dag.groups[cluster.group].simplified.error > threshold)) {
                     continue;
                 }
@@ -113,7 +118,7 @@ namespace Iridium {
                     const GeometryClusterVertex& vertex = dag.vertices[cluster.firstVertex +
                         dag.localIndices[cluster.firstLocalIndex + corner]];
                     const auto [found, added] = welded.try_emplace(vertex,
-                        static_cast<uint32_t>(dag.fallbackVertices.size()));
+                        static_cast<uint32_t>(vertices.size()));
                     if (added) {
                         CookedModelVertex output;
                         std::memcpy(output.position.data(), vertex.position, 12);
@@ -121,11 +126,25 @@ namespace Iridium {
                         std::memcpy(output.texCoord1.data(), vertex.texCoord1, 8);
                         unpackGeometryClusterVertex(vertex, output.color.data(),
                             output.normal.data(), output.tangent.data());
-                        dag.fallbackVertices.push_back(output);
+                        vertices.push_back(output);
                     }
-                    dag.fallbackIndices.push_back(found->second);
+                    indices.push_back(found->second);
                 }
             }
+        }
+
+        // The indexed fallback: the finest uniform cut with at most `budget`
+        // triangles (the coarsest cut when none is that small), welded.
+        void buildFallback(ModelClusterDag& dag, uint64_t budget) {
+            const std::vector<CutStep> steps = cutSteps(dag);
+            float threshold = steps.back().threshold;
+            for (const CutStep& step : steps) {
+                if (step.triangles <= budget) {
+                    threshold = step.threshold;
+                    break;
+                }
+            }
+            cutMesh(dag, threshold, dag.fallbackVertices, dag.fallbackIndices);
         }
 
         // Puts the DAG in page order (coarsest level first, build order within
@@ -250,6 +269,8 @@ namespace Iridium {
         config.simplify_preserve_folds = settings.preserveFolds != 0u;
         config.simplify_permissive = settings.permissive != 0u;
         config.simplify_update = settings.updateVertices != 0u;
+        config.simplify_dilate_borders = settings.preserveCoverage != 0u;
+        config.simplify_dilate_passes = settings.preserveCoverage >= 2u ? 4 : 1;
 
         clodMesh mesh{};
         mesh.indices = localTriangleIndices.data();
@@ -453,6 +474,39 @@ namespace Iridium {
                 sourceTriangles / settings.fallbackTriangleDivisor));
         }
         return result;
+    }
+
+    std::vector<ModelClusterCutLevel> buildModelClusterCutLevels(const ModelClusterDag& dag,
+        uint32_t maxLevels) {
+        std::vector<ModelClusterCutLevel> levels;
+        if (dag.clusters.empty()) return levels;
+        const std::vector<CutStep> steps = cutSteps(dag);
+        // The original geometry is the cut at threshold 0.
+        uint64_t previous = steps.front().triangles;
+        size_t next = 1;
+        while (levels.size() < maxLevels && next < steps.size()) {
+            // The finest cut with at most a quarter of the triangles; failing
+            // that the coarsest, when it still removes a tenth.
+            size_t chosen = steps.size();
+            for (size_t index = next; index < steps.size(); ++index) {
+                if (steps[index].triangles * 4u <= previous) {
+                    chosen = index;
+                    break;
+                }
+            }
+            if (chosen == steps.size()) {
+                if (steps.back().triangles * 10u > previous * 9u) break;
+                chosen = steps.size() - 1u;
+            }
+            if (steps[chosen].triangles == 0) break;
+            ModelClusterCutLevel level;
+            level.error = steps[chosen].threshold;
+            cutMesh(dag, level.error, level.vertices, level.indices);
+            previous = steps[chosen].triangles;
+            next = chosen + 1u;
+            levels.push_back(std::move(level));
+        }
+        return levels;
     }
 
 } // namespace Iridium

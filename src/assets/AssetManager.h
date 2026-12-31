@@ -139,7 +139,9 @@ namespace Iridium {
         // rest is streamed. 0 keeps every page resident.
         void setClusterGeometryEnabled(bool enabled, uint64_t pageBudgetBytes = 0);
         // Once per frame: page requests in, loads, installs and evictions.
-        void streamClusterPages();
+        // Uploads at most `uploadBudgetBytes` (one page always goes) and
+        // returns the bytes uploaded.
+        uint64_t streamClusterPages(uint64_t uploadBudgetBytes);
         [[nodiscard]] const ClusterPageStreamer::Statistics&
             clusterPageStatistics() const noexcept {
             return clusterPages_.statistics();

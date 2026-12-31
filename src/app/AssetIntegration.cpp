@@ -461,9 +461,24 @@ namespace Iridium {
             assetStats.publisher.retired);
 
         // M8b.4: cluster page requests in, loads, installs and evictions.
+        // Pages and textures share the tick's upload budget: pages go first
+        // (missing geometry is the more visible loss), textures get the rest.
+        TextureStreamingBudget textureBudget = textureStreamBudget_;
         {
             CpuScope pageScope(cpuProfiler_, "cpu.asset_runtime.cluster_pages");
-            assetManager_->streamClusterPages();
+            const uint64_t pageBytes =
+                assetManager_->streamClusterPages(textureStreamBudget_.bytes);
+            textureBudget.bytes -= (std::min)(pageBytes, textureBudget.bytes);
+            const ClusterPageStreamer::Statistics& pages =
+                assetManager_->clusterPageStatistics();
+            if (pages.poolBytes != 0) {
+                cpuProfiler_.recordCounter("asset.cluster_pages.resident",
+                    pages.residentPages);
+                cpuProfiler_.recordCounter("asset.cluster_pages.resident_bytes",
+                    pages.residentBytes);
+                cpuProfiler_.recordCounter("asset.cluster_pages.wanted", pages.wantedPages);
+                cpuProfiler_.recordCounter("asset.cluster_pages.upload_bytes", pageBytes);
+            }
         }
         // M7.9.3c/d: after this tick's publications, so a model published
         // now starts streaming, or a revision staging, in the same frame.
@@ -474,7 +489,7 @@ namespace Iridium {
         }
         CpuScope streamScope(cpuProfiler_, "cpu.asset_runtime.texture_stream");
         const TextureStreamingTick stream =
-            assetManager_->streamTextures(textureStreamBudget_);
+            assetManager_->streamTextures(textureBudget);
         const std::vector<StagedRevisionFailure> failures =
             assetManager_->takeStagedRevisionFailures();
         for (const StagedRevisionFailure& failure : failures) {

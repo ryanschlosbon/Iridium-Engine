@@ -89,7 +89,7 @@ namespace {
         field("opaquePath", exact(enumValue(c.opaquePath)));
         field("geometryPath", exact(enumValue(c.geometryPath)));
         field("geometryErrorPixels", exact(c.geometryErrorPixels));
-        flag("geometryTriangleDebug", c.geometryTriangleDebug);
+        field("geometryDebug", exact(enumValue(c.geometryDebug)));
         flag("geometryOcclusion", c.geometryOcclusion);
         flag("geometryTraversal", c.geometryTraversal);
         field("geometryPageBudgetMiB", exact(c.geometryPageBudgetMiB));
@@ -625,9 +625,9 @@ namespace {
                 "--indexed-occlusion requires on or off",
                 { { "maybe", "unknown indexed occlusion state" } } },
             { "--geometry-debug", G, "triangles", {}, [](C& c) {
-                c.geometryTriangleDebug = true; },
-                "--geometry-debug requires off or triangles",
-                { { "clusters", "unknown geometry debug view" } } },
+                c.geometryDebug = GeometryDebugView::Triangles; },
+                "--geometry-debug requires off, triangles, clusters, levels or pages",
+                { { "wireframe", "unknown geometry debug view" } } },
             { "--exposure-ev", G, "-2.5", {}, [](C& c) { c.manualExposureEv = -2.5; },
                 "--exposure-ev requires a value",
                 { { "17", "--exposure-ev requires a finite value in [-16, 16]" },

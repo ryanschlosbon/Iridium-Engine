@@ -541,6 +541,10 @@ namespace Iridium {
                 config.geometryErrorPixels = std::clamp(pixels, 0.25f, 16.0f);
             if (std::isfinite(texels))
                 config.geometryShadowErrorTexels = std::clamp(texels, 0.1f, 16.0f);
+            // M8b.4: the cluster page pool (0 = everything resident).
+            uint32_t budget = config.geometryPageBudgetMiB;
+            read(*geometry, "page_budget_mib", budget);
+            config.geometryPageBudgetMiB = std::min(budget, 65536u);
         }
         if (const auto shadows = root.find("shadows"); shadows != root.end() && shadows->is_object())
             readShadows(*shadows, config.shadowSettings);
@@ -649,7 +653,8 @@ namespace Iridium {
             { "lens_effects", lensEffectsJson(config.lensEffects) },
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
             { "geometry", { { "error_pixels", config.geometryErrorPixels },
-                { "shadow_error_texels", config.geometryShadowErrorTexels } } },
+                { "shadow_error_texels", config.geometryShadowErrorTexels },
+                { "page_budget_mib", config.geometryPageBudgetMiB } } },
             { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },
             { "reflection_probes", probeJson(config.reflectionProbeSettings) },

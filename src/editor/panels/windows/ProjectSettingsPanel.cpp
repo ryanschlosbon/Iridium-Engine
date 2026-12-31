@@ -1128,6 +1128,30 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                 outputSettings->geometryShadowErrorTexels = 1.0f;
                 outputSettings->changed = true;
             }
+            // M8b.4: the cluster page pool (applies at the next start).
+            ImGui::SeparatorText("Virtualized geometry streaming");
+            bool streaming = outputSettings->geometryPageBudgetMiB != 0;
+            if (ImGui::Checkbox("Stream geometry pages", &streaming)) {
+                outputSettings->geometryPageBudgetMiB = streaming ? 1024u : 0u;
+                outputSettings->changed = true;
+            }
+            if (streaming) {
+                int budget = static_cast<int>(outputSettings->geometryPageBudgetMiB);
+                if (ImGui::SliderInt("Page pool (MiB)", &budget, 64, 16384, "%d",
+                        ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) {
+                    outputSettings->geometryPageBudgetMiB = static_cast<uint32_t>(budget);
+                    outputSettings->changed = true;
+                }
+            }
+            ImGui::TextWrapped("Off keeps every model's full detail in video memory. On keeps "
+                "only the coarse levels and loads finer pages from disk as the view needs "
+                "them, within this much memory; a pool that is too small shows coarser "
+                "geometry, never holes. Takes effect the next time the project starts.");
+            if (outputSettings->geometryPageBudgetActiveMiB != 0)
+                ImGui::Text("This run: streaming, %u MiB pool",
+                    outputSettings->geometryPageBudgetActiveMiB);
+            else
+                ImGui::TextUnformatted("This run: everything resident");
         }
         ImGui::EndChild();
     }

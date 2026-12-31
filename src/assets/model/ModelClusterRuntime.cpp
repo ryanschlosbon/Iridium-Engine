@@ -234,7 +234,7 @@ namespace Iridium {
     bool applyModelClusterFallbacks(CookedModelProductData& data) {
         if (!data.clusterRuntime) return false;
         const std::vector<CookedModelPrimitive>& primitives = data.manifest.primitives;
-        // Primitives in a LOD chain share vertices with their levels.
+        // Primitives in a LOD chain keep the chain (handled below).
         std::vector<uint8_t> chained(primitives.size(), 0u);
         for (const CookedModelLodChain& chain : data.lodChains) {
             if (chain.basePrimitiveIndex < chained.size()) chained[chain.basePrimitiveIndex] = 1u;
@@ -252,6 +252,42 @@ namespace Iridium {
                 continue;
             }
             fallback[range.primitiveIndex] = &range.stream->index;
+            any = true;
+        }
+        // M8b.5: a streamed primitive with a LOD chain starts the chain at
+        // its first level within the fallback's triangle budget: the base and
+        // the finer levels draw that level's mesh, and the meshes they had
+        // are dropped with everything else no primitive names any more.
+        for (const CookedModelLodChain& chain : data.lodChains) {
+            if (chain.levels.size() < 2u || chain.basePrimitiveIndex >= primitives.size())
+                continue;
+            const bool streamed = std::ranges::any_of(data.clusterRuntime->ranges,
+                [&](const CookedModelClusterRuntime::Range& range) {
+                    return range.stream && range.primitiveIndex == chain.basePrimitiveIndex;
+                });
+            if (!streamed) continue;
+            const uint64_t budget = (std::max)(
+                uint64_t{ kModelClusterFallbackMinTriangles } * 3u,
+                primitives[chain.basePrimitiveIndex].indexCount / 64u);
+            size_t first = chain.levels.size() - 1u;
+            for (size_t level = 1; level < chain.levels.size(); ++level) {
+                if (chain.levels[level].primitiveIndex < primitives.size() &&
+                    primitives[chain.levels[level].primitiveIndex].indexCount <= budget) {
+                    first = level;
+                    break;
+                }
+            }
+            if (chain.levels[first].primitiveIndex >= primitives.size()) continue;
+            const CookedModelPrimitive source = primitives[chain.levels[first].primitiveIndex];
+            for (size_t level = 0; level < first; ++level) {
+                if (chain.levels[level].primitiveIndex >= primitives.size()) continue;
+                CookedModelPrimitive& primitive =
+                    data.manifest.primitives[chain.levels[level].primitiveIndex];
+                primitive.firstVertex = source.firstVertex;
+                primitive.vertexCount = source.vertexCount;
+                primitive.firstIndex = source.firstIndex;
+                primitive.indexCount = source.indexCount;
+            }
             any = true;
         }
         if (!any) return false;

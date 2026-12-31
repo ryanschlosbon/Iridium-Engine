@@ -516,7 +516,9 @@ namespace Iridium {
         }
     }
 
-    void AssetManager::streamClusterPages() { clusterPages_.tick(); }
+    uint64_t AssetManager::streamClusterPages(uint64_t uploadBudgetBytes) {
+        return clusterPages_.tick(uploadBudgetBytes);
+    }
 
     void AssetManager::attachClusterStreams(const RuntimeModelCpuData& geometry,
         const GeometryArenaAllocation& allocation) {

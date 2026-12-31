@@ -3,14 +3,20 @@
 #include "renderer/rhi/IRenderBackend.h"
 
 #include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
 #include <span>
 
 namespace Iridium {
 
     namespace {
-        // Pool offset 0 means "not resident", so nothing is placed there.
-        constexpr uint64_t kPoolStart = GeometryClusterPageAlignment;
         constexpr uint64_t kSlotBytes = kModelClusterPageBytes;
+        static_assert(kSlotBytes == GeometryClusterPoolSlotBytes);
+        constexpr uint64_t kDirectoryEntry = sizeof(GeometryClusterPoolHeader);
+        // Root pages the pool's directory can name (the debug views' lookup).
+        constexpr uint64_t kMinRootEntries = 1024;
+        constexpr uint64_t kMaxRootEntries = 32768;
         constexpr uint32_t kNoPrimitive = 0xffffffffu;
     }
 
@@ -40,9 +46,17 @@ namespace Iridium {
                 const ModelClusterPageLocation& location = source->index.locations[page];
                 std::span<const std::byte> coded;
                 if (!source->path.empty()) {
-                    // A ranged read of the child artifact.
-                    if (!readModelClusterPageBytes(source->path, source->payloadOffset,
+                    // A ranged read of the child artifact, through a file
+                    // the job keeps open while it serves the same model.
+                    if (!file_.is_open() || filePath_ != source->path) {
+                        file_.close();
+                        file_.clear();
+                        file_.open(source->path, std::ios::binary);
+                        filePath_ = source->path;
+                    }
+                    if (!readModelClusterPageBytes(file_, source->payloadOffset,
                             source->index, page, coded_)) {
+                        file_.close();
                         return;
                     }
                     coded = coded_;
@@ -59,6 +73,8 @@ namespace Iridium {
         }
         ModelClusterPageData data_;
         std::vector<std::byte> coded_;
+        std::ifstream file_;
+        std::filesystem::path filePath_;
     };
 
     ClusterPageStreamer::ClusterPageStreamer() = default;
@@ -67,10 +83,21 @@ namespace Iridium {
     bool ClusterPageStreamer::create(IRenderBackend& backend, Tasks::TaskSystem* tasks,
         const Settings& settings) {
         shutdown();
-        if (settings.poolBytes < kPoolStart + 2u * kSlotBytes || settings.maxPages == 0 ||
+        // The pool begins with its directory (GeometryClusterPoolHeader), which
+        // also keeps offset 0 ("not resident") free of pages.
+        const uint64_t slotCount = settings.poolBytes / kSlotBytes;
+        const uint64_t rootCapacity = std::clamp(settings.poolBytes / 65536u,
+            kMinRootEntries, kMaxRootEntries);
+        const uint64_t poolStart = kDirectoryEntry * (1u + slotCount + rootCapacity);
+        if (settings.poolBytes < poolStart + 2u * kSlotBytes || settings.maxPages == 0 ||
             !backend.createClusterPagePool(settings.poolBytes, settings.maxPages)) {
             return false;
         }
+        poolStart_ = poolStart;
+        slotCount_ = static_cast<uint32_t>(slotCount);
+        rootDirectory_.clear();
+        rootDirectory_.reserve(static_cast<size_t>(rootCapacity));
+        rootDirectoryDirty_ = true;
         backend_ = &backend;
         tasks_ = tasks;
         settings_ = settings;
@@ -83,7 +110,7 @@ namespace Iridium {
         uploading_.reserve(1024);
         pendingFrees_.reserve(1024);
         freeSlots_.reserve(static_cast<size_t>(settings.poolBytes / kSlotBytes) + 1u);
-        slotEnd_ = kPoolStart;
+        slotEnd_ = poolStart_;
         rootBegin_ = settings.poolBytes & ~uint64_t{ GeometryClusterPageAlignment - 1u };
         return true;
     }
@@ -100,6 +127,7 @@ namespace Iridium {
         pendingFrees_.clear();
         freeSlots_.clear();
         freeRoots_.clear();
+        rootDirectory_.clear();
         backend_ = nullptr;
         tasks_ = nullptr;
     }
@@ -166,43 +194,48 @@ namespace Iridium {
         return true;
     }
 
-    bool ClusterPageStreamer::evictOne() {
-        // The resident page unused longest, with nothing finer depending on
-        // it. A page used recently stays: the view still needs it.
-        Primitive* bestPrimitive = nullptr;
-        uint32_t bestPage = 0;
-        uint32_t bestUsed = tick_;
+    void ClusterPageStreamer::evict(uint32_t count) {
+        // The resident pages unused longest, with nothing finer depending on
+        // them, found in one pass. A page used recently stays: the view still
+        // needs it.
+        struct Victim { Primitive* primitive; uint32_t page; uint32_t used; };
+        std::array<Victim, 16> victims{};
+        count = (std::min)(count, static_cast<uint32_t>(victims.size()));
+        uint32_t found = 0;
         for (Primitive& primitive : primitives_) {
             if (primitive.table == GeometryClusterNoPageTable) continue;
             for (uint32_t page = 0; page < primitive.pages.size(); ++page) {
                 const Page& state = primitive.pages[page];
                 if (state.state != PageState::Resident || state.root || state.pins != 0 ||
-                    state.lastUsed + settings_.keepTicks >= tick_ ||
-                    state.lastUsed >= bestUsed) {
+                    state.lastUsed + settings_.keepTicks >= tick_) {
                     continue;
                 }
-                bestPrimitive = &primitive;
-                bestPage = page;
-                bestUsed = state.lastUsed;
+                if (found == count && state.lastUsed >= victims[found - 1u].used) continue;
+                // Kept sorted, oldest first.
+                uint32_t place = found < count ? found++ : count - 1u;
+                while (place > 0 && victims[place - 1u].used > state.lastUsed) {
+                    victims[place] = victims[place - 1u];
+                    --place;
+                }
+                victims[place] = { &primitive, page, state.lastUsed };
             }
         }
-        if (bestPrimitive == nullptr) return false;
-        const uint64_t offset = uint64_t{ bestPrimitive->pages[bestPage].offsetUnits } *
-            GeometryClusterPageAlignment;
-        backend_->setClusterPage(bestPrimitive->table, bestPage, 0u);
-        setAbsent(*bestPrimitive, bestPage);
-        release(offset, 0u);
-        ++statistics_.evictions;
-        return true;
+        for (uint32_t index = 0; index < found; ++index) {
+            Primitive& primitive = *victims[index].primitive;
+            const uint32_t page = victims[index].page;
+            // Evicting a page may have unpinned an earlier victim's parent,
+            // never pinned one: every victim is still evictable.
+            const uint64_t offset = uint64_t{ primitive.pages[page].offsetUnits } *
+                GeometryClusterPageAlignment;
+            backend_->setClusterPage(primitive.table, page, 0u);
+            setAbsent(primitive, page);
+            release(offset, 0u);
+            ++statistics_.evictions;
+        }
     }
 
     bool ClusterPageStreamer::takeSlot(uint64_t& offset) {
-        if (freeSlots_.empty() && slotEnd_ + kSlotBytes > rootBegin_) {
-            // An eviction frees a slot only once its frames have retired;
-            // this request finds one on a later tick.
-            (void)evictOne();
-            return false;
-        }
+        if (freeSlots_.empty() && slotEnd_ + kSlotBytes > rootBegin_) return false;
         if (!freeSlots_.empty()) {
             offset = freeSlots_.back();
             freeSlots_.pop_back();
@@ -254,6 +287,16 @@ namespace Iridium {
         rootPage.offsetUnits = static_cast<uint32_t>(offset / GeometryClusterPageAlignment);
         rootPage.bytes = static_cast<uint32_t>(root.bytes.size());
         rootPage.lastUsed = tick_;
+        if (rootDirectory_.size() < rootDirectory_.capacity()) {
+            const GeometryClusterPoolRoot entry{ rootPage.offsetUnits,
+                rootPage.offsetUnits + static_cast<uint32_t>(
+                    (root.bytes.size() + GeometryClusterPageAlignment - 1u) /
+                    GeometryClusterPageAlignment),
+                index.pages[0].clusterCount, 0u };
+            rootDirectory_.insert(std::ranges::lower_bound(rootDirectory_, entry.start, {},
+                &GeometryClusterPoolRoot::start), entry);
+            rootDirectoryDirty_ = true;
+        }
         tablePrimitive_[table] = slot;
         ++statistics_.primitives;
         statistics_.pages += static_cast<uint32_t>(index.pages.size());
@@ -283,6 +326,14 @@ namespace Iridium {
                 --statistics_.residentPages;
                 statistics_.residentBytes -= entry.bytes;
                 if (entry.root) statistics_.rootBytes -= entry.bytes;
+            }
+            if (entry.root) {
+                const auto found = std::ranges::lower_bound(rootDirectory_,
+                    entry.offsetUnits, {}, &GeometryClusterPoolRoot::start);
+                if (found != rootDirectory_.end() && found->start == entry.offsetUnits) {
+                    rootDirectory_.erase(found);
+                    rootDirectoryDirty_ = true;
+                }
             }
         }
         std::erase_if(uploading_, [&](const Candidate& item) {
@@ -330,8 +381,9 @@ namespace Iridium {
             candidates_.push_back({ primitiveIndex, page, priority });
     }
 
-    void ClusterPageStreamer::tick() {
-        if (!active()) return;
+    uint64_t ClusterPageStreamer::tick(uint64_t uploadBudgetBytes) {
+        if (!active()) return 0;
+        uploadBudgetBytes = (std::min)(uploadBudgetBytes, settings_.uploadBytesPerTick);
         ++tick_;
         ++statistics_.ticks;
         const GeometryClusterPagePoolState pool = backend_->clusterPagePoolState();
@@ -345,6 +397,19 @@ namespace Iridium {
             else freeRoots_.push_back(item);
             return true;
         });
+
+        if (rootDirectoryDirty_) {
+            // The directory's root entries, then the header that counts them.
+            rootDirectoryDirty_ = false;
+            if (!rootDirectory_.empty()) {
+                backend_->uploadClusterPoolBytes(kDirectoryEntry * (1u + slotCount_),
+                    std::as_bytes(std::span(rootDirectory_)));
+            }
+            const GeometryClusterPoolHeader header{ GeometryClusterPoolMagic, slotCount_,
+                static_cast<uint32_t>(poolStart_ / GeometryClusterPageAlignment),
+                static_cast<uint32_t>(rootDirectory_.size()) };
+            backend_->uploadClusterPoolBytes(0u, std::as_bytes(std::span(&header, 1)));
+        }
 
         // What the last retired frame used and wanted.
         candidates_.clear();
@@ -400,6 +465,7 @@ namespace Iridium {
         // Loaded pages go into pool slots, within the tick's upload budget.
         uint64_t uploaded = 0;
         uint32_t waiting = 0;
+        const size_t firstUploaded = uploading_.size();
         for (const std::unique_ptr<LoadJob>& job : jobs_) {
             if (!job->busy || (tasks_ != nullptr && !job->isComplete())) continue;
             const bool live = job->primitive < primitives_.size() &&
@@ -419,7 +485,7 @@ namespace Iridium {
                 job->source.reset();
                 continue;
             }
-            if (uploaded != 0 && uploaded + job->bytes.size() > settings_.uploadBytesPerTick)
+            if (uploaded != 0 && uploaded + job->bytes.size() > uploadBudgetBytes)
                 continue;
             uint64_t offset = 0;
             if (!takeSlot(offset)) {
@@ -435,9 +501,15 @@ namespace Iridium {
                 }
                 continue;
             }
-            backend_->beginDeferredUploads();
+            // One deferred scope serves every page of the tick.
+            if (uploaded == 0) backend_->beginDeferredUploads();
             backend_->uploadClusterPoolBytes(offset, job->bytes);
-            page.ticket = backend_->endDeferredUploads();
+            const ModelClusterPage& layout = primitive.source->index.pages[job->page];
+            const GeometryClusterPoolSlot slot{ job->page, layout.clusterCount,
+                layout.firstCluster, 0u };
+            backend_->uploadClusterPoolBytes(
+                kDirectoryEntry * (1u + (offset - poolStart_) / kSlotBytes),
+                std::as_bytes(std::span(&slot, 1)));
             page.state = PageState::Uploading;
             page.offsetUnits = static_cast<uint32_t>(offset / GeometryClusterPageAlignment);
             page.bytes = static_cast<uint32_t>(job->bytes.size());
@@ -448,6 +520,18 @@ namespace Iridium {
             job->busy = false;
             job->source.reset();
         }
+
+        if (uploaded != 0) {
+            const uint64_t ticket = backend_->endDeferredUploads();
+            for (size_t item = firstUploaded; item < uploading_.size(); ++item)
+                primitives_[uploading_[item].primitive].pages[uploading_[item].page].ticket = ticket;
+        }
+        // Loaded pages are waiting for slots: evict that many. An eviction
+        // frees its slot only once its frames have retired, so they find
+        // one on a later tick.
+        if (waiting != 0) evict(waiting);
+        statistics_.wantedPages = static_cast<uint32_t>(candidates_.size());
+        statistics_.lastUploadBytes = uploaded;
 
         // Start loading the most wanted pages.
         std::ranges::sort(candidates_, [](const Candidate& a, const Candidate& b) {
@@ -486,6 +570,7 @@ namespace Iridium {
             if (tasks_ != nullptr) tasks_->submit(*job);
             else job->runInline();
         }
+        return uploaded;
     }
 
 } // namespace Iridium

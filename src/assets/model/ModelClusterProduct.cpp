@@ -124,7 +124,7 @@ namespace Iridium {
         // vertexCount vertices, localIndexCount indices).
         bool decodePageInto(ModelCluster* clusters, GeometryClusterVertex* vertices,
             uint8_t* localIndices, const ModelClusterPage& page,
-            std::span<const std::byte> coded) {
+            std::span<const std::byte> coded, std::vector<uint8_t>& triangles) {
             uint32_t sizes[3]{};
             if (coded.size() < sizeof(sizes)) return false;
             std::memcpy(sizes, coded.data(), sizeof(sizes));
@@ -133,7 +133,7 @@ namespace Iridium {
                 page.localIndexCount % 3u != 0u) {
                 return false;
             }
-            std::vector<uint8_t> triangles(size_t{ page.localIndexCount } / 3u * 4u);
+            triangles.resize(size_t{ page.localIndexCount } / 3u * 4u);
             if (!decodeStream(clusters, page.clusterCount,
                     sizeof(ModelCluster), coded.first(sizes[0])) ||
                 !decodeStream(triangles.data(), triangles.size() / 4u, 4,
@@ -150,9 +150,10 @@ namespace Iridium {
 
         bool decodePage(ModelClusterDag& dag, const ModelClusterPage& page,
             std::span<const std::byte> coded) {
+            std::vector<uint8_t> scratch;
             return decodePageInto(dag.clusters.data() + page.firstCluster,
                 dag.vertices.data() + page.firstVertex,
-                dag.localIndices.data() + page.firstLocalIndex, page, coded);
+                dag.localIndices.data() + page.firstLocalIndex, page, coded, scratch);
         }
 
         struct Reader {
@@ -206,9 +207,12 @@ namespace Iridium {
             put(bytes, settings.orientToSource);
             put(bytes, settings.updateVertices);
             put(bytes, settings.fallbackTriangleDivisor);
+            // Later settings join the key only when they are not at their
+            // default, so existing children keep their keys.
+            if (settings.preserveCoverage != 0u) put(bytes, settings.preserveCoverage);
             return bytes;
         }
-        static_assert(sizeof(ModelClusterBuildSettings) == 10 * sizeof(uint32_t),
+        static_assert(sizeof(ModelClusterBuildSettings) == 11 * sizeof(uint32_t),
             "ModelClusterBuildSettings changed: update canonicalSettings()");
 
         CookedModelClusterReference describe(const ModelClusterDag& dag,
@@ -661,7 +665,7 @@ namespace Iridium {
         data.vertices.resize(page.vertexCount);
         data.localIndices.resize(page.localIndexCount);
         if (!decodePageInto(data.clusters.data(), data.vertices.data(),
-                data.localIndices.data(), page, coded)) {
+                data.localIndices.data(), page, coded, data.scratch)) {
             return false;
         }
         // Every cluster lies in the page, in order, and names valid groups.
@@ -750,7 +754,8 @@ namespace Iridium {
         const CookTarget& target, const AssetGuid& primitiveGuid,
         std::span<const CookedModelVertex> vertices,
         std::span<const uint32_t> localTriangleIndices,
-        const ModelClusterBuildSettings& settings, std::stop_token stopToken) {
+        const ModelClusterBuildSettings& settings, std::stop_token stopToken,
+        std::vector<ModelClusterCutLevel>* cutLevels) {
         ModelClusterChildResult result;
         const std::string cookKey = modelClusterCookKey(primitiveGuid, vertices,
             localTriangleIndices, settings, target);
@@ -769,6 +774,7 @@ namespace Iridium {
                         .alreadyStored = true,
                     };
                     result.cacheHit = true;
+                    if (cutLevels) *cutLevels = buildModelClusterCutLevels(*dag);
                     return result;
                 }
             }
@@ -802,6 +808,7 @@ namespace Iridium {
             .bytes = std::move(blob.bytes),
             .alreadyStored = false,
         };
+        if (cutLevels) *cutLevels = buildModelClusterCutLevels(dag);
         return result;
     }
 
@@ -843,9 +850,16 @@ namespace Iridium {
     bool readModelClusterPageBytes(const std::filesystem::path& path,
         uint64_t payloadOffset, const ModelClusterIndex& index, uint32_t page,
         std::vector<std::byte>& coded) {
+        std::ifstream input(path, std::ios::binary);
+        return readModelClusterPageBytes(input, payloadOffset, index, page, coded);
+    }
+
+    bool readModelClusterPageBytes(std::ifstream& input,
+        uint64_t payloadOffset, const ModelClusterIndex& index, uint32_t page,
+        std::vector<std::byte>& coded) {
         if (page >= index.locations.size()) return false;
         const ModelClusterPageLocation& location = index.locations[page];
-        std::ifstream input(path, std::ios::binary);
+        input.clear();
         coded.resize(location.size);
         input.seekg(static_cast<std::streamoff>(
             payloadOffset + index.codedOffset + location.offset));

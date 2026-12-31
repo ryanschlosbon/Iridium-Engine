@@ -111,9 +111,11 @@ repository, which drives the cluster hierarchy:
 - meshoptimizer itself is fetched at build time at the v1.3 commit
   (`cmake/IridiumDependencies.cmake`), unmodified, and is not vendored.
 - `clusterlod.h` is a **modified project copy** of v1.3's `demo/clusterlod.h`, at
-  `src/vendor/clusterlod/clusterlod.h` (ADR-0021). The one change, marked `IRIDIUM` in
-  the file, adds the `simplify_update` option (simplification that moves the vertices
-  a level keeps). The header's copyright and licence text are kept.
+  `src/vendor/clusterlod/clusterlod.h` (ADR-0021). Two changes, marked `IRIDIUM` in
+  the file: the `simplify_update` option (simplification that moves the vertices a
+  level keeps), and `simplify_dilate_passes` (M8b.5: border dilation repeated until a
+  simplified group has its border area back). The header's copyright and licence text
+  are kept.
 
 Owner approval: 2026-12-20 (M8 lead prompt); the modified copy 2026-12-30 (M8b gate 2).
 

@@ -96,6 +96,7 @@ namespace Iridium {
         editorHost_.setGeometryDetail(config_.geometryErrorPixels,
             config_.geometryShadowErrorTexels,
             config_.geometryPath != GeometryPath::Indexed);   // M8
+        editorHost_.setGeometryPageBudget(config_.geometryPageBudgetMiB);   // M8b.4
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -455,6 +456,8 @@ namespace Iridium {
             config_.dispersionSamples = outputSettings.dispersionSamples;
             config_.dispersionStaticSamples = outputSettings.dispersionStaticSamples;
             config_.emissiveBalance = outputSettings.emissiveBalance;   // M9d D7
+            // M8b.4: saved with the project; the pool is sized at start.
+            config_.geometryPageBudgetMiB = outputSettings.geometryPageBudgetMiB;
             if (outputSettings.geometryErrorPixels != config_.geometryErrorPixels ||
                 outputSettings.geometryShadowErrorTexels !=
                     config_.geometryShadowErrorTexels) {   // M8

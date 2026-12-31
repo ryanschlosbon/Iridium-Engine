@@ -925,6 +925,123 @@ product schema, the graph and executor, or CMake.
   invalidate on any page change; real-asset cook determinism for the final format;
   Lucy; the parent artifact is still read whole at load.
 
+### 2026-12-30 - M8b.4g: streaming follow-ups
+
+- **Pool setting.** The page pool is a project setting (`geometry.page_budget_mib`
+  in `project.settings.json`, 0 = everything resident) with an editor control in
+  Project Settings ("Virtualized geometry streaming": a switch and a size, with what
+  this run uses). It takes effect at the next start; the command-line flag still
+  wins. The default stays 0 until the gate 4 timing gives a measured one.
+- **Debug views.** `--geometry-debug` gained `clusters`, `levels` and `pages`
+  beside `triangles`: cluster draws coloured by cluster, by DAG level (green is
+  original geometry, through yellow and red to violet), or by page (root pages
+  grey). This is hand-off item 8: the payload is unchanged; the resolve finds the
+  cluster by searching from the first vertex's place in the primitive's pages
+  (`include/vgeo_debug.glsl`). With everything resident it searches the primitive's
+  page table; when streaming it searches a small **directory at the start of the
+  page pool** (`GeometryClusterPoolHeader`: one entry per slot, and the root pages
+  sorted by start), which the streamer keeps. The directory costs 16 bytes per slot
+  and root page and one small upload when a page is installed.
+- **Shadow and probe caches** are drawn again only when a page that a caster view
+  wanted while it was absent becomes resident (a fourth word in the page table
+  entry, written by the caster selection), not on every page change. A withdrawn
+  page changes nothing a cached map holds.
+- **Defect found and fixed: a cached shadow map could miss the last pages.** The
+  streamer publishes pages after the frame's page table has been copied, and the
+  caster revision used to advance at once, so a cached map was re-rendered in the
+  same frame against the table from before the change and then never again. Seen
+  as 1 to 2/255 differences in under 0.6% of pixels between streamed runs of Intel
+  Sponza (two of three runs differed from the resident image); the M8b.4c to 4f
+  entries' "byte-identical" for Sponza was true of the runs made then, not of every
+  run. The revision now follows the table the frame reads.
+- **Streamer housekeeping.** Pages and textures share the tick's upload budget
+  (pages first, textures get the rest); one deferred upload scope per tick instead
+  of one per page; each load job keeps its file open while it serves one model and
+  reuses its decode scratch; eviction finds every slot a tick needs in one scan.
+  Counters `asset.cluster_pages.resident`, `.resident_bytes`, `.wanted` and
+  `.upload_bytes`.
+- **Cook determinism, final format.** Washington and Intel Sponza cooked into an
+  empty cache reproduce the cached artifacts' hashes (parent and, through its
+  references, every child): 104 s and 110 s.
+- **Lucy** (research-only, local): converted from the Stanford PLY with
+  `tools/m8/Convert-PlyToGltf.py` into the local asset library and cooked in 208 s:
+  28,055,742 triangles, 460,360 clusters, 7,343 pages, 19 levels, 779 MiB on disk,
+  1,620 MiB if fully resident, root page 45 KiB. Three views added to the dense
+  manifest (34 fixtures).
+- **Evidence so far.** 160/160 tests. Debug views, before the housekeeping
+  changes: validation clean on the sphere, Washington and Intel Sponza, resident
+  and streamed; resident and streamed images identical on the sphere and
+  Washington in all three views.
+- **Not yet verified (the owner's PC was in use by a game from about 20:50, so
+  captures were stopped):** images after the caster-revision, shared-budget and
+  eviction changes (resident byte-identity against `m8b3-a`, streamed convergence
+  on Sponza over several runs, a small-pool run, validation), and Lucy on screen.
+- **Still open:** the parent model artifact is read whole at load; upload budget
+  and job count tuning (gate 4).
+
+### 2026-12-30 - M8b.5a: indexed LOD chains cut from the cluster DAG (item 17)
+
+- **What.** With `generate_lods` and `generate_clusters` both on, an opaque
+  clustered primitive's indexed LOD chain is no longer simplified separately: its
+  levels are **uniform cuts of its DAG** (`buildModelClusterCutLevels`), welded into
+  ordinary indexed child primitives. Both geometry paths now simplify alike, and a
+  uniform cut is crack-free by construction. `cluster_separate_lods` keeps the old
+  generator for such primitives. Alpha-masked primitives keep no chain, as before.
+- **Schedule.** Each level has at most a quarter of the triangles of the one
+  before (halving doubled the mesh: 132 to 226 MiB on the sphere; quartering adds
+  about a quarter: 163 MiB). At most six levels; the last may be the coarsest cut.
+- **Result on the dense sphere:** 2,096,688 triangles, then 524,090 / 130,146 /
+  31,350 / 7,224 / 1,016 / 254. The separate generator produced **no** chain for
+  this mesh (every candidate rejected by its proofs).
+- **Streamed models.** A streamed primitive with a chain no longer keeps its
+  full-detail mesh (the M8b.4e limitation): its chain starts at the first level
+  within the fallback's triangle budget, and the finer meshes are dropped at load.
+- **Keys.** Cluster-only cooks keep their keys (checked: cache hits). The cuts are
+  the same whether the child was built or reused.
+- **Evidence.** Unit tests: levels closed, each at most a quarter of the one
+  before, errors rising, repeatable; the streamed chain's start and the dropped
+  meshes. Not yet drawn on the indexed path (GPU in use).
+
+### 2026-12-30 - M8b.5b: thin geometry keeps its covered area (item 1, option a)
+
+- **What.** `cluster_preserve_coverage` (cook setting, off by default) turns on the
+  cluster builder's border dilation: when simplifying a group removes area from
+  its open borders, the free border vertices of what survives move outwards until
+  the area is back, so blades and leaves grow as they thin out. The library's
+  single dilation is a first-order estimate; the project copy of `clusterlod.h`
+  gained `simplify_dilate_passes` (a second marked change) and the setting uses
+  four passes, stopping at 98%.
+- **Measured on the grass-like fixture** (`thin_detail`, 1.30M triangles), surface
+  area of uniform cuts against the original (`IridiumInspectCookedModel`,
+  `clusters.cutAreas`):
+
+  | Triangles in the cut | Without | One dilation | Repeated |
+  |---:|---:|---:|---:|
+  | about 318,000 | 48% | 76% | 97% |
+  | about 75,000 | 30% | 62% | 98% |
+  | about 15,000 to 19,000 | 25% | 61% | 108% |
+  | about 3,000 to 4,000 | 12% | 43% | 99% |
+  | about 300 to 1,000 | 2% | 39% | 96% |
+  | 40 | 0.3% | 43% | 107% |
+
+- **Limits.** Area is kept, not shape: far blades become fewer and wider. It is
+  wrong for ordinary surfaces (it moves open borders), so it is a per-model
+  setting, not a default. Whether it looks right is the owner's call at gate 3;
+  "leave such assets on the indexed path" stays the fallback. Option (b), an
+  area-aware error, has not been needed so far.
+- **Not yet verified:** images (GPU in use).
+
+### 2026-12-30 - M8b.5c: orthographic selection (item 9)
+
+- The cluster selection handles an orthographic main view: the projected error
+  does not divide by distance, the frustum test uses parallel side planes, and the
+  back-face cone uses the view direction. The occlusion test and the software
+  rasterizer route already declined orthographic views (conservative: no occlusion
+  culling, mesh shaders only).
+- **Cannot be exercised end to end:** the engine has no orthographic main camera
+  yet (the extractor always builds a perspective projection). The perspective path
+  is written to be unchanged; its image identity is part of the pending checks.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

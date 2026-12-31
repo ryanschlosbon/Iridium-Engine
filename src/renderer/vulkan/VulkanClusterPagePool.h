@@ -70,10 +70,14 @@ namespace Iridium {
             return requests_;
         }
         [[nodiscard]] uint32_t droppedRequests() const noexcept { return droppedRequests_; }
-        // Advances whenever a page becomes resident or is withdrawn. Shadow
-        // and probe caches add it to their caster revisions: clusters drawn
-        // into a cached map change when their pages do.
-        [[nodiscard]] uint64_t residencyRevision() const noexcept { return residencyRevision_; }
+        // Advances when a page that a caster view (a shadow map, a probe
+        // capture) wanted while it was absent has become resident in the
+        // table the current frame reads. Shadow and probe caches add it to
+        // their caster revisions: a cached map drawn without the page is
+        // drawn again. It follows the frame's table, not the master copy: a
+        // page published after beginFrame counts a frame later. A withdrawn
+        // page changes nothing a cached map already holds.
+        [[nodiscard]] uint64_t residencyRevision() const noexcept { return frameRevision_; }
 
     private:
         struct Range {
@@ -92,12 +96,16 @@ namespace Iridium {
         // entry; GeometryClusterNoPageTable when free), and the free ranges.
         std::vector<GeometryClusterPageEntry> master_;
         std::vector<uint32_t> owner_;
+        // Absent pages a caster view has wanted (GeometryClusterPageEntry::
+        // casterRequest), until they are published.
+        std::vector<uint8_t> casterWanted_;
         std::vector<Range> free_;
         std::vector<Range> live_;
         uint32_t highWater_ = 0;
         std::vector<GeometryClusterPageRequest> requests_;
         uint32_t droppedRequests_ = 0;
         uint64_t residencyRevision_ = 0;
+        uint64_t frameRevision_ = 0;
     };
 
 } // namespace Iridium

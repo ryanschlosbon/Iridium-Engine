@@ -1012,11 +1012,82 @@ namespace Iridium {
         return result;
     }
 
+    void appendModelLodChain(CookedModelProductData& product, uint32_t baseIndex,
+        std::span<const GeneratedModelLod> levels, std::stop_token stopToken) {
+        if (levels.empty()) return;
+        const CookedModelPrimitive base = product.manifest.primitives[baseIndex];
+        CookedModelLodChain chain{
+            .basePrimitiveIndex = static_cast<uint32_t>(baseIndex),
+            .levels = {{ static_cast<uint32_t>(baseIndex), 0.0f }},
+        };
+        product.manifest.primitives[baseIndex].lodSection = kCookedModelLodSection;
+        for (size_t levelIndex = 0; levelIndex < levels.size(); ++levelIndex) {
+            checkCancellation(stopToken);
+            const GeneratedModelLod& level = levels[levelIndex];
+            if (product.vertices.size() > std::numeric_limits<uint32_t>::max() ||
+                level.vertices.size() > std::numeric_limits<uint32_t>::max() -
+                    product.vertices.size() ||
+                product.manifest.primitives.size() >=
+                    std::numeric_limits<uint32_t>::max())
+                throw std::length_error("Generated LOD exceeds model stream limits.");
+            const std::string identity = "iridium.model.lod.v1/" +
+                base.primitiveGuid.toString() + "/" +
+                std::to_string(levelIndex + 1u);
+            const std::string digest = sha256(std::as_bytes(std::span(identity)));
+            AssetGuid::Bytes guidBytes = base.primitiveGuid.bytes();
+            const auto nibble = [](char value) -> uint8_t {
+                return static_cast<uint8_t>(value <= '9' ? value - '0' :
+                    value - 'a' + 10);
+            };
+            for (size_t byte = 6; byte < guidBytes.size(); ++byte) {
+                const size_t hex = (byte - 6u) * 2u;
+                guidBytes[byte] = static_cast<uint8_t>(
+                    (nibble(digest[hex]) << 4u) | nibble(digest[hex + 1u]));
+            }
+            guidBytes[6] = static_cast<uint8_t>((guidBytes[6] & 0x0fu) | 0x70u);
+            guidBytes[8] = static_cast<uint8_t>((guidBytes[8] & 0x3fu) | 0x80u);
+            CookedModelPrimitive child = base;
+            child.primitiveGuid = AssetGuid(guidBytes);
+            child.sourceKey += "/lod/" + std::to_string(levelIndex + 1u);
+            child.firstVertex = product.vertices.size();
+            child.vertexCount = level.vertices.size();
+            child.firstIndex = product.indices.size();
+            child.indexCount = level.indices.size();
+            child.indexFormat = level.vertices.size() <= 65536u
+                ? ModelIndexFormat::UInt16 : ModelIndexFormat::UInt32;
+            child.rtFirstPosition = 0;
+            child.rtPositionCount = 0;
+            child.rtFirstIndex = 0;
+            child.rtIndexCount = 0;
+            child.rtFlags = 0;
+            child.lodSection = kCookedModelLodSection;
+            child.meshletSection = kNoModelSection;
+            product.vertices.insert(product.vertices.end(),
+                level.vertices.begin(), level.vertices.end());
+            for (uint32_t index : level.indices)
+                product.indices.push_back(static_cast<uint32_t>(
+                    child.firstVertex + index));
+            const uint32_t primitiveIndex =
+                static_cast<uint32_t>(product.manifest.primitives.size());
+            product.manifest.primitives.push_back(std::move(child));
+            chain.levels.push_back({ primitiveIndex, level.geometricError });
+        }
+        product.lodChains.push_back(std::move(chain));
+        std::ranges::sort(product.lodChains, {},
+            &CookedModelLodChain::basePrimitiveIndex);
+        product.manifest.vertexCount = product.vertices.size();
+        product.manifest.indexCount = product.indices.size();
+    }
+
     size_t appendGeneratedModelLods(CookedModelProductData& product,
         const ModelLodGenerationSettings& settings, std::stop_token stopToken,
         ModelLodGenerationStatistics* statistics, ModelLodLevelCache* cache,
-        const std::function<void(size_t, size_t)>& progress) {
+        const std::function<void(size_t, size_t)>& progress,
+        std::span<const uint8_t> skip) {
         ModelLodGenerationStatistics aggregate;
+        const auto skipped = [&](size_t index) {
+            return index < skip.size() && skip[index] != 0u;
+        };
         checkCancellation(stopToken);
         const size_t baseCount = product.manifest.primitives.size();
         size_t generatedChains = 0;
@@ -1038,7 +1109,7 @@ namespace Iridium {
             const CookedModelPrimitive& base = product.manifest.primitives[baseIndex];
             if (base.coverage != ModelCoverage::Opaque ||
                 base.topology != ModelPrimitiveTopology::Triangles ||
-                base.lodSection != kNoModelSection)
+                base.lodSection != kNoModelSection || skipped(baseIndex))
                 continue;
             if (baseIndex > std::numeric_limits<uint32_t>::max())
                 throw std::length_error("LOD base primitive exceeds schema limits.");
@@ -1119,6 +1190,8 @@ namespace Iridium {
                 ++aggregate.skippedExistingChainPrimitiveCount;
                 continue;
             }
+            // Its chain comes from elsewhere (the cluster DAG's cuts).
+            if (skipped(baseIndex)) continue;
             BaseJob& job = jobs[baseIndex];
             if (job.error) std::rethrow_exception(job.error);
             ModelLodGenerationStatistics primitiveStatistics = job.statistics;
@@ -1130,63 +1203,7 @@ namespace Iridium {
             if (levels.empty()) continue;
             if (baseIndex > std::numeric_limits<uint32_t>::max())
                 throw std::length_error("LOD base primitive exceeds schema limits.");
-            CookedModelLodChain chain{
-                .basePrimitiveIndex = static_cast<uint32_t>(baseIndex),
-                .levels = {{ static_cast<uint32_t>(baseIndex), 0.0f }},
-            };
-            product.manifest.primitives[baseIndex].lodSection = kCookedModelLodSection;
-            for (size_t levelIndex = 0; levelIndex < levels.size(); ++levelIndex) {
-                checkCancellation(stopToken);
-                const GeneratedModelLod& level = levels[levelIndex];
-                if (product.vertices.size() > std::numeric_limits<uint32_t>::max() ||
-                    level.vertices.size() > std::numeric_limits<uint32_t>::max() -
-                        product.vertices.size() ||
-                    product.manifest.primitives.size() >=
-                        std::numeric_limits<uint32_t>::max())
-                    throw std::length_error("Generated LOD exceeds model stream limits.");
-                const std::string identity = "iridium.model.lod.v1/" +
-                    base.primitiveGuid.toString() + "/" +
-                    std::to_string(levelIndex + 1u);
-                const std::string digest = sha256(std::as_bytes(std::span(identity)));
-                AssetGuid::Bytes guidBytes = base.primitiveGuid.bytes();
-                const auto nibble = [](char value) -> uint8_t {
-                    return static_cast<uint8_t>(value <= '9' ? value - '0' :
-                        value - 'a' + 10);
-                };
-                for (size_t byte = 6; byte < guidBytes.size(); ++byte) {
-                    const size_t hex = (byte - 6u) * 2u;
-                    guidBytes[byte] = static_cast<uint8_t>(
-                        (nibble(digest[hex]) << 4u) | nibble(digest[hex + 1u]));
-                }
-                guidBytes[6] = static_cast<uint8_t>((guidBytes[6] & 0x0fu) | 0x70u);
-                guidBytes[8] = static_cast<uint8_t>((guidBytes[8] & 0x3fu) | 0x80u);
-                CookedModelPrimitive child = base;
-                child.primitiveGuid = AssetGuid(guidBytes);
-                child.sourceKey += "/lod/" + std::to_string(levelIndex + 1u);
-                child.firstVertex = product.vertices.size();
-                child.vertexCount = level.vertices.size();
-                child.firstIndex = product.indices.size();
-                child.indexCount = level.indices.size();
-                child.indexFormat = level.vertices.size() <= 65536u
-                    ? ModelIndexFormat::UInt16 : ModelIndexFormat::UInt32;
-                child.rtFirstPosition = 0;
-                child.rtPositionCount = 0;
-                child.rtFirstIndex = 0;
-                child.rtIndexCount = 0;
-                child.rtFlags = 0;
-                child.lodSection = kCookedModelLodSection;
-                child.meshletSection = kNoModelSection;
-                product.vertices.insert(product.vertices.end(),
-                    level.vertices.begin(), level.vertices.end());
-                for (uint32_t index : level.indices)
-                    product.indices.push_back(static_cast<uint32_t>(
-                        child.firstVertex + index));
-                const uint32_t primitiveIndex =
-                    static_cast<uint32_t>(product.manifest.primitives.size());
-                product.manifest.primitives.push_back(std::move(child));
-                chain.levels.push_back({ primitiveIndex, level.geometricError });
-            }
-            product.lodChains.push_back(std::move(chain));
+            appendModelLodChain(product, static_cast<uint32_t>(baseIndex), levels, stopToken);
             ++generatedChains;
         }
         std::ranges::sort(product.lodChains, {},
