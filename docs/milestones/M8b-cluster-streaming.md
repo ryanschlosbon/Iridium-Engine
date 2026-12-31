@@ -1042,6 +1042,18 @@ product schema, the graph and executor, or CMake.
   yet (the extractor always builds a perspective projection). The perspective path
   is written to be unchanged; its image identity is part of the pending checks.
 
+### 2026-12-30 - Compiler command-line warnings (item 10)
+
+- The D9025 warning from the cluster builder's exception setting is gone. The
+  builder is its own object target (`iridium_cluster_builder`) compiled with `/EHs`
+  in place of the project-wide `/EHsc`; for that to be a replacement and not an
+  override, `/EHsc` now reaches every other target only as a compile option (it was
+  also in CMake's default flag string). Every other file's flags are the same.
+- A clean build also showed 21 D9025 lines from meshoptimizer (its own `/W4`
+  beside our `/w`); the `/W4` is now removed from that target instead.
+- Checked: a clean build prints no D9025; fresh cooks of the sphere and the thin
+  fixture with the rebuilt library reproduce the cached hashes; 160/160 tests.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

@@ -45,7 +45,6 @@ add_library(iridium_assets STATIC
         model/GltfModelLodCache.cpp
         model/GltfParsedIntermediate.cpp
         model/GltfRoughnessVariance.cpp
-        model/ModelClusterBuilder.cpp
         model/ModelClusterProduct.cpp
         model/ClusterPageStreamer.cpp
         model/ModelClusterRuntime.cpp
@@ -72,13 +71,33 @@ add_library(iridium_assets STATIC
 # M8.2: meshoptimizer and clusterlod.h stay inside ModelClusterBuilder.cpp; M8b.3: the
 # page codec (meshoptimizer's vertex codec) inside ModelClusterProduct.cpp.
 target_link_libraries(iridium_assets PRIVATE meshoptimizer)
-target_include_directories(iridium_assets SYSTEM PRIVATE "${IRIDIUM_CLUSTERLOD_INCLUDE_DIR}")
+# The cluster builder is its own target because of its exception model: clodBuild
+# is declared extern "C" and the builder cancels by throwing out of its callback,
+# and /EHsc would assume a C function cannot throw. The target replaces the
+# project-wide /EHsc with /EHs (adding /EHc- to one source instead made the
+# compiler warn D9025 on every build).
+add_library(iridium_cluster_builder OBJECT model/ModelClusterBuilder.cpp)
+target_include_directories(iridium_cluster_builder SYSTEM PRIVATE
+        "${IRIDIUM_CLUSTERLOD_INCLUDE_DIR}")
+target_link_libraries(iridium_cluster_builder PRIVATE
+        meshoptimizer
+        iridium_rhi
+        iridium_material
+        iridium_color
+        iridium_core
+        iridium_tasks
+        nlohmann_json::nlohmann_json)
 if(MSVC)
-    # clodBuild is declared extern "C" and the builder cancels by throwing out
-    # of its callback; /EHsc would assume a C function cannot throw.
-    set_source_files_properties(model/ModelClusterBuilder.cpp PROPERTIES
-            COMPILE_OPTIONS "/EHs;/EHc-")
+    get_target_property(_iridium_cluster_options iridium_cluster_builder COMPILE_OPTIONS)
+    if(NOT _iridium_cluster_options)
+        set(_iridium_cluster_options "")
+    endif()
+    list(REMOVE_ITEM _iridium_cluster_options "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
+    list(APPEND _iridium_cluster_options "/EHs")
+    set_target_properties(iridium_cluster_builder PROPERTIES
+            COMPILE_OPTIONS "${_iridium_cluster_options}")
 endif()
+target_sources(iridium_assets PRIVATE $<TARGET_OBJECTS:iridium_cluster_builder>)
 target_link_libraries(iridium_assets PUBLIC
         iridium_rhi
         iridium_material
