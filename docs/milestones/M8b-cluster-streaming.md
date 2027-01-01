@@ -1189,6 +1189,11 @@ the two new references, `m8b6-res` and `m8b6-sc2-res`).
 - A streamed run now prints one summary line at shutdown (pool size, installs,
   evictions, starved and failed loads).
 - `Run-DenseCaptures.ps1` gains `-MetaSuffix` and `-GeometryPath`.
+- Gate 3 script: `tools/m8/Run-StreamingEyeCheck.ps1` shows five moving views
+  (Washington, Intel Sponza, Lucy, the dressed flight, the maze walk) with everything
+  resident, with a small pool (256 MiB by default) and with pages coloured, then the
+  coverage option off and on and per-level vertices against source vertices: 19
+  cases. All 19 start and run 40 frames in a hidden window without error.
 - Not yet run: catalog-loaded clustered models in the live editor and the new
   editor panels by eye (they need an interactive session); the motion metric on
   the fly and walk views.
