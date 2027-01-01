@@ -6,6 +6,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <span>
 
 namespace Iridium {
@@ -116,6 +117,17 @@ namespace Iridium {
     }
 
     void ClusterPageStreamer::shutdown() noexcept {
+        if (backend_ != nullptr && statistics_.ticks != 0) {
+            // One line per run: what the pool held and whether it kept up.
+            std::cout << "Cluster page streaming: pool " << (statistics_.poolBytes >> 20u) <<
+                " MiB, " << statistics_.residentPages << " of " << statistics_.pages <<
+                " pages resident (" << (statistics_.residentBytes >> 20u) << " MiB, roots " <<
+                (statistics_.rootBytes >> 20u) << " MiB), wanted at the end " <<
+                statistics_.wantedPages << ", installs " << statistics_.installs <<
+                ", evictions " << statistics_.evictions << ", starved " <<
+                statistics_.starved << ", failed loads " << statistics_.failedLoads <<
+                std::endl;
+        }
         for (const std::unique_ptr<LoadJob>& job : jobs_) {
             if (job->busy && tasks_ != nullptr) tasks_->wait(*job);
         }

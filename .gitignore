@@ -30,6 +30,8 @@ assets/shaders/*.spv
 !/assets/color/
 !/assets/shaders/
 !/assets/*.json
+# Generated locally (tools/m8/Generate-SceneManifest.py): megabytes of transforms.
+/assets/m8-scenes-manifest.v1.json
 !/assets/scenes/
 /assets/scenes/*
 !/assets/scenes/test_scene.json

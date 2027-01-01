@@ -544,7 +544,7 @@ namespace Iridium {
             // M8b.4: the cluster page pool (0 = everything resident).
             uint32_t budget = config.geometryPageBudgetMiB;
             read(*geometry, "page_budget_mib", budget);
-            config.geometryPageBudgetMiB = std::min(budget, 65536u);
+            config.geometryPageBudgetMiB = std::min(budget, GeometryClusterPoolMaximumMiB);
             // M8b.6: the geometry path (applies at start; --geometry-path wins).
             std::string path(geometryPathName(config.geometryPath));
             read(*geometry, "path", path);

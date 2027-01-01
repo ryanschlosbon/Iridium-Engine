@@ -236,12 +236,12 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("unknown geometry traversal state");
             });
         addValueOption(registry, owner, "--geometry-page-budget-mb", "MIB",
-            "cluster pages kept resident per model, in MiB; 0 (default) keeps "
+            "the cluster page pool in MiB, at most 4096; 0 (default) keeps "
             "everything resident",
             "--geometry-page-budget-mb requires a size in MiB",
             [&c](std::string_view value) {
                 const uint64_t size = parseUnsigned(value, "--geometry-page-budget-mb");
-                if (size > 65536u)
+                if (size > GeometryClusterPoolMaximumMiB)
                     throw std::invalid_argument("geometry page budget out of range");
                 c.geometryPageBudgetMiB = static_cast<uint32_t>(size);
             });

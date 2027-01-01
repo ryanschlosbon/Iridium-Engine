@@ -80,8 +80,12 @@ namespace Iridium {
             // faces, as its indexed casters do. Off: every cluster caster is
             // drawn two-sided (the M8 behaviour).
             bool shadowOneSided = true;
-            // Visible clusters per (shadow view, pipeline class) and frame.
-            uint32_t shadowListCapacity = 1u << 16u;
+            // Visible clusters per (shadow view, pipeline class) and frame, for
+            // the directional cascades. M8b.6: 2^19, as the main view's lists
+            // (2^16 dropped casters in the generated scenes: the dressed field
+            // selects a million caster clusters over four cascades). 84 MiB of
+            // lists per frame slot, allocated with the first cluster caster.
+            uint32_t shadowListCapacity = 1u << 19u;
             // M8.6 (ADR-0019): opaque clusters of small triangles are
             // rasterized in compute into a per-pixel depth-and-name buffer and
             // merged into the visibility payload.

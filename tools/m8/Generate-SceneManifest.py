@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes out/m8/m8-scenes-manifest.v1.json: the M8b generated scenes.
+"""Writes assets/m8-scenes-manifest.v1.json (git-ignored): the M8b generated scenes.
 
 Two scenes of thousands of instances, built from the models of the dense manifest
 (read in place from the local asset library, never copied):
@@ -31,7 +31,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-OUTPUT = REPO / "out" / "m8" / "m8-scenes-manifest.v1.json"
+OUTPUT = REPO / "assets" / "m8-scenes-manifest.v1.json"   # listed in .gitignore
 MAXIMUM_ENTITIES = 4096   # BenchmarkManifest.cpp
 
 

@@ -1088,7 +1088,7 @@ until told the game is closed). **Nothing in this entry has been drawn yet.**
   was asked for) decides whether cluster data is loaded: without it, none is. The
   editor's "this run" text reads the same capability.
 - **Scene generators.** `tools/m8/Generate-SceneManifest.py` (committed) writes
-  `out/m8/m8-scenes-manifest.v1.json` (7 MiB of transforms, not committed) from
+  `assets/m8-scenes-manifest.v1.json` (7 MiB of transforms, not committed) from
   integer hashing, using the existing multi-model composition fixtures:
   - *dressed*: 3,879 instances on a 200 m field: 21 terrain tiles (alternate tiles
     mirrored so borders meet), four plazas of slabs with an Intel Sponza each, and
@@ -1118,6 +1118,80 @@ until told the game is closed). **Nothing in this entry has been drawn yet.**
 - Pending on the GPU: both scenes on both paths with validation; the mirrored sphere
   fixture against its unmirrored twin; `--mesh-shaders off` start-up and memory;
   catalog-loaded clustered models in the live editor; the new panels by eye.
+
+### 2027-01-01 - Image checks for M8b.4g, M8b.5 and M8b.6 (GPU free again)
+
+Captures at 3840x2160, hidden window, labels `m8b6-*` (pruned to summaries except
+the two new references, `m8b6-res` and `m8b6-sc2-res`).
+
+- **Resident mode is unchanged.** 30 of 30 fixtures byte-identical to `m8b3-a`,
+  validation 0 messages on all 34. The one intended difference is
+  `sphere_transforms` (the mirrored sphere now draws its outside). Lucy draws
+  (2,374 clusters selected of 460,360 in the close view).
+- **Streaming converges to the resident image.** After a 300-frame warm-up, three
+  runs with a 2 GiB pool are byte-identical to resident on Intel Sponza (close,
+  far), Washington and Lucy; the sphere and the thin fixture too. So the stale
+  shadow map of 2026-12-30 is fixed. At the usual 16 frames the streamed images
+  still differ (up to 34% of pixels on the thin fixture): pages now share the upload
+  budget with textures, so detail arrives over more frames than before the
+  housekeeping change. How fast it should arrive is a gate 4 tuning item.
+- **Small pool.** 64 MiB, validation clean: coarser geometry where the pool is too
+  small (for example 2.5% of pixels over 8/255 on Sponza far), Lucy close identical.
+- **Mirrored instances.** The mirrored sphere matches its neighbours; against the
+  indexed path `sphere_transforms` now differs in 0.30% of pixels over 8/255 (0.65%
+  before, mostly the mirrored instance).
+- **No mesh shaders.** `--mesh-shaders off` under `--geometry-path auto` prints the
+  new line, draws byte-identically to `--geometry-path indexed`, validation clean.
+- **DAG-cut LOD chains.** A sphere cooked with the chain is byte-identical on the
+  cluster path and draws cleanly on the indexed path (validation 0). Its indexed
+  images equal the no-chain indexed images at the mid view, so these captures do
+  **not** show a coarser level being selected; that still needs a run with the
+  indexed LOD selection on.
+- **Coverage option.** Cooked for the thin fixture and the ivy; validation clean.
+  At the fixture's far camera the images barely differ (0.33% of pixels changed on
+  the thin fixture, under 0.01% on the ivy): that camera does not reach the coarse
+  levels where the cook-side numbers differ. The owner's judgement at gate 3 needs a
+  farther view.
+- **Generated scenes** (cluster path, validation 0): both draw correctly, mirrored
+  walls, tiles and statues included.
+  - Dressed overview: 5,479 work items, 551 million candidate clusters, 218,205
+    selected, 14,102 drawn. Maze inside: 2,992 items, 200,273 selected, 171,586 of
+    them rejected as hidden, 22,057 drawn.
+  - **Found: shadow caster lists overflowed.** The directional cascades' lists held
+    65,536 clusters per view and class; the dressed ground view selects 1,043,285
+    caster clusters over four cascades and dropped about 406,000, the maze about
+    45,000. Images then depended on the frame count. `shadowListCapacity` is now
+    2^19 (as the main view's lists): overflow 0 in both scenes, the maze identical
+    between 12 and 300 warm-up frames and between resident and a 2 GiB pool. Cost:
+    84 MiB of lists per frame slot, allocated with the first cluster caster. A
+    shared list with per-view offsets would cost far less; candidate for gate 4.
+    The spot, point and probe lists (8,192, 4,096 and 16,384) were not exercised.
+  - The dressed ground view still differs slightly between 12 and 300 warm-up frames
+    in resident mode (0.35% of pixels changed, 0.003% over 8/255), most likely Intel
+    Sponza's textures still streaming at frame 16; not investigated further.
+  - Streamed shadow maps are still redrawn every frame at frame 300 in both scenes
+    (the caster views keep wanting pages the pool does not load). Correct image,
+    wasted work: open.
+  - Instance-level culling: still not added. The maze tests 433,083 clusters and
+    visits 73,841 nodes to draw 22,057 clusters; whether that is worth an instance
+    test is a timing question for gate 4.
+- **Found: pools above 4 GiB are broken.** Intel Sponza is byte-identical to
+  resident with a 4,000 or 4,096 MiB pool, and wrong (whole primitives missing,
+  shadows wrong, 24.8% of pixels over 8/255) at 5,000, 6,144, 8,192 and 16,000 MiB;
+  a 4,200 MiB run lost the device. Single-primitive models were unaffected. That is
+  consistent with a 32-bit byte offset where the shaders index the pool; the place
+  is not isolated. The pool is now limited to 4,096 MiB
+  (`GeometryClusterPoolMaximumMiB`: command line, project file, editor slider).
+  Lifting it needs page-relative addressing in the cluster shaders: open.
+- The scene manifest has to sit under `assets/` for its content paths to resolve
+  to the local asset library, so the generator writes
+  `assets/m8-scenes-manifest.v1.json`, listed in `.gitignore`.
+- A streamed run now prints one summary line at shutdown (pool size, installs,
+  evictions, starved and failed loads).
+- `Run-DenseCaptures.ps1` gains `-MetaSuffix` and `-GeometryPath`.
+- Not yet run: catalog-loaded clustered models in the live editor and the new
+  editor panels by eye (they need an interactive session); the motion metric on
+  the fly and walk views.
 
 ## Completion report
 

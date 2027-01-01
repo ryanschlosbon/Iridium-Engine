@@ -1152,7 +1152,8 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
             }
             if (streaming) {
                 int budget = static_cast<int>(outputSettings->geometryPageBudgetMiB);
-                if (ImGui::SliderInt("Page pool (MiB)", &budget, 64, 16384, "%d",
+                if (ImGui::SliderInt("Page pool (MiB)", &budget, 64,
+                        static_cast<int>(Iridium::GeometryClusterPoolMaximumMiB), "%d",
                         ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) {
                     outputSettings->geometryPageBudgetMiB = static_cast<uint32_t>(budget);
                     outputSettings->changed = true;

@@ -11,7 +11,7 @@ param(
     [string] $Cook = 'out/build/x64-release/bin/IridiumCookAsset.exe',
     [string[]] $Only = @(),
     # Another benchmark manifest, e.g. an M7 shadow manifest or the generated scenes
-    # (out/m8/m8-scenes-manifest.v1.json, tools/m8/Generate-SceneManifest.py). A
+    # (assets/m8-scenes-manifest.v1.json, tools/m8/Generate-SceneManifest.py). A
     # composition fixture's models are each cooked and passed to the engine.
     [string] $ManifestFile = 'assets/m8-dense-manifest.v1.json',
     [string[]] $Points = @('final-sdr'),
@@ -25,6 +25,11 @@ param(
     # With -Clusters: every DAG level keeps the source's vertices
     # (cluster_keep_source_vertices, M8b.3), instead of vertices fitted per level.
     [switch] $ClustersKeepSource,
+    # With -Clusters: use an existing metadata variant out/m8/meta/<model><suffix>
+    # (for example .clusterlods.iridium.meta) instead of writing the default one.
+    [string] $MetaSuffix = '',
+    # With -Clusters: the geometry path to draw with (virtualized, indexed or auto).
+    [string] $GeometryPath = 'virtualized',
     # A cook that runs longer than this is stopped and reported as failed.
     [int] $CookTimeoutSeconds = 900
 )
@@ -68,7 +73,11 @@ try {
                 New-Item -ItemType Directory -Force $metaDir | Out-Null
                 $suffix = if ($Clusters64) { '.clusters64.iridium.meta' } elseif ($ClustersKeepSource) { '.clusterskeep.iridium.meta' } else { '.clusters.iridium.meta' }
                 $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + $suffix)
-                if ($Clusters64) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant 64 }
+                if ($MetaSuffix) {
+                    $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + $MetaSuffix)
+                    if (-not (Test-Path $variant)) { throw "Missing metadata variant $variant" }
+                }
+                elseif ($Clusters64) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant 64 }
                 elseif ($ClustersKeepSource) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant keep }
                 else { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant }
                 if ($LASTEXITCODE -ne 0) { throw "Cluster metadata failed for $source" }
@@ -107,8 +116,8 @@ try {
             if ($Clusters) {
                 # The measurement route pins indexed geometry; replace the pin.
                 $pin = [array]::IndexOf($arguments, '--geometry-path')
-                if ($pin -ge 0) { $arguments[$pin + 1] = 'virtualized' }
-                else { $arguments += @('--geometry-path', 'virtualized') }
+                if ($pin -ge 0) { $arguments[$pin + 1] = $GeometryPath }
+                else { $arguments += @('--geometry-path', $GeometryPath) }
             }
             $started = Get-Date
             $exit = Invoke-M7REngine $exePath $arguments $log

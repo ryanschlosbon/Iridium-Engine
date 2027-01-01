@@ -42,6 +42,13 @@ namespace Iridium {
         return std::nullopt;
     }
 
+    // M8b.6: the largest page pool, in MiB. Above 4 GiB some primitives draw
+    // and cast wrongly (measured: Intel Sponza identical to resident at 4096,
+    // wrong at 4200 and every larger size); consistent with a 32-bit byte
+    // offset where the shaders index the pool, not yet isolated. Lifting the
+    // limit needs page-relative addressing in the cluster shaders.
+    inline constexpr uint32_t GeometryClusterPoolMaximumMiB = 4096;
+
     // --geometry-debug: what the visibility resolve colours opaque surfaces by.
     //   Triangles - each triangle (both geometry paths).
     //   Clusters, Levels, Pages (M8b.4) - cluster draws by their cluster, by
