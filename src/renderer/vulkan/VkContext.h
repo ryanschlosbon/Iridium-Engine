@@ -39,7 +39,8 @@ public:
 	VkContext(bool enableValidation, bool enableDebugUtils,
 		bool enablePipelineStatistics, GLFWwindow* window,
 		bool enableSynchronizationValidation = false,
-		bool enableDiagnosticCheckpoints = false);
+		bool enableDiagnosticCheckpoints = false,
+		bool allowMeshShaders = true);
 	~VkContext();
 
 	// Getters: The rest of the engine will need these handles later.
@@ -151,6 +152,8 @@ private:
 	bool bufferDeviceAddressEnabled = false;
 	bool fragmentShaderBarycentricEnabled = false;
 	bool meshShaderEnabled = false;
+	// M8b.6: false (--mesh-shaders off) never enables the extension.
+	bool meshShadersAllowed = true;
 	bool int64AtomicsEnabled = false;
 	bool fragmentStoresEnabled = false;
 	uint32_t maxMeshWorkGroupCount_ = 0;

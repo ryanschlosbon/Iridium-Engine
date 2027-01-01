@@ -55,6 +55,10 @@ void main() {
         fragPrimitive[vertex] = item.primitiveIndex | IRIDIUM_VISIBILITY_CLUSTER_VERTICES;
         fragVertexIndex[vertex] = vertexWord;
     }
+    // M8b.6: a mirroring transform reverses every winding; emitting the other
+    // order keeps front faces clockwise for the pipeline's culling and for
+    // gl_FrontFacing. The resolve does not depend on the corner order.
+    bool mirrored = determinant(mat3(renderMatrix)) < 0.0;
     uint localIndexBase = record.localIndexByte;
     for (uint triangle = 0u; triangle < record.triangleCount; ++triangle) {
         uvec3 corners;
@@ -63,6 +67,6 @@ void main() {
             corners[corner] = (pages.values[record.pageWord + (byteIndex >> 2u)] >>
                 ((byteIndex & 3u) * 8u)) & 0xffu;
         }
-        gl_PrimitiveTriangleIndicesEXT[triangle] = corners;
+        gl_PrimitiveTriangleIndicesEXT[triangle] = mirrored ? corners.xzy : corners;
     }
 }

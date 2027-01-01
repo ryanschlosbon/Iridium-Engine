@@ -148,6 +148,9 @@ public:
     void setEmissiveBalance(float strength) {   // M9d D7
         uiState.outputSettings.emissiveBalance = strength;
     }
+    void setGeometryPath(Iridium::GeometryPath path) {   // M8b.6
+        uiState.outputSettings.geometryPath = path;
+    }
     void setGeometryPageBudget(uint32_t mebibytes) {   // M8b.4
         uiState.outputSettings.geometryPageBudgetMiB = mebibytes;
         uiState.outputSettings.geometryPageBudgetActiveMiB = mebibytes;

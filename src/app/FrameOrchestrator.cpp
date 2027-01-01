@@ -95,8 +95,10 @@ namespace Iridium {
         editorHost_.setEmissiveBalance(config_.emissiveBalance);   // M9d D7
         editorHost_.setGeometryDetail(config_.geometryErrorPixels,
             config_.geometryShadowErrorTexels,
-            config_.geometryPath != GeometryPath::Indexed);   // M8
+            // M8b.6: what this run draws, not what was asked for.
+            renderBackend->getCapabilities().virtualizedGeometry);   // M8
         editorHost_.setGeometryPageBudget(config_.geometryPageBudgetMiB);   // M8b.4
+        editorHost_.setGeometryPath(config_.geometryPath);   // M8b.6
     }
 
     void FrameOrchestrator::initializeOutputTransformLut() {
@@ -458,6 +460,7 @@ namespace Iridium {
             config_.emissiveBalance = outputSettings.emissiveBalance;   // M9d D7
             // M8b.4: saved with the project; the pool is sized at start.
             config_.geometryPageBudgetMiB = outputSettings.geometryPageBudgetMiB;
+            config_.geometryPath = outputSettings.geometryPath;   // M8b.6
             if (outputSettings.geometryErrorPixels != config_.geometryErrorPixels ||
                 outputSettings.geometryShadowErrorTexels !=
                     config_.geometryShadowErrorTexels) {   // M8

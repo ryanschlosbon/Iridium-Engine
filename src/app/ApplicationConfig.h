@@ -45,6 +45,9 @@ namespace Iridium {
         OpaquePath opaquePath = OpaquePath::Auto;
         // M8: --geometry-path auto|indexed|virtualized.
         GeometryPath geometryPath = GeometryPath::Auto;
+        // M8b.6: --mesh-shaders on|off. Off leaves VK_EXT_mesh_shader disabled
+        // (a device without it): clustered models draw through indexed.
+        bool meshShaders = true;
         // M8: --geometry-error-pixels (the virtualized path's quality level)
         // and --geometry-debug triangles.
         float geometryErrorPixels = 1.0f;

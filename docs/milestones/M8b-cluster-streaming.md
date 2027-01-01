@@ -1054,6 +1054,71 @@ product schema, the graph and executor, or CMake.
 - Checked: a clean build prints no D9025; fresh cooks of the sphere and the thin
   fixture with the rebuilt library reproduce the cached hashes; 160/160 tests.
 
+### 2026-12-31 - M8b.6: scale, mirrored instances, fallback, editor (code; images pending)
+
+Written and unit-tested while the owner's GPU was in use (owner: hold image checks
+until told the game is closed). **Nothing in this entry has been drawn yet.**
+
+- **Mirrored opaque instances (item 12).** The defect was culling only: the normal
+  transform was already right, but a mirroring transform reverses every winding, so
+  the front faces were culled and the inside showed.
+  - *Indexed path.* Every material that culls now has a second pipeline with the
+    other front face (`MaterialBinding::mirroredPipeline`; before, only transparent
+    classes had one). It is created right after the base pipeline, so base handles
+    keep their relative order and the opaque sort of unmirrored scenes is unchanged.
+    The GPU-scene observation gives a mirrored instance's primitives that pipeline
+    (`instancePipeline`) and rebuilds them when the handedness changes; bins already
+    split by pipeline, and the visibility pipelines derive from the same state. The
+    direct fallback packets do the same. Test: `GpuSceneObservationTests`, both
+    observation modes, mirror on and off.
+  - *Cluster path.* `vgeo_raster.mesh` emits the other corner order for a mirrored
+    instance, so culling and `gl_FrontFacing` are right with the same pipelines (the
+    resolve does not depend on corner order). `vgeo_swraster.comp` flips its facing
+    test the same way. The back-face cone test was already off under a mirror.
+  - *Shadows.* Indexed casters under a mirror now cast two-sided, as the cluster
+    casters have since M8b.1 (a mirrored one-sided surface would otherwise cast from
+    its back only).
+  - Not done: reflection-probe capture of mirrored indexed instances still culls by
+    the unmirrored state; render-instance batches are not examined per instance.
+- **No-mesh-shader fallback (item 11).** `--mesh-shaders off` leaves
+  `VK_EXT_mesh_shader` disabled, as on a device without it. Under the default
+  `--geometry-path auto` the engine now prints one line saying clustered models draw
+  through the indexed path, and the new capability
+  `RenderBackendCapabilities::virtualizedGeometry` (what this run draws, not what
+  was asked for) decides whether cluster data is loaded: without it, none is. The
+  editor's "this run" text reads the same capability.
+- **Scene generators.** `tools/m8/Generate-SceneManifest.py` (committed) writes
+  `out/m8/m8-scenes-manifest.v1.json` (7 MiB of transforms, not committed) from
+  integer hashing, using the existing multi-model composition fixtures:
+  - *dressed*: 3,879 instances on a 200 m field: 21 terrain tiles (alternate tiles
+    mirrored so borders meet), four plazas of slabs with an Intel Sponza each, and
+    boulders, Washington, Lucy, mammoth and grass patches standing on the terrain;
+    890 instances mirrored. Views: overview, ground, and a closed fast flight path.
+  - *maze*: 2,992 instances in 32 x 32 cells: floor slabs, 3 m walls (one corridor
+    kept open), a statue in most cells; 833 mirrored. Views: inside, walk, above.
+  - A new procedural piece, `dense_wall` (378,880 triangles, closed and welded;
+    `Generate-DenseFixtures.py --only wall`), is the wall and floor. The terrain's
+    height function is shared with the scene generator; the terrain's bytes are
+    unchanged (same SHA-256). The wall cooks with clusters in 2 s.
+  - `Run-DenseCaptures.ps1` cooks every model a composition fixture names and passes
+    the extra artifacts (`--benchmark-model-artifact`); `-ManifestFile` selects the
+    scenes.
+  - Lucy is in both scenes when present: local evidence only, as before.
+- **Instance culling.** Nothing added yet: clustered instances outside the view
+  already cost nothing (CPU visibility before the item list), and whether instances
+  hidden behind walls need their own test is for the maze's counters to say.
+- **Editor.** Model import settings gain a "Geometry detail" group: generate cluster
+  hierarchy, preserve thin-geometry coverage, generate indexed levels of detail. An
+  editor reimport with clusters on always cooks child artifacts (it inherited that
+  from the baseline artifact before). Project Settings gains the geometry path
+  (automatic, indexed, virtualized; `geometry.path`, applies at the next start, the
+  command line still wins) with a "this run" line.
+- Checked: release build clean; 160/160 tests (one new, command-line parity counts
+  updated for `--mesh-shaders`).
+- Pending on the GPU: both scenes on both paths with validation; the mirrored sphere
+  fixture against its unmirrored twin; `--mesh-shaders off` start-up and memory;
+  catalog-loaded clustered models in the live editor; the new panels by eye.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

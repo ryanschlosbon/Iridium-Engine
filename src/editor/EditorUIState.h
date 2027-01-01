@@ -83,6 +83,9 @@ struct EditorOutputSettings {
     // value applies at the next start; `Active` is what this run uses.
     uint32_t geometryPageBudgetMiB = 0;
     uint32_t geometryPageBudgetActiveMiB = 0;
+    // M8b.6: the saved geometry path (applies at the next start);
+    // geometryVirtualized is what this run does.
+    Iridium::GeometryPath geometryPath = Iridium::GeometryPath::Auto;
     uint32_t textureAnisotropy = Iridium::DefaultTextureAnisotropy;
     uint32_t effectiveTextureAnisotropy = Iridium::DefaultTextureAnisotropy;
     std::string textureAnisotropyDiagnostic;

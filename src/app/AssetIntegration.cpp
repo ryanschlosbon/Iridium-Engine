@@ -1712,8 +1712,14 @@ namespace Iridium {
                                 *metadata.metadata,
                                 sourceContext
                                     ->target,
-                                sourceContext
-                                    ->cookerFeatureVersion,
+                                // M8b.6: a cluster hierarchy is a child
+                                // artifact, whatever the baseline was cooked as.
+                                metadata.metadata->settings.value(
+                                        "generate_clusters", false)
+                                    ? withChildArtifacts(sourceContext
+                                        ->cookerFeatureVersion)
+                                    : sourceContext
+                                        ->cookerFeatureVersion,
                                 stopToken));
                         if (!prepared->valid()) {
                             throw std::runtime_error(

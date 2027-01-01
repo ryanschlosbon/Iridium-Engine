@@ -719,9 +719,10 @@ namespace Iridium {
         VulkanMaterialPayload materialPayload{};
         materialPayload.pipeline = pipelines_->getOrCreatePipeline(asset.pipelineState);
         PipelineStateDesc mirroredPipelineState = asset.pipelineState;
-        if (mirroredPipelineState.renderPass ==
-                RenderPassClass::Transparent &&
-            mirroredPipelineState.cullMode != CullMode::None) {
+        // M8b.6: opaque classes too (a mirrored opaque instance drew its
+        // back faces). Created right after the base pipeline, so base handles
+        // keep their relative order and with it the opaque sort.
+        if (mirroredPipelineState.cullMode != CullMode::None) {
             mirroredPipelineState.frontFace =
                 mirroredPipelineState.frontFace == FrontFace::Clockwise
                 ? FrontFace::CounterClockwise : FrontFace::Clockwise;
@@ -762,7 +763,8 @@ namespace Iridium {
         VulkanMaterialPayload* stored =
             materialVault_.get(material);
         return { material, stored->pipeline, stored->renderQueue,
-            makeOpaqueSortKey(stored->pipeline, material) };
+            makeOpaqueSortKey(stored->pipeline, material),
+            stored->mirroredPipeline };
     }
 
     void VulkanResourceRegistry::updateCanonicalMaterial(MaterialHandle handle,

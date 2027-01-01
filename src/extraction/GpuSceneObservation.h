@@ -112,6 +112,9 @@ namespace Iridium {
             glm::vec3 localMaximum{ 0.0f };
             uint32_t baseConsumerMask = 0;
             bool valid = false;
+            // M8b.6: the transform mirrored when the primitives were built
+            // (it picks their pipelines).
+            bool mirrored = false;
         };
         struct EntityRecord {
             Entity entity = NULL_ENTITY;

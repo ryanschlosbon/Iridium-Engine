@@ -200,6 +200,15 @@ namespace Iridium::AppCli {
                 if (!path) throw std::invalid_argument("unknown geometry path");
                 c.geometryPath = *path;
             });
+        addValueOption(registry, owner, "--mesh-shaders", "STATE",
+            "on (default) or off: off leaves VK_EXT_mesh_shader disabled, as on a "
+            "device without it (clustered models then draw through the indexed path)",
+            "--mesh-shaders requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.meshShaders = true;
+                else if (value == "off") c.meshShaders = false;
+                else throw std::invalid_argument("unknown mesh shader state");
+            });
         addValueOption(registry, owner, "--geometry-error-pixels", "PIXELS",
             "Virtualized geometry detail: allowed error in pixels, 0.25 to 16 (default 1)",
             "--geometry-error-pixels requires a value in [0.25,16]",

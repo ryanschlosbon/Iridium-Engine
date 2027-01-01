@@ -134,7 +134,7 @@ namespace Iridium {
             config.enableGpuProfiling,
             config.enableTransparentPipelineStatistics, window,
             config.enableValidation && config.enableSynchronizationValidation,
-            config.gpuCrashCheckpoints);
+            config.gpuCrashCheckpoints, config.meshShaders);
         // R4c.4: before any pipeline is created.
         pipelineCache_.init(vkContext->getDevice(),
             VulkanPipelineCacheIdentity::of(vkContext->getPhysicalDevice()),

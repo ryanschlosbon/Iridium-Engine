@@ -114,9 +114,13 @@ void main() {
     if (any(greaterThan(span, ivec2(23000)))) return;
     int area = e1.x * e2.y - e1.y * e2.x;
     if (area == 0) return;
-    bool frontFacing = area > 0;
-    if (!frontFacing) {
-        if ((item.classIndex & 2u) == 0u) return;   // one-sided: back face culled
+    // M8b.6: under a mirroring transform the windings arrive reversed.
+    GpuScenePrimitive owner = primitives.values[item.primitiveIndex];
+    bool mirrored = determinant(mat3(affineMatrix(
+        instances.values[owner.binding.x].references.x))) < 0.0;
+    bool frontFacing = (area > 0) != mirrored;
+    if (!frontFacing && (item.classIndex & 2u) == 0u) return;   // one-sided: back face culled
+    if (area < 0) {
         ivec2 swapPosition = p1; p1 = p2; p2 = swapPosition;
         float swapDepth = z1; z1 = z2; z2 = swapDepth;
         e1 = p1 - p0;

@@ -53,6 +53,10 @@ namespace Iridium {
         bool multiDrawIndirect = false;
         bool drawIndirectFirstInstance = false;
         bool drawIndirectCount = false;
+        // M8b.6: clustered models are drawn as clusters this run (the device
+        // and the configured geometry path allow it). False: they draw
+        // through indexed and their cluster data need not be loaded.
+        bool virtualizedGeometry = false;
         uint32_t maxIndexedTextureViews = 0;
         uint32_t maxIndexedSamplers = 0;
         uint32_t maxUpdateAfterBindDescriptors = 0;

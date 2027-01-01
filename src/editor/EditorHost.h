@@ -21,6 +21,7 @@
 #include "editor/EditorViewCadence.h"
 #include "extraction/EditorViewState.h"
 #include "renderer/color/OutputTransformConfig.h"
+#include "renderer/rhi/GeometryPath.h"
 #include "renderer/rhi/IRenderBackend.h"
 #include "renderer/rhi/RenderDebugView.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
@@ -146,6 +147,7 @@ namespace Iridium {
         void setGeometryDetail(float errorPixels, float shadowErrorTexels,
             bool virtualized);   // M8
         void setGeometryPageBudget(uint32_t mebibytes);   // M8b.4
+        void setGeometryPath(GeometryPath path);   // M8b.6
         void setTemporalAntiAliasingTuning(const TemporalAntiAliasingTuning& tuning);
         void setBloomStatus(const BloomSettings& active, std::string diagnostic);
         void setMotionBlurStatus(const MotionBlurSettings& active, std::string diagnostic);

@@ -139,7 +139,13 @@ namespace Iridium {
                 return;
             }
             if (!settings_.required) {
-                // --geometry-path auto: clustered models draw through indexed.
+                // --geometry-path auto: clustered models draw through indexed,
+                // and the application does not load their cluster data
+                // (RenderBackendCapabilities::virtualizedGeometry).
+                std::cout << "Virtualized geometry is unavailable on this device (it "
+                    "needs VK_EXT_mesh_shader, buffer device addresses and "
+                    "VK_KHR_fragment_shader_barycentric): clustered models draw "
+                    "through the indexed path" << std::endl;
                 settings_.enabled = false;
                 return;
             }

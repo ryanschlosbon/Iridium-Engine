@@ -10,7 +10,9 @@ param(
     [string] $Exe = 'out/build/x64-release/bin/IridiumEngine.exe',
     [string] $Cook = 'out/build/x64-release/bin/IridiumCookAsset.exe',
     [string[]] $Only = @(),
-    # Another benchmark manifest (single-model fixtures), e.g. an M7 shadow manifest.
+    # Another benchmark manifest, e.g. an M7 shadow manifest or the generated scenes
+    # (out/m8/m8-scenes-manifest.v1.json, tools/m8/Generate-SceneManifest.py). A
+    # composition fixture's models are each cooked and passed to the engine.
     [string] $ManifestFile = 'assets/m8-dense-manifest.v1.json',
     [string[]] $Points = @('final-sdr'),
     [string[]] $ExtraArgs = @(),
@@ -49,7 +51,13 @@ try {
     foreach ($fixture in $manifest.fixtures) {
         $key = $fixture.output_label -replace '^m8_dense_', ''
         if ($Only.Count -gt 0 -and -not ($Only | Where-Object { $key -like "$_*" })) { continue }
-        $source = $fixture.source_asset
+        # The startup model first, then every other model its entities name.
+        $sources = @($fixture.source_asset)
+        if ($fixture.scene_factory.kind -eq 'composition') {
+            $sources += @($fixture.scene_factory.entities | ForEach-Object { $_.source_asset } |
+                Where-Object { $_ -and $_ -ne $fixture.source_asset } | Select-Object -Unique)
+        }
+        foreach ($source in $sources) {
         if (-not $artifacts.ContainsKey($source)) {
             $sourcePath = Resolve-IridiumAssetPath $root $source
             $cookLog = Join-Path $outDir ("cook__" + ($source -replace '[\\/]', '_') + '.json')
@@ -78,6 +86,10 @@ try {
             $artifacts[$source] = Join-Path $ddc "$($cookKey.Substring(0, 2))/$($cookKey.Substring(2)).irartifact"
             Write-Host ("cook {0,-58} {1,-9} {2,6:N1} s" -f $source, $cooked.status, ((Get-Date) - $started).TotalSeconds)
         }
+        }
+        $source = $sources[0]
+        $modelArguments = @($sources | Select-Object -Skip 1 | ForEach-Object {
+            '--benchmark-model-artifact'; $artifacts[$_] })
         foreach ($point in $Points) {
             $captureDir = Join-Path $outDir "$key/$point"
             New-Item -ItemType Directory -Force $captureDir | Out-Null
@@ -91,7 +103,7 @@ try {
                 '--capture-frame', '4', '--capture-directory', $captureDir,
                 '--capture-point', $point, '--require-capture-signal',
                 $(if ($Validation) { '--validation' } else { '--no-validation' })
-            ) + $baseArgs + $ExtraArgs
+            ) + $modelArguments + $baseArgs + $ExtraArgs
             if ($Clusters) {
                 # The measurement route pins indexed geometry; replace the pin.
                 $pin = [array]::IndexOf($arguments, '--geometry-path')

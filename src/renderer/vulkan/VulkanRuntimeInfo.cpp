@@ -127,6 +127,7 @@ namespace Iridium {
             .drawIndirectFirstInstance =
                 vkContext->hasDrawIndirectFirstInstance(),
             .drawIndirectCount = vkContext->hasDrawIndirectCount(),
+            .virtualizedGeometry = clusterGeometry_.clusters(),
             .maxIndexedTextureViews = vkContext->getMaxIndexedTextureViews(),
             .maxIndexedSamplers = vkContext->getMaxIndexedSamplers(),
             .maxUpdateAfterBindDescriptors =

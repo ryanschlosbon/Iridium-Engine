@@ -1104,11 +1104,26 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                     outputSettings->textureAnisotropyDiagnostic.c_str());
         }
         if (show(7)) {
+            // M8b.6: which path draws clustered models (applies at the next start).
+            ImGui::SeparatorText("Geometry path");
+            int geometryPath = static_cast<int>(outputSettings->geometryPath);
+            if (ImGui::Combo("Clustered models", &geometryPath,
+                    "Automatic\0Indexed (whole meshes)\0Virtualized (required)\0")) {
+                outputSettings->geometryPath =
+                    static_cast<Iridium::GeometryPath>(geometryPath);
+                outputSettings->changed = true;
+            }
+            ImGui::TextWrapped("Automatic draws models cooked with a cluster hierarchy as "
+                "clusters when the graphics card supports mesh shaders, and as whole meshes "
+                "otherwise. Indexed always draws whole meshes (their cluster data is not "
+                "loaded). Virtualized refuses to start on a card that cannot draw clusters. "
+                "Takes effect the next time the project starts.");
+            ImGui::Text("This run: %s", outputSettings->geometryVirtualized
+                ? "clusters" : "whole meshes (indexed)");
             // M8: the virtualized geometry detail level (applies live).
             ImGui::SeparatorText("Virtualized geometry detail");
             if (!outputSettings->geometryVirtualized)
-                ImGui::TextWrapped("This run draws through the indexed path "
-                    "(--geometry-path indexed, or the device lacks mesh shaders), so "
+                ImGui::TextWrapped("This run draws through the indexed path, so "
                     "these values are saved "
                     "with the project but change nothing on screen now.");
             if (ImGui::SliderFloat("Allowed error (pixels)",

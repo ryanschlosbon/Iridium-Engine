@@ -545,6 +545,10 @@ namespace Iridium {
             uint32_t budget = config.geometryPageBudgetMiB;
             read(*geometry, "page_budget_mib", budget);
             config.geometryPageBudgetMiB = std::min(budget, 65536u);
+            // M8b.6: the geometry path (applies at start; --geometry-path wins).
+            std::string path(geometryPathName(config.geometryPath));
+            read(*geometry, "path", path);
+            if (const auto parsed = parseGeometryPath(path)) config.geometryPath = *parsed;
         }
         if (const auto shadows = root.find("shadows"); shadows != root.end() && shadows->is_object())
             readShadows(*shadows, config.shadowSettings);
@@ -654,7 +658,8 @@ namespace Iridium {
             { "texture_filtering", { { "anisotropy", config.textureAnisotropy } } },
             { "geometry", { { "error_pixels", config.geometryErrorPixels },
                 { "shadow_error_texels", config.geometryShadowErrorTexels },
-                { "page_budget_mib", config.geometryPageBudgetMiB } } },
+                { "page_budget_mib", config.geometryPageBudgetMiB },
+                { "path", std::string(geometryPathName(config.geometryPath)) } } },
             { "grading", gradeJson(config.grade) },
             { "shadows", shadowJson(config.shadowSettings) },
             { "reflection_probes", probeJson(config.reflectionProbeSettings) },

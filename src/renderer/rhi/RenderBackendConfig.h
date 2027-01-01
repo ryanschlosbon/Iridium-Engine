@@ -364,6 +364,8 @@ namespace Iridium {
         // M8: cluster DAG geometry through mesh shaders, or indexed draws only
         // (Auto: virtualized when supported).
         GeometryPath geometryPath = GeometryPath::Auto;
+        // M8b.6: false leaves mesh shaders disabled on a device that has them.
+        bool meshShaders = true;
         // The virtualized path's level-of-detail cut, in pixels of error.
         float geometryErrorPixels = 1.0f;
         // Two-pass occlusion culling of clusters (virtualized path).
