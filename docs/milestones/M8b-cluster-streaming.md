@@ -1316,6 +1316,49 @@ Evidence for the gate 4 scope decision. The code is on branch
 - **Timing go-ahead given** (PC idle): trimmed protocol, 3 processes per side,
   300 + 2,000 frames, native 4K on monitor 0, quiet check required.
 
+### 2027-01-01 - Gate 4 timing (owner go-ahead; monitor 0, quiet check passed on all pairs)
+
+Trimmed protocol: 3 processes per side (A,B,B,A,A,B), 300 + 2,000 frames, native
+3840x2160, Release, commit 8ac0a35+ (lane head at the time). 13 pairs in 29
+minutes, none failed. Evidence: `out/m9/timing/m8b-g4-<comparison>-<fixture>`.
+Allocations per frame 0 (median and maximum) and drain frames 0 on both sides of
+every pair.
+
+| Pair | Fixture | GPU frame A | GPU frame B | Delta | Pairs favouring B |
+|---|---|---:|---:|---:|---:|
+| stream: resident / 2 GiB pool | intel_sponza_mid | 3.891 | 3.909 | +0.018 ms (+0.5%) | 0/3 |
+| | intel_sponza_sway | 4.745 | 4.778 | +0.033 ms (+0.7%) | 0/3 |
+| | washington_mid | 0.951 | 0.973 | +0.022 ms (+2.3%) | 0/3 |
+| | washington_close | 1.294 | 1.314 | +0.020 ms (+1.5%) | 0/3 |
+| | sphere_grid | 1.062 | 1.153 | +0.091 ms (+8.6%) | 0/3 |
+| path: indexed / clusters | intel_sponza_mid | 3.611 | 3.894 | +0.284 ms (+7.9%) | 0/3 |
+| | intel_sponza_sway | 4.132 | 4.752 | +0.621 ms (+15.0%) | 0/3 |
+| | washington_mid | 1.531 | 0.951 | -0.580 ms (-37.9%) | 3/3 |
+| | washington_close | 1.841 | 1.286 | -0.556 ms (-30.2%) | 3/3 |
+| | sphere_grid | 2.451 | 1.060 | -1.391 ms (-56.8%) | 3/3 |
+| shadowsw: mesh casters / hybrid | intel_sponza_mid | 3.902 | 3.891 | -0.010 ms | 2/3 |
+| | washington_mid | 0.952 | 0.954 | +0.002 ms | 1/3 |
+| | sphere_grid | 1.064 | 1.062 | -0.002 ms | 3/3 |
+
+- **Streaming costs 0.02 to 0.09 ms of GPU time** when the pool holds what the
+  view wants (the request pass in `gpu.vgeo.select`); the CPU frame is 0.02 ms
+  longer. The "non-wait CPU" column rises by 0.07 to 0.33 ms while
+  `cpu.renderer.frame_fence_wait` falls by the same amount and the frame total
+  does not move: time inside `begin_frame` moves out of the fence-wait scope. Read
+  as a wait accounted under another name (inference; no scope confirms it), not as
+  work. Worth a scope before M8b closes.
+- **Memory with streaming is the pool size, not the content size.** A 2 GiB pool
+  is 1.7 GiB more than resident Intel Sponza and 0.24 GiB more than resident
+  Washington. Streaming saves memory only for content larger than its pool.
+- **Clusters against indexed:** faster on the dense scans and the sphere grid by
+  0.56 to 1.39 ms, slower on Intel Sponza by 0.28 ms (mid) and 0.62 ms (sway; it
+  was +1.12 ms at gate 1, before the caster fixes).
+- **The compute caster rasterizer no longer pays:** hybrid and mesh-only casters
+  are within 0.01 ms on all three fixtures, and hybrid holds 64 MiB more. Mesh-only
+  becomes the proposed default; hybrid stays selectable.
+- Not timed: the generated scenes (the script takes single-model fixtures; they are
+  timed with whole-instance culling), a pool under pressure, page upload speed.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
