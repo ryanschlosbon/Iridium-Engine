@@ -35,6 +35,8 @@ namespace Iridium {
         ShadowPenumbra = 25,
         ShadowTexelDensity = 26,
         AlbedoPlausibility = 27,   // M9d D3
+        ShadowVirtual = 28,        // M7.8.3
+        ShadowVirtualPages = 29,   // M7.8.3
     };
 
     [[nodiscard]] constexpr std::string_view renderDebugViewName(RenderDebugView view) noexcept {
@@ -67,6 +69,8 @@ namespace Iridium {
         case RenderDebugView::ShadowPenumbra: return "shadow-penumbra";
         case RenderDebugView::ShadowTexelDensity: return "shadow-texel-density";
         case RenderDebugView::AlbedoPlausibility: return "albedo-check";
+        case RenderDebugView::ShadowVirtual: return "shadow-virtual";
+        case RenderDebugView::ShadowVirtualPages: return "shadow-virtual-pages";
         }
         return "unknown";
     }
@@ -117,6 +121,9 @@ namespace Iridium {
             return RenderDebugView::ShadowTexelDensity;
         if (name == "albedo-check" || name == "albedo-plausibility" || name == "pbr-validate")
             return RenderDebugView::AlbedoPlausibility;
+        if (name == "shadow-virtual" || name == "vsm") return RenderDebugView::ShadowVirtual;
+        if (name == "shadow-virtual-pages" || name == "vsm-pages")
+            return RenderDebugView::ShadowVirtualPages;
         return std::nullopt;
     }
 
@@ -179,6 +186,10 @@ namespace Iridium {
             return "checkerboard of the shadow texels of the shadowed light giving the most direct light at each pixel (directional primary cascade, spot atlas, point cube face; deferred and forward surfaces), tinted by the screen pixels one texel spans along its most stretched axis: blue <=1, cyan <=2, green <=4, yellow <=8, orange <=16, red <=32, magenta above; black where no shadowed light reaches the surface";
         case RenderDebugView::AlbedoPlausibility:
             return "surface colours no real material has: grey is in range; blue a non-metal darker than 30 sRGB, dim cyan darker than the strict 50 sRGB only, red brighter than 240 sRGB; orange a metal reflecting less than 180 sRGB (check: raw metal reflects more, dirty metal may not)";
+        case RenderDebugView::ShadowVirtual:
+            return "virtual shadow map visibility of the shadowed directional light, one unfiltered tap through the page table (deferred surfaces; needs the virtual shadow representation): white lit, black shadowed, magenta where no resident page covers the surface, dark blue where the representation is off";
+        case RenderDebugView::ShadowVirtualPages:
+            return "virtual shadow pages under each pixel (deferred surfaces; needs the virtual shadow representation): hue is the clip level sampled, a dark grid marks page borders, brighter where the level sampled is coarser than the one asked for, magenta where no resident page covers the surface";
         }
         return "unknown debug-view semantics";
     }

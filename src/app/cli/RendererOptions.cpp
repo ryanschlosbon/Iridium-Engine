@@ -703,7 +703,8 @@ namespace Iridium::AppCli {
             "direct-lighting, shadow-cascade, shadow-visibility, transparency-class, "
             "transparency-fallback, transparency-interval, transparency-pyramid-mip, "
             "transparency-layers, transparency-overflow, motion-vectors, "
-            "shadow-penumbra, shadow-texel-density, or albedo-check",
+            "shadow-penumbra, shadow-texel-density, albedo-check, shadow-virtual, or "
+            "shadow-virtual-pages",
             "--debug-view requires a view name",
             [&c](std::string_view value) {
                 const auto view = parseRenderDebugView(value);

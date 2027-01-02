@@ -107,7 +107,7 @@ namespace Iridium {
                         : target.normal.view,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 
-                std::array<VkWriteDescriptorSet, 34> writes{};
+                std::array<VkWriteDescriptorSet, 40> writes{};
                 writes[0] = imageWrite(sets_.back(), 0, depth);
                 writes[1] = imageWrite(sets_.back(), 1, normal);
                 writes[2] = imageWrite(sets_.back(), 2, albedo);
@@ -163,6 +163,13 @@ namespace Iridium {
                         pointShadow_.frameData[i]);
                     writes[writeCount++].descriptorType =
                         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                }
+                if (hasVirtualShadow_) {
+                    writes[writeCount++] = imageWrite(sets_.back(), 32, virtualShadow_.pool);
+                    writes[writeCount] = bufferWrite(sets_.back(), 33, virtualShadow_.frame);
+                    writes[writeCount++].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+                    writes[writeCount++] = bufferWrite(sets_.back(), 34, virtualShadow_.slots);
+                    writes[writeCount++] = bufferWrite(sets_.back(), 35, virtualShadow_.table);
                 }
                 if (lightBuffers_.size() == frameTargets.size()) {
                     writes[writeCount++] = bufferWrite(sets_.back(), 9,
@@ -320,6 +327,29 @@ namespace Iridium {
                     directionalShadow_.frameData[frame]) };
             writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             vkUpdateDescriptorSets(device_, 2, writes.data(), 0, nullptr);
+        }
+    }
+
+    void VulkanSceneDescriptors::setVirtualShadow(
+        const VulkanVirtualShadowDescriptors& shadow) {
+        if (device_ == VK_NULL_HANDLE || allocator_ == nullptr)
+            throw std::logic_error("Scene descriptors are not initialized.");
+        if (shadow.pool.imageView == VK_NULL_HANDLE || shadow.pool.sampler == VK_NULL_HANDLE ||
+            shadow.pool.imageLayout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL ||
+            shadow.frame.buffer == VK_NULL_HANDLE || shadow.slots.buffer == VK_NULL_HANDLE ||
+            shadow.table.buffer == VK_NULL_HANDLE)
+            throw std::invalid_argument("Invalid virtual shadow descriptors.");
+        virtualShadow_ = shadow;
+        hasVirtualShadow_ = true;
+        for (size_t frame = 0; frame < sets_.size(); ++frame) {
+            std::array<VkWriteDescriptorSet, 4> writes{
+                imageWrite(sets_[frame], 32, virtualShadow_.pool),
+                bufferWrite(sets_[frame], 33, virtualShadow_.frame),
+                bufferWrite(sets_[frame], 34, virtualShadow_.slots),
+                bufferWrite(sets_[frame], 35, virtualShadow_.table) };
+            writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()),
+                writes.data(), 0, nullptr);
         }
     }
 

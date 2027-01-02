@@ -9,6 +9,12 @@
 #include "include/spot_shadow.glsl"
 #include "include/point_shadow.glsl"
 #include "include/shadow_diagnostics.glsl"
+#define VSM_SAMPLE_SET IRIDIUM_LIGHTING_SET
+#define VSM_SAMPLE_BINDING_POOL 32
+#define VSM_SAMPLE_BINDING_FRAME 33
+#define VSM_SAMPLE_BINDING_SLOTS 34
+#define VSM_SAMPLE_BINDING_TABLE 35
+#include "include/vsm_sample.glsl"
 #include "include/albedo_plausibility.glsl"
 
 layout(location = 0) in vec2 fragTexCoord;
@@ -95,7 +101,8 @@ void main() {
 
     if (push.debugView.x != 0 && push.debugView.x != 15 &&
         push.debugView.x != 16 && push.debugView.x != 17 &&
-        push.debugView.x != 25 && push.debugView.x != 26) {
+        push.debugView.x != 25 && push.debugView.x != 26 &&
+        push.debugView.x != 28 && push.debugView.x != 29) {
         if (push.debugView.x == 1) outColor = vec4(diffuse, 1.0);
         else if (push.debugView.x == 2) outColor = vec4(N * 0.5 + 0.5, 1.0);
         else if (push.debugView.x == 3) outColor = vec4(vec3(roughness), 1.0);
@@ -139,7 +146,8 @@ void main() {
     vec3 fragPos = ReconstructWorldPos(fragTexCoord, rawDepth);
     if (rawDepth == 1.0) {
         if ((push.debugView.x >= 15 && push.debugView.x <= 17) ||
-            push.debugView.x == 25 || push.debugView.x == 26) {
+            push.debugView.x == 25 || push.debugView.x == 26 ||
+            push.debugView.x == 28 || push.debugView.x == 29) {
             outColor = vec4(0.0, 0.0, 0.0, 1.0);
             return;
         }
@@ -147,6 +155,35 @@ void main() {
         vec4 eye = push.invProj * vec4(ndc, 1.0, 1.0);
         vec3 viewDir = normalize((push.invView * vec4(eye.xy, -1.0, 0.0)).xyz);
         outColor = vec4(iridiumSampleEnvironmentSky(viewDir), 1.0);
+        return;
+    }
+
+    // M7.8.3: virtual shadow debug views (one unfiltered tap through the page
+    // table, and the page layout). They do not depend on the lights' shading.
+    if (push.debugView.x == 28 || push.debugView.x == 29) {
+        if (vsmSampleFrame.directionalLevelCount == 0u) {
+            outColor = vec4(0.0, 0.0, 0.15, 1.0);
+            return;
+        }
+        float vsmFootprint = distance(fragPos, push.viewPos) * vsmSampleFrame.pixelAngle;
+        VsmSamplePage vsmPage = vsmSampleDirectionalPage(fragPos, vsmFootprint);
+        if (!vsmPage.mapped) {
+            outColor = vec4(1.0, 0.0, 1.0, 1.0);
+            return;
+        }
+        if (push.debugView.x == 28) {
+            float vsmStored = texelFetch(vsmSamplePool, vsmPage.texel, 0).r;
+            float vsmBias = 2.0 * vsmPage.worldUnitsPerTexel * vsmPage.depthPerMeter;
+            outColor = vec4(vec3(vsmPage.receiverDepth - vsmBias <= vsmStored ? 1.0 : 0.0), 1.0);
+            return;
+        }
+        float vsmHue = float(vsmPage.level) / 8.0;
+        vec3 vsmTint = clamp(abs(fract(vsmHue + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) -
+            1.0, 0.0, 1.0);
+        vec2 vsmEdge = min(vsmPage.pageUv, 1.0 - vsmPage.pageUv) * 128.0;
+        float vsmGrid = min(vsmEdge.x, vsmEdge.y) < 1.5 ? 0.25 : 1.0;
+        float vsmStep = vsmPage.level != vsmPage.requestedLevel ? 1.0 : 0.55;
+        outColor = vec4(vsmTint * vsmGrid * vsmStep, 1.0);
         return;
     }
 

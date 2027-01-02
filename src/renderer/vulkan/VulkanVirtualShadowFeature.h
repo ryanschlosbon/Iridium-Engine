@@ -22,6 +22,7 @@
 #include "VulkanFrameScheduler.h"
 #include "VulkanIndirectCullerShared.h"
 #include "VulkanRenderGraphExecutor.h"
+#include "VulkanSceneDescriptors.h"
 #include "VulkanResourceAllocator.h"
 #include "renderer/rhi/RenderFrame.h"
 #include "renderer/rhi/ShadowSettings.h"
@@ -73,6 +74,12 @@ namespace Iridium {
         // passes run when a later owner drains through them.
         void stage(std::span<const DirectionalShadowFramePacket> shadows,
             const ShadowCasterSubmission& casters);
+
+        // What the lighting set binds at 32 to 35 (include/vsm_sample.glsl). With
+        // the representation off: `fallbackImage` (any sampled D32 image) and a
+        // zeroed buffer, whose header says "no levels".
+        [[nodiscard]] VulkanVirtualShadowDescriptors sampleDescriptors(
+            const VkDescriptorImageInfo& fallbackImage) const noexcept;
 
         // The statistics of the most recently retired frame.
         [[nodiscard]] const VirtualShadow::Statistics& statistics() const noexcept {
@@ -146,6 +153,9 @@ namespace Iridium {
         VulkanBufferResource pages_;
         VulkanBufferResource work_;
         VulkanBufferResource stats_;
+        // A few zeroed bytes: the lighting set's placeholder when the virtual
+        // representation is off (the only allocation in that case).
+        VulkanBufferResource nullBuffer_;
         // Per frame slot, host-cached.
         std::array<VulkanBufferResource, FrameCount> readbacks_{};
         std::array<bool, FrameCount> readbackPending_{};

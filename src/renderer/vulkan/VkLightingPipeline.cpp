@@ -30,7 +30,7 @@ VkShaderModule VkLightingPipeline::createShaderModule(const std::vector<char>& c
 }
 
 void VkLightingPipeline::createDescriptorSetLayout() {
-    std::array<VkDescriptorSetLayoutBinding, 32> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 36> bindings{};
 
     for (uint32_t i = 0; i < bindings.size(); i++) {
         bindings[i].binding = i;
@@ -50,6 +50,11 @@ void VkLightingPipeline::createDescriptorSetLayout() {
         bindings[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     bindings[31].descriptorCount =
         Iridium::kMaximumGpuReflectionProbeEnvironments;
+    // M7.8.3 virtual shadow maps: 32 the physical pool, 33 the frame header,
+    // 34 the map slots, 35 the page table (include/vsm_sample.glsl).
+    bindings[33].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[34].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bindings[35].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 
     VkDescriptorSetLayoutCreateInfo layoutInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
     layoutInfo.bindingCount = static_cast<uint32_t>(bindings.size());

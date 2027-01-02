@@ -1625,6 +1625,12 @@ namespace {
         CHECK(parseRenderDebugView("albedo-check") == RenderDebugView::AlbedoPlausibility);
         CHECK(parseRenderDebugView("pbr-validate") == RenderDebugView::AlbedoPlausibility);
         CHECK(static_cast<uint32_t>(RenderDebugView::AlbedoPlausibility) == 27u);
+        // M7.8.3: the virtual shadow views.
+        CHECK(parseRenderDebugView("shadow-virtual") == RenderDebugView::ShadowVirtual);
+        CHECK(parseRenderDebugView("vsm-pages") == RenderDebugView::ShadowVirtualPages);
+        CHECK(static_cast<uint32_t>(RenderDebugView::ShadowVirtual) == 28u);
+        CHECK(static_cast<uint32_t>(RenderDebugView::ShadowVirtualPages) == 29u);
+        CHECK(renderDebugViewName(RenderDebugView::ShadowVirtualPages) == "shadow-virtual-pages");
         CHECK(renderDebugViewName(RenderDebugView::AlbedoPlausibility) == "albedo-check");
         CHECK(renderDebugViewDescription(RenderDebugView::AlbedoPlausibility).find(
             "240 sRGB") != std::string_view::npos);

@@ -49,6 +49,16 @@ namespace Iridium {
         std::vector<VkDescriptorBufferInfo> frameData;
     };
 
+    // M7.8.3: the virtual shadow pool, frame header, map slots and page table
+    // (bindings 32 to 35). One copy for every frame slot. With the virtual
+    // representation off these are valid placeholders the shaders never read.
+    struct VulkanVirtualShadowDescriptors {
+        VkDescriptorImageInfo pool{};
+        VkDescriptorBufferInfo frame{};
+        VkDescriptorBufferInfo slots{};
+        VkDescriptorBufferInfo table{};
+    };
+
     // Owns only lighting descriptor-set handles. DescriptorAllocator owns the
     // underlying pools; target images and the environment texture remain external.
     class VulkanSceneDescriptors final {
@@ -68,6 +78,7 @@ namespace Iridium {
             const VulkanDirectionalShadowDescriptors& shadow);
         void setSpotShadow(const VulkanSpotShadowDescriptors& shadow);
         void setPointShadow(const VulkanPointShadowDescriptors& shadow);
+        void setVirtualShadow(const VulkanVirtualShadowDescriptors& shadow);
         // M7R R4c: `frame` != UINT32_MAX writes one retired slot only (the
         // stored per-slot descriptors are replaced whole either way).
         void setLightBuffers(std::span<const VkDescriptorBufferInfo> buffers,
@@ -97,8 +108,9 @@ namespace Iridium {
         // atlas, 23 spot-shadow frame data, 24/25/26 point-shadow cube
         // arrays at 256/512/1024, 27 point-shadow frame data, 28 local-probe
         // records, 29 local-probe cluster headers, 30 local-probe indices, and
-        // 31 the fixed indexed local-prefiltered-cubemap table. Deferred and
-        // forward layouts share this set.
+        // 31 the fixed indexed local-prefiltered-cubemap table, 32 the virtual
+        // shadow pool, 33 its frame header, 34 its map slots, 35 its page table.
+        // Deferred and forward layouts share this set.
         VkDevice device_ = VK_NULL_HANDLE;
         ::DescriptorAllocator* allocator_ = nullptr;
         VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
@@ -107,6 +119,8 @@ namespace Iridium {
         VulkanDirectionalShadowDescriptors directionalShadow_{};
         VulkanSpotShadowDescriptors spotShadow_{};
         VulkanPointShadowDescriptors pointShadow_{};
+        VulkanVirtualShadowDescriptors virtualShadow_{};
+        bool hasVirtualShadow_ = false;
         std::vector<VkDescriptorBufferInfo> lightBuffers_;
         std::vector<VulkanClusterSceneBufferDescriptors> clusterBuffers_;
         std::vector<VulkanReflectionProbeBufferDescriptors>

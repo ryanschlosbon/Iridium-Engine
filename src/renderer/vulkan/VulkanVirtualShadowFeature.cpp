@@ -68,6 +68,11 @@ namespace Iridium {
 
     void VulkanVirtualShadowFeature::create(const VulkanFeatureContext& context) {
         context_ = &context;
+        nullBuffer_ = context.allocator.createBuffer(256,
+            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true,
+            ProfileMemoryCategory::VirtualShadowWorkingSet);
+        std::memset(nullBuffer_.mapped, 0, 256);
         if (!enabled_) return;
         if (!context.vk.hasShaderClipDistance()) {
             // ADR-0022 section 5 places pages with clip distances. Without them the
@@ -223,8 +228,20 @@ namespace Iridium {
             "gpu.shadow.virtual.mark-late", GpuRangePlacement::AfterBarriers });
     }
 
+    VulkanVirtualShadowDescriptors VulkanVirtualShadowFeature::sampleDescriptors(
+        const VkDescriptorImageInfo& fallbackImage) const noexcept {
+        if (!enabled_)
+            return { fallbackImage, { nullBuffer_.buffer, 0, sizeof(FrameHeader) },
+                { nullBuffer_.buffer, 0, VK_WHOLE_SIZE }, { nullBuffer_.buffer, 0, VK_WHOLE_SIZE } };
+        return { { fallbackImage.sampler, pool_.view,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL },
+            { frameBuffer_.buffer, 0, sizeof(FrameHeader) },
+            { slots_.buffer, 0, VK_WHOLE_SIZE }, { table_.buffer, 0, VK_WHOLE_SIZE } };
+    }
+
     void VulkanVirtualShadowFeature::destroy() noexcept {
         if (context_ == nullptr) return;
+        context_->allocator.destroy(nullBuffer_);
         if (enabled_) {
             const VkDevice device = context_->device;
             for (VkPipeline& pipeline : pipelines_) {
@@ -586,6 +603,9 @@ namespace Iridium {
             vkCmdDispatch(cmd, PagesPerAxis * PagesPerAxis / 64u, 1, 1);
             between();
         }
+        // The lighting passes read the header, slots and page table.
+        self.barrier(cmd, compute, kShaderReadWrite, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT);
     }
 
     void VulkanVirtualShadowFeature::recordCasterCompaction(VkCommandBuffer cmd,

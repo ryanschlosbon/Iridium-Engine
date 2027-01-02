@@ -4,6 +4,7 @@
 #include "VulkanFrameTargets.h"
 #include "VulkanFrameTelemetry.h"
 #include "VulkanLocalShadowFeature.h"
+#include "VulkanVirtualShadowFeature.h"
 #include "VulkanReflectionProbeFeature.h"
 #include "VulkanResourceRegistry.h"
 #include "VulkanShadowFeature.h"
@@ -214,6 +215,10 @@ namespace Iridium {
             frameData.push_back(sources_.localShadows->point().sampleBuffer(frame));
         scene_.setPointShadow({ sources_.localShadows->point().sampleImages(),
             std::move(frameData) });
+        // M7.8.3: virtual shadow pages; with the representation off, the spot
+        // atlas and a zeroed buffer stand in (never read).
+        scene_.setVirtualShadow(sources_.virtualShadows->sampleDescriptors(
+            sources_.localShadows->spot().sampleImage()));
     }
 
     void VulkanDeferredLightingFeature::bindReflectionProbeBuffers(uint32_t frame) {

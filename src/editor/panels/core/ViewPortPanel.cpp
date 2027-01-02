@@ -512,7 +512,8 @@ void ViewportPanel::render(void* sceneTextureID, void* glassDepthTextureID,
         "Transparency Fallback", "Transparency Interval",
         "Transparency Pyramid Mip", "Transparency Layers",
         "Transparency Overflow", "Motion Vectors",
-        "Shadow Penumbra (texels)", "Shadow Texel Density", "Albedo Check"
+        "Shadow Penumbra (texels)", "Shadow Texel Density", "Albedo Check",
+        "Virtual Shadow Visibility", "Virtual Shadow Pages"
     };
     ImGui::SetNextItemWidth(180);
     ImGui::Combo("##renderMode", &currentRenderMode, items, IM_ARRAYSIZE(items));

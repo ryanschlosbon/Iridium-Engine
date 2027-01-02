@@ -32,6 +32,7 @@ namespace Iridium {
 
     class VulkanClusterLightingFeature;
     class VulkanLocalShadowFeature;
+    class VulkanVirtualShadowFeature;
     class VulkanReflectionProbeFeature;
     class VulkanShadowFeature;
 
@@ -44,6 +45,7 @@ namespace Iridium {
             VulkanClusterLightingFeature* clusters = nullptr;
             VulkanShadowFeature* shadows = nullptr;
             VulkanLocalShadowFeature* localShadows = nullptr;
+            VulkanVirtualShadowFeature* virtualShadows = nullptr;
             VulkanReflectionProbeFeature* probes = nullptr;
         };
 

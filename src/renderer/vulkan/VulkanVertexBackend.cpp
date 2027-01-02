@@ -254,7 +254,7 @@ namespace Iridium {
         // 2. Lighting and forward pass contracts needed by the shared mesh layouts.
         // R3c.8: the deferred-lighting owner (render pass, pipeline, lighting set).
         lighting_.configure(gBufferLayout_, { &clusterLighting_, &shadows_,
-            &localShadows_, &probes_ });
+            &localShadows_, &virtualShadows_, &probes_ });
         lighting_.create(*featureContext_);
         clusterLighting_.configure(clusterConfig_, (std::min)(
             static_cast<uint32_t>(

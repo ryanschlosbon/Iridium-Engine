@@ -558,6 +558,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // anything samples shadows (ADR-0022 section 4).
     // M7.8.2: the dirty pages are then cleared and drawn into the pool (a
     // persistent imported image, kept across frames) and published.
+    RenderGraph::ResourceHandle virtualShadowPool{};
     if (features.virtualShadows) {
         RenderGraph::ResourceDesc poolDesc = imageDesc(RenderGraph::Format::D32Float,
             { features.virtualShadowPoolWidth, features.virtualShadowPoolHeight },
@@ -576,6 +577,7 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
             "shadow.virtual.publish", RenderGraph::QueueClass::Compute);
         graph.addDependency(raster, publish);
         graph.exportResource(pool, Access::SampledRead);
+        virtualShadowPool = pool;
     }
 
     // Reflection-probe clustering (R3b.7): per-slot imported header/index
@@ -677,6 +679,9 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     }
 
     const auto readClusterProduct = [&](RenderGraph::PassHandle pass) {
+        // M7.8.3: lit passes sample the virtual shadow pool when it exists.
+        if (virtualShadowPool.isValid())
+            graph.read(pass, virtualShadowPool, Access::SampledRead);
         graph.read(pass, directionalShadow, Access::SampledRead);
         graph.read(pass, spotShadow, Access::SampledRead);
         for (const RenderGraph::ResourceHandle pointShadow : pointShadows)
