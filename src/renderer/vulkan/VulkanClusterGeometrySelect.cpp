@@ -155,13 +155,18 @@ namespace Iridium {
             ensurePixels(extent);
             ensureMarks(totalChunks_);
         }
-        currentPyramid_ ^= 1u;
-        occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 && latePasses;
-        // M8.5b: the indexed culler's occlusion needs the pyramid too.
-        pyramidThisFrame_ = latePasses && (occlusionThisFrame_ || settings_.indexedOcclusion);
-        pyramidHistoryValid_ = pyramidThisFrame_ && turnsSinceCut_ != 0u &&
-            pyramids_[currentPyramid_ ^ 1u].builtSerial + 1u == serial_;
-        historyValid_ = occlusionThisFrame_ && pyramidHistoryValid_;
+        // M8b.8: frozen culling replays the last frame before the freeze: the
+        // pyramids keep their roles and the occlusion state stays as it was.
+        if (!cullingFrozen_) {
+            currentPyramid_ ^= 1u;
+            occlusionThisFrame_ = settings_.occlusion && itemCount_ != 0 && latePasses;
+            // M8.5b: the indexed culler's occlusion needs the pyramid too.
+            pyramidThisFrame_ = latePasses &&
+                (occlusionThisFrame_ || settings_.indexedOcclusion);
+            pyramidHistoryValid_ = pyramidThisFrame_ && turnsSinceCut_ != 0u &&
+                pyramids_[currentPyramid_ ^ 1u].builtSerial + 1u == serial_;
+            historyValid_ = occlusionThisFrame_ && pyramidHistoryValid_;
+        }
         writeSets(frame);
         return indexedOrder_;
     }
@@ -179,7 +184,11 @@ namespace Iridium {
             // The reference selection (traversal off) also skips the
             // back-face cone test, so on-versus-off checks both shortcuts.
             .occlusion = (occlusionThisFrame_ ? 1u : 0u) | (historyValid_ ? 2u : 0u) |
-                (settings_.traversal ? 4u : 0u) | (softwareActive_ ? 8u : 0u),
+                (settings_.traversal ? 4u : 0u) |
+                // M8b.8: the compute rasterizer's routing assumes the culling
+                // view is the camera (small, unclipped clusters): none while
+                // culling is frozen.
+                (softwareActive_ && !cullingFrozen_ ? 8u : 0u),
             .softwareCapacity = softwareCapacity_,
             .softwarePixels = settings_.softwareTrianglePixels,
             .viewportWidth = extent_.width,
@@ -232,8 +241,11 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::bindCompute(VkCommandBuffer cmd, uint32_t frame,
         VkDescriptorSet set) {
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        // The selection culls with the culling view (M8b.8); it is the camera's
+        // own uniforms unless culling is frozen.
+        const VkDescriptorSet viewSet = cullingSet_ != VK_NULL_HANDLE ? cullingSet_ : globalSet_;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0u, 1u,
-            &globalSet_, 0u, nullptr);
+            &viewSet, 0u, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 4u, 1u,
             &gpuSceneSet, 0u, nullptr);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 5u, 1u,
@@ -450,8 +462,15 @@ namespace Iridium {
         const Parameters push = parameters(pass);
         vkCmdPushConstants(cmd, layout_, kFeatureStages, 0u, sizeof(push), &push);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, softwarePipeline_);
+        // The rasterizer draws with the camera, not the culling view.
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0u, 1u,
+            &globalSet_, 0u, nullptr);
         vkCmdDispatchIndirect(cmd, counters_[frame].buffer,
             offsetof(Counters, softwareDispatch) + pass * 3u * sizeof(uint32_t));
+        if (cullingSet_ != VK_NULL_HANDLE) {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0u, 1u,
+                &cullingSet_, 0u, nullptr);
+        }
         pixelsUnmerged_ |= 1u << pass;
         const VkBufferMemoryBarrier after = bufferBarrier(pixels_, kShaderReadWrite,
             kShaderReadWrite);
@@ -466,48 +485,51 @@ namespace Iridium {
     void VulkanClusterGeometryFeature::recordReselect(VkCommandBuffer cmd, uint32_t frame) {
         // (The select pass is skipped on frames without cluster work.)
         ensurePyramidLayouts(cmd);
-        Pyramid& pyramid = pyramids_[currentPyramid_];
-        const uint32_t levels = static_cast<uint32_t>(pyramid.levelViews.size());
-        VkImageMemoryBarrier image{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-        image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        image.image = pyramid.image.image;
-        image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, levels, 0u, 1u };
-        // The previous contents are replaced whole; GENERAL from here on.
-        image.oldLayout = image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-        image.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        image.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
-
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidPipeline_);
-        VkExtent2D source = extent_;
-        VkExtent2D destination = pyramid.extent;
-        for (uint32_t level = 0; level < levels; ++level) {
-            const PyramidParameters push{
-                .sourceSize = { static_cast<int32_t>(source.width),
-                    static_cast<int32_t>(source.height) },
-                .destinationSize = { static_cast<int32_t>(destination.width),
-                    static_cast<int32_t>(destination.height) },
-                .sourceLevel = level == 0u ? 0 : static_cast<int32_t>(level - 1u),
-            };
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidLayout_, 0u,
-                1u, &pyramidSets_[frame][level], 0u, nullptr);
-            vkCmdPushConstants(cmd, pyramidLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0u,
-                sizeof(push), &push);
-            vkCmdDispatch(cmd, (destination.width + 7u) / 8u, (destination.height + 7u) / 8u,
-                1u);
-            // The level just written is the next level's source.
-            image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, level, 1u, 0u, 1u };
+        // M8b.8: frozen culling keeps the pyramids of the frozen view.
+        if (!cullingFrozen_) {
+            Pyramid& pyramid = pyramids_[currentPyramid_];
+            const uint32_t levels = static_cast<uint32_t>(pyramid.levelViews.size());
+            VkImageMemoryBarrier image{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+            image.srcQueueFamilyIndex = image.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            image.image = pyramid.image.image;
+            image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, levels, 0u, 1u };
+            // The previous contents are replaced whole; GENERAL from here on.
             image.oldLayout = image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
-            image.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-            image.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            image.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            image.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
-            source = destination;
-            destination = { (std::max)(1u, destination.width >> 1u),
-                (std::max)(1u, destination.height >> 1u) };
+
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidPipeline_);
+            VkExtent2D source = extent_;
+            VkExtent2D destination = pyramid.extent;
+            for (uint32_t level = 0; level < levels; ++level) {
+                const PyramidParameters push{
+                    .sourceSize = { static_cast<int32_t>(source.width),
+                        static_cast<int32_t>(source.height) },
+                    .destinationSize = { static_cast<int32_t>(destination.width),
+                        static_cast<int32_t>(destination.height) },
+                    .sourceLevel = level == 0u ? 0 : static_cast<int32_t>(level - 1u),
+                };
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidLayout_, 0u,
+                    1u, &pyramidSets_[frame][level], 0u, nullptr);
+                vkCmdPushConstants(cmd, pyramidLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0u,
+                    sizeof(push), &push);
+                vkCmdDispatch(cmd, (destination.width + 7u) / 8u, (destination.height + 7u) / 8u,
+                    1u);
+                // The level just written is the next level's source.
+                image.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, level, 1u, 0u, 1u };
+                image.oldLayout = image.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+                image.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                image.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &image);
+                source = destination;
+                destination = { (std::max)(1u, destination.width >> 1u),
+                    (std::max)(1u, destination.height >> 1u) };
+            }
+            pyramid.builtSerial = serial_;
         }
-        pyramid.builtSerial = serial_;
 
         // M8.5b: the indexed culler retests against the pyramid just built.
         if (indexedLateHooks_.compact != nullptr)

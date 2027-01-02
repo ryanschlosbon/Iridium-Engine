@@ -148,6 +148,9 @@ public:
     void setEmissiveBalance(float strength) {   // M9d D7
         uiState.outputSettings.emissiveBalance = strength;
     }
+    [[nodiscard]] bool freezeGeometryCulling() const noexcept {   // M8b.8
+        return uiState.outputSettings.freezeGeometryCulling;
+    }
     void setGeometryPath(Iridium::GeometryPath path) {   // M8b.6
         uiState.outputSettings.geometryPath = path;
     }

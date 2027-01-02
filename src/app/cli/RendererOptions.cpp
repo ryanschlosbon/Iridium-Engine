@@ -320,6 +320,14 @@ namespace Iridium::AppCli {
                 if (!view) throw std::invalid_argument("unknown geometry debug view");
                 c.geometryDebug = *view;
             });
+        addValueOption(registry, owner, "--geometry-freeze-culling-frame", "FRAME",
+            "Debug aid: from this frame on, cluster culling keeps the camera it had "
+            "while the camera moves on (0 = never, the default)",
+            "--geometry-freeze-culling-frame requires a frame number",
+            [&c](std::string_view value) {
+                c.geometryFreezeCullingFrame =
+                    static_cast<uint32_t>(std::stoul(std::string(value)));
+            });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",
             "--exposure-ev requires a value",

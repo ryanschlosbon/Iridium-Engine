@@ -86,6 +86,8 @@ struct EditorOutputSettings {
     // M8b.6: the saved geometry path (applies at the next start);
     // geometryVirtualized is what this run does.
     Iridium::GeometryPath geometryPath = Iridium::GeometryPath::Auto;
+    // M8b.8 (debug aid, not saved): cluster culling keeps its view while the camera moves.
+    bool freezeGeometryCulling = false;
     uint32_t textureAnisotropy = Iridium::DefaultTextureAnisotropy;
     uint32_t effectiveTextureAnisotropy = Iridium::DefaultTextureAnisotropy;
     std::string textureAnisotropyDiagnostic;

@@ -294,6 +294,14 @@ namespace Iridium {
         // temporalInfo.y, turns since the last cut): zero invalidates the
         // occlusion history.
         void setTurnsSinceCut(uint32_t turns) noexcept { turnsSinceCut_ = turns; }
+        // M8b.8 (debug aid): the view the selection culls with, and whether it
+        // is frozen. While frozen the occlusion pyramids are kept as they were,
+        // so the frozen view's culling is replayed while the camera moves on.
+        // The indexed culler is not frozen.
+        void setCullingView(VkDescriptorSet cullingSet, bool frozen) noexcept {
+            cullingSet_ = cullingSet;
+            cullingFrozen_ = frozen;
+        }
         // True when this frame's plan has cluster work (the payload needs
         // resolving even if the indexed path drew nothing).
         [[nodiscard]] bool drawsThisFrame(uint32_t frame) const noexcept {
@@ -611,6 +619,8 @@ namespace Iridium {
         uint32_t classMask_ = 0;
         uint32_t plannedFrame_ = UINT32_MAX;
         VkDescriptorSet globalSet_ = VK_NULL_HANDLE;
+        VkDescriptorSet cullingSet_ = VK_NULL_HANDLE;
+        bool cullingFrozen_ = false;
         VkExtent2D extent_{};
         uint64_t serial_ = 0;
         uint32_t turnsSinceCut_ = 0;

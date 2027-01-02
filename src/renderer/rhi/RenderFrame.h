@@ -237,6 +237,8 @@ namespace Iridium {
         // first turn); auto-exposure adapts over it.
         float viewDeltaSeconds = 0.0f;
         RenderDebugView debugView = RenderDebugView::Final;
+        // M8b.8 (debug aid): cluster culling keeps the view it had; the camera moves on.
+        bool freezeGeometryCulling = false;
         RenderFrameOutputSettings output{};
         // M9c C1c: post-process volume overrides resolved for this view (identity
         // with no volume, and for the asset preview). The output's exposure EV

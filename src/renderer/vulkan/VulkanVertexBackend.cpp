@@ -79,6 +79,7 @@ namespace Iridium {
             .shadowSoftwareRaster = config.geometryShadowSoftwareRaster,
         });
         geometryDebug_ = config.geometryDebug;
+        freezeCullingFrame_ = config.geometryFreezeCullingFrame;
         oit_.configure(config.weightedOitOrderSeed);
         forceDirectGBufferReference_ = config.forceDirectGBufferReference;
         forceDirectShadowReference_ = config.forceDirectShadowReference;
@@ -484,6 +485,11 @@ namespace Iridium {
                 descriptorAllocator.allocate(meshLayouts.getGpuSceneSetLayout()));
             opaque_.culler().allocateSet(i);
             view_.writeSet(i, vkContext->getDevice());
+        }
+        // After the loop above, so the existing sets keep their allocation order.
+        for (uint32_t i = 0; i < VulkanFrameScheduler::FramesInFlight; i++) {
+            view_.allocateCullingSet(i, descriptorAllocator, meshLayouts.getGlobalSetLayout(),
+                vkContext->getDevice());
         }
         gpuScene_.bindBuffers();
         opaque_.culler().bindBuffers();
@@ -1690,6 +1696,11 @@ namespace Iridium {
         ditherFrame_ = output.ditherFrame;
         calibrationPattern_ = output.calibrationPattern;   // M9d D2c
         debugView_ = frame.debugView;
+        // M8b.8: cluster culling frozen by the editor, or from a given frame
+        // on (--geometry-freeze-culling-frame). Read by the next updateCamera.
+        ++stagedFrames_;
+        freezeCulling_ = frame.freezeGeometryCulling ||
+            (freezeCullingFrame_ != 0u && stagedFrames_ >= freezeCullingFrame_);
         // M9 G1: History is keyed by this frame's view before any pass runs.
         renderGraph_.beginViewExecution(frame.history);
         updateCamera(frame.view, frame.history);
@@ -1958,7 +1969,9 @@ namespace Iridium {
         gpuScene_.views()[scheduler.currentFrameIndex()] = view;
         view_.update(scheduler.currentFrameIndex(), view,
             forward_.pyramidResidency().enabled(), debugView_,
-            geometryDebug_);
+            geometryDebug_, freezeCulling_);
+        clusterGeometry_.setCullingView(view_.cullingSet(scheduler.currentFrameIndex()),
+            freezeCulling_);
     }
 
     void VulkanVertexBackend::submitLightingPass(const ViewTransportRecord& view,

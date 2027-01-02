@@ -434,6 +434,8 @@ namespace Iridium {
         view.selectedEntity = view.assetPreviewActive
             ? NULL_ENTITY : editor.getSelectedEntity();
         view.debugView = editor.getDebugView();
+        view.freezeGeometryCulling = !view.assetPreviewActive &&
+            editor.freezeGeometryCulling();
         view.wireframe = view.assetPreviewActive
             ? viewer.debugRenderMode == 1 : editor.currentRenderMode == 1;
         view.layeredInterfaceOverride = editor.layeredInterfaceOverride();

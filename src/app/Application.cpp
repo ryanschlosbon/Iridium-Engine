@@ -275,6 +275,7 @@ namespace Iridium {
             .indexedOcclusion = config_.indexedOcclusion,
             .geometrySoftwareTrianglePixels = config_.geometrySoftwareTrianglePixels,
             .geometryDebug = config_.geometryDebug,
+            .geometryFreezeCullingFrame = config_.geometryFreezeCullingFrame,
             .clusterTileSize = config_.clusterTileSize,
             .clusterDepthSlices = config_.clusterDepthSlices,
             .directionalShadowResolution =

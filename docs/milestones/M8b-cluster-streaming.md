@@ -1398,6 +1398,31 @@ milestone that adds player settings rather than built here.
   forced) and `m8b8-sc` (scenes). Not re-timed (the generated scenes still need a
   timing pair; ask first).
 
+### 2027-01-01 - M8b.8b: freeze-culling debug view
+
+- The cluster selection binds its own set 0, the culling view
+  (`VulkanViewUniforms::cullingSet`), which follows the camera unless culling is
+  frozen; then it keeps the uniforms of the last frame before the freeze. While
+  frozen the occlusion pyramids keep their roles and are not rebuilt, so the frozen
+  frame's frustum, LOD and occlusion decisions are replayed while the camera moves.
+  The mesh raster, the resolve and the compute rasterizer use the camera; no
+  cluster is routed to the compute rasterizer while frozen (its routing assumes the
+  culling view is the camera: the first attempt drew streaks).
+- Controls: "Freeze cluster culling (debug)" in Project Settings under "Geometry
+  path" (editor state, not saved), carried as `RenderFrame::freezeGeometryCulling`;
+  and `--geometry-freeze-culling-frame N` for scripted runs.
+- Limits: clustered geometry only (the indexed culler is not frozen, and with
+  `--indexed-occlusion on` it would test against the held pyramid); streaming keeps
+  requesting the frozen view's pages.
+- Checks: freeze off is byte-identical on five dense fixtures and two scene views;
+  frozen at frame 20 and captured 180 frames on, the maze walk shows the wall and
+  statue pieces that were hidden from the frozen camera as missing, and the dressed
+  flight shows the frozen view's coarser levels; validation 0 messages. Release
+  build clean; 160 of 160 tests on two full runs (on the first run after the change
+  `VulkanDeletionQueueTests` crashed once in the parallel run, then passed three
+  times alone and in two more full runs; not reproduced, cause not found).
+  `ApplicationCliParityTests` counts: 179 options, renderer owner 98.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

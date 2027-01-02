@@ -1120,6 +1120,16 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                 "Takes effect the next time the project starts.");
             ImGui::Text("This run: %s", outputSettings->geometryVirtualized
                 ? "clusters" : "whole meshes (indexed)");
+            // M8b.8: a debug aid, not saved with the project.
+            ImGui::BeginDisabled(!outputSettings->geometryVirtualized);
+            ImGui::Checkbox("Freeze cluster culling (debug)",
+                &outputSettings->freezeGeometryCulling);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("Culling keeps the camera it has now. Move the camera "
+                    "to see what was kept and what was rejected as off-screen or hidden. "
+                    "Clustered models only; not saved.");
+            }
             // M8: the virtualized geometry detail level (applies live).
             ImGui::SeparatorText("Virtualized geometry detail");
             if (!outputSettings->geometryVirtualized)

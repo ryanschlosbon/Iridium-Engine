@@ -396,6 +396,8 @@ namespace Iridium {
         float geometrySoftwareTrianglePixels = 4.0f;
         // What the visibility resolve colours opaque surfaces by (GeometryPath.h).
         GeometryDebugView geometryDebug = GeometryDebugView::Off;
+        // M8b.8 (debug aid): cluster culling freezes from this frame on (0 = never).
+        uint32_t geometryFreezeCullingFrame = 0;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

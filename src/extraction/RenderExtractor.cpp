@@ -997,6 +997,7 @@ namespace Iridium {
             .history = lastViewMotion_.history,
             .viewDeltaSeconds = lastViewMotion_.deltaSeconds,
             .debugView = debugView,
+            .freezeGeometryCulling = view.freezeGeometryCulling,
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
                 static_cast<float>(inputs.peakNits), static_cast<float>(inputs.blackNits),
                 inputs.ditherStrength, inputs.ditherFrame, inputs.calibrationPattern },
