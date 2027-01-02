@@ -1548,4 +1548,159 @@ quiet, none failed, 24 minutes. A everything resident, B a 2 GiB pool.
 
 ## Completion report
 
-To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
+Written 2027-01-02 at `0e425e3` (branch `m8b-cluster-streaming`). The decision log
+above is the record; this section is the summary `AGENTS.md` and the lead prompt ask
+for. Gates 1 to 4 were passed by the owner; acceptance is the merge of the branch's
+pull request.
+
+### What changed
+
+- **Shadow casters.** One view-generic, hierarchical caster selection serves
+  cascades, spot tiles, point faces and probe captures: node culling from cooked
+  node bounds, depth-range culling, back-face cones, one-sided casting by material,
+  a positions-only mesh stage for opaque casters, and as many traversal steps as the
+  deepest hierarchy needs. The cause of M8's lit patches was the cook (the
+  simplifier's sloppy fallback removed area); the fallback is off.
+- **Deterministic draws.** The main view's selection marks clusters and compacts
+  them in a fixed order; two runs of every dense fixture are byte-identical.
+  Cluster buffers are created on first use.
+- **Paged format (ADR-0021, Accepted).** Clusters own 40-byte vertices, fitted per
+  level; the DAG is cut into pages of whole groups (root page up to 64 KiB, others
+  up to 256 KiB), coded on disk with meshoptimizer's vertex codec, each with a
+  CRC-32C; parent pages and a coarse indexed fallback mesh are cooked; the child is
+  read by range. Versions: model schema 10, cluster schema 6, builder ABI 7, layout
+  ABI 4. `src/vendor/clusterlod/clusterlod.h` is a project copy with two marked
+  changes (MIT, `THIRD_PARTY_NOTICES.md`). No new library.
+- **Streaming.** `VulkanClusterPagePool` (one device-local pool, per-frame page
+  tables, one readback of page requests) and `ClusterPageStreamer` (priority by
+  projected error, parents first, background reads and decode, deferred uploads
+  within the budget shared with textures, least-recently-used eviction, slot reuse
+  after the frames that saw a page have retired). A cluster whose finer page is
+  absent stands in for it, so a missing page is late detail, never a hole. Pool
+  size is a project setting (`geometry.page_budget_mib`, 0 = everything resident,
+  the default) with an editor control and `--geometry-page-budget-mb`.
+- **Geometry follow-ups.** Thin-geometry coverage preservation (on by default for
+  double-sided geometry); indexed LOD chains cut from the DAG; orthographic
+  selection; debug views (`triangles`, `clusters`, `levels`, `pages`) and a
+  freeze-culling view; mirrored opaque instances correct on both paths; the
+  no-mesh-shader fallback with a log line and no cluster data loaded; whole-instance
+  frustum culling in the main view; editor UI for clusters, the geometry path and
+  streaming; the D9025 warnings gone.
+- **Scenes and tools** (`tools/m8/`): dressed (3,879 instances), maze (2,992),
+  meadow and wall-study generators; `Run-StreamingEyeCheck.ps1`; the `stream`
+  timing comparison; Lucy converted locally (research-only).
+
+### Results the prompt asks for
+
+**Shadow fix against the 1.00 ms row** (`intel_sponza_sway`, moving cascades):
+M8 1.35 ms; after Phase A 1.26 ms (gate 1, Kamvas); after the positions-only mesh
+stage 0.74 ms hybrid and 0.52 ms mesh-only (hidden-window bisect); indexed 0.61 to
+0.62 ms. Gate 4 re-timed mesh against hybrid casters within 0.01 ms with hybrid
+using 64 MiB more, so **mesh casters are the default**. The row holds on Intel
+Sponza. Whole frame, indexed to clusters: Sponza sway +0.62 ms (was +1.12),
+Sponza mid +0.28, Washington mid -0.58, close -0.56, sphere grid -1.39 ms.
+
+**Paged format.** Washington 384 MiB on disk / 1,019 MiB resident, cook 96 to
+104 s; mammoth 749 / 2,030 MiB, 220 s; Intel Sponza 142 / 227 MiB, 35 to 110 s;
+Lucy 779 / 1,620 MiB, 208 s. Washington and Intel Sponza cooked into an empty
+cache reproduce the cached hashes. Lane cook cache: 24 GB, of which the
+superseded formats' cooks are to be cleared at acceptance.
+
+**Streaming.**
+
+- *Cost* (Kamvas, 3 processes a side, 300 + 2,000 frames, resident against a
+  2 GiB pool, GPU frame): single models +0.02 to +0.09 ms; scenes after M8b.8c:
+  dressed flight 24.05 / 23.97 ms, maze walk 9.94 / 10.03 ms, meadow near
+  4.35 / 4.51 ms. Before M8b.8c the scenes paid 13 to 14%.
+- *Memory:* the pool size replaces resident cluster data. Dressed flight
+  13.6 to 6.0 GB, maze 10.5 to 4.0 GB; a scene smaller than its pool uses more
+  (meadow 2.2 to 3.8 GB). A streamed Washington is the pool plus about 13 MiB.
+- *Arrival:* a cold Washington close view is identical to resident after 54
+  frames (M8b.4d, before pages shared the upload budget with textures); after the
+  budget was shared, streamed equals resident by a 300-frame warm-up and not at 16
+  frames. Frames-to-converge with the shared budget was not measured.
+- *I/O and upload per frame:* the streamer's tick is 0.015 ms median on the
+  dressed flight; uploads are capped at 16 MiB a tick, shared with textures;
+  reads and decode run on 16 background jobs.
+- *Small pool and fast motion:* owner gate 3, 19 cases in HDR on the owner's
+  display: no holes, cracks, flicker or pops. No failed loads; up to about 1,040
+  installs and 60 evictions in a flight.
+- *Allocations:* 0 in every run of the final timing, streaming included.
+- *CPU:* the request readback reads cached memory since M8b.8c (non-wait CPU
+  +0.06 ms on the maze walk in a hidden-window check; +1.5 to +2.0 ms before).
+
+**Dressed and occluded scenes.** Resident GPU frame: dressed flight 24.0 ms, maze
+walk 9.9 ms, meadow near 4.35 ms. Two of three miss the 6.94 ms budget:
+directional shadows are 13.6 ms and 4.9 ms of those frames, the three selection
+passes 7.9 ms and 3.2 ms. **Not measured against the indexed path** (it would
+load every full mesh, over 13 GB, and was not attempted). The scenes are extreme
+by design (hundreds of 17 to 35 million triangle scans).
+
+**Thin geometry and per-level attributes (owner, gate 3).** Coverage preservation
+"reads better"; it is the default for double-sided geometry
+(`cluster_thin_coverage`), optional for everything (`cluster_preserve_coverage`).
+Per-level fitted vertices: no visible difference from source vertices.
+
+**Candidates.**
+
+| Candidate | Outcome |
+|---|---|
+| Hierarchical caster selection, node culling, one-sided casting | Adopted |
+| Light-space depth-pyramid caster occlusion | Not built: not needed for the row on Intel Sponza |
+| Positions-only opaque caster mesh stage | Adopted |
+| Ordered compaction by marks | Adopted; the list sort was not built |
+| Hybrid compute raster for shadow casters | Default changed to mesh (no gain, +64 MiB) |
+| Per-level fitted vertices | Adopted (default) |
+| Coverage-preserving border dilation | Adopted; default for double-sided geometry |
+| Area-aware simplification error | Not needed |
+| Arrival transition (dither or geomorph) | Not needed (gate 3) |
+| Hardware decompression | Not proposed |
+| Whole-instance frustum culling (main view) | Adopted |
+| Whole-instance occlusion culling | Moved to M8c |
+| Device-local page tables, cached readback | Adopted (M8b.8c) |
+| Displacement on the DAG | Prototype only (branch `m8b7-displacement-prototype`, not merged): moved to M8c |
+| Foliage at scale | Prototype scenes only: moved to M8c |
+
+**Phase E scope decision (owner, gate 4):** displacement and foliage move to a new
+**M8c**.
+
+### Verification
+
+- Release and debug presets: clean builds, 160 of 160 tests each.
+- Validation 0 messages on every capture set named in the log; the last sets are
+  `m8b8c-res`, `m8b8c-str`, `m8b8c-str-w300`, `m8b8c-sc-str2` and
+  `m8b8d-str-w300` (86 captures).
+- Streaming off is byte-identical to the resident references; streamed equals
+  resident after warm-up; the cluster path off (`--geometry-path indexed`, the
+  measurement route) kept the frozen set identical to `m8-vis` at its last run
+  (M8b.3; F6-probecap excepted, which is not repeatable on unmodified code).
+- Files under 2,500 lines (largest: `GltfModelImporterTests.cpp` 2,463,
+  `RenderExtractor.cpp` 2,455, `AssetBrowserPanel.cpp` 2,448).
+
+### Not done or not verified
+
+- The frozen set and the TAA stability metric were not re-run after M8b.3; LOD and
+  streaming stability under TAA rests on the owner's eye check, not a metric.
+- Catalog-loaded clustered models, the new import and project panels and the
+  freeze-culling checkbox have not been tried in the live editor.
+- Indexed selection of a DAG-cut LOD level has not been shown on screen.
+- Pools above 4 GiB are broken and capped at 4,096 MiB.
+- Streamed shadow maps are redrawn every frame while caster views want pages the
+  pool does not load (correct image, wasted work).
+- Caster lists: 84 MiB per frame slot, and foliage-heavy fly views still overflow
+  them; a shared list is the candidate.
+- The meadow's streamed main-view selection is 0.18 ms slower (shared request
+  words); the selection's work-item list is host-visible on both paths and may
+  cost base selection time. Neither was investigated.
+- Reflection-probe capture of mirrored indexed instances; probe cluster lists are
+  unordered; the parent artifact is read whole at load; upload budget and job count
+  are untuned; `VulkanDeletionQueueTests` crashed once in a parallel run and never
+  again.
+- The streaming CPU fix was checked in a hidden window, not re-timed on the Kamvas.
+
+### ADR and roadmap changes
+
+ADR-0021 (paged cluster format) Accepted, with one correction recorded in it
+(the visibility payload names vertices, so cluster draws set bit 30). ROADMAP:
+M8b Accepted, M8c created, M7.8 Ready. `FRAME_BUDGET.md` gains the M8b outcome.
+Hand-off: `docs/milestones/M8b-to-M7.8-handoff.md`.

@@ -510,7 +510,9 @@ dependent products and oversized models publish progressively. Accepted with one
 caveat: on the three-car gate scene the default is 3.8–7.9% slower on GPU than the
 direct CPU route (visibility resolve on a large cheap ground plane) while submitting far
 less work.
-**M7.8 resumption scope** (scheduled after M8 and M8b; additions by the owner
+**M7.8 resumption: `Ready`** (2027-01-02; hand-off
+`docs/milestones/M8b-to-M7.8-handoff.md`; the lead prompt is to be written by the
+director). **M7.8 resumption scope** (scheduled after M8 and M8b; additions by the owner
 2026-12-28): complete the sparse Virtual Shadow Map candidate (scalable GPU residency,
 page raster from M8 clusters, shared deferred/forward sampling, directional clip levels
 and local-light pages) and make it the raster answer for **many shadowed lights**: local
@@ -1127,11 +1129,23 @@ Acceptance gate: mesh shaders produce matching images and visibility identities 
 
 ### M8b - Cluster streaming and geometry follow-ups
 
-Status: `Ready` (2026-12-29; placement confirmed by the owner 2026-12-20: after M8,
-before resumed M7.8 Virtual Shadow Maps). Entry hand-off
+Status: `Accepted` (2027-01-02, by merge of the `m8b-cluster-streaming` pull request;
+owner gates 1 to 4 passed 2026-12-30 to 2027-01-01). Entry hand-off
 `docs/milestones/M8-to-M8b-handoff.md`; lead prompt
-`docs/milestones/M8b-task-lead-prompt.md`; execution plan (to be written by the lead)
-`docs/milestones/M8b-cluster-streaming.md`; branch `m8b-cluster-streaming`.
+`docs/milestones/M8b-task-lead-prompt.md`; execution plan and completion report
+`docs/milestones/M8b-cluster-streaming.md`; hand-off
+`docs/milestones/M8b-to-M7.8-handoff.md`; ADR-0021 (paged cluster format) accepted.
+
+Outcome: cluster shadow casters are selected hierarchically and cast one-sided (Intel
+Sponza's moving cascades 1.35 to about 0.5 to 0.7 ms, inside the 1.00 ms row); cluster
+draws are deterministic; the paged format with per-level vertices is the cluster
+format; streaming runs from a fixed pool with no holes, cracks or pops in the owner's
+eye check, costs within 0.2 ms of resident at scene scale and cuts the generated
+scenes' memory from 13.6 to 6.0 GB and 10.5 to 4.0 GB. Streaming is a per-project
+switch, **off by default** (owner, 2027-01-01); a player-facing option is wanted later
+with player settings. Open: the generated dense scenes miss the 6.94 ms budget with
+or without streaming (24.0 and 9.9 ms; cascades redrawn under motion are 13.6 and
+4.9 ms of that), which is the resumed M7.8's first job.
 
 Dependencies: M8 cluster DAG and format hooks, M7.9 residency and publication.
 
@@ -1173,6 +1187,34 @@ Acceptance gate: scenes whose cluster geometry exceeds the pool budget render wi
 bounded memory, no holes or cracks, and stable images under TAA; the shadow row holds
 on Intel Sponza; and with streaming off or the cluster path off the established images
 are unchanged.
+
+### M8c - Displacement, foliage at scale and instance occlusion
+
+Status: `Planned` (created by the owner at M8b gate 4, 2027-01-01; placement to be
+confirmed: after resumed M7.8 Virtual Shadow Maps unless the owner says otherwise).
+Entry material: `docs/milestones/M8b-to-M7.8-handoff.md` section 3, the M8b decision
+log entries M8b.7a and M8b.7b, branch `m8b7-displacement-prototype` (prototype, not
+merged).
+
+Dependencies: M8b paged clusters and streaming.
+
+Deliverables:
+
+- **Foliage at scale:** a scatter layer (instances stored per cell instead of as scene
+  entities), cell-level culling, an aggregate far-field representation, and bounded
+  shadow detail for foliage, so dense vegetation keeps its coverage at distance
+  without selecting several clusters per pixel.
+- **Programmable displacement on the cluster DAG:** a height-mapped material
+  producing geometry at a pixel-scale error, with bounds and LOD error that include
+  the displacement, in shadows and probes as well as the main view.
+- **Whole-instance occlusion culling** in the main view.
+
+Not in any milestone yet (owner discussion 2027-01-01): a terrain and foliage paint
+tool in the editor. The scatter layer above is the runtime it would write to.
+
+Acceptance gate: a dense vegetation scene holds its look from near to far inside the
+frame budget on the reference machine, and a displaced material matches a
+pre-tessellated reference without cracks.
 
 ### M9 - Temporal rendering and reconstruction
 
@@ -1599,7 +1641,7 @@ alone.
 
 Program schedule (owner decision 2026-10-02): **M7R architecture consolidation ->
 M9 temporal AA, motion vectors, bloom, and auto-exposure (accepted 2026-10-06) ->
-M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 virtualized geometry (accepted 2026-12-29) -> M8b cluster streaming -> M7.8 Virtual Shadow Maps
+M7.9-M7.12 -> M9c camera and post-process stack (accepted 2026-12-17) -> M9d colour fidelity (accepted 2026-12-19) -> M8 virtualized geometry (accepted 2026-12-29) -> M8b cluster streaming (accepted 2027-01-02) -> M7.8 Virtual Shadow Maps (ready; M8c displacement and foliage placed after it unless the owner decides otherwise)
 resumed on meshlet caster submission -> M10b physical sky, atmosphere, clouds and
 time of day -> M10 -> M9b super-resolution providers -> M11
 -> M14 projects and packaging -> M12 material editor -> M13 animation.** (M9c and M14

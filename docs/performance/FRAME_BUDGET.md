@@ -414,6 +414,31 @@ Sponza shadow overrun is a recorded exception until M8b's caster culling. Eviden
 report. The first moving-camera fixtures of this gate were invalid (the camera left
 the model) and were replaced by `*_sway` fixtures before these numbers.
 
+### M8b cluster streaming outcome (2027-01-02, `m8b-cluster-streaming`)
+
+Native 4K, visible window on monitor 0, 3 fresh Release processes a side, 300 + 2,000
+frames. Detail and evidence names are in the M8b completion report.
+
+- **Shadows (1.00 ms):** Intel Sponza's moving cascades with cluster casters fell from
+  1.35 ms (M8) to 1.26 ms (gate 1) and, with the positions-only caster stage, to about
+  0.5 to 0.7 ms in hidden-window bisect runs (indexed 0.61 ms). The recorded M8
+  exception is closed on that fixture. Cluster shadow casters default to mesh shaders
+  (the compute rasterizer was within 0.01 ms and used 64 MiB more).
+- **Visibility, depth and surface data (1.20 ms):** whole frame, indexed to clusters:
+  Intel Sponza sway +0.62 ms (M8: +1.12), Sponza mid +0.28, Washington mid -0.58,
+  Washington close -0.56, sphere grid -1.39 ms.
+- **Streaming** (everything resident against a 2 GiB pool): +0.02 to +0.09 ms GPU on
+  single models; at scene scale -0.08 ms (dressed flight), +0.09 ms (maze walk) and
+  +0.16 ms (meadow near) after the page tables moved to device-local memory (13 to
+  14% before). 0 steady-frame allocations. Memory is the pool size: 13.6 to 6.0 GB and
+  10.5 to 4.0 GB on the two large scenes. No budget line of its own; streaming is off
+  by default.
+- **Dense generated scenes miss the frame budget, resident or streamed:** dressed
+  flight 24.0 ms and maze walk 9.9 ms GPU, of which cascades redrawn under camera
+  motion are 13.6 and 4.9 ms and the cluster selection passes 7.9 and 3.2 ms; meadow
+  near 4.35 ms. This is the entry condition for resumed M7.8 (shadows) and M8c
+  (instance occlusion, foliage).
+
 ## Evidence tiers (owner decision, 2026-10-02)
 
 | Change type | Required evidence |
