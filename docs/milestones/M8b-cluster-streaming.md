@@ -1426,7 +1426,7 @@ milestone that adds player settings rather than built here.
 ### 2027-01-02 - Gate 4 timing, generated scenes (owner go-ahead; monitor 0, quiet check passed)
 
 Same protocol (3 processes per side, 300 + 2,000 frames, native 3840x2160), lane
-commit 1c3f0a6 or later on `m8b-cluster-streaming` (instance culling, coverage
+commit db88739 (instance culling, coverage
 default and mesh casters in). A = everything resident, B = 2 GiB page pool. 25
 minutes, none failed. Evidence: `out/m9/timing/m8b-g4sc-stream-<view>`.
 
