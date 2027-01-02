@@ -1766,7 +1766,7 @@ namespace Iridium {
         // R3c.5 drain point: compaction and cascades.
         shadows_.submit(shadowCasters, shadows);
         // M7.8.1: the virtual representation's clip levels for this frame.
-        virtualShadows_.stage(shadows);
+        virtualShadows_.stage(shadows, shadowCasters);
     }
 
     void VulkanVertexBackend::submitSpotShadows(

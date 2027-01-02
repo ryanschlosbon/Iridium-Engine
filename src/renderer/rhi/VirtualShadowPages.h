@@ -131,7 +131,11 @@ namespace Iridium::VirtualShadow {
         uint32_t overBudget = 0;      // dirty pages left pending for a later frame
         uint32_t failed = 0;          // requests the pool could not serve
         uint32_t fallbackRequested = 0;
-        uint32_t reserved[6]{};
+        uint32_t casterCommands = 0;  // indexed caster commands written
+        uint32_t casterDeferred = 0;  // dirty pages left pending for command capacity
+        uint32_t casterTruncated = 0; // commands dropped from an overfull first page
+        uint32_t casterTriangles = 0; // triangles of the caster commands, in units of 64
+        uint32_t reserved[2]{};
     };
     static_assert(sizeof(Statistics) == 64);
 
@@ -220,6 +224,31 @@ namespace Iridium::VirtualShadow {
     inline constexpr std::array<uint32_t, 4> PoolPageChoices{ 2'048, 4'096, 8'192, 16'384 };
     inline constexpr uint32_t DefaultPoolPages = 8'192;
     inline constexpr uint32_t DefaultMapSlots = 256;
+
+    // Indexed casters of the dirty pages (vsm_casters.glsl).
+    inline constexpr uint32_t CasterBinLimit = 32;
+    inline constexpr uint32_t CasterCommandCapacity = 262'144;
+    inline constexpr uint32_t CasterDirtyCapacity = 4'096;
+    inline constexpr uint32_t CasterCandidateCapacity = 65'536;
+    // vsm_casters.glsl VsmCasterParameters.
+    struct CasterParameters {
+        uint32_t candidateCount = 0;
+        uint32_t binCount = 0;
+        uint32_t binCapacity = 0;
+        uint32_t dirtyCapacity = 0;
+        uint32_t dirty = 0;
+        float lodErrorTexels = 0.0f;
+        uint32_t transformCount = 0;
+        uint32_t instanceCount = 0;
+        uint32_t primitiveCount = 0;
+        uint32_t geometryCount = 0;
+        uint32_t mode = 0;
+        uint32_t triangleBudget = 0;
+    };
+    static_assert(sizeof(CasterParameters) == 48);
+    // Triangles of indexed casters drawn into pages per frame (M7.8.2; a project
+    // setting in M7.8.7, tuned at gate 4).
+    inline constexpr uint32_t DefaultCasterTriangleBudget = 4'000'000;
 
     // The pool's tile grid: 64 x 32, 64 x 64, 128 x 64 or 128 x 128 tiles for 2,048
     // to 16,384 pages (a power of two of pages).

@@ -20,8 +20,10 @@
 
 #include "VulkanFeatureContext.h"
 #include "VulkanFrameScheduler.h"
+#include "VulkanIndirectCullerShared.h"
 #include "VulkanRenderGraphExecutor.h"
 #include "VulkanResourceAllocator.h"
+#include "renderer/rhi/RenderFrame.h"
 #include "renderer/rhi/ShadowSettings.h"
 #include "renderer/rhi/ShadowTypes.h"
 #include "renderer/rhi/VirtualShadowPages.h"
@@ -31,6 +33,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace Iridium {
 
@@ -68,7 +71,8 @@ namespace Iridium {
         // Stages the frame: the first shadowed directional light's clip levels
         // around the camera. Called where directional shadows are submitted; the
         // passes run when a later owner drains through them.
-        void stage(std::span<const DirectionalShadowFramePacket> shadows);
+        void stage(std::span<const DirectionalShadowFramePacket> shadows,
+            const ShadowCasterSubmission& casters);
 
         // The statistics of the most recently retired frame.
         [[nodiscard]] const VirtualShadow::Statistics& statistics() const noexcept {
@@ -77,7 +81,8 @@ namespace Iridium {
 
     private:
         enum Pipeline : uint32_t {
-            Mark, Age, Finalize, Requests, Allocate, Dirty, Publish, Propagate, PipelineCount
+            Mark, Age, Finalize, Requests, Allocate, Dirty, Publish, Propagate, Casters,
+            CasterFinalize, PipelineCount
         };
 
         static bool active(void* owner, const VulkanFrameRecordContext& frame);
@@ -85,6 +90,9 @@ namespace Iridium {
         static void executeRaster(void* owner, VulkanPassContext& context);
         static void executePublish(void* owner, VulkanPassContext& context);
         void createRasterPipelines();
+        void stageCasters(const ShadowCasterSubmission& casters, uint32_t frameIndex);
+        void recordCasterCompaction(VkCommandBuffer cmd, uint32_t frameIndex);
+        void recordCasterDraws(VkCommandBuffer cmd, uint32_t frameIndex);
         static void executeMarkLate(void* owner, VulkanPassContext& context);
 
         void bindDepth(uint32_t slot);
@@ -108,6 +116,27 @@ namespace Iridium {
         // The physical pool: one D32 image of 128-texel tiles.
         VulkanImageResource pool_;
         VkPipeline clearPipeline_ = VK_NULL_HANDLE;
+
+        // Indexed casters of the dirty pages (M7.8.2): the candidate table, the
+        // per (page, bin) counts with the per-bin draw counts, the indirect
+        // commands and their {primitive, page} records. Device-local.
+        VulkanBufferResource candidateBuffer_;
+        VulkanBufferResource casterCounts_;
+        VulkanBufferResource casterCommands_;
+        VulkanBufferResource casterRecords_;
+        // [masked | doubleSided << 1]
+        std::array<VkPipeline, 4> casterPipelines_{};
+        std::vector<VulkanIndirectBin> bins_;
+        std::vector<GpuSceneIndirectCandidate> candidates_;
+        std::vector<GpuSceneIndirectCandidate> unsortedCandidates_;
+        std::vector<uint32_t> binCursorScratch_;
+        std::vector<uint32_t> primitiveBinScratch_;
+        uint64_t membershipRevision_ = 0;
+        bool membershipKnown_ = false;
+        bool castersValid_ = false;      // the caster set can be drawn
+        bool candidatesDirty_ = false;   // the table needs uploading
+        VirtualShadow::CasterParameters stagedCasters_{};
+        uint32_t stagedDirectCasters_ = 0;
 
         // Persistent, device-local.
         VulkanBufferResource frameBuffer_;     // VsmFrameBlock

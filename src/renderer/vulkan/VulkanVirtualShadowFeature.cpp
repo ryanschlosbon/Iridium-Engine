@@ -4,7 +4,12 @@
 #include "VulkanFrameTargets.h"
 #include "VulkanGpuSceneState.h"
 #include "VkContext.h"
+#include "VulkanDirectionalShadowMap.h"
 #include "VulkanIndirectCullerShared.h"
+#include "VulkanMeshLayouts.h"
+#include "VulkanResourceRegistry.h"
+#include "VulkanShadowCasters.h"
+#include "VulkanVertexUtils.h"
 #include "VulkanUploadContext.h"
 #include "utils/File.h"
 #include "profiling/CpuProfiler.h"
@@ -92,6 +97,20 @@ namespace Iridium {
         work_ = context.allocator.createBuffer(layout_.totalWords * kWord,
             storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, local, false,
             ProfileMemoryCategory::VirtualShadowWorkingSet);
+        const VkBufferUsageFlags indirect = storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        candidateBuffer_ = context.allocator.createBuffer(
+            sizeof(GpuSceneIndirectCandidate) * CasterCandidateCapacity, storage, local, false,
+            ProfileMemoryCategory::VirtualShadowWorkingSet);
+        casterCounts_ = context.allocator.createBuffer(
+            (static_cast<VkDeviceSize>(CasterDirtyCapacity) * CasterBinLimit +
+                2u * CasterBinLimit + CasterDirtyCapacity) * kWord, indirect, local, false,
+            ProfileMemoryCategory::VirtualShadowWorkingSet);
+        casterCommands_ = context.allocator.createBuffer(
+            sizeof(GpuSceneIndexedIndirectCommand) * CasterCommandCapacity, indirect, local,
+            false, ProfileMemoryCategory::VirtualShadowWorkingSet);
+        casterRecords_ = context.allocator.createBuffer(
+            2u * kWord * CasterCommandCapacity, storage, local, false,
+            ProfileMemoryCategory::VirtualShadowWorkingSet);
         const VkExtent2D extent = poolExtent();
         pool_ = context.allocator.createImage2D(extent, VK_FORMAT_D32_SFLOAT,
             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -108,7 +127,7 @@ namespace Iridium {
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, true,
                 ProfileMemoryCategory::VirtualShadowWorkingSet);
 
-        std::array<VkDescriptorSetLayoutBinding, 8> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 12> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
             bindings[binding].binding = binding;
             bindings[binding].descriptorCount = 1;
@@ -127,8 +146,15 @@ namespace Iridium {
         const VkPushConstantRange pushRange{ kStages, 0, kPushBytes };
         VkPipelineLayoutCreateInfo pipelineLayoutInfo{
             VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
-        pipelineLayoutInfo.setLayoutCount = 1;
-        pipelineLayoutInfo.pSetLayouts = &setLayout_;
+        // Set 0 is the virtual shadow state; sets 1 to 3 are the material table,
+        // the samplers and the GPU scene, where the conventional caster shaders
+        // expect them (the masked fragment stage is shared).
+        const std::array<VkDescriptorSetLayout, 4> setLayouts{ setLayout_,
+            context.resources.textureTable().materialViewLayout(),
+            context.resources.textureTable().samplerLayout(),
+            context.meshLayouts.getGpuSceneSetLayout() };
+        pipelineLayoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
+        pipelineLayoutInfo.pSetLayouts = setLayouts.data();
         pipelineLayoutInfo.pushConstantRangeCount = 1;
         pipelineLayoutInfo.pPushConstantRanges = &pushRange;
         if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &layoutHandle_) !=
@@ -139,29 +165,34 @@ namespace Iridium {
             "assets/shaders/vsm_finalize_comp.spv", "assets/shaders/vsm_requests_comp.spv",
             "assets/shaders/vsm_allocate_comp.spv", "assets/shaders/vsm_dirty_comp.spv",
             "assets/shaders/vsm_publish_comp.spv",
-            "assets/shaders/vsm_propagate_comp.spv" };
+            "assets/shaders/vsm_propagate_comp.spv", "assets/shaders/vsm_casters_comp.spv",
+            "assets/shaders/vsm_caster_finalize_comp.spv" };
         for (uint32_t index = 0; index < PipelineCount; ++index)
             pipelines_[index] = createComputePipeline(device, context.pipelineCache,
                 layoutHandle_, shaders[index], "virtual shadow");
         createRasterPipelines();
 
-        const std::array<const VulkanBufferResource*, 7> buffers{ &frameBuffer_, &slots_,
-            &table_, &stamps_, &pages_, &work_, &stats_ };
+        // Binding 7 is the scene depth (bindDepth).
+        const std::array<const VulkanBufferResource*, 12> buffers{ &frameBuffer_, &slots_,
+            &table_, &stamps_, &pages_, &work_, &stats_, nullptr, &casterRecords_,
+            &candidateBuffer_, &casterCounts_, &casterCommands_ };
         for (uint32_t slot = 0; slot < FrameCount; ++slot) {
             sets_[slot] = context.descriptors.allocate(setLayout_);
-            std::array<VkDescriptorBufferInfo, 7> infos{};
-            std::array<VkWriteDescriptorSet, 7> writes{};
-            for (uint32_t binding = 0; binding < 7; ++binding) {
+            std::array<VkDescriptorBufferInfo, 12> infos{};
+            std::array<VkWriteDescriptorSet, 12> writes{};
+            uint32_t writeCount = 0;
+            for (uint32_t binding = 0; binding < buffers.size(); ++binding) {
+                if (buffers[binding] == nullptr) continue;
                 infos[binding] = { buffers[binding]->buffer, 0, VK_WHOLE_SIZE };
-                writes[binding] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-                writes[binding].dstSet = sets_[slot];
-                writes[binding].dstBinding = binding;
-                writes[binding].descriptorCount = 1;
-                writes[binding].descriptorType = bindings[binding].descriptorType;
-                writes[binding].pBufferInfo = &infos[binding];
+                VkWriteDescriptorSet& write = writes[writeCount++];
+                write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+                write.dstSet = sets_[slot];
+                write.dstBinding = binding;
+                write.descriptorCount = 1;
+                write.descriptorType = bindings[binding].descriptorType;
+                write.pBufferInfo = &infos[binding];
             }
-            vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(),
-                0, nullptr);
+            vkUpdateDescriptorSets(device, writeCount, writes.data(), 0, nullptr);
         }
     }
 
@@ -203,6 +234,13 @@ namespace Iridium {
             if (clearPipeline_ != VK_NULL_HANDLE)
                 vkDestroyPipeline(device, clearPipeline_, nullptr);
             clearPipeline_ = VK_NULL_HANDLE;
+            for (VkPipeline& pipeline : casterPipelines_) {
+                if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
+                pipeline = VK_NULL_HANDLE;
+            }
+            for (VulkanBufferResource* buffer : { &candidateBuffer_, &casterCounts_,
+                    &casterCommands_, &casterRecords_ })
+                context_->allocator.destroy(*buffer);
             context_->allocator.destroy(pool_);
             if (layoutHandle_ != VK_NULL_HANDLE)
                 vkDestroyPipelineLayout(device, layoutHandle_, nullptr);
@@ -219,10 +257,56 @@ namespace Iridium {
         context_ = nullptr;
     }
 
+    void VulkanVirtualShadowFeature::stageCasters(const ShadowCasterSubmission& casters,
+        uint32_t frameIndex) {
+        const VulkanIndirectScene scene = context_->gpuScene.indirectScene(frameIndex);
+        // The caster set changes with the submission's membership revision (zero:
+        // unknown, rebuilt every frame), as for the conventional view cullers.
+        if (!membershipKnown_ || casters.membershipRevision == 0u ||
+            casters.membershipRevision != membershipRevision_) {
+            bins_.clear();
+            candidates_.clear();
+            unsortedCandidates_.clear();
+            // ADR-0022 section 5: on pages the level of detail follows the page's
+            // texel size, within one texel of error.
+            const GpuSceneIndirectFallbackReason reason = buildIndirectMembership(scene,
+                vulkanIndirectAssets(*context_), casters.gpuScenePrimitiveIndices,
+                GpuSceneConsumerShadow, 1.0f, 15u,
+                { .bins = bins_, .candidates = candidates_,
+                  .unsortedCandidates = unsortedCandidates_, .binCursor = binCursorScratch_,
+                  .primitiveBin = primitiveBinScratch_ });
+            castersValid_ = reason == GpuSceneIndirectFallbackReason::None &&
+                bins_.size() <= CasterBinLimit && candidates_.size() <= CasterCandidateCapacity;
+            if (!castersValid_) {
+                bins_.clear();
+                candidates_.clear();
+            }
+            membershipRevision_ = casters.membershipRevision;
+            membershipKnown_ = true;
+            candidatesDirty_ = true;
+        }
+        stagedDirectCasters_ = static_cast<uint32_t>(casters.directPackets.size());
+        stagedCasters_ = {};
+        stagedCasters_.candidateCount = static_cast<uint32_t>(candidates_.size());
+        stagedCasters_.binCount = static_cast<uint32_t>(bins_.size());
+        stagedCasters_.binCapacity = CasterCommandCapacity /
+            (std::max)(stagedCasters_.binCount, 1u);
+        stagedCasters_.dirtyCapacity = CasterDirtyCapacity;
+        stagedCasters_.dirty = layout_.dirty;
+        stagedCasters_.lodErrorTexels = 1.0f;
+        stagedCasters_.triangleBudget = DefaultCasterTriangleBudget;
+        stagedCasters_.transformCount = scene.published.transforms;
+        stagedCasters_.instanceCount = scene.published.instances;
+        stagedCasters_.primitiveCount = scene.published.primitives;
+        stagedCasters_.geometryCount = scene.published.geometries;
+    }
+
     void VulkanVirtualShadowFeature::stage(
-        std::span<const DirectionalShadowFramePacket> shadows) {
+        std::span<const DirectionalShadowFramePacket> shadows,
+        const ShadowCasterSubmission& casters) {
         if (!enabled_) return;
         const uint32_t slot = context_->scheduler.currentFrameIndex();
+        stageCasters(casters, slot);
         const ViewTransportRecord& view = context_->gpuScene.views()[slot];
         const VirtualShadowSettings& live = settings_;
 
@@ -376,6 +460,18 @@ namespace Iridium {
         vkCmdFillBuffer(cmd, self.work_.buffer, layout.dirtyCounts * kWord,
             static_cast<VkDeviceSize>(layout.pageBlocks) * RequestClasses * kWord, 0u);
         vkCmdFillBuffer(cmd, self.stats_.buffer, 0, VK_WHOLE_SIZE, 0u);
+        vkCmdFillBuffer(cmd, self.casterCounts_.buffer, 0, VK_WHOLE_SIZE, 0u);
+        if (self.candidatesDirty_) {
+            // The caster table changes with membership only; vkCmdUpdateBuffer
+            // takes at most 65,536 bytes a call.
+            const auto* bytes = reinterpret_cast<const std::byte*>(self.candidates_.data());
+            const VkDeviceSize total = self.candidates_.size() *
+                sizeof(GpuSceneIndirectCandidate);
+            for (VkDeviceSize offset = 0; offset < total; offset += 65'536u)
+                vkCmdUpdateBuffer(cmd, self.candidateBuffer_.buffer, offset,
+                    (std::min)(VkDeviceSize{ 65'536u }, total - offset), bytes + offset);
+            self.candidatesDirty_ = false;
+        }
         self.barrier(cmd, transfer, VK_ACCESS_TRANSFER_WRITE_BIT, compute,
             kShaderReadWrite | VK_ACCESS_UNIFORM_READ_BIT);
 
@@ -420,11 +516,16 @@ namespace Iridium {
             dispatch(Requests, 1, scanBlocks);
             const uint32_t requestGroups = (layout.requestCapacity + 63u) / 64u;
             dispatch(Allocate, 0, requestGroups);
-            // The dirty list: pending pages requested this frame.
-            dispatch(Dirty, 0, layout.pageBlocks);
-            finalize(layout.dirtyCounts, layout.pageBlocks, RequestClasses, HeaderDirty);
-            dispatch(Dirty, 1, layout.pageBlocks);
-            dispatch(Dirty, 2, 1);
+            // The dirty list: pending pages requested this frame. Without a caster
+            // set that can be drawn, nothing is drawn or published (pages stay
+            // pending and the light takes its fallback).
+            if (self.castersValid_) {
+                dispatch(Dirty, 0, layout.pageBlocks);
+                finalize(layout.dirtyCounts, layout.pageBlocks, RequestClasses, HeaderDirty);
+                dispatch(Dirty, 1, layout.pageBlocks);
+                dispatch(Dirty, 2, 1);
+                self.recordCasterCompaction(cmd, slot);
+            }
         }
         // The raster reads the dirty list and its draw arguments.
         self.barrier(cmd, compute, kShaderReadWrite,
@@ -450,7 +551,8 @@ namespace Iridium {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, self.clearPipeline_);
         vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0, sizeof(dirty), &dirty);
         vkCmdDrawIndirect(cmd, self.work_.buffer, HeaderClearDraw * kWord, 1, 0);
-        // M7.8.2b/c: the indexed and cluster casters of the dirty pages draw here.
+        self.recordCasterDraws(cmd, context.frame.frameIndex);
+        // M7.8.2d: the cluster casters of the dirty pages draw here.
         context.endRendering();
         // The scene passes after this one keep the viewport the opaque pass set.
         const VkExtent2D scene = self.context_->frameTargets.extent();
@@ -486,71 +588,175 @@ namespace Iridium {
         }
     }
 
+    void VulkanVirtualShadowFeature::recordCasterCompaction(VkCommandBuffer cmd,
+        uint32_t frameIndex) {
+        if (stagedCasters_.candidateCount == 0u) return;
+        constexpr VkPipelineStageFlags compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layoutHandle_, 3, 1,
+            &context_->gpuScene.descriptorSets()[frameIndex], 0, nullptr);
+        CasterParameters parameters = stagedCasters_;
+        const uint32_t groupsX = (parameters.candidateCount + 63u) / 64u;
+        const uint32_t groupsY = (CasterDirtyCapacity + 63u) / 64u;
+        const auto pass = [&](Pipeline pipeline, uint32_t mode, uint32_t x, uint32_t y) {
+            parameters.mode = mode;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines_[pipeline]);
+            vkCmdPushConstants(cmd, layoutHandle_, kStages, 0, sizeof(parameters), &parameters);
+            vkCmdDispatch(cmd, x, y, 1);
+            barrier(cmd, compute, kShaderReadWrite, compute, kShaderReadWrite);
+        };
+        // Count per (page, bin); accept the pages whose commands fit; write.
+        pass(Casters, 0, groupsX, groupsY);
+        pass(CasterFinalize, 0, 1, 1);
+        pass(Casters, 1, groupsX, groupsY);
+    }
+
+    void VulkanVirtualShadowFeature::recordCasterDraws(VkCommandBuffer cmd,
+        uint32_t frameIndex) {
+        if (!castersValid_ || stagedCasters_.candidateCount == 0u) return;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layoutHandle_, 3, 1,
+            &context_->gpuScene.descriptorSets()[frameIndex], 0, nullptr);
+        vkCmdSetDepthBias(cmd, VulkanDirectionalShadowMap::DepthBiasConstant, 0.0f,
+            VulkanDirectionalShadowMap::DepthBiasSlope);
+        bool materialsBound = false;
+        VkPipeline bound = VK_NULL_HANDLE;
+        for (uint32_t binIndex = 0; binIndex < bins_.size(); ++binIndex) {
+            const VulkanIndirectBin& bin = bins_[binIndex];
+            const VkPipeline pipeline = casterPipelines_[(bin.alphaMasked ? 1u : 0u) |
+                (bin.doubleSided ? 2u : 0u)];
+            if (pipeline != bound) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                bound = pipeline;
+            }
+            if (bin.alphaMasked && !materialsBound) {
+                context_->resources.bindMaterialDescriptors(cmd, frameIndex, layoutHandle_);
+                materialsBound = true;
+            }
+            const VkDeviceSize zero = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &bin.vertexBuffer, &zero);
+            vkCmdBindIndexBuffer(cmd, bin.indexBuffer, 0, bin.indexType);
+            // Each bin owns binCapacity commands; its count is the finalize pass's.
+            vkCmdDrawIndexedIndirectCount(cmd, casterCommands_.buffer,
+                static_cast<VkDeviceSize>(binIndex) * stagedCasters_.binCapacity *
+                    sizeof(GpuSceneIndexedIndirectCommand),
+                casterCounts_.buffer,
+                (static_cast<VkDeviceSize>(CasterDirtyCapacity) * CasterBinLimit +
+                    CasterBinLimit + binIndex) * kWord,
+                stagedCasters_.binCapacity, sizeof(GpuSceneIndexedIndirectCommand));
+        }
+    }
+
     void VulkanVirtualShadowFeature::createRasterPipelines() {
         const VkDevice device = context_->device;
-        const std::vector<char> code = readFile(std::string(PROJECT_ROOT_DIR) +
-            "assets/shaders/vsm_clear_vert.spv");
-        VkShaderModuleCreateInfo moduleInfo{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-        moduleInfo.codeSize = code.size();
-        moduleInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
-        VkShaderModule vertex = VK_NULL_HANDLE;
-        if (vkCreateShaderModule(device, &moduleInfo, nullptr, &vertex) != VK_SUCCESS)
-            throw std::runtime_error("failed to create the virtual shadow clear shader");
-        const VkPipelineShaderStageCreateInfo stage{
-            VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
-            VK_SHADER_STAGE_VERTEX_BIT, vertex, "main", nullptr };
-        VkPipelineVertexInputStateCreateInfo vertexInput{
-            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
-        VkPipelineInputAssemblyStateCreateInfo assembly{
-            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
-        assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkPipelineViewportStateCreateInfo viewport{
-            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
-        viewport.viewportCount = 1;
-        viewport.scissorCount = 1;
-        VkPipelineRasterizationStateCreateInfo raster{
-            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
-        raster.polygonMode = VK_POLYGON_MODE_FILL;
-        raster.cullMode = VK_CULL_MODE_NONE;
-        raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
-        raster.lineWidth = 1.0f;
-        VkPipelineMultisampleStateCreateInfo multisample{
-            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
-        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkPipelineDepthStencilStateCreateInfo depth{
-            VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-        depth.depthTestEnable = VK_TRUE;
-        depth.depthWriteEnable = VK_TRUE;
-        depth.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-        VkPipelineColorBlendStateCreateInfo blend{
-            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-        const std::array<VkDynamicState, 2> dynamicValues{
-            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-        VkPipelineDynamicStateCreateInfo dynamic{
-            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
-        dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicValues.size());
-        dynamic.pDynamicStates = dynamicValues.data();
-        VkPipelineRenderingCreateInfo rendering{
-            VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
-        rendering.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
-        VkGraphicsPipelineCreateInfo create{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
-        create.pNext = &rendering;
-        create.stageCount = 1;
-        create.pStages = &stage;
-        create.pVertexInputState = &vertexInput;
-        create.pInputAssemblyState = &assembly;
-        create.pViewportState = &viewport;
-        create.pRasterizationState = &raster;
-        create.pMultisampleState = &multisample;
-        create.pDepthStencilState = &depth;
-        create.pColorBlendState = &blend;
-        create.pDynamicState = &dynamic;
-        create.layout = layoutHandle_;
-        const VkResult result = vkCreateGraphicsPipelines(device, context_->pipelineCache, 1,
-            &create, nullptr, &clearPipeline_);
-        vkDestroyShaderModule(device, vertex, nullptr);
-        if (result != VK_SUCCESS)
-            throw std::runtime_error("failed to create the virtual shadow clear pipeline");
+        const auto loadModule = [&](const char* path) {
+            const std::vector<char> code = readFile(std::string(PROJECT_ROOT_DIR) + path);
+            VkShaderModuleCreateInfo moduleInfo{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+            moduleInfo.codeSize = code.size();
+            moduleInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+            VkShaderModule module = VK_NULL_HANDLE;
+            if (vkCreateShaderModule(device, &moduleInfo, nullptr, &module) != VK_SUCCESS)
+                throw std::runtime_error(std::string("failed to create shader module ") + path);
+            return module;
+        };
+        // Depth-only pipelines over the pool (dynamic rendering, D32).
+        //   attributes 0: no vertex input (the tile clear); 1: position; 4: the
+        //   masked caster's position, colour and both texture coordinates.
+        const auto create = [&](const char* vertexPath, const char* fragmentPath,
+            uint32_t attributeCount, VkCullModeFlags cull, VkCompareOp compare,
+            bool depthBias) {
+            const VkShaderModule vertex = loadModule(vertexPath);
+            const VkShaderModule fragment = fragmentPath != nullptr
+                ? loadModule(fragmentPath) : VK_NULL_HANDLE;
+            std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
+            stages[0] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                VK_SHADER_STAGE_VERTEX_BIT, vertex, "main", nullptr };
+            stages[1] = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main", nullptr };
+            const auto binding = VulkanVertexUtils::getBindingDescription();
+            const std::array<VkVertexInputAttributeDescription, 4> attributes{{
+                { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, pos) },
+                { 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, color) },
+                { 3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv0) },
+                { 5, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, uv1) },
+            }};
+            VkPipelineVertexInputStateCreateInfo vertexInput{
+                VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+            if (attributeCount != 0u) {
+                vertexInput.vertexBindingDescriptionCount = 1;
+                vertexInput.pVertexBindingDescriptions = &binding;
+                vertexInput.vertexAttributeDescriptionCount = attributeCount;
+                vertexInput.pVertexAttributeDescriptions = attributes.data();
+            }
+            VkPipelineInputAssemblyStateCreateInfo assembly{
+                VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+            assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+            VkPipelineViewportStateCreateInfo viewport{
+                VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
+            viewport.viewportCount = 1;
+            viewport.scissorCount = 1;
+            VkPipelineRasterizationStateCreateInfo raster{
+                VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+            raster.polygonMode = VK_POLYGON_MODE_FILL;
+            raster.cullMode = cull;
+            // The canonical raster convention (imported front faces are clockwise).
+            raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+            raster.depthBiasEnable = depthBias ? VK_TRUE : VK_FALSE;
+            raster.lineWidth = 1.0f;
+            VkPipelineMultisampleStateCreateInfo multisample{
+                VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+            multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+            VkPipelineDepthStencilStateCreateInfo depth{
+                VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+            depth.depthTestEnable = VK_TRUE;
+            depth.depthWriteEnable = VK_TRUE;
+            depth.depthCompareOp = compare;
+            VkPipelineColorBlendStateCreateInfo blend{
+                VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+            const std::array<VkDynamicState, 3> dynamicValues{ VK_DYNAMIC_STATE_VIEWPORT,
+                VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_DEPTH_BIAS };
+            VkPipelineDynamicStateCreateInfo dynamic{
+                VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
+            dynamic.dynamicStateCount = depthBias ? 3u : 2u;
+            dynamic.pDynamicStates = dynamicValues.data();
+            VkPipelineRenderingCreateInfo rendering{
+                VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+            rendering.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+            VkGraphicsPipelineCreateInfo info{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
+            info.pNext = &rendering;
+            info.stageCount = fragment != VK_NULL_HANDLE ? 2u : 1u;
+            info.pStages = stages.data();
+            info.pVertexInputState = &vertexInput;
+            info.pInputAssemblyState = &assembly;
+            info.pViewportState = &viewport;
+            info.pRasterizationState = &raster;
+            info.pMultisampleState = &multisample;
+            info.pDepthStencilState = &depth;
+            info.pColorBlendState = &blend;
+            info.pDynamicState = &dynamic;
+            info.layout = layoutHandle_;
+            VkPipeline pipeline = VK_NULL_HANDLE;
+            const VkResult result = vkCreateGraphicsPipelines(device, context_->pipelineCache,
+                1, &info, nullptr, &pipeline);
+            vkDestroyShaderModule(device, vertex, nullptr);
+            if (fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device, fragment, nullptr);
+            if (result != VK_SUCCESS)
+                throw std::runtime_error(std::string("failed to create pipeline ") + vertexPath);
+            return pipeline;
+        };
+        clearPipeline_ = create("assets/shaders/vsm_clear_vert.spv", nullptr, 0,
+            VK_CULL_MODE_NONE, VK_COMPARE_OP_ALWAYS, false);
+        // One-sided materials cast one-sided; double-sided materials and mirrored
+        // instances cast from both faces (the bin's flag carries both).
+        for (uint32_t variant = 0; variant < casterPipelines_.size(); ++variant) {
+            const bool masked = (variant & 1u) != 0u;
+            const bool doubleSided = (variant & 2u) != 0u;
+            casterPipelines_[variant] = create(
+                masked ? "assets/shaders/vsm_caster_masked_vert.spv"
+                    : "assets/shaders/vsm_caster_opaque_vert.spv",
+                masked ? "assets/shaders/directional_shadow_gpu_scene_mask_frag.spv" : nullptr,
+                masked ? 4u : 1u,
+                doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT,
+                VK_COMPARE_OP_LESS_OR_EQUAL, true);
+        }
     }
 
     void VulkanVirtualShadowFeature::executeMarkLate(void* owner, VulkanPassContext& context) {
@@ -592,6 +798,20 @@ namespace Iridium {
             profiler->recordCounter("shadow.virtual.pages.published", statistics_.published);
             profiler->recordCounter("shadow.virtual.pages.over_budget", statistics_.overBudget);
             profiler->recordCounter("shadow.virtual.pages.failed", statistics_.failed);
+            profiler->recordCounter("shadow.virtual.casters.commands",
+                statistics_.casterCommands);
+            profiler->recordCounter("shadow.virtual.casters.deferred_pages",
+                statistics_.casterDeferred);
+            profiler->recordCounter("shadow.virtual.casters.truncated",
+                statistics_.casterTruncated);
+            profiler->recordCounter("shadow.virtual.casters.triangles",
+                static_cast<uint64_t>(statistics_.casterTriangles) * 64u);
+            profiler->recordCounter("shadow.virtual.casters.candidates",
+                stagedCasters_.candidateCount);
+            profiler->recordCounter("shadow.virtual.casters.unplanned", castersValid_ ? 0 : 1);
+            // Casters with no GPU-scene index are not drawn into pages yet.
+            profiler->recordCounter("shadow.virtual.casters.direct_skipped",
+                stagedDirectCasters_);
             profiler->recordCounter("shadow.virtual.pool_pages", settings_.poolPages);
             profiler->recordCounter("shadow.virtual.clip.levels",
                 stagedFrame_.directionalLevelCount);

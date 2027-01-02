@@ -66,6 +66,10 @@ const uint VsmStatPublished = 6u;
 const uint VsmStatOverBudget = 7u;
 const uint VsmStatFailed = 8u;
 const uint VsmStatFallbackRequested = 9u;
+const uint VsmStatCasterCommands = 10u;    // indexed caster commands written
+const uint VsmStatCasterDeferred = 11u;    // dirty pages left pending for command capacity
+const uint VsmStatCasterTruncated = 12u;   // commands dropped from an overfull first page
+const uint VsmStatCasterTriangles = 13u;   // triangles of the indexed caster commands
 
 #ifndef VSM_SET
 #define VSM_SET 0

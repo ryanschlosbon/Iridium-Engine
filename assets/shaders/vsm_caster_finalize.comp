@@ -1,0 +1,62 @@
+#version 460
+
+// M7.8.2: the serial step between the caster count pass and the caster write pass.
+// Dirty pages are accepted in order while every bin's commands still fit its range
+// and the frame's triangle budget holds; the rest stay pending for a later frame
+// (never published half-drawn). A whole indexed mesh is drawn for every page it
+// overlaps, so without the budget a dense scene's first frame can ask for billions
+// of triangles. Writes the
+// number of pages drawn, each bin's draw count and the statistics. One thread.
+
+layout(local_size_x = 1) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+#include "include/vsm_casters.glsl"
+
+layout(std430, set = VSM_SET, binding = 10) buffer VsmCasterCounts { uint words[]; } casterCounts;
+
+layout(push_constant) uniform Parameters { VsmCasterParameters value; } parameters;
+
+void main() {
+    uint bins = min(parameters.value.binCount, VsmCasterBinLimit);
+    uint pages = min(vsmWork.words[VsmHeaderRaster], parameters.value.dirtyCapacity);
+    uint totals[VsmCasterBinLimit];
+    for (uint bin = 0u; bin < VsmCasterBinLimit; ++bin) totals[bin] = 0u;
+    uint accepted = 0u;
+    uint commandCount = 0u;
+    uint triangles = 0u;
+    for (; accepted < pages; ++accepted) {
+        uint pageTriangles = casterCounts.words[vsmCasterTriangleWord(
+            parameters.value.dirtyCapacity, accepted)];
+        uint budget = parameters.value.triangleBudget / 64u;   // units of 64 triangles
+        bool fits = pageTriangles <= budget && triangles <= budget - pageTriangles;
+        for (uint bin = 0u; bin < bins; ++bin)
+            if (totals[bin] + casterCounts.words[accepted * VsmCasterBinLimit + bin] >
+                    parameters.value.binCapacity) fits = false;
+        // The first page is always drawn, so one overfull page cannot stall the
+        // list; the write pass then truncates it and the truncation is counted.
+        if (!fits && accepted != 0u) break;
+        triangles += min(pageTriangles, 0xffffffffu - triangles);
+        for (uint bin = 0u; bin < bins; ++bin) {
+            uint count = casterCounts.words[accepted * VsmCasterBinLimit + bin];
+            uint clamped = min(totals[bin] + count, parameters.value.binCapacity);
+            if (clamped != totals[bin] + count)
+                vsmStats.words[VsmStatCasterTruncated] += totals[bin] + count - clamped;
+            commandCount += clamped - totals[bin];
+            totals[bin] = clamped;
+        }
+    }
+    for (uint bin = 0u; bin < VsmCasterBinLimit; ++bin) {
+        casterCounts.words[vsmCasterCursorWord(parameters.value.dirtyCapacity, bin)] = 0u;
+        casterCounts.words[vsmCasterDrawCountWord(parameters.value.dirtyCapacity, bin)] =
+            totals[bin];
+    }
+    uint requested = vsmWork.words[VsmHeaderRaster];
+    vsmStats.words[VsmStatCasterDeferred] = requested - accepted;
+    vsmStats.words[VsmStatCasterCommands] = commandCount;
+    vsmStats.words[VsmStatCasterTriangles] = triangles;   // units of 64
+    vsmWork.words[VsmHeaderRaster] = accepted;
+    vsmWork.words[VsmHeaderClearDraw + 1u] = accepted;
+}

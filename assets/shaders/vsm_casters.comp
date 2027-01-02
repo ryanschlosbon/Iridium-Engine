@@ -1,0 +1,146 @@
+#version 460
+
+// M7.8.2: per-page compaction of indexed casters.
+// mode 0: count, per dirty page and bin, the casters whose bounds overlap the page;
+// mode 1: after vsm_caster_finalize chose how many dirty pages fit, write one
+//         indexed command and one {primitive, page} record per overlap.
+// One thread is one candidate (x) against one chunk of 64 dirty pages (y). The
+// geometry level of detail is chosen from the page's texel size (ADR-0010 point 4).
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+#include "include/vsm_casters.glsl"
+
+struct Transform { vec4 row0; vec4 row1; vec4 row2; };
+struct Instance {
+    vec4 worldBoundsSphere; vec4 worldBoundsMin; vec4 worldBoundsMax;
+    uvec4 references; uvec4 state;
+};
+struct Primitive { uvec4 binding; uvec4 state; uvec4 revisions; };
+struct Geometry {
+    vec4 localBoundsSphere; vec4 localBoundsMin; vec4 localBoundsMax;
+    uvec4 draw; uvec4 storage; uvec4 state;
+};
+struct Candidate {
+    uint primitiveIndex; uint binIndex; uint commandBase; uint commandCapacity;
+    uint maximumLod; uint historySlot; uint historyTokenLow; uint historyTokenHigh;
+};
+struct IndexedCommand {
+    uint indexCount; uint instanceCount; uint firstIndex;
+    int vertexOffset; uint firstInstance;
+};
+
+layout(std430, set = VSM_SET, binding = 8) writeonly buffer VsmCasterRecords {
+    uvec2 records[];
+} vsmCasterRecords;
+layout(std430, set = VSM_SET, binding = 9) readonly buffer VsmCandidates {
+    Candidate values[];
+} candidates;
+layout(std430, set = VSM_SET, binding = 10) buffer VsmCasterCounts { uint words[]; } casterCounts;
+layout(std430, set = VSM_SET, binding = 11) writeonly buffer VsmCasterCommands {
+    IndexedCommand values[];
+} commands;
+
+layout(std430, set = 3, binding = 0) readonly buffer Transforms { Transform values[]; } transforms;
+layout(std430, set = 3, binding = 1) readonly buffer Instances { Instance values[]; } instances;
+layout(std430, set = 3, binding = 2) readonly buffer Primitives { Primitive values[]; } primitives;
+layout(std430, set = 3, binding = 3) readonly buffer Geometries { Geometry values[]; } geometries;
+
+layout(push_constant) uniform Parameters { VsmCasterParameters value; } parameters;
+
+bool finiteValue(float value) { return !isnan(value) && !isinf(value); }
+
+// directional_shadow_compact.comp's selection, with the page's world units per texel.
+uint selectedGeometry(uint baseIndex, Instance instance, uint maximumLod,
+    float worldUnitsPerTexel) {
+    float threshold = parameters.value.lodErrorTexels;
+    if (maximumLod == 0u || !finiteValue(threshold) || threshold <= 0.0) return baseIndex;
+    Geometry base = geometries.values[baseIndex];
+    float localRadius = base.localBoundsSphere.w;
+    float worldRadius = instance.worldBoundsSphere.w;
+    if (!finiteValue(localRadius) || localRadius <= 0.0 ||
+        !finiteValue(worldRadius) || worldRadius <= 0.0 ||
+        !finiteValue(worldUnitsPerTexel) || worldUnitsPerTexel <= 0.0 ||
+        base.localBoundsMin.w != 0.0 || base.localBoundsMax.w != 0.0)
+        return baseIndex;
+    float worldScale = worldRadius / localRadius;
+    if (!finiteValue(worldScale) || worldScale <= 0.0) return baseIndex;
+    uint selected = baseIndex;
+    uint current = baseIndex;
+    float previousError = 0.0;
+    uint previousCount = base.draw.y;
+    for (uint lod = 1u; lod <= min(maximumLod, 15u); ++lod) {
+        uint next = geometries.values[current].state.z;
+        if (next == 0xffffffffu) break;
+        if (next >= parameters.value.geometryCount) return baseIndex;
+        Geometry child = geometries.values[next];
+        float error = child.localBoundsMin.w;
+        if (!finiteValue(error) || error < previousError ||
+            child.localBoundsMax.w != float(lod) ||
+            child.draw.w != base.draw.w || child.storage.z != base.storage.z ||
+            child.draw.y == 0u || child.draw.y % 3u != 0u ||
+            child.draw.y >= previousCount) return baseIndex;
+        float errorTexels = error * worldScale / worldUnitsPerTexel;
+        if (finiteValue(errorTexels) && errorTexels <= threshold) selected = next;
+        previousError = error;
+        previousCount = child.draw.y;
+        current = next;
+    }
+    return selected;
+}
+
+void main() {
+    uint candidateIndex = gl_GlobalInvocationID.x;
+    if (candidateIndex >= parameters.value.candidateCount) return;
+    uint pageCount = min(vsmWork.words[VsmHeaderRaster], parameters.value.dirtyCapacity);
+    uint first = gl_GlobalInvocationID.y * 64u;
+    if (first >= pageCount) return;
+    Candidate candidate = candidates.values[candidateIndex];
+    if (candidate.primitiveIndex >= parameters.value.primitiveCount ||
+        candidate.binIndex >= parameters.value.binCount) return;
+    Primitive primitive = primitives.values[candidate.primitiveIndex];
+    if (primitive.binding.x >= parameters.value.instanceCount ||
+        primitive.binding.y >= parameters.value.geometryCount) return;
+    Instance instance = instances.values[primitive.binding.x];
+    // The conventional caster gate: a valid transform, live, and a shadow consumer.
+    if (instance.references.x >= parameters.value.transformCount ||
+        (instance.state.z & 1u) == 0u || (instance.state.w & 4u) == 0u ||
+        (primitive.state.w & 4u) == 0u) return;
+    vec3 center = instance.worldBoundsSphere.xyz;
+    float radius = instance.worldBoundsSphere.w;
+    // Invalid bounds fail visible: the caster goes into every dirty page.
+    bool bounded = !any(isnan(center)) && !any(isinf(center)) && finiteValue(radius) &&
+        radius >= 0.0;
+
+    for (uint index = first; index < min(first + 64u, pageCount); ++index) {
+        uint page = vsmWork.words[parameters.value.dirty + index];
+        VsmPageRecord record = vsmPages.pages[page];
+        if (record.entry == VsmFreePageEntry) continue;
+        VsmSlot slot = vsmSlots.slots[record.entry / VsmEntriesPerSlot];
+        if (bounded) {
+            vec4 clip = slot.worldToClip * vec4(center, 1.0);
+            vec2 cell = vsmPageCell(slot, record, clip.xy);
+            float reach = radius / (slot.worldUnitsPerTexel * float(VsmPageTexels));
+            if (cell.x + reach < 0.0 || cell.x - reach > 1.0 ||
+                cell.y + reach < 0.0 || cell.y - reach > 1.0) continue;
+        }
+        Geometry geometry = geometries.values[selectedGeometry(primitive.binding.y, instance,
+            candidate.maximumLod, slot.worldUnitsPerTexel)];
+        if (parameters.value.mode == 0u) {
+            atomicAdd(casterCounts.words[index * VsmCasterBinLimit + candidate.binIndex], 1u);
+            atomicAdd(casterCounts.words[vsmCasterTriangleWord(
+                parameters.value.dirtyCapacity, index)], (geometry.draw.y / 3u + 63u) / 64u);
+            continue;
+        }
+        uint slotInBin = atomicAdd(casterCounts.words[vsmCasterCursorWord(
+            parameters.value.dirtyCapacity, candidate.binIndex)], 1u);
+        if (slotInBin >= parameters.value.binCapacity) continue;
+        uint command = candidate.binIndex * parameters.value.binCapacity + slotInBin;
+        commands.values[command] = IndexedCommand(geometry.draw.y, 1u, geometry.draw.x,
+            int(geometry.draw.z), command);
+        vsmCasterRecords.records[command] = uvec2(candidate.primitiveIndex, page);
+    }
+}
