@@ -280,13 +280,24 @@ def meadow(merged):
     return build
 
 
+def wall_study(root):
+    """M8b.7 displacement prototype: one wall slab on a floor slab, seen close."""
+    scene = Scene(root)
+    scene.add("wall", [0.0, 0.0, 0.0])
+    slab_floor(scene, 0.0, 0.0, 0.2, 3.0)
+    views = [("close", [0.5, 1.45, 1.0], [0.0, 1.4, 0.2], None),
+             ("grazing", [-1.9, 1.5, 0.45], [1.5, 1.45, 0.2], None),
+             ("front", [0.0, 1.5, 3.2], [0.0, 1.5, 0.2], None)]
+    return "scene_wall_study", "wall", scene, views, "M8b.7 displacement prototype: one wall slab."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if the manifest would change")
     arguments = parser.parse_args()
     root = dense.local_asset_root()
     result = []
-    builds = [dressed, maze]
+    builds = [dressed, maze, wall_study]
     if Scene(root).has("plant") and Scene(root).has("plant_patch"):
         builds += [meadow(False), meadow(True)]
     for build in builds:

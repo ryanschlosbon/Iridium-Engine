@@ -1269,6 +1269,43 @@ Evidence for the gate 4 scope decision, not a feature. No engine change.
   far cells want an aggregate stand-in; the coverage option should be the default
   for foliage models; shadow casters need their own detail target.
 
+### 2027-01-01 - M8b.7b: displacement prototype (runtime dicing on clusters)
+
+Evidence for the gate 4 scope decision. The code is on branch
+`m8b7-displacement-prototype` only and is not part of this milestone's PR.
+
+- What it does: with `--geometry-displacement-prototype <mm>` every selected
+  cluster triangle is diced 4 x 4 into sixteen micro-triangles in the mesh shader
+  and each micro-vertex moves along the interpolated normal by a procedural height
+  (pits 2.5 cm and 1 cm across). The payload keeps naming stored vertices: three
+  base vertices plus a 4-bit micro-triangle index in spare primitive-index bits;
+  the resolve rebuilds the same micro-triangle, so barycentrics, texture
+  coordinates and motion come from the displaced positions, and it derives the
+  shading normal from the height's slope.
+- Result on one wall slab (`scene_wall_study`, views close, grazing, front), 6 mm
+  and 12 mm: real relief with a displaced silhouette at grazing angles, continuous
+  shading, no holes seen; validation 0 messages. With the option off, images are
+  byte-identical to the reference (`sphere_close`, `washington_close`,
+  `sphere_transforms` against `m8b6-res`).
+- What the prototype leaves out, each of which a feature needs:
+  - a height texture: the material record has no free texture slot (21 of 21
+    used, schema 3) and material and texture bindings are fragment-stage only;
+  - an adaptive dicing rate from projected edge length (the prototype is a fixed
+    16x everywhere, with 64 mesh workgroups a cluster and unshared vertices);
+  - displacement in the cluster bounds, LOD error and cone, so culling and the
+    LOD cut know about it: a flat surface simplifies to a few triangles, leaving
+    nothing to dice unless the dicing rate makes up for it;
+  - the same displacement in shadow, probe and software raster (shadows here are
+    cast by the undisplaced surface) and on the indexed fallback;
+  - crack control where normals or texture coordinates split, and mirrored
+    instances.
+- Baked alternative, which exists today: displacement applied at cook and handled
+  by the DAG (`dense_wall`: 378,880 triangles for 26 m2 at 1.25 cm spacing). It
+  needs no runtime work and gets LOD, streaming and shadows for free, but detail
+  is paid for per square metre of unique surface: millimetre detail is about 150
+  times the triangles, so it suits hero objects, not tiled materials.
+- Not measured: time.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
