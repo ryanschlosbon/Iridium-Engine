@@ -1319,7 +1319,7 @@ Evidence for the gate 4 scope decision. The code is on branch
 ### 2027-01-01 - Gate 4 timing (owner go-ahead; monitor 0, quiet check passed on all pairs)
 
 Trimmed protocol: 3 processes per side (A,B,B,A,A,B), 300 + 2,000 frames, native
-3840x2160, Release, commit 8ac0a35+ (lane head at the time). 13 pairs in 29
+3840x2160, Release, lane commit ff9675a. 13 pairs in 29
 minutes, none failed. Evidence: `out/m9/timing/m8b-g4-<comparison>-<fixture>`.
 Allocations per frame 0 (median and maximum) and drain frames 0 on both sides of
 every pair.
