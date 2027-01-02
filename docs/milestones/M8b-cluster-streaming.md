@@ -1198,6 +1198,32 @@ the two new references, `m8b6-res` and `m8b6-sc2-res`).
   editor panels by eye (they need an interactive session); the motion metric on
   the fly and walk views.
 
+### 2027-01-01 - Owner gate 3: streaming eye check (passed)
+
+Run on the owner's display, full screen at 3840x2160 in HDR10, with
+`tools/m8/Run-StreamingEyeCheck.ps1` (19 cases; single-model views with a 32 MiB
+pool from case 4 on, the scenes with 256 MiB).
+
+- Owner verdict: no holes, cracks, flicker or pops in any streamed case against its
+  resident comparator; the coverage option reads better than the default on the
+  thin field; per-level fitted vertices show no visible difference from source
+  vertices on Washington.
+- Logs: no failed loads in any case. Pressure per case: Intel Sponza 84 installs,
+  1 eviction, 1,372 to 3,420 starved requests; Lucy 128 installs, 1 eviction;
+  dressed flight about 1,040 installs, about 60 evictions; maze 653 installs, no
+  eviction (it needs 144 of 256 MiB, so it never ran short).
+- Owner observation on the dressed flight with pages coloured: pages change in
+  front of the camera, and an area the camera turns back to is still coloured.
+  That is the design (pages are dropped only when the pool needs room, oldest
+  first), but the check cannot show culling. Open for gate 4: a culling debug view
+  so occlusion and frustum rejection can be judged by eye.
+- Limits of the check: the sway views barely move, so their page pattern freezes
+  once the pool is full; a travelling path through Intel Sponza and a smaller maze
+  pool would test eviction there. The first start of the script showed nothing
+  because its dialog opened behind other windows (fixed: dialogs open on top).
+- Follow-up from the verdict: propose `cluster_preserve_coverage` as the default
+  for thin geometry at gate 4, with its cook and size cost.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
