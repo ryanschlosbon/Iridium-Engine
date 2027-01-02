@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 #include <vulkan/vulkan.h>
 #include <glm/glm.hpp>
 
@@ -270,6 +271,39 @@ namespace Iridium {
     void bindIndirectBufferSlot(const VulkanCullerResources& resources,
         VkDescriptorSet set, const VulkanIndirectBufferSet& buffers,
         uint32_t slot);
+
+    // A draw bin of GPU-compacted indexed casters: one geometry buffer pair and
+    // one pipeline variant. Its commands are contiguous.
+    struct VulkanIndirectBin {
+        uint32_t commandBegin = 0;
+        uint32_t commandCount = 0;
+        GeometryHandle geometry;
+        VkBuffer vertexBuffer = VK_NULL_HANDLE;
+        VkBuffer indexBuffer = VK_NULL_HANDLE;
+        VkIndexType indexType = VK_INDEX_TYPE_UINT32;
+        bool alphaMasked = false;
+        bool doubleSided = false;
+    };
+
+    // Where buildIndirectMembership writes (the caller keeps the vectors, so a
+    // steady membership allocates nothing).
+    struct VulkanIndirectMembership {
+        std::vector<VulkanIndirectBin>& bins;
+        std::vector<GpuSceneIndirectCandidate>& candidates;   // sorted by bin
+        std::vector<GpuSceneIndirectCandidate>& unsortedCandidates;
+        std::vector<uint32_t>& binCursor;
+        std::vector<uint32_t>& primitiveBin;                   // by dense primitive index
+    };
+
+    // Resolves `primitiveIndices` into bins and bin-sorted candidates (M7.8.2:
+    // shared by the view cullers and the virtual shadow page raster). The bins and
+    // candidate vectors must be empty on entry. Returns None, or InvalidPacket for
+    // a primitive that does not resolve.
+    [[nodiscard]] GpuSceneIndirectFallbackReason buildIndirectMembership(
+        const VulkanIndirectScene& scene, const VulkanIndirectAssetResolver& assets,
+        std::span<const uint32_t> primitiveIndices, uint32_t consumerMask,
+        float lodErrorThreshold, uint32_t lodMaximumLevel,
+        const VulkanIndirectMembership& membership);
 
     [[nodiscard]] VkDescriptorSetLayout createIndirectSetLayout(VkDevice device,
         const char* subject);

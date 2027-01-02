@@ -154,16 +154,7 @@ namespace Iridium {
 
     class VulkanIndirectViewCuller {
     public:
-        struct Bin {
-            uint32_t commandBegin = 0;
-            uint32_t commandCount = 0;
-            GeometryHandle geometry;
-            VkBuffer vertexBuffer = VK_NULL_HANDLE;
-            VkBuffer indexBuffer = VK_NULL_HANDLE;
-            VkIndexType indexType = VK_INDEX_TYPE_UINT32;
-            bool alphaMasked = false;
-            bool doubleSided = false;
-        };
+        using Bin = VulkanIndirectBin;
 
         // Allocates the per-frame indirect sets; the culler owns `pipeline`.
         void init(const VulkanCullerServices& services, IndirectViewKind kind,

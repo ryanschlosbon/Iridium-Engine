@@ -5,6 +5,7 @@
 #include "utils/File.h"
 
 #include <algorithm>
+#include <iterator>
 #include <bit>
 #include <stdexcept>
 #include <string>
@@ -391,6 +392,103 @@ namespace Iridium {
             throw std::runtime_error(std::string("failed to create ") + subject +
                 " indirect descriptor layout");
         return layout;
+    }
+
+    GpuSceneIndirectFallbackReason buildIndirectMembership(
+        const VulkanIndirectScene& scene, const VulkanIndirectAssetResolver& assets,
+        std::span<const uint32_t> primitiveIndices, uint32_t consumerMask,
+        float lodErrorThreshold, uint32_t lodMaximumLevel,
+        const VulkanIndirectMembership& membership) {
+        membership.primitiveBin.assign(scene.published.primitives,
+            InvalidGpuSceneIndex);
+        for (const uint32_t primitiveIndex : primitiveIndices) {
+            VulkanResolvedCaster caster{};
+            if (!resolveIndirectCaster(scene, primitiveIndex,
+                    consumerMask, caster) ||
+                primitiveIndex >= scene.primitives.size() ||
+                primitiveIndex >= membership.primitiveBin.size())
+                return GpuSceneIndirectFallbackReason::InvalidPacket;
+            const GpuScenePrimitiveRecord& primitive =
+                scene.primitives[primitiveIndex];
+            if (primitive.binding.y >= scene.geometries.size())
+                return GpuSceneIndirectFallbackReason::InvalidPacket;
+            const GpuSceneGeometryRecord& packedGeometry =
+                scene.geometries[primitive.binding.y];
+            VulkanIndirectGeometry geometry{};
+            VulkanIndirectMaterial material{};
+            if (!assets.geometry(assets.owner,
+                    caster.geometry, geometry) ||
+                !assets.material(assets.owner,
+                    caster.material, material) ||
+                geometry.vertexBuffer == VK_NULL_HANDLE ||
+                geometry.indexBuffer == VK_NULL_HANDLE ||
+                packedGeometry.draw.x != caster.firstIndex ||
+                packedGeometry.draw.y != caster.indexCount ||
+                packedGeometry.draw.w !=
+                    static_cast<uint32_t>(geometry.indexFormat))
+                return GpuSceneIndirectFallbackReason::InvalidPacket;
+            const bool alphaMasked = material.alphaMode == 1u;
+            // M8b.6: a mirrored caster's windings are reversed; it casts
+            // from both faces, as the cluster casters do.
+            const bool doubleSided = material.doubleSided != 0u ||
+                glm::determinant(glm::mat3(caster.worldTransform)) < 0.0f;
+            const VkIndexType indexType = toVkIndexType(geometry.indexFormat);
+            auto bin = std::find_if(membership.bins.begin(), membership.bins.end(),
+                [&](const VulkanIndirectBin& candidate) {
+                    return candidate.vertexBuffer == geometry.vertexBuffer &&
+                        candidate.indexBuffer == geometry.indexBuffer &&
+                        candidate.indexType == indexType &&
+                        candidate.alphaMasked == alphaMasked &&
+                        candidate.doubleSided == doubleSided;
+                });
+            if (bin == membership.bins.end()) {
+                membership.bins.push_back({
+                    .geometry = caster.geometry,
+                    .vertexBuffer = geometry.vertexBuffer,
+                    .indexBuffer = geometry.indexBuffer,
+                    .indexType = indexType,
+                    .alphaMasked = alphaMasked,
+                    .doubleSided = doubleSided,
+                });
+                bin = std::prev(membership.bins.end());
+            }
+            const uint32_t binIndex = static_cast<uint32_t>(
+                std::distance(membership.bins.begin(), bin));
+            const uint32_t maximumLod = lodErrorThreshold > 0.0f
+                ? residentLodPrefix(scene.geometries, scene.instances,
+                    primitive, lodMaximumLevel, geometry, assets)
+                : 0u;
+            ++bin->commandCount;
+            membership.unsortedCandidates.push_back({
+                .primitiveIndex = primitiveIndex,
+                .binIndex = binIndex,
+                .maximumLod = maximumLod,
+            });
+            membership.primitiveBin[primitiveIndex] = binIndex;
+        }
+
+        uint32_t commandBegin = 0u;
+        for (VulkanIndirectBin& bin : membership.bins) {
+            bin.commandBegin = commandBegin;
+            commandBegin += bin.commandCount;
+        }
+        membership.candidates.resize(membership.unsortedCandidates.size());
+        membership.binCursor.clear();
+        for (const VulkanIndirectBin& bin : membership.bins)
+            membership.binCursor.push_back(bin.commandBegin);
+        for (const GpuSceneIndirectCandidate& source : membership.unsortedCandidates) {
+            const VulkanIndirectBin& bin = membership.bins[source.binIndex];
+            const uint32_t destination =
+                membership.binCursor[source.binIndex]++;
+            membership.candidates[destination] = {
+                .primitiveIndex = source.primitiveIndex,
+                .binIndex = source.binIndex,
+                .commandBase = bin.commandBegin,
+                .commandCapacity = bin.commandCount,
+                .maximumLod = source.maximumLod,
+            };
+        }
+        return GpuSceneIndirectFallbackReason::None;
     }
 
     VkPipelineLayout createComputePipelineLayout(VkDevice device,

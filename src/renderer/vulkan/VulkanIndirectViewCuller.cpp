@@ -453,95 +453,14 @@ namespace Iridium {
 
         const VulkanIndirectScene& scene = inputs.scene;
         if (!reuseMembership) {
-            primitiveBinScratch_.assign(scene.published.primitives,
-                InvalidGpuSceneIndex);
-            for (const uint32_t primitiveIndex : inputs.primitiveIndices) {
-                VulkanResolvedCaster caster{};
-                if (!resolveIndirectCaster(scene, primitiveIndex,
-                        config.consumerMask, caster) ||
-                    primitiveIndex >= scene.primitives.size() ||
-                    primitiveIndex >= primitiveBinScratch_.size())
-                    return reject(GpuSceneIndirectFallbackReason::InvalidPacket);
-                const GpuScenePrimitiveRecord& primitive =
-                    scene.primitives[primitiveIndex];
-                if (primitive.binding.y >= scene.geometries.size())
-                    return reject(GpuSceneIndirectFallbackReason::InvalidPacket);
-                const GpuSceneGeometryRecord& packedGeometry =
-                    scene.geometries[primitive.binding.y];
-                VulkanIndirectGeometry geometry{};
-                VulkanIndirectMaterial material{};
-                if (!inputs.assets.geometry(inputs.assets.owner,
-                        caster.geometry, geometry) ||
-                    !inputs.assets.material(inputs.assets.owner,
-                        caster.material, material) ||
-                    geometry.vertexBuffer == VK_NULL_HANDLE ||
-                    geometry.indexBuffer == VK_NULL_HANDLE ||
-                    packedGeometry.draw.x != caster.firstIndex ||
-                    packedGeometry.draw.y != caster.indexCount ||
-                    packedGeometry.draw.w !=
-                        static_cast<uint32_t>(geometry.indexFormat))
-                    return reject(GpuSceneIndirectFallbackReason::InvalidPacket);
-                const bool alphaMasked = material.alphaMode == 1u;
-                // M8b.6: a mirrored caster's windings are reversed; it casts
-                // from both faces, as the cluster casters do.
-                const bool doubleSided = material.doubleSided != 0u ||
-                    glm::determinant(glm::mat3(caster.worldTransform)) < 0.0f;
-                const VkIndexType indexType = toVkIndexType(geometry.indexFormat);
-                auto bin = std::find_if(bins_.begin(), bins_.end(),
-                    [&](const Bin& candidate) {
-                        return candidate.vertexBuffer == geometry.vertexBuffer &&
-                            candidate.indexBuffer == geometry.indexBuffer &&
-                            candidate.indexType == indexType &&
-                            candidate.alphaMasked == alphaMasked &&
-                            candidate.doubleSided == doubleSided;
-                    });
-                if (bin == bins_.end()) {
-                    bins_.push_back({
-                        .geometry = caster.geometry,
-                        .vertexBuffer = geometry.vertexBuffer,
-                        .indexBuffer = geometry.indexBuffer,
-                        .indexType = indexType,
-                        .alphaMasked = alphaMasked,
-                        .doubleSided = doubleSided,
-                    });
-                    bin = std::prev(bins_.end());
-                }
-                const uint32_t binIndex = static_cast<uint32_t>(
-                    std::distance(bins_.begin(), bin));
-                const uint32_t maximumLod = inputs.lodErrorThreshold > 0.0f
-                    ? residentLodPrefix(scene.geometries, scene.instances,
-                        primitive, inputs.lodMaximumLevel, geometry, inputs.assets)
-                    : 0u;
-                ++bin->commandCount;
-                unsortedCandidates_.push_back({
-                    .primitiveIndex = primitiveIndex,
-                    .binIndex = binIndex,
-                    .maximumLod = maximumLod,
-                });
-                primitiveBinScratch_[primitiveIndex] = binIndex;
-            }
-
-            uint32_t commandBegin = 0u;
-            for (Bin& bin : bins_) {
-                bin.commandBegin = commandBegin;
-                commandBegin += bin.commandCount;
-            }
-            candidates_.resize(unsortedCandidates_.size());
-            binCursorScratch_.clear();
-            for (const Bin& bin : bins_)
-                binCursorScratch_.push_back(bin.commandBegin);
-            for (const GpuSceneIndirectCandidate& source : unsortedCandidates_) {
-                const Bin& bin = bins_[source.binIndex];
-                const uint32_t destination =
-                    binCursorScratch_[source.binIndex]++;
-                candidates_[destination] = {
-                    .primitiveIndex = source.primitiveIndex,
-                    .binIndex = source.binIndex,
-                    .commandBase = bin.commandBegin,
-                    .commandCapacity = bin.commandCount,
-                    .maximumLod = source.maximumLod,
-                };
-            }
+            if (const GpuSceneIndirectFallbackReason reason = buildIndirectMembership(
+                    scene, inputs.assets, inputs.primitiveIndices, config.consumerMask,
+                    inputs.lodErrorThreshold, inputs.lodMaximumLevel,
+                    { .bins = bins_, .candidates = candidates_,
+                      .unsortedCandidates = unsortedCandidates_,
+                      .binCursor = binCursorScratch_, .primitiveBin = primitiveBinScratch_ });
+                reason != GpuSceneIndirectFallbackReason::None)
+                return reject(reason);
             if (config.membershipCache) {
                 membershipRevision_ = inputs.membershipRevision;
                 membershipLodErrorBits_ = lodErrorBits;
