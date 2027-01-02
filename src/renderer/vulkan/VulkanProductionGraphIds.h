@@ -55,7 +55,6 @@ namespace Iridium {
 
     struct VulkanProductionGraphIds {
         // Passes, in declaration order.
-        RenderGraph::PassId virtualShadowClipUpload;
         VulkanIndirectProducerGraphIds directionalIndirect;
         RenderGraph::PassId shadowDirectional;
         VulkanIndirectProducerGraphIds spotIndirect;
@@ -76,8 +75,6 @@ namespace Iridium {
         RenderGraph::PassId clusterReadback;
         RenderGraph::PassId lighting;
         RenderGraph::PassId forwardOpaque;
-        RenderGraph::PassId virtualShadowDepthMark;
-        RenderGraph::PassId virtualShadowRequestReadback;
         RenderGraph::PassId refractionPyramids;
         RenderGraph::PassId depthPyramidBuild;
         RenderGraph::PassId depthPyramidValidationHook;
@@ -155,7 +152,6 @@ namespace Iridium {
         RenderGraph::GraphResourceId shadowSpotMap;
         // 256, 512 and 1024 pools.
         std::array<RenderGraph::GraphResourceId, 3> shadowPointMaps{};
-        RenderGraph::GraphResourceId virtualShadowWorkingSet;
         RenderGraph::GraphResourceId depthPyramidHistory;
         RenderGraph::GraphResourceId gbufferNormal;
         RenderGraph::GraphResourceId gbufferAlbedo;

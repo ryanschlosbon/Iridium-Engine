@@ -83,7 +83,6 @@ namespace Iridium {
         float experimentalProbeLodErrorPixels = 0.0f;
         uint32_t probeLodMaximumLevel = 15u;
         bool experimentalDepthPyramid = false;
-        bool experimentalVirtualShadowResources = false;
         bool experimentalDepthOcclusionQuery = false;
         bool experimentalDepthOcclusionRejection = false;
         // M7R R4b: --render-graph-aliasing on|off (on since R4b.6; the switch

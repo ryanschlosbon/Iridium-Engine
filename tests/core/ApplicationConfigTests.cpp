@@ -318,20 +318,11 @@ namespace {
         CHECK(rejects(std::array{ std::string_view("--probe-lod-max-level"), std::string_view("16") }));
         CHECK(rejects(std::array{ std::string_view("--experimental-probe-lod-error-pixels") }));
         CHECK(!CombinedConfig{}.experimentalDepthPyramid);
-        CHECK(!CombinedConfig{}.experimentalVirtualShadowResources);
-        CHECK(!CombinedConfig{}.virtualShadowDepthQualificationOracle);
-        const auto virtualDepthOracle = parseEngineConfig(std::array{
-            std::string_view("--virtual-shadow-depth-qualification-oracle") });
-        CHECK(virtualDepthOracle.experimentalVirtualShadowResources);
-        CHECK(virtualDepthOracle.virtualShadowDepthQualificationOracle);
         CHECK(!CombinedConfig{}.experimentalDepthOcclusionQuery);
         CHECK(!CombinedConfig{}.experimentalDepthOcclusionRejection);
         CHECK(!CombinedConfig{}.depthOcclusionQualificationOracle);
         CHECK(parseEngineConfig(std::array{
             std::string_view("--experimental-depth-pyramid") }).experimentalDepthPyramid);
-        CHECK(parseEngineConfig(std::array{
-            std::string_view("--experimental-virtual-shadow-resources") }).
-            experimentalVirtualShadowResources);
         const auto depthValidation = parseEngineConfig(std::array{
             std::string_view("--validate-depth-pyramid-capture") });
         CHECK(depthValidation.experimentalDepthPyramid);
@@ -354,8 +345,6 @@ namespace {
             std::string_view("--depth-occlusion-qualification-oracle") }).
             depthOcclusionQualificationOracle);
         CHECK(engineUsage().find("--experimental-depth-pyramid") != std::string_view::npos);
-        CHECK(engineUsage().find("--experimental-virtual-shadow-resources") != std::string_view::npos);
-        CHECK(engineUsage().find("--virtual-shadow-depth-qualification-oracle") != std::string_view::npos);
         CHECK(engineUsage().find("--experimental-depth-occlusion-query") != std::string_view::npos);
         CHECK(engineUsage().find("--experimental-depth-occlusion-rejection") != std::string_view::npos);
         CHECK(engineUsage().find("--depth-occlusion-qualification-oracle") != std::string_view::npos);

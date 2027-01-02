@@ -420,17 +420,11 @@ namespace {
         VulkanGraphHooks hooks = extension.graphHooks();
         CHECK(hooks.depthPyramidValidation && hooks.layeredValidation);
         CHECK(hooks.sceneColorCapture);
-        CHECK(!hooks.virtualShadowDepthSnapshot);
         for (const VulkanIndirectOracleView view : {
                 VulkanIndirectOracleView::DirectionalShadow,
                 VulkanIndirectOracleView::OpaqueLod,
-                VulkanIndirectOracleView::DepthOcclusion,
-                VulkanIndirectOracleView::VirtualShadowDepth })
+                VulkanIndirectOracleView::DepthOcclusion })
             CHECK(!extension.indirectOracle()->enabled(view));
-        qualification.configureQualification({ .virtualShadowDepthOracle = true });
-        CHECK(extension.graphHooks().virtualShadowDepthSnapshot);
-        CHECK(extension.indirectOracle()->enabled(
-            VulkanIndirectOracleView::VirtualShadowDepth));
         qualification.configureQualification({ .shadowIndirectOracle = true,
             .gpuLodOracle = true, .probeLodOracle = true,
             .depthOcclusionOracle = true });
@@ -442,7 +436,6 @@ namespace {
             VulkanIndirectOracleView::ReflectionProbe));
         CHECK(extension.indirectOracle()->enabled(
             VulkanIndirectOracleView::DepthOcclusion));
-        CHECK(!extension.graphHooks().virtualShadowDepthSnapshot);
 
         // Validation hooks run only for an armed request with work to read.
         VulkanHookContext context{ .point = VulkanHookPoint::Ordinary2Validation,

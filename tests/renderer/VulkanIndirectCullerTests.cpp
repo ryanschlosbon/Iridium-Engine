@@ -753,11 +753,6 @@ namespace {
         }
         bool rejectOpaqueLodPrimitive(uint32_t, uint32_t) override { return true; }
         VulkanOpaqueLodVerdict finishOpaqueLod(uint32_t) override { return {}; }
-        bool beginVirtualShadowVerify(const VulkanVirtualShadowOracleInput&) override {
-            return false;
-        }
-        void verifyVirtualShadowRequest(uint32_t, const VirtualShadowPageRequest&) override {}
-        uint64_t comparedVirtualShadowRequests() const noexcept override { return 0; }
     };
 
     bool testExpectationEmission() {

@@ -181,7 +181,6 @@ namespace {
     bool testBackendConfiguredAtConfigure() {
         HarnessRig rig;
         rig.options.shadowIndirectQualificationOracle = true;
-        rig.options.virtualShadowDepthQualificationOracle = true;
         rig.options.validateReflectionProbes = true;
         rig.start();
         CHECK(!rig.qualification->configured);
@@ -194,7 +193,6 @@ namespace {
         CHECK(!config.gpuLodOracle);
         CHECK(!config.probeLodOracle);
         CHECK(!config.depthOcclusionOracle);
-        CHECK(config.virtualShadowDepthOracle);
         CHECK(config.validateProbeCaptureTargets);
         CHECK(rig.backend.calls.empty());
         return true;

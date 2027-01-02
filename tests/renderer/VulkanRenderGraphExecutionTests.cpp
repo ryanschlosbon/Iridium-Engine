@@ -302,13 +302,13 @@ namespace {
         CHECK(throws([&] { (void)executor.image(0, executor.resourceId("swapchain")); }));
 
         // A rebuild re-resolves names against the new plan.
-        const RenderGraph::PassId gbufferBefore = executor.passId("gbuffer");
+        const RenderGraph::PassId lightingBefore = executor.passId("lighting");
         executor.rebuild(buildVulkanProductionRenderGraph({ 320, 180 },
             VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB, false,
             GBufferLayout::CanonicalReference, {}, 4096, 8192, true, {},
-            { .virtualShadowWorkingSetBytes = 8'192 }));
-        CHECK(executor.passId("shadow.virtual.clip-upload").order == 0);
-        CHECK(executor.passId("gbuffer").order == gbufferBefore.order + 1);
+            { .clusterTelemetryReadback = false }));
+        CHECK(!executor.findPass("lighting.cluster.readback").isValid());
+        CHECK(executor.passId("lighting").order + 1 == lightingBefore.order);
         executor.cleanupAfterDeviceIdle();
         CHECK(!executor.findPass("gbuffer").isValid());
         CHECK(executor.compiledGraph() == nullptr);
@@ -481,7 +481,6 @@ namespace {
         result.push_back({ "base SDR, no pyramids, no telemetry",
             build(false, {}, { .clusterTelemetryReadback = false }, false) });
         result.push_back({ "HDR10", build(true, {}, {}) });
-        result.push_back({ "VSM", build(false, {}, { .virtualShadowWorkingSetBytes = 8'192 }) });
         result.push_back({ "Hi-Z", build(false, {}, { .depthPyramid = true }) });
         result.push_back({ "Ordinary2", build(false, { Ordinary2, {}, {} }, {}) });
         result.push_back({ "Hero4", build(false, { {}, Hero4, {} }, {}) });
@@ -489,11 +488,10 @@ namespace {
         result.push_back({ "OIT", build(false, { {}, {}, {}, true }, {}) });
         result.push_back({ "all features", build(true,
             { Ordinary2, Hero4, Cinematic8, true },
-            { .depthPyramid = true, .virtualShadowWorkingSetBytes = 8'192 }) });
+            { .depthPyramid = true }) });
         result.push_back({ "all features, no hooks", build(false,
             { Ordinary2, Hero4, Cinematic8, true },
-            { .depthPyramid = true, .virtualShadowWorkingSetBytes = 8'192,
-              .hooks = VulkanGraphHooks::none() }) });
+            { .depthPyramid = true, .hooks = VulkanGraphHooks::none() }) });
         return result;
     }
 
@@ -504,8 +502,7 @@ namespace {
         return name == "gbuffer" || name == "lighting" || name == "forward-opaque" ||
             name == "output-transform" || name == "ui-present" || name == "ui-compose" ||
             name == "hdr10-encode-present" ||
-            (name.starts_with("lighting.cluster.") && name != "lighting.cluster.readback") ||
-            name.starts_with("shadow.virtual.");
+            (name.starts_with("lighting.cluster.") && name != "lighting.cluster.readback");
     }
 
     // Four frames over two frame slots: everything, skip every optional pass,
@@ -666,14 +663,6 @@ namespace {
         executor.rebuild(topology.graph);
         LegacyEmissionReference reference(executor, FrameSlots);
         const RenderGraph::CompiledGraph& graph = *executor.compiledGraph();
-        const auto vsm = executor.findResource("shadow.virtual.working-set");
-        if (vsm.isValid()) {
-            for (uint32_t frame = 0; frame < FrameSlots; ++frame) {
-                const auto buffer = reinterpret_cast<VkBuffer>(uintptr_t{ 0x900 + frame });
-                executor.bindExternalBuffer(frame, vsm, buffer, 8'192);
-                reference.bindExternalBuffer(frame, vsm.logical, buffer, Access::Undefined);
-            }
-        }
         for (uint32_t frame = 0; frame < 4; ++frame) {
             const uint32_t slot = frame % FrameSlots;
             executor.onFrameFenceCompleted(slot);

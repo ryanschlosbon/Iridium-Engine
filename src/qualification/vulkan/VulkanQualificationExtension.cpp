@@ -105,7 +105,6 @@ namespace Iridium {
             .gpuLod = config.gpuLodOracle,
             .probeLod = config.probeLodOracle,
             .depthOcclusion = config.depthOcclusionOracle,
-            .virtualShadowDepth = config.virtualShadowDepthOracle,
         });
         validateProbeCaptureTargets_ = config.validateProbeCaptureTargets;
         indirectStreamDigestEnabled_ = config.indirectStreamDigest;
@@ -124,18 +123,14 @@ namespace Iridium {
 
     VulkanGraphHooks VulkanQualificationExtension::graphHooks() const noexcept {
         // Capture-validation hooks are declared whenever their tier/pyramid is
-        // resident (requests arrive per frame); the VSM depth snapshot only
-        // with its oracle.
+        // resident (requests arrive per frame).
         return { .depthPyramidValidation = true, .layeredValidation = true,
-            .virtualShadowDepthSnapshot =
-                oracle_.enabled(VulkanIndirectOracleView::VirtualShadowDepth),
             .sceneColorCapture = true };
     }
 
     void VulkanQualificationExtension::onBackendInitialized(
         const VulkanBackendServices& services) {
         services_ = services;
-        oracle_.attach(services.allocator, services.profiler);
         if (validateProbeCaptureTargets_) runProbeCaptureTargetValidation();
     }
 
@@ -257,8 +252,6 @@ namespace Iridium {
                 [&](const PendingDeepLayeredCaptureValidation& pending) {
                     return pending.frameIndex == context.slot;
                 });
-        case VulkanHookPoint::VirtualShadowDepthSnapshot:
-            return oracle_.enabled(VulkanIndirectOracleView::VirtualShadowDepth);
         case VulkanHookPoint::FrameGraphBegin:
             return aliasPoison_;
         }
@@ -313,10 +306,6 @@ namespace Iridium {
         case VulkanHookPoint::DeepLayeredResolveCounts:
             recordDeepResolveCounts(context,
                 std::get<VulkanDeepResolveCountsPayload>(context.payload));
-            return;
-        case VulkanHookPoint::VirtualShadowDepthSnapshot:
-            oracle_.recordVirtualShadowDepthSnapshot(context.cmd, context.slot,
-                std::get<VulkanVirtualShadowDepthPayload>(context.payload));
             return;
         case VulkanHookPoint::FrameGraphBegin:
             recordAliasPoison(context);

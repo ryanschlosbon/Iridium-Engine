@@ -32,7 +32,6 @@ $localShadow = 'assets/m7-local-shadow-device-manifest.v1.json'
 $hetero = 'assets/m7-heterogeneous-shadow-admission-manifest.v1.json'
 $probeLod = 'assets/m7-probe-lod-admission-manifest.v1.json'
 $occlusion = 'assets/m7-occlusion-performance-manifest.v1.json'
-$vsm = 'assets/m7-virtual-shadow-depth-qualification-manifest.v1.json'
 $materialGpu = 'assets/benchmarks/m2/material-gpu-manifest.v1.json'
 $scene = @{ Frame = 2; Point = 'scene' }
 $sdr = @{ Frame = 2; Point = 'final-sdr' }
@@ -109,9 +108,6 @@ $M7RQualificationSweep = @(
     @{ Key = 'O04-occlusion-oracle'; Capability = '--depth-occlusion-qualification-oracle'; Id = 'm7_occlusion_dense_depth_stack_v1'; Manifest = $occlusion; Model = $alfa
        Warmup = 8; Frames = 8; Validation = $false; Capture = $scene; Args = $hizRoute + @('--depth-occlusion-qualification-oracle')
        RequireCounters = @('depth.occlusion.gpu_scene.tested') }
-    @{ Key = 'O05-vsm-depth-oracle'; Capability = '--virtual-shadow-depth-qualification-oracle'; Id = 'm7_virtual_shadow_complex_v1'; Manifest = $vsm; Model = 'complex-lab'
-       Warmup = 0; Frames = 6; Validation = $false; Capture = $scene; Args = @('--experimental-virtual-shadow-resources', '--virtual-shadow-depth-qualification-oracle')
-       RequireCounters = @('shadow.virtual.oracle.validated', 'shadow.virtual.oracle.compared_requests') }
 
     # --- Reference routes: must reproduce the automatic route's capture exactly ---
     # Probe scene (M7.7): the scene-linear PFM of any direct probe-capture route differs

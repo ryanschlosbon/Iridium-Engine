@@ -1119,20 +1119,6 @@ namespace {
         CHECK(!hasPass(noTelemetry, "lighting.cluster.readback"));
         CHECK(!hasResource(noTelemetry, "lighting.cluster.diagnostics-readback"));
         CHECK(noTelemetry.passes().size() + 1 == defaults.passes().size());
-
-        const auto depthUsages = [](const RenderGraph::CompiledGraph& graph) {
-            const auto depth = std::ranges::find_if(graph.resources(),
-                [](const auto& resource) { return resource.name == "depth.opaque"; });
-            return depth == graph.resources().end() ? 0u : depth->usages;
-        };
-        const auto transferSource = RenderGraph::usageBit(
-            RenderGraph::Access::TransferSource);
-        const auto vsmOracle = build({ .virtualShadowWorkingSetBytes = 8'192 });
-        const auto vsmNoOracle = build({ .virtualShadowWorkingSetBytes = 8'192,
-            .hooks = { .virtualShadowDepthSnapshot = false } });
-        CHECK(hasPass(vsmNoOracle, "shadow.virtual.request-readback"));
-        CHECK((depthUsages(vsmOracle) & transferSource) != 0);
-        CHECK((depthUsages(vsmNoOracle) & transferSource) == 0);
         return true;
     }
 
@@ -1147,8 +1133,7 @@ namespace {
             return buildVulkanProductionRenderGraph({ 1920, 1080 },
                 VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB, false,
                 GBufferLayout::CanonicalReference, {}, 4096, 8192, true,
-                layered, { .depthPyramid = true,
-                    .virtualShadowWorkingSetBytes = 8'192, .hooks = hooks });
+                layered, { .depthPyramid = true, .hooks = hooks });
         };
         const auto passNames = [](const RenderGraph::CompiledGraph& graph) {
             std::vector<std::string> names;
@@ -1186,33 +1171,7 @@ namespace {
         return true;
     }
 
-    bool testExternalBufferBindingAndUploadTopology() {
-        const auto normal = buildVulkanProductionRenderGraph({127, 73}, VK_FORMAT_B8G8R8A8_SRGB);
-        const auto upload = buildVulkanProductionRenderGraph({127, 73}, VK_FORMAT_B8G8R8A8_SRGB,
-            VK_FORMAT_B8G8R8A8_SRGB, false, GBufferLayout::CanonicalReference, {},
-            4096, 8192, true, {}, { .virtualShadowWorkingSetBytes = 8'192 });
-        CHECK(upload.passes().size() == normal.passes().size() + 3);
-        CHECK(upload.resources().size() == normal.resources().size() + 1);
-        CHECK(upload.physicalSlots().size() == normal.physicalSlots().size());
-        CHECK(upload.passes().front().name == "shadow.virtual.clip-upload");
-        const auto passIndex = [&](std::string_view name) {
-            for (uint32_t i = 0; i < upload.passes().size(); ++i)
-                if (upload.passes()[i].name == name) return i;
-            return RenderGraph::InvalidIndex;
-        };
-        const auto hasUsage = [&](std::string_view pass, std::string_view resource, RenderGraph::Access access) {
-            for (const auto& usage : upload.usages())
-                if (usage.passOrderIndex == passIndex(pass) &&
-                    upload.resources()[usage.logicalResourceIndex].name == resource && usage.access == access)
-                    return true;
-            return false;
-        };
-        CHECK(passIndex("forward-opaque") < passIndex("shadow.virtual.depth-mark"));
-        CHECK(passIndex("shadow.virtual.depth-mark") < passIndex("shadow.virtual.request-readback"));
-        CHECK(hasUsage("shadow.virtual.depth-mark", "depth.opaque", RenderGraph::Access::SampledRead));
-        CHECK(hasUsage("shadow.virtual.depth-mark", "shadow.virtual.working-set", RenderGraph::Access::StorageReadWrite));
-        CHECK(hasUsage("shadow.virtual.request-readback", "depth.opaque", RenderGraph::Access::TransferSource));
-        CHECK(hasUsage("shadow.virtual.request-readback", "shadow.virtual.working-set", RenderGraph::Access::TransferSource));
+    bool testExternalBufferBinding() {
         RenderGraph::RenderGraphBuilder builder;
         RenderGraph::ResourceDesc desc{};
         desc.type = RenderGraph::ResourceType::Buffer;
@@ -1259,7 +1218,7 @@ int main() {
         bool (*function)();
     };
     constexpr TestCase tests[] = {
-        { "external buffer binding and clip upload topology", testExternalBufferBindingAndUploadTopology },
+        { "external buffer binding", testExternalBufferBinding },
         { "access and format mappings", testAccessAndFormatMappings },
         { "optional occlusion depth pyramid", testOptionalOcclusionDepthPyramid },
         { "optional telemetry and qualification readbacks", testOptionalTelemetryAndQualificationReadbacks },

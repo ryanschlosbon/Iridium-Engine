@@ -56,8 +56,6 @@ namespace Iridium {
             .gpuLodOracle = options.gpuLodQualificationOracle,
             .probeLodOracle = options.probeLodQualificationOracle,
             .depthOcclusionOracle = options.depthOcclusionQualificationOracle,
-            .virtualShadowDepthOracle =
-                options.virtualShadowDepthQualificationOracle,
             .indirectStreamDigest = options.indirectStreamDigest,
             .casterRevisionOracle = options.casterRevisionOracle,
             .aliasPoison = options.aliasPoison,

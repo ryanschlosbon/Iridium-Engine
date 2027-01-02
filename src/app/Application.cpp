@@ -225,8 +225,6 @@ namespace Iridium {
                 config_.enableSynchronizationValidation,
             .pipelineCacheDirectory = pipelineCacheDirectory(config_),
             .experimentalDepthPyramid = config_.experimentalDepthPyramid,
-            .experimentalVirtualShadowResources =
-                config_.experimentalVirtualShadowResources,
             .experimentalDepthOcclusionQuery =
                 config_.experimentalDepthOcclusionQuery,
             .experimentalDepthOcclusionRejection =

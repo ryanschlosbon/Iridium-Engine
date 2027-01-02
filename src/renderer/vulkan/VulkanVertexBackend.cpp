@@ -148,15 +148,6 @@ namespace Iridium {
         resourceAllocator.init(vkContext->getInstance(), vkContext->getPhysicalDevice(),
             vkContext->getDevice(),
             vkContext->hasMemoryBudget(), vkContext->hasBufferDeviceAddress());
-        // The VSM depth oracle qualifies live VSM demand, so it implies the
-        // resources.
-        if (config.experimentalVirtualShadowResources ||
-            activeIndirectOracle(VulkanIndirectOracleView::VirtualShadowDepth)) {
-            shadows_.initVirtualShadows(vkContext->getDevice(),
-                pipelineCache_.handle(), resourceAllocator,
-                vkContext->getPhysicalDeviceProperties().limits,
-                config.virtualShadowResources);
-        }
         std::cout << "Upload queue: family " << vkContext->getTransferQueueFamily()
             << " (" << vulkanTransferQueueKindName(vkContext->getTransferQueueKind())
             << "), timeline semaphores "
@@ -754,8 +745,6 @@ namespace Iridium {
             .depthPyramid = opaque_.depthPyramidEnabled(),
             .visibility = opaque_.visibilityEnabled(),
             .virtualizedGeometry = clusterGeometry_.enabled(),
-            .virtualShadowWorkingSetBytes = shadows_.virtualShadows().initialized()
-                ? shadows_.virtualShadows().info().workingSetLayout.totalBytes : 0,
             // The CPU profiler's enabled state is fixed for the process.
             .clusterTelemetryReadback =
                 cpuProfiler_ != nullptr && cpuProfiler_->isEnabled(),
@@ -997,7 +986,6 @@ namespace Iridium {
         bindGraphImportedBuffers();
         // R3c: feature owners re-query graph resources and register their
         // callbacks on the new plan (a rebuild cleared every registration).
-        // The shadow owner binds the VSM working set here (R3c.5).
         if (featureContext_) {
             for (IVulkanFeature* feature : features()) {
                 feature->onGraphRebuilt(graphIds_);
@@ -1528,7 +1516,6 @@ namespace Iridium {
         // beginFrame has waited this slot's fence before returning, including
         // the out-of-date acquire path. Its capture readbacks are now CPU-safe.
         extensionHooks_.onFrameSlotRetired(completedFrameIndex);
-        shadows_.collectVirtualShadowRequests(completedFrameIndex);
         opaque_.onFrameFenceCompleted(completedFrameIndex, scheduler.completedSerial());
         for (IVulkanFeature* feature : features())
             feature->onFrameSlotRetired(completedFrameIndex);
@@ -1769,13 +1756,8 @@ namespace Iridium {
         if (!frameOpen_)
             throw std::logic_error(
                 "Directional shadows require an open frame");
-        // R3c.5 drain point: clip upload, compaction and cascades. The VSM
-        // clip key is the submission's caster revision (no classification of
-        // static and dynamic casters is claimed).
-        const uint64_t virtualShadowCasterRevision =
-            shadows_.virtualShadows().initialized()
-            ? getShadowCasterRevision(shadowCasters) : 0u;
-        shadows_.submit(shadowCasters, shadows, virtualShadowCasterRevision);
+        // R3c.5 drain point: compaction and cascades.
+        shadows_.submit(shadowCasters, shadows);
     }
 
     void VulkanVertexBackend::submitSpotShadows(
@@ -2068,8 +2050,6 @@ namespace Iridium {
 
         // R3c.9 drain point: "forward-opaque".
         forward_.recordOpaque();
-        // R3c.5 drain point: VSM depth-demand marking and request readback.
-        shadows_.recordVirtualShadowDemand();
         // R3c.9 drain point: "transparent.refraction-pyramids".
         forward_.recordRefractionPyramids(!compatibilityTransparentQueue.empty(),
             (frame.culledTransparentDemand &

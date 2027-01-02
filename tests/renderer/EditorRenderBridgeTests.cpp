@@ -64,7 +64,6 @@ namespace {
         const VulkanGraphHooks none = VulkanGraphHooks::none();
         CHECK(hooks.depthPyramidValidation == none.depthPyramidValidation);
         CHECK(hooks.layeredValidation == none.layeredValidation);
-        CHECK(hooks.virtualShadowDepthSnapshot == none.virtualShadowDepthSnapshot);
         CHECK(hooks.sceneColorCapture == none.sceneColorCapture);
         CHECK(hooks.editorDepthSample && !none.editorDepthSample);
         CHECK(!vulkan->wantsHook({ .point = VulkanHookPoint::FinalCaptureHook }));

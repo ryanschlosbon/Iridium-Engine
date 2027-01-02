@@ -644,7 +644,6 @@ namespace {
         result.push_back({ "base SDR, no pyramids, no telemetry",
             build(false, {}, { .clusterTelemetryReadback = false }, false) });
         result.push_back({ "HDR10", build(true, {}, {}) });
-        result.push_back({ "VSM", build(false, {}, { .virtualShadowWorkingSetBytes = 8'192 }) });
         result.push_back({ "Hi-Z", build(false, {}, { .depthPyramid = true }) });
         result.push_back({ "Ordinary2", build(false, { Ordinary2, {}, {} }, {}) });
         result.push_back({ "Hero4", build(false, { {}, Hero4, {} }, {}) });
@@ -652,11 +651,10 @@ namespace {
         result.push_back({ "OIT", build(false, { {}, {}, {}, true }, {}) });
         result.push_back({ "all features", build(true,
             { Ordinary2, Hero4, Cinematic8, true },
-            { .depthPyramid = true, .virtualShadowWorkingSetBytes = 8'192 }) });
+            { .depthPyramid = true }) });
         result.push_back({ "all features, no hooks", build(false,
             { Ordinary2, Hero4, Cinematic8, true },
-            { .depthPyramid = true, .virtualShadowWorkingSetBytes = 8'192,
-              .hooks = VulkanGraphHooks::none() }) });
+            { .depthPyramid = true, .hooks = VulkanGraphHooks::none() }) });
         return result;
     }
 
@@ -714,18 +712,22 @@ namespace {
     // M7.10.2 (2026-10-07): regenerated; every topology gains the
     // lighting.cluster.light-bounds slot (a 2 MiB buffer written by
     // lighting.cluster.count and read by lighting.cluster.fill).
+    // M7.8.1 (2027-01-02): the superseded virtual-shadow groundwork is removed.
+    // The "VSM" topology is gone and the two "all features" digests are
+    // regenerated: they lose the three shadow.virtual.* passes and the imported
+    // working-set resource, which renumbers the hashed pass and resource
+    // indices. Slot counts and slot membership are unchanged.
     constexpr GoldenSlots R4b3Golden[] = {
         { "base SDR", 21, 0xa3329f3a6cde3761ull },
         { "base SDR, no pyramids, no telemetry", 19, 0xaff8a3969b14d12bull },
         { "HDR10", 20, 0xf9d399e22e35f3f8ull },
-        { "VSM", 21, 0x1459ed6d6c9f1997ull },
         { "Hi-Z", 21, 0xee1e44a0514ca26ull },
         { "Ordinary2", 26, 0xcf1489ab537967caull },
         { "Hero4", 31, 0x7480ceba86c5d7d4ull },
         { "Cinematic8", 41, 0x2f189c1be9670fcdull },
         { "OIT", 22, 0x9102b7387d0e9e0full },
-        { "all features", 56, 0x56d47f1c2f3ce72aull },
-        { "all features, no hooks", 55, 0xcbf77b0eeae9f429ull },
+        { "all features", 56, 0x2dc5bd4894cc8220ull },
+        { "all features, no hooks", 55, 0x72f5e34d3223cf28ull },
     };
 
     // Rebuilds a compiled graph through the builder in compiled order. The

@@ -103,9 +103,6 @@ namespace Iridium {
         // "transparent.layered[.<tier>].validation-readback-hook" per
         // resident layered tier.
         bool layeredValidation = true;
-        // Scene depth as a transfer source of the VSM request readback so the
-        // depth qualification oracle can copy it.
-        bool virtualShadowDepthSnapshot = true;
         // "scene-color-capture-hook" (M7R R3b.5): scene-linear capture copies
         // read scene.color as a transfer source after the last scene writer;
         // output-transform's begin returns it to SampledRead.
@@ -117,13 +114,12 @@ namespace Iridium {
         bool editorDepthSample = false;
 
         [[nodiscard]] static constexpr VulkanGraphHooks none() noexcept {
-            return { false, false, false, false, false };
+            return { false, false, false, false };
         }
         [[nodiscard]] constexpr VulkanGraphHooks operator|(
             const VulkanGraphHooks& other) const noexcept {
             return { depthPyramidValidation || other.depthPyramidValidation,
                 layeredValidation || other.layeredValidation,
-                virtualShadowDepthSnapshot || other.virtualShadowDepthSnapshot,
                 sceneColorCapture || other.sceneColorCapture,
                 editorDepthSample || other.editorDepthSample };
         }
@@ -140,8 +136,6 @@ namespace Iridium {
         // M8.3: --geometry-path virtualized (needs visibility). Declares
         // "vgeo.select", whose mesh-draw arguments "visibility.raster" reads.
         bool virtualizedGeometry = false;
-        // M7.8 virtual-shadow working-set bytes; zero omits the VSM passes.
-        uint64_t virtualShadowWorkingSetBytes = 0;
         // Copies the 64-byte cluster diagnostics for CPU telemetry; only needed
         // when frame counters are collected.
         bool clusterTelemetryReadback = true;

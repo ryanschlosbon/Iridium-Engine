@@ -28,7 +28,6 @@ namespace Iridium {
         bool gpuLodOracle = false;
         bool probeLodOracle = false;
         bool depthOcclusionOracle = false;
-        bool virtualShadowDepthOracle = false;
         // Print the indirect command-stream digest (R3a.0).
         bool indirectStreamDigest = false;
         // Recompute the retired per-frame caster hashes beside the

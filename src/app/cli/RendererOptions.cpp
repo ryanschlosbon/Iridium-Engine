@@ -691,9 +691,6 @@ namespace Iridium::AppCli {
                 c.experimentalShadowLodErrorTexels = static_cast<float>(parseFiniteRange(
                     value, "--experimental-shadow-lod-error-texels", 0.01, 64.0));
             });
-        addSwitch(registry, owner, "--experimental-virtual-shadow-resources",
-            "M7.8 live depth page demand (no virtual sampling)",
-            [&c] { c.experimentalVirtualShadowResources = true; });
         addValueOption(registry, owner, "--shadow-lod-max-level", "N",
             "Shadow-map LOD cap 0..15; zero pins LOD0",
             "--shadow-lod-max-level requires 0..15 (zero pins LOD0)",

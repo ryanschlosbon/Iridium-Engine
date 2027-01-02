@@ -357,12 +357,6 @@ namespace Iridium {
         addSwitch(registry, owner, "--shadow-indirect-qualification-oracle",
             "Repeat device-built shadow visibility on CPU for exact qualification",
             [&q] { q.shadowIndirectQualificationOracle = true; });
-        addSwitch(registry, owner, "--virtual-shadow-depth-qualification-oracle",
-            "Expensive full-depth CPU/GPU request comparison",
-            [&q, &c] {
-                c.experimentalVirtualShadowResources = true;
-                q.virtualShadowDepthQualificationOracle = true;
-            });
         addSwitch(registry, owner, "--gpu-lod-qualification-oracle",
             "Repeat GPU LOD selection on CPU for exact qualification",
             [&q] { q.gpuLodQualificationOracle = true; });

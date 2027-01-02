@@ -926,8 +926,7 @@ namespace {
             executor.rebuild(buildVulkanProductionRenderGraph({ 640, 360 }, { 640, 360 },
                 hdr10 ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : VK_FORMAT_B8G8R8A8_SRGB,
                 hdr10 ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_B8G8R8A8_SRGB, hdr10,
-                GBufferLayout::CanonicalReference, {}, 4096, 8192, true, {},
-                { .virtualShadowWorkingSetBytes = 8'192 }));
+                GBufferLayout::CanonicalReference, {}, 4096, 8192, true, {}, {}));
             const VulkanProductionGraphIds ids = resolveVulkanProductionGraphIds(executor);
             VulkanImageResource swapchain{};
             swapchain.image = reinterpret_cast<VkImage>(uintptr_t{ 0xA000 });
@@ -936,8 +935,6 @@ namespace {
             for (uint32_t slot = 0; slot < 2; ++slot) {
                 executor.bindExternalImage(slot, ids.swapchain, swapchain, Access::Present,
                     ExternalSyncPolicy::discardOnFirstUse());
-                executor.bindExternalBuffer(slot, ids.virtualShadowWorkingSet,
-                    reinterpret_cast<VkBuffer>(uintptr_t{ 0x900 + slot }), 8'192);
             }
             for (uint32_t frame = 0; frame < 3; ++frame) {
                 const uint32_t slot = frame % 2;

@@ -596,19 +596,13 @@ iridium_add_test(VulkanUploadQueueTests
 
 # Hardware qualification: these create a Vulkan device and load SPIR-V from
 # assets/shaders, so they carry the `vulkan` label and depend on iridium_shaders.
-# Both exceed 5 s in Debug (VulkanVirtualShadowMarkingTests ~95 s), hence `slow`.
+# It exceeds 5 s in Debug, hence `slow`.
 if(TARGET iridium_shaders)
     iridium_add_test(VulkanDepthPyramidTests
             SOURCES renderer/VulkanDepthPyramidTests.cpp
             LIBS iridium_rhi Vulkan::Vulkan
             LABELS vulkan slow)
     add_dependencies(VulkanDepthPyramidTests iridium_shaders)
-
-    iridium_add_test(VulkanVirtualShadowMarkingTests
-            SOURCES renderer/VulkanVirtualShadowMarkingTests.cpp
-            LIBS iridium_vulkan iridium_lighting
-            LABELS vulkan slow)
-    add_dependencies(VulkanVirtualShadowMarkingTests iridium_shaders)
 
     # M7R R2.1 behavioral replacements for the former source-text tests (see
     # docs/milestones/M7R-R2-assertion-disposition.md). The first three read

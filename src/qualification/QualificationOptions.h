@@ -111,7 +111,6 @@ namespace Iridium {
         bool shadowIndirectQualificationOracle = false;
         bool gpuLodQualificationOracle = false;
         bool probeLodQualificationOracle = false;
-        bool virtualShadowDepthQualificationOracle = false;
         bool depthOcclusionQualificationOracle = false;
         // Hash every GPU-driven compaction stream per view/slot/frame
         // (VulkanIndirectStreamDigest); observes only, changes no work.
@@ -244,9 +243,8 @@ namespace Iridium {
 
     // Registers the 46 qualification flags and their post-parse checks
     // (owner "qualification"). Flags that imply runtime or renderer behavior
-    // also write `config`: --profile-cpu-output enables CPU profiling, the
-    // VSM depth oracle enables the VSM resources and the depth-pyramid
-    // validators enable the depth pyramid. The checks also read
+    // also write `config`: --profile-cpu-output enables CPU profiling and the
+    // depth-pyramid validators enable the depth pyramid. The checks also read
     // config.outputTransport. Both objects must outlive registry.parse().
     void registerQualificationOptions(Cli::CliOptionRegistry& registry,
         QualificationOptions& options, ApplicationConfig& config);

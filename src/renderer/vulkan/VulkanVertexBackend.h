@@ -82,7 +82,6 @@
 #include "VulkanDirectionalShadowMap.h"
 #include "VulkanSpotShadowAtlas.h"
 #include "VulkanPointShadowPools.h"
-#include "VulkanVirtualShadowResources.h"
 #include "renderer/transparency/TransparencyPyramidResidency.h"
 #include "renderer/transparency/LayeredAtlas.h"
 #include "renderer/transparency/Ordinary2Atlas.h"
@@ -138,7 +137,7 @@ namespace Iridium {
         VulkanClusterLightingFeature clusterLighting_;
         // R3c.6: probe capture, probe buffers and environment tables.
         VulkanReflectionProbeFeature probes_;
-        // R3c.5: directional cascades + M7.8 VSM, and spot/point shadows.
+        // R3c.5: directional cascades, and spot/point shadows.
         VulkanShadowFeature shadows_;
         VulkanLocalShadowFeature localShadows_;
 
@@ -176,7 +175,7 @@ namespace Iridium {
         // Caster scratch shared by the shadow owners and the probe capture.
         VulkanCasterScratch casterScratch_;
         // M7R R5c.1: the shadow submission's change-driven revisions (local
-        // shadows, probe scene revision, VSM clip key, directional cascades).
+        // shadows, probe scene revision, directional cascades).
         VulkanShadowCasterRevisions casterRevisions_;
         // R3c.7: G-buffer pass and pipelines, the main-view opaque culler,
         // the G-buffer draw loops and the depth pyramid with its history.

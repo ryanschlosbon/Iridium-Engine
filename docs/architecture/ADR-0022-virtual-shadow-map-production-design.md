@@ -122,8 +122,16 @@ Per frame, in the graph, after the main-view depth exists and before lighting:
 
 No step waits on the CPU. The only readback is a small statistics block
 (requested, resident, allocated, evicted, rastered, over budget, unmapped samples),
-host-cached and read after its frame slot retires. The old serial residency shader
-stays as the test oracle for this allocator and is never part of a frame.
+host-cached and read after its frame slot retires. The allocator is tested against
+a serial reference that is never part of a frame.
+
+*Amended 2027-01-02 (M7.8.1, lead; for the owner's acknowledgement at gate 2):* as
+first written this named the old serial residency **shader** as that reference. Its
+records (48-byte full-identity keys, 256 pages, priority in the eviction key) do not
+describe this design's page records, so it was removed with the other superseded
+passes (it remains in history at `d04295c`). The reference is a serial CPU model of
+sections 4.2 to 4.4 in the test tree, and the kept CPU planner
+(`buildVirtualShadowPagePlan`) still tests the frozen contract.
 
 ### 5. Page raster
 

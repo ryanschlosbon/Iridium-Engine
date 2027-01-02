@@ -21,36 +21,6 @@ namespace Iridium {
     constexpr uint32_t VirtualShadowMapAbiVersion = 2;
     constexpr uint32_t InvalidVirtualShadowPhysicalPage = ~0u;
 
-    // Initial Vulkan storage qualification contract. The flat page table and
-    // frame-owned compute working sets are resource/lifetime checkpoints; the
-    // sampled page-table representation remains subject to runtime-path
-    // qualification before lighting consumes it.
-    struct VirtualShadowResourceConfig {
-        uint32_t pageSizeTexels = 128;
-        uint32_t borderTexels = 4;
-        uint32_t physicalPageCapacity = 1'024;
-        uint32_t pageTableEntryCapacity = 65'536;
-        uint32_t receiverMarkCapacity = 65'536;
-        uint32_t compactedRequestCapacity = 4'096;
-    };
-
-    struct VirtualShadowGpuBufferRange {
-        uint64_t offset = 0;
-        uint64_t size = 0;
-    };
-
-    struct VirtualShadowGpuWorkingSetLayout {
-        VirtualShadowGpuBufferRange clipLevels;
-        VirtualShadowGpuBufferRange receivers;
-        VirtualShadowGpuBufferRange rawMarks;
-        VirtualShadowGpuBufferRange alternateRequests;
-        VirtualShadowGpuBufferRange denseRequests;
-        VirtualShadowGpuBufferRange outputRequests;
-        VirtualShadowGpuBufferRange telemetry;
-        uint64_t totalBytes = 0;
-        uint32_t scratchCapacity = 0;
-    };
-
     enum class VirtualShadowProjection : uint8_t {
         DirectionalClip = 0,
         Spot = 1,
@@ -117,11 +87,6 @@ namespace Iridium {
         uint8_t requiredLayers = VirtualShadowPageLayerAll;
     };
 
-    struct DirectionalVirtualShadowReceiverSample {
-        glm::vec3 worldPosition{ 0.0f };
-        uint32_t receiverSamples = 1;
-    };
-
     // Camera motion scrolls XY windows in whole world pages. Depth bounds and
     // light basis are projection policy, not camera-following values: changing
     // either requires a new projectionRevision before cached pages are reused.
@@ -174,49 +139,7 @@ namespace Iridium {
         bool initialized_ = false;
     };
 
-    // One packed receiver per pixel in an explicit region. Empty/invalid depth
-    // emits zero samples; no spatial subsampling is implied by the capacity cap.
-    struct VirtualShadowDepthReceiverRegion {
-        uint32_t sourceWidth = 0, sourceHeight = 0;
-        uint32_t originX = 0, originY = 0;
-        uint32_t width = 0, height = 0;
-        bool reverseDepth = false;
-    };
-
-    struct DirectionalVirtualShadowMarkConfig {
-        uint32_t pageSizeTexels = 128;
-        uint32_t finerLevelGuardBandPages = 1;
-        uint32_t maximumUniquePageRequests = 65'536;
-    };
-
-    // Per-light direct marking uses one raw-mark cell per page in the clip stack.
-    // Every depth pixel contributes to its finest containing cell before a single
-    // compaction. The combined clip grid must fit the configured workspace.
-    struct VirtualShadowFullViewPageGrid {
-        std::vector<uint32_t> levelOffsets;
-        uint32_t cellCount = 0;
-    };
-
-    struct DirectionalVirtualShadowMarkPlan {
-        std::vector<VirtualShadowPageRequest> requests;
-        uint64_t inputReceiverSamples = 0;
-        uint64_t markedReceiverSamples = 0;
-        uint64_t unmappedReceiverSamples = 0;
-        uint64_t requestCapacityDroppedSamples = 0;
-        uint32_t invalidReceivers = 0;
-        uint32_t uniquePagesBeforeCapacity = 0;
-        uint32_t requestCapacityOverflow = 0;
-    };
-
-    enum class DirectionalVirtualShadowGpuMarkStatus : int32_t {
-        Unmapped = 0,
-        Mapped = 1,
-        InvalidReceiver = 2,
-        AddressOverflow = 3,
-    };
-
-    // std430 ABI for the M7.8 raw GPU marking pass. Deduplication and bounded
-    // request compaction consume these records in the following pass.
+    // std430 clip-level record.
     struct alignas(16) PackedDirectionalVirtualShadowClipLevel {
         glm::mat4 worldToShadowClip{ 1.0f };
         int32_t worldPageOriginX = 0;
@@ -229,56 +152,9 @@ namespace Iridium {
         uint32_t reserved1 = 0;
     };
 
-    struct alignas(16) PackedDirectionalVirtualShadowReceiver {
-        glm::vec4 worldPosition{ 0.0f, 0.0f, 0.0f, 1.0f };
-        uint32_t receiverSamples = 0;
-        uint32_t reserved0 = 0;
-        uint32_t reserved1 = 0;
-        uint32_t reserved2 = 0;
-    };
-
-    struct alignas(16) PackedDirectionalVirtualShadowGpuMark {
-        int32_t pageX = 0;
-        int32_t pageY = 0;
-        int32_t selectedLevelIndex = -1;
-        DirectionalVirtualShadowGpuMarkStatus status =
-            DirectionalVirtualShadowGpuMarkStatus::Unmapped;
-        uint32_t receiverSamples = 0;
-        uint32_t abiVersion = VirtualShadowMapAbiVersion;
-        uint32_t reserved0 = 0;
-        uint32_t reserved1 = 0;
-    };
-
-    struct alignas(16) PackedDirectionalVirtualShadowGpuRequest {
-        int32_t pageX = 0;
-        int32_t pageY = 0;
-        int32_t level = 0;
-        int32_t mip = 0;
-        uint32_t receiverSamples = 0;
-        int32_t priority = 0;
-        uint32_t requiredLayers = 0;
-        uint32_t selectedLevelIndex = 0;
-    };
-
-    struct alignas(16) PackedDirectionalVirtualShadowGpuCompactionTelemetry {
-        uint32_t uniquePagesBeforeCapacity = 0;
-        uint32_t outputRequestCount = 0;
-        uint32_t requestCapacityOverflow = 0;
-        uint32_t requestCapacityDroppedSamples = 0;
-        uint32_t abiMismatchMarks = 0;
-        uint32_t invalidLevelMarks = 0;
-        uint32_t reserved0 = 0;
-        uint32_t reserved1 = 0;
-    };
-
     static_assert(sizeof(PackedDirectionalVirtualShadowClipLevel) == 96);
     [[nodiscard]] PackedDirectionalVirtualShadowClipLevel packDirectionalVirtualShadowClipLevel(
         const DirectionalVirtualShadowClipLevel& source);
-    static_assert(sizeof(PackedDirectionalVirtualShadowReceiver) == 32);
-    static_assert(sizeof(PackedDirectionalVirtualShadowGpuMark) == 32);
-    static_assert(sizeof(PackedDirectionalVirtualShadowGpuRequest) == 32);
-    static_assert(sizeof(
-        PackedDirectionalVirtualShadowGpuCompactionTelemetry) == 32);
     static_assert(std::is_standard_layout_v<
         PackedDirectionalVirtualShadowClipLevel>);
     static_assert(std::is_trivially_copyable_v<
@@ -332,11 +208,6 @@ namespace Iridium {
         const VirtualShadowResidentPage& page, uint32_t physicalPageCapacity);
     [[nodiscard]] VirtualShadowResidentPage unpackVirtualShadowResidentPage(
         const PackedVirtualShadowResidentPage& page, uint32_t physicalPageCapacity);
-    // Qualification bridge only: residency must ultimately consume requests on
-    // the GPU, not use retired CPU readback as a frame-critical allocator input.
-    [[nodiscard]] VirtualShadowPageRequest unpackDirectionalVirtualShadowGpuRequest(
-        const PackedDirectionalVirtualShadowGpuRequest& request,
-        std::span<const DirectionalVirtualShadowClipLevel> clips, uint32_t pageSizeTexels);
 
     struct VirtualShadowPageMapping {
         VirtualShadowPageAddress address;
@@ -365,99 +236,8 @@ namespace Iridium {
         uint32_t physicalPoolOverflow = 0;
     };
 
-    // Qualification allocator uses sorted unique requests; live marking order
-    // is NOT this priority/coverage/full-key order. Consumers must inspect
-    // invalidInput before reading mappings. A successful plan remains pending
-    // until matching atlas raster completion is published separately.
-    inline constexpr uint32_t VirtualShadowResidencyReferenceCapacity = 256;
-    struct alignas(16) PackedVirtualShadowResidencyRequest {
-        PackedVirtualShadowPageKey key;
-        std::array<uint32_t, 2> staticRevisionWords{}, dynamicRevisionWords{};
-        uint32_t receiverSamples = 0;
-        int32_t priority = 0;
-        uint32_t requiredLayers = 0, reserved = 0;
-    };
-    struct alignas(16) PackedVirtualShadowPageMapping {
-        PackedVirtualShadowPageKey key;
-        std::array<uint32_t, 2> staticRevisionWords{}, dynamicRevisionWords{};
-        uint32_t physicalPage = InvalidVirtualShadowPhysicalPage, receiverSamples = 0;
-        uint32_t state = 0, missingAction = 0, requiredLayers = 0, updateLayers = 0;
-        uint32_t reserved0 = 0, reserved1 = 0;
-    };
-    struct alignas(16) PackedVirtualShadowResidencyTelemetry {
-        uint32_t uniqueRequests = 0, cacheHits = 0, pagesAllocated = 0, pagesEvicted = 0;
-        uint32_t pagesToRender = 0, missingPages = 0, updateBudgetOverflow = 0, physicalPoolOverflow = 0;
-        uint32_t invalidInput = 0, reserved0 = 0, reserved1 = 0, reserved2 = 0;
-    };
-    static_assert(sizeof(PackedVirtualShadowResidencyRequest) == 80);
-    static_assert(sizeof(PackedVirtualShadowPageMapping) == 96);
-    static_assert(sizeof(PackedVirtualShadowResidencyTelemetry) == 48);
-    static_assert(offsetof(PackedVirtualShadowResidencyRequest, receiverSamples) == 64);
-    static_assert(offsetof(PackedVirtualShadowPageMapping, physicalPage) == 64);
-    static_assert(offsetof(PackedVirtualShadowPageMapping, state) == 72);
-    static_assert(offsetof(PackedVirtualShadowResidencyTelemetry, invalidInput) == 32);
-    [[nodiscard]] PackedVirtualShadowResidencyRequest packVirtualShadowResidencyRequest(const VirtualShadowPageRequest& request);
-    [[nodiscard]] VirtualShadowPageMapping unpackVirtualShadowPageMapping(
-        const PackedVirtualShadowPageMapping& mapping, uint32_t physicalPageCapacity);
-
-    struct VirtualShadowAtlasLayout {
-        uint32_t widthTexels = 0, heightTexels = 0;
-        uint32_t tilesPerRow = 0, tileFootprintTexels = 0;
-        uint32_t physicalPageCapacity = 0;
-        uint32_t pageSizeTexels = 0, borderTexels = 0;
-    };
-
-    // Viewport/scissor cover the entire tile, including rasterized borders.
-    // pageUvToAtlasUv maps interior page UV [0,1] to normalized atlas UV.
-    // Static/dynamic storage and GPU draw generation are separate consumers.
-    struct VirtualShadowPageRasterRegion {
-        glm::mat4 worldToPageClip{1.0f};
-        glm::vec4 pageUvToAtlasUv{}; // xy scale, zw bias.
-        uint32_t originXTexels = 0, originYTexels = 0;
-        uint32_t extentTexels = 0;
-        uint32_t physicalPage = InvalidVirtualShadowPhysicalPage;
-        uint8_t updateLayers = VirtualShadowPageLayerNone;
-    };
-
-    [[nodiscard]] VirtualShadowAtlasLayout buildVirtualShadowAtlasLayout(
-        uint32_t pageSizeTexels, uint32_t borderTexels,
-        uint32_t physicalPageCapacity, uint32_t maximumDimensionTexels);
-    [[nodiscard]] VirtualShadowPageRasterRegion buildDirectionalVirtualShadowPageRasterRegion(
-        const VirtualShadowAtlasLayout& atlas,
-        const DirectionalVirtualShadowClipLevel& clip,
-        const VirtualShadowPageMapping& mapping);
-    // Unknown/singular bounds fail visible; forward-zero-to-one clip convention.
-    [[nodiscard]] bool virtualShadowPageMayContainCaster(
-        const VirtualShadowPageRasterRegion& region,
-        const VirtualShadowCasterBounds& caster) noexcept;
-
     [[nodiscard]] std::string validateVirtualShadowPagePolicy(
         const VirtualShadowPagePolicy& policy);
-    [[nodiscard]] std::string validateVirtualShadowResourceConfig(
-        const VirtualShadowResourceConfig& config);
-    [[nodiscard]] uint32_t validateVirtualShadowDepthReceiverRegion(
-        const VirtualShadowDepthReceiverRegion& region, uint32_t capacity);
-    [[nodiscard]] std::vector<PackedDirectionalVirtualShadowReceiver>
-        buildVirtualShadowDepthReceivers(const VirtualShadowDepthReceiverRegion& region,
-            const glm::mat4& inverseViewProjection, std::span<const float> depth,
-            uint32_t capacity = 65'536);
-    [[nodiscard]] VirtualShadowFullViewPageGrid buildVirtualShadowFullViewPageGrid(
-        const DirectionalVirtualShadowMarkConfig& config,
-        std::span<const DirectionalVirtualShadowClipLevel> levels,
-        uint32_t cellCapacity);
-    [[nodiscard]] VirtualShadowGpuWorkingSetLayout
-        buildVirtualShadowGpuWorkingSetLayout(
-            const VirtualShadowResourceConfig& config,
-            uint64_t storageBufferOffsetAlignment);
-
-    // Deterministic CPU oracle for the directional receiver-marking compute
-    // pass. The finest containing clip level wins; a page-sized guard band on
-    // finer levels moves edge receivers to a coarser level without gaps.
-    [[nodiscard]] DirectionalVirtualShadowMarkPlan
-        buildDirectionalVirtualShadowReceiverMarks(
-            const DirectionalVirtualShadowMarkConfig& config,
-            std::span<const DirectionalVirtualShadowClipLevel> levels,
-            std::span<const DirectionalVirtualShadowReceiverSample> receivers);
 
     // Deterministic CPU reference for receiver-marked page resolution. It never
     // exposes stale revisions as sampleable. Pages awaiting raster remain pending

@@ -6,7 +6,6 @@
 #include "renderer/rhi/OpaquePath.h"
 #include "renderer/rhi/ShadowSettings.h"
 #include "renderer/rhi/ReflectionProbeSettings.h"
-#include "renderer/rhi/VirtualShadowMap.h"
 
 #include <array>
 #include <cstdint>
@@ -301,9 +300,6 @@ namespace Iridium {
         std::filesystem::path pipelineCacheDirectory;
         // M7.6 build-only qualification: no history consumption or occlusion rejection.
         bool experimentalDepthPyramid = false;
-        // M7.8 live depth-demand qualification; virtual raster/sampling stay off.
-        bool experimentalVirtualShadowResources = false;
-        VirtualShadowResourceConfig virtualShadowResources{};
         // Qualification-only previous-frame query dispatch; never rejects draws.
         bool experimentalDepthOcclusionQuery = false;
         // Explicit M7.6 experiment: consume qualified GPU results in compaction.

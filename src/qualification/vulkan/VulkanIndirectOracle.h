@@ -1,18 +1,16 @@
 #pragma once
 
 // Qualification oracles for the Vulkan backend's GPU-driven work (M7R R2.8):
-// shadow/probe indirect command regions (visibility + LOD), main-view GPU LOD,
-// depth-occlusion CPU-projected queries, and the VSM full-depth request oracle.
+// shadow/probe indirect command regions (visibility + LOD), main-view GPU LOD
+// and depth-occlusion CPU-projected queries.
 // The backend emits expectations at its recording sites and calls the verify
 // functions when a frame slot retires; this class owns the expected state and
 // every comparison.
 
 #include "renderer/vulkan/VulkanBackendExtension.h"
 #include "renderer/vulkan/VulkanFrameScheduler.h"
-#include "renderer/vulkan/VulkanResourceAllocator.h"
 
 #include <array>
-#include <optional>
 #include <vector>
 
 namespace Iridium {
@@ -22,7 +20,6 @@ namespace Iridium {
         bool gpuLod = false;
         bool probeLod = false;
         bool depthOcclusion = false;
-        bool virtualShadowDepth = false;
     };
 
     class VulkanIndirectOracle final : public IVulkanIndirectOracle {
@@ -35,12 +32,6 @@ namespace Iridium {
         }
         [[nodiscard]] const VulkanIndirectOracleConfig& config() const noexcept {
             return config_;
-        }
-        // Device services for the VSM depth snapshots (allocation, profiler).
-        void attach(VulkanResourceAllocator* allocator,
-            CpuProfiler* profiler) noexcept {
-            allocator_ = allocator;
-            profiler_ = profiler;
         }
         void destroyDeviceResources() noexcept;
 
@@ -79,17 +70,6 @@ namespace Iridium {
         [[nodiscard]] VulkanOpaqueLodVerdict finishOpaqueLod(
             uint32_t slot) override;
 
-        // VirtualShadowDepthSnapshot hook body: copies the scene depth the VSM
-        // marking pass consumed into the slot's host-visible snapshot.
-        void recordVirtualShadowDepthSnapshot(VkCommandBuffer cmd, uint32_t slot,
-            const VulkanVirtualShadowDepthPayload& payload);
-        [[nodiscard]] bool beginVirtualShadowVerify(
-            const VulkanVirtualShadowOracleInput& input) override;
-        void verifyVirtualShadowRequest(uint32_t requestIndex,
-            const VirtualShadowPageRequest& request) override;
-        [[nodiscard]] uint64_t comparedVirtualShadowRequests()
-            const noexcept override;
-
     private:
         struct ShadowSlot {
             bool begun = false;
@@ -120,23 +100,14 @@ namespace Iridium {
             std::vector<uint8_t> cpuProjectedCandidates;
             std::vector<uint8_t> cpuOccludedCandidates;
         };
-        struct VirtualShadowSlot {
-            VulkanBufferResource depthReadback{};
-            VkExtent2D extent{};
-            glm::mat4 inverseViewProjection{ 1.0f };
-        };
 
         [[nodiscard]] ShadowSlot& shadowSlot(VulkanIndirectOracleView view,
             uint32_t slot);
 
         VulkanIndirectOracleConfig config_{};
-        VulkanResourceAllocator* allocator_ = nullptr;
-        CpuProfiler* profiler_ = nullptr;
         std::array<std::array<ShadowSlot, FramesInFlight>,
             kVulkanShadowOracleViewCount> shadow_{};
         std::array<OpaqueSlot, FramesInFlight> opaque_{};
-        std::array<VirtualShadowSlot, FramesInFlight> virtualShadow_{};
-        std::optional<DirectionalVirtualShadowMarkPlan> virtualShadowPlan_;
     };
 
 } // namespace Iridium

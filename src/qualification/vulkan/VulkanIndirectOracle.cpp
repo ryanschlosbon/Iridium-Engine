@@ -1,11 +1,8 @@
 #include "qualification/vulkan/VulkanIndirectOracle.h"
 
-#include "profiling/CpuProfiler.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <tuple>
@@ -56,8 +53,6 @@ namespace Iridium {
             return config_.gpuLod;
         case VulkanIndirectOracleView::DepthOcclusion:
             return config_.depthOcclusion;
-        case VulkanIndirectOracleView::VirtualShadowDepth:
-            return config_.virtualShadowDepth;
         }
         return false;
     }
@@ -329,120 +324,7 @@ namespace Iridium {
         return verdict;
     }
 
-    void VulkanIndirectOracle::recordVirtualShadowDepthSnapshot(
-        VkCommandBuffer cmd, uint32_t slot,
-        const VulkanVirtualShadowDepthPayload& payload) {
-        if (allocator_ == nullptr || payload.depth == nullptr)
-            throw std::logic_error(
-                "Virtual-shadow depth oracle is not attached to the device");
-        VirtualShadowSlot& snapshot = virtualShadow_.at(slot);
-        const uint64_t pixels = uint64_t{ payload.extent.width } *
-            payload.extent.height;
-        if (pixels > std::numeric_limits<uint32_t>::max())
-            throw std::overflow_error(
-                "Virtual-shadow depth oracle pixel count exceeds its ABI");
-        const VkDeviceSize depthBytes = pixels * sizeof(float);
-        if (snapshot.depthReadback.size != depthBytes) {
-            // Current slot's fence retired its previous capture before resize.
-            allocator_->destroy(snapshot.depthReadback);
-            snapshot.depthReadback = allocator_->createBuffer(depthBytes,
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                true, ProfileMemoryCategory::CaptureReadback);
-        }
-        snapshot.extent = payload.extent;
-        snapshot.inverseViewProjection = payload.inverseViewProjection;
-        VkBufferImageCopy copy{};
-        copy.imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        copy.imageExtent = { payload.extent.width, payload.extent.height, 1 };
-        vkCmdCopyImageToBuffer(cmd, payload.depth->image,
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            snapshot.depthReadback.buffer, 1, &copy);
-        VkBufferMemoryBarrier depthBarrier{
-            VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER };
-        depthBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        depthBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-        depthBarrier.srcQueueFamilyIndex = depthBarrier.dstQueueFamilyIndex =
-            VK_QUEUE_FAMILY_IGNORED;
-        depthBarrier.buffer = snapshot.depthReadback.buffer;
-        depthBarrier.size = snapshot.depthReadback.size;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &depthBarrier,
-            0, nullptr);
-    }
-
-    bool VulkanIndirectOracle::beginVirtualShadowVerify(
-        const VulkanVirtualShadowOracleInput& input) {
-        virtualShadowPlan_.reset();
-        if (!config_.virtualShadowDepth) return false;
-        CpuScope scope(profiler_, "cpu.render.virtual-shadow.depth-oracle");
-        const VirtualShadowSlot& snapshot = virtualShadow_.at(input.slot);
-        const VkExtent2D extent = snapshot.extent;
-        const uint32_t pixels = extent.width * extent.height;
-        if (!snapshot.depthReadback.mapped || !pixels)
-            throw std::logic_error(
-                "Virtual-shadow depth oracle has no retired depth snapshot");
-        const auto packedReceivers = buildVirtualShadowDepthReceivers(
-            { extent.width, extent.height, 0, 0, extent.width, extent.height,
-                false },
-            snapshot.inverseViewProjection,
-            std::span(static_cast<const float*>(snapshot.depthReadback.mapped),
-                pixels), pixels);
-        std::vector<DirectionalVirtualShadowReceiverSample> receivers;
-        receivers.reserve(packedReceivers.size());
-        for (const auto& receiver : packedReceivers)
-            if (receiver.receiverSamples)
-                receivers.push_back({ glm::vec3(receiver.worldPosition),
-                    receiver.receiverSamples });
-        DirectionalVirtualShadowMarkConfig markConfig{};
-        markConfig.pageSizeTexels = input.pageSizeTexels;
-        markConfig.maximumUniquePageRequests = input.requestCapacity;
-        DirectionalVirtualShadowMarkPlan plan =
-            buildDirectionalVirtualShadowReceiverMarks(markConfig, input.levels,
-                receivers);
-        if (plan.uniquePagesBeforeCapacity != input.uniquePagesBeforeCapacity ||
-            plan.requests.size() != input.outputRequestCount ||
-            plan.requestCapacityOverflow != input.requestCapacityOverflow ||
-            plan.requestCapacityDroppedSamples !=
-                input.requestCapacityDroppedSamples)
-            throw std::runtime_error(
-                "Live virtual-shadow depth oracle telemetry mismatch");
-        if (profiler_) {
-            profiler_->recordCounter("shadow.virtual.oracle.depth_pixels", pixels);
-            profiler_->recordCounter("shadow.virtual.oracle.receiver_samples",
-                plan.markedReceiverSamples);
-            profiler_->recordCounter("shadow.virtual.oracle.depth_readback_bytes",
-                snapshot.depthReadback.size);
-        }
-        virtualShadowPlan_ = std::move(plan);
-        return true;
-    }
-
-    void VulkanIndirectOracle::verifyVirtualShadowRequest(uint32_t requestIndex,
-        const VirtualShadowPageRequest& request) {
-        if (!virtualShadowPlan_) return;
-        const auto& expected = virtualShadowPlan_->requests.at(requestIndex);
-        if (request.address != expected.address ||
-            request.staticCasterRevision != expected.staticCasterRevision ||
-            request.dynamicCasterRevision != expected.dynamicCasterRevision ||
-            request.receiverSamples != expected.receiverSamples ||
-            request.priority != expected.priority ||
-            request.requiredLayers != expected.requiredLayers)
-            throw std::runtime_error(
-                "Live virtual-shadow depth oracle request/coverage mismatch");
-    }
-
-    uint64_t VulkanIndirectOracle::comparedVirtualShadowRequests() const noexcept {
-        return virtualShadowPlan_ ? virtualShadowPlan_->requests.size() : 0u;
-    }
-
     void VulkanIndirectOracle::destroyDeviceResources() noexcept {
-        if (allocator_ != nullptr)
-            for (VirtualShadowSlot& snapshot : virtualShadow_)
-                allocator_->destroy(snapshot.depthReadback);
-        virtualShadow_ = {};
-        virtualShadowPlan_.reset();
         for (auto& view : shadow_)
             for (ShadowSlot& work : view) work = {};
         opaque_ = {};

@@ -627,7 +627,6 @@
     "current_contract_hashes": {
       "assets/shaders/virtual_shadow_residency_reference_comp.spv": "d477ce36ff5275188301a91cc0f1d57d46058c0ef6f361bceab723a49c1c3bf4",
       "assets/shaders/virtual_shadow_residency_reference.comp": "322510fba20a90b3f772ff2d2e3c0be67e7a42698d89232ac5b9b80f31031493",
-      "assets/m7-virtual-shadow-depth-qualification-manifest.v1.json": "e3895bad9f85357cf4053e1c4f4f5f7bb4c58930374f298e578a60575fe676fd",
       "CMakeLists.txt": "44c64c0ec4f554e8dc8f8584fb4e86a2b451b35078a05d70454e4b765bd0a3dd",
       "src/renderer/vulkan/VulkanVirtualShadowFullViewPass.h": "a830b1f7bd0536bac069f9e8f248ae4c5e7ddf67f2020b4f406cc06266a24fec",
       "src/renderer/vulkan/VulkanVirtualShadowFullViewPass.cpp": "20cdcae4c8f0d65bec7633a9d3649df6cd08eb258a10046f06ddf4d3829a3456",

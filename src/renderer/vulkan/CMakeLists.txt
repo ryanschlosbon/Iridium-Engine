@@ -76,10 +76,6 @@ add_library(iridium_vulkan STATIC
         VulkanUploadContext.cpp
         VulkanVertexBackend.cpp
         VulkanViewUniforms.cpp
-        VulkanVirtualShadowDepthReceiverPass.cpp
-        VulkanVirtualShadowFullViewPass.cpp
-        VulkanVirtualShadowMarkingPass.cpp
-        VulkanVirtualShadowResources.cpp
         VulkanWeightedOitFeature.cpp
         VulkanWeightedOitPass.cpp
 )

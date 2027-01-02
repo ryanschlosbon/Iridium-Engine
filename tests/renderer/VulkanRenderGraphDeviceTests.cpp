@@ -30,8 +30,7 @@ namespace {
         return name == "gbuffer" || name == "lighting" || name == "forward-opaque" ||
             name == "output-transform" || name == "ui-present" || name == "ui-compose" ||
             name == "hdr10-encode-present" ||
-            (name.starts_with("lighting.cluster.") && name != "lighting.cluster.readback") ||
-            name.starts_with("shadow.virtual.");
+            (name.starts_with("lighting.cluster.") && name != "lighting.cluster.readback");
     }
 
     bool runs(std::string_view name, uint32_t frame, uint32_t pass, bool aliased) {
@@ -89,7 +88,6 @@ namespace {
         VulkanResourceAllocator allocator;
         allocator.init(gpu.instance(), gpu.physicalDevice(), gpu.device(),
             gpu.hasMemoryBudget());
-        Test::HeadlessVulkanBuffer workingSets[FrameSlots]{};
         {
             VulkanRenderGraphExecutor executor;
             executor.init(allocator, FrameSlots);
@@ -97,15 +95,6 @@ namespace {
                 ? VulkanBarrierApi::Synchronization2 : VulkanBarrierApi::Synchronization1));
             if (forceSynchronization1) executor.setBarrierApi(VulkanBarrierApi::Synchronization1);
             executor.rebuild(std::move(graph));
-            const auto vsm = executor.findResource("shadow.virtual.working-set");
-            if (vsm.isValid()) {
-                for (uint32_t frame = 0; frame < FrameSlots; ++frame) {
-                    workingSets[frame] = gpu.createHostBuffer(8'192,
-                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                        VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-                    executor.bindExternalBuffer(frame, vsm, workingSets[frame].buffer, 8'192);
-                }
-            }
             const RenderGraph::CompiledGraph& compiled = *executor.compiledGraph();
             const bool aliased = executor.stats().transientAliasing;
             IRIDIUM_CHECK(!aliased || executor.stats().aliasHeapCount != 0);
@@ -133,7 +122,6 @@ namespace {
                 for (VulkanBufferResource& buffer : buffers) allocator.destroy(buffer);
             executor.cleanupAfterDeviceIdle();
         }
-        for (auto& buffer : workingSets) gpu.destroy(buffer);
         allocator.cleanup();
         IRIDIUM_CHECK_MSG(gpu.validationErrors() == 0, label << ": "
             << gpu.validationErrors() << " validation errors");
@@ -158,8 +146,7 @@ namespace {
     bool testAllFeaturesTopology() {
         const VulkanLayeredGraphConfig layered{ { 960, 528 }, { 1920, 528 },
             { 1920, 1072 }, true };
-        const VulkanProductionGraphFeatures features{ .depthPyramid = true,
-            .virtualShadowWorkingSetBytes = 8'192 };
+        const VulkanProductionGraphFeatures features{ .depthPyramid = true };
         return executeTopology("all features HDR10", build(true, layered, features), false) &&
             executeTopology("all features sync1", build(false, layered, features), true);
     }
@@ -173,8 +160,7 @@ namespace {
         aliasing.transientAliasing = true;
         const VulkanLayeredGraphConfig layered{ { 960, 528 }, { 1920, 528 },
             { 1920, 1072 }, true };
-        VulkanProductionGraphFeatures all{ .depthPyramid = true,
-            .virtualShadowWorkingSetBytes = 8'192 };
+        VulkanProductionGraphFeatures all{ .depthPyramid = true };
         all.transientAliasing = true;
         return executeTopology("aliased base SDR", build(false, {}, aliasing), false) &&
             executeTopology("aliased base SDR sync1", build(false, {}, aliasing), true) &&

@@ -124,8 +124,6 @@ namespace {
         field("probeLodMaximumLevel", exact(c.probeLodMaximumLevel));
         flag("probeLodQualificationOracle", c.probeLodQualificationOracle);
         flag("experimentalDepthPyramid", c.experimentalDepthPyramid);
-        flag("experimentalVirtualShadowResources", c.experimentalVirtualShadowResources);
-        flag("virtualShadowDepthQualificationOracle", c.virtualShadowDepthQualificationOracle);
         flag("experimentalDepthOcclusionQuery", c.experimentalDepthOcclusionQuery);
         flag("experimentalDepthOcclusionRejection", c.experimentalDepthOcclusionRejection);
         flag("depthOcclusionQualificationOracle", c.depthOcclusionQualificationOracle);
@@ -815,8 +813,6 @@ namespace {
                 "--experimental-shadow-lod-error-texels requires a texel threshold",
                 { { "0", "--experimental-shadow-lod-error-texels requires a finite value in "
                          "[0.010000, 64.000000]" } } },
-            { "--experimental-virtual-shadow-resources", G, {}, {}, [](C& c) {
-                c.experimentalVirtualShadowResources = true; }, {}, {} },
             { "--shadow-lod-max-level", G, "2", {}, [](C& c) { c.shadowLodMaximumLevel = 2; },
                 "--shadow-lod-max-level requires 0..15 (zero pins LOD0)",
                 { { "16", "--shadow-lod-max-level requires 0..15" },
@@ -1093,9 +1089,6 @@ namespace {
                 c.forceDirectProbeCaptureReference = true; }, {}, {} },
             { "--shadow-indirect-qualification-oracle", Q, {}, {}, [](C& c) {
                 c.shadowIndirectQualificationOracle = true; }, {}, {} },
-            { "--virtual-shadow-depth-qualification-oracle", Q, {}, {}, [](C& c) {
-                c.experimentalVirtualShadowResources = true;
-                c.virtualShadowDepthQualificationOracle = true; }, {}, {} },
             { "--gpu-lod-qualification-oracle", Q, {}, {}, [](C& c) {
                 c.gpuLodQualificationOracle = true; }, {}, {} },
             { "--probe-lod-qualification-oracle", Q, {}, {}, [](C& c) {
@@ -1295,8 +1288,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 180);
-        CHECK(registry.options().size() == 180);
+        CHECK(table.size() == 178);
+        CHECK(registry.options().size() == 178);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1421,8 +1414,8 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 98);
-        CHECK(ownerCounts[Q] == 63);
+        CHECK(ownerCounts[G] == 97);
+        CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -1437,7 +1430,9 @@ namespace {
                  std::string_view("--render-graph"),
                  std::string_view("--render-graph-shadow"),
                  std::string_view("--canonical-materials"),
-                 std::string_view("--material-descriptors") }) {
+                 std::string_view("--material-descriptors"),
+                 std::string_view("--experimental-virtual-shadow-resources"),
+                 std::string_view("--virtual-shadow-depth-qualification-oracle") }) {
             const Args args{ removed };
             CHECK_MSG(newOutcome(args) == error("Unknown option: " + std::string(removed)),
                 removed);
@@ -1473,7 +1468,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 180);
+        CHECK(optionLines(usage).size() == 178);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1492,7 +1487,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 117);
+        CHECK(registry.options().size() == 116);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

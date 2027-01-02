@@ -13,7 +13,6 @@
 #include "renderer/rhi/GpuSceneIndirect.h"
 #include "renderer/rhi/RenderFrame.h"
 #include "renderer/rhi/ShadowTypes.h"
-#include "renderer/rhi/VirtualShadowMap.h"
 #include "renderer/transparency/LayeredAtlas.h"
 #include "core/types/FrameCapture.h"
 #include "VulkanProductionRenderGraph.h"
@@ -59,7 +58,6 @@ namespace Iridium {
         Ordinary2Validation,        // "transparent.layered.validation-readback-hook"
         DeepLayeredValidation,      // "transparent.layered.<tier>.validation-readback-hook"
         DeepLayeredResolveCounts,   // notification only, after the deep scene resolve
-        VirtualShadowDepthSnapshot, // inside "shadow.virtual.request-readback"
         // Notification only (M7R R4b.5): the frame's command buffer is open
         // and no graph pass has begun (qualification alias-heap poison).
         FrameGraphBegin,
@@ -112,15 +110,10 @@ namespace Iridium {
     struct VulkanDepthPyramidHookPayload {
         uint32_t retainedView = 0;
     };
-    struct VulkanVirtualShadowDepthPayload {
-        const VulkanImageResource* depth = nullptr;
-        VkExtent2D extent{};
-        glm::mat4 inverseViewProjection{ 1.0f };
-    };
     using VulkanHookPayload = std::variant<std::monostate,
         VulkanCaptureHookPayload, VulkanOrdinary2HookPayload,
         VulkanDeepLayeredHookPayload, VulkanDeepResolveCountsPayload,
-        VulkanDepthPyramidHookPayload, VulkanVirtualShadowDepthPayload>;
+        VulkanDepthPyramidHookPayload>;
 
     struct VulkanHookContext {
         VulkanHookPoint point = VulkanHookPoint::SceneColorComplete;
@@ -130,7 +123,7 @@ namespace Iridium {
     };
 
     // ---------------------------------------------------------------------
-    // Indirect / LOD / occlusion / VSM qualification oracle (R2.8).
+    // Indirect / LOD / occlusion qualification oracle (R2.8).
     //
     // The backend keeps device telemetry, GPU work and the expectation
     // emission sites (behind `if constexpr (kQualificationBuild)` and a null
@@ -143,7 +136,6 @@ namespace Iridium {
         ReflectionProbe,
         OpaqueLod,           // main-view GPU LOD command oracle
         DepthOcclusion,      // CPU projection + independent device query
-        VirtualShadowDepth,  // full-depth VSM request/coverage oracle
     };
     inline constexpr uint32_t kVulkanShadowOracleViewCount = 4u;
 
@@ -198,17 +190,6 @@ namespace Iridium {
         uint64_t invalidResults = 0;
     };
 
-    struct VulkanVirtualShadowOracleInput {
-        uint32_t slot = 0;
-        std::span<const DirectionalVirtualShadowClipLevel> levels{};
-        uint32_t pageSizeTexels = 0;
-        uint32_t requestCapacity = 0;
-        uint32_t uniquePagesBeforeCapacity = 0;
-        uint32_t outputRequestCount = 0;
-        uint32_t requestCapacityOverflow = 0;
-        uint32_t requestCapacityDroppedSamples = 0;
-    };
-
     class IVulkanIndirectOracle {
     public:
         [[nodiscard]] virtual bool enabled(
@@ -254,17 +235,6 @@ namespace Iridium {
             uint32_t primitiveIndex) = 0;
         [[nodiscard]] virtual VulkanOpaqueLodVerdict finishOpaqueLod(
             uint32_t slot) = 0;
-
-        // M7.8 VSM depth oracle. The depth snapshot is the
-        // VirtualShadowDepthSnapshot hook; these compare the retired slot.
-        // beginVirtualShadowVerify returns false when the slot has no
-        // expectation, throws on telemetry mismatch.
-        [[nodiscard]] virtual bool beginVirtualShadowVerify(
-            const VulkanVirtualShadowOracleInput& input) = 0;
-        virtual void verifyVirtualShadowRequest(uint32_t requestIndex,
-            const VirtualShadowPageRequest& request) = 0;
-        [[nodiscard]] virtual uint64_t comparedVirtualShadowRequests()
-            const noexcept = 0;
 
     protected:
         ~IVulkanIndirectOracle() = default;

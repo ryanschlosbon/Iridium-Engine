@@ -45,8 +45,7 @@ namespace {
     RenderGraph::CompiledGraph fullGraph(bool hdr10) {
         return layeredGraph(VulkanLayeredGraphConfig{
                 Ordinary2Atlas, Hero4Atlas, Cinematic8Atlas, true },
-            VulkanProductionGraphFeatures{ .depthPyramid = true,
-                .virtualShadowWorkingSetBytes = 1u << 20 }, hdr10);
+            VulkanProductionGraphFeatures{ .depthPyramid = true }, hdr10);
     }
 
     bool testOrdinary2CompositionWiring() {
@@ -326,10 +325,9 @@ namespace {
                 names.emplace_back(pass.name);
             return names;
         };
-        // What VulkanQualificationExtension declares without the VSM oracle.
+        // What VulkanQualificationExtension declares.
         constexpr VulkanGraphHooks qualificationHooks{ .depthPyramidValidation = true,
-            .layeredValidation = true, .virtualShadowDepthSnapshot = false,
-            .sceneColorCapture = true };
+            .layeredValidation = true, .sceneColorCapture = true };
         const std::array<VulkanLayeredGraphConfig, 2> layeredConfigs{
             VulkanLayeredGraphConfig{},
             VulkanLayeredGraphConfig{ Ordinary2Atlas, Hero4Atlas, Cinematic8Atlas, true } };
@@ -337,8 +335,7 @@ namespace {
             for (const VulkanLayeredGraphConfig& layered : layeredConfigs) {
                 for (const bool depthPyramid : { false, true }) {
                     VulkanProductionGraphFeatures features{
-                        .depthPyramid = depthPyramid,
-                        .virtualShadowWorkingSetBytes = depthPyramid ? 1u << 20 : 0u };
+                        .depthPyramid = depthPyramid };
                     features.hooks = qualificationHooks;
                     const std::vector<std::string> on =
                         passNames(layeredGraph(layered, features, hdr10));
@@ -365,20 +362,6 @@ namespace {
                 }
             }
         }
-        // VSM depth snapshot: same passes; only the request readback's scene
-        // depth TransferSource read differs.
-        VulkanProductionGraphFeatures vsm{ .virtualShadowWorkingSetBytes = 1u << 20 };
-        vsm.hooks = VulkanGraphHooks::none();
-        const RenderGraph::CompiledGraph withoutSnapshot =
-            layeredGraph(VulkanLayeredGraphConfig{}, vsm);
-        vsm.hooks.virtualShadowDepthSnapshot = true;
-        const RenderGraph::CompiledGraph withSnapshot =
-            layeredGraph(VulkanLayeredGraphConfig{}, vsm);
-        IRIDIUM_CHECK(passNames(withSnapshot) == passNames(withoutSnapshot));
-        IRIDIUM_CHECK(GraphQuery(withSnapshot).reads("shadow.virtual.request-readback",
-            "depth.opaque", Access::TransferSource));
-        IRIDIUM_CHECK(!GraphQuery(withoutSnapshot).reads("shadow.virtual.request-readback",
-            "depth.opaque", Access::TransferSource));
         return true;
     }
 
@@ -407,11 +390,16 @@ namespace {
     // dropped.
     constexpr std::array<std::string_view, 2> ResourcesSinceR3b6{ "gbuffer.velocity",
         "lighting.cluster.light-bounds" };
+    // Passes of the golden that no longer exist (M7.8.1 removed the
+    // superseded virtual-shadow groundwork; its working set was imported, so
+    // it held no physical slot). They are left out of the order comparison.
+    constexpr std::array<std::string_view, 3> RemovedSinceR3b6{
+        "shadow.virtual.clip-upload", "shadow.virtual.depth-mark",
+        "shadow.virtual.request-readback" };
 
     bool testDeclaredWorkKeepsOrderAndSlots() {
         const VulkanLayeredGraphConfig all{ Ordinary2Atlas, Hero4Atlas, Cinematic8Atlas, true };
-        const VulkanProductionGraphFeatures full{ .depthPyramid = true,
-            .virtualShadowWorkingSetBytes = 1u << 20 };
+        const VulkanProductionGraphFeatures full{ .depthPyramid = true };
         VulkanProductionGraphFeatures fullNone = full;
         fullNone.hooks = VulkanGraphHooks::none();
         VulkanProductionGraphFeatures lean{ .depthPyramid = true,
@@ -435,7 +423,11 @@ namespace {
                 if (std::ranges::find(DeclaredSinceR3b6, pass.name) ==
                     DeclaredSinceR3b6.end())
                     previous.push_back(pass.name);
-            IRIDIUM_CHECK_MSG(previous == golden.passes, name);
+            std::vector<std::string_view> goldenPasses;
+            for (const std::string_view pass : golden.passes)
+                if (std::ranges::find(RemovedSinceR3b6, pass) == RemovedSinceR3b6.end())
+                    goldenPasses.push_back(pass);
+            IRIDIUM_CHECK_MSG(previous == goldenPasses, name);
             std::vector<std::vector<std::string_view>> slots;
             for (const RenderGraph::PhysicalResourceSlot& slot : compiled.physicalSlots()) {
                 std::vector<std::string_view> members;

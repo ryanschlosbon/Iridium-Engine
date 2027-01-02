@@ -141,8 +141,6 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     VulkanLayeredGraphConfig layered,
     VulkanProductionGraphFeatures features) {
     const bool depthPyramid = features.depthPyramid;
-    const uint64_t virtualShadowWorkingSetBytes =
-        features.virtualShadowWorkingSetBytes;
     if (sceneExtent.width == 0 || sceneExtent.height == 0 ||
         presentationExtent.width == 0 || presentationExtent.height == 0) {
         throw std::invalid_argument("Production render graph requires a non-empty extent");
@@ -397,15 +395,6 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     RenderGraph::ResourceHandle swapchain = graph.createResource(
         "swapchain", swapchainDesc);
 
-    RenderGraph::ResourceHandle virtualWorking{};
-    if (virtualShadowWorkingSetBytes) {
-        auto desc = bufferDesc(virtualShadowWorkingSetBytes, 16);
-        desc.lifetime = RenderGraph::ResourceLifetime::External;
-        desc.imported = true; desc.initialAccess = Access::TransferDestination;
-        virtualWorking = graph.createResource("shadow.virtual.working-set", desc);
-        const auto upload = graph.addPass("shadow.virtual.clip-upload");
-        virtualWorking = graph.write(upload, virtualWorking, Access::TransferDestination);
-    }
     // M7R R3b.7: GPU-driven compaction producers. Each view's per-slot
     // indirect command and count buffers are imported (owned by its culler,
     // capacity grows, so variableSize); the compact pass writes them and the
@@ -698,17 +687,6 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     velocity = graph.write(opaqueForward, velocity,
         Access::ColorAttachment, LoadOp::Load);
 
-    if (virtualShadowWorkingSetBytes) {
-        const auto mark = graph.addPass("shadow.virtual.depth-mark", RenderGraph::QueueClass::Compute);
-        graph.read(mark, depth, Access::SampledRead);
-        virtualWorking = graph.write(mark, virtualWorking, Access::StorageReadWrite);
-        const auto readback = graph.addPass("shadow.virtual.request-readback", RenderGraph::QueueClass::Transfer);
-        graph.read(readback, virtualWorking, Access::TransferSource);
-        // Explicit qualification can copy the exact depth consumed above.
-        if (features.hooks.virtualShadowDepthSnapshot)
-            graph.read(readback, depth, Access::TransferSource);
-        graph.exportResource(virtualWorking, Access::TransferSource);
-    }
     if (transparencyPyramids) {
         const RenderGraph::PassHandle pyramidBuild =
             graph.addPass("transparent.refraction-pyramids",
@@ -1293,7 +1271,6 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
         return VulkanIndirectProducerGraphIds{ pass(view + ".compact"),
             resource(view + ".indirect-commands"), resource(view + ".indirect-counts") };
     };
-    ids.virtualShadowClipUpload = pass("shadow.virtual.clip-upload");
     ids.directionalIndirect = producer("shadow.directional");
     ids.shadowDirectional = pass("shadow.directional");
     ids.spotIndirect = producer("shadow.spot");
@@ -1331,8 +1308,6 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.clusterReadback = pass("lighting.cluster.readback");
     ids.lighting = pass("lighting");
     ids.forwardOpaque = pass("forward-opaque");
-    ids.virtualShadowDepthMark = pass("shadow.virtual.depth-mark");
-    ids.virtualShadowRequestReadback = pass("shadow.virtual.request-readback");
     ids.refractionPyramids = pass("transparent.refraction-pyramids");
     ids.depthPyramidBuild = pass("depth.occlusion-pyramid.build");
     ids.depthPyramidValidationHook =
@@ -1447,7 +1422,6 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.shadowSpotMap = resource("shadow.spot");
     ids.shadowPointMaps = { resource("shadow.point.256"),
         resource("shadow.point.512"), resource("shadow.point.1024") };
-    ids.virtualShadowWorkingSet = resource("shadow.virtual.working-set");
     ids.depthPyramidHistory = resource("depth.occlusion-pyramid.history");
     ids.gbufferNormal = resource("gbuffer.normal");
     ids.gbufferAlbedo = resource("gbuffer.albedo");

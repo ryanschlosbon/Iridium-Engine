@@ -3,7 +3,7 @@
 // The qualification side of the Vulkan backend (M7R R2.7-R2.9): frame
 // captures, Ordinary2 / deep-layered / depth-pyramid capture validation
 // readbacks, the reflection-probe capture-target startup validator, and the
-// indirect/VSM oracle (VulkanIndirectOracle). The qualification harness owns
+// indirect oracle (VulkanIndirectOracle). The qualification harness owns
 // it, attaches it through RenderBackendCreateInfo and drives it through
 // IQualificationBackend; the backend reaches it only through
 // IVulkanBackendExtension.
