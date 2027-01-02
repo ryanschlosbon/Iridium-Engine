@@ -39,7 +39,7 @@ namespace Iridium {
 
     void VulkanViewUniforms::update(uint32_t frame, const ViewTransportRecord& view,
         bool refractionPyramidsAvailable, RenderDebugView debugView,
-        GeometryDebugView geometryDebug) {
+        GeometryDebugView geometryDebug, uint32_t displacementPrototype) {
         UniformBufferObject ubo{};
         ubo.model = glm::mat4(1.0f); // Handled individually via push constants
         ubo.view = view.view;
@@ -53,6 +53,9 @@ namespace Iridium {
             ViewTransportGeometryDebugMask | ViewTransportDebugViewMask);
         ubo.renderInfo.w |= (static_cast<uint32_t>(geometryDebug) <<
             ViewTransportGeometryDebugShift) & ViewTransportGeometryDebugMask;
+        ubo.renderInfo.w &= ~ViewTransportDisplacementMask;
+        ubo.renderInfo.w |= (displacementPrototype << ViewTransportDisplacementShift) &
+            ViewTransportDisplacementMask;
         if (refractionPyramidsAvailable)
             ubo.renderInfo.w |= ViewTransportRefractionPyramidsAvailable;
         ubo.renderInfo.w |= (static_cast<uint32_t>(debugView) <<

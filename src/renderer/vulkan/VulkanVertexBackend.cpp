@@ -79,6 +79,7 @@ namespace Iridium {
             .shadowSoftwareRaster = config.geometryShadowSoftwareRaster,
         });
         geometryDebug_ = config.geometryDebug;
+        displacementPrototype_ = config.geometryDisplacementPrototype;
         oit_.configure(config.weightedOitOrderSeed);
         forceDirectGBufferReference_ = config.forceDirectGBufferReference;
         forceDirectShadowReference_ = config.forceDirectShadowReference;
@@ -1958,7 +1959,7 @@ namespace Iridium {
         gpuScene_.views()[scheduler.currentFrameIndex()] = view;
         view_.update(scheduler.currentFrameIndex(), view,
             forward_.pyramidResidency().enabled(), debugView_,
-            geometryDebug_);
+            geometryDebug_, displacementPrototype_);
     }
 
     void VulkanVertexBackend::submitLightingPass(const ViewTransportRecord& view,

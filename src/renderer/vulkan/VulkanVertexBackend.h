@@ -185,6 +185,7 @@ namespace Iridium {
         // pass precedes the visibility raster).
         VulkanClusterGeometryFeature clusterGeometry_;
         GeometryDebugView geometryDebug_ = GeometryDebugView::Off;
+        uint32_t displacementPrototype_ = 0;
         using ResolvedShadowCaster = VulkanResolvedCaster;
 
         // The slot's CPU GPU-scene mirror with the published counts.

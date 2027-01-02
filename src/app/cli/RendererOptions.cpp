@@ -320,6 +320,17 @@ namespace Iridium::AppCli {
                 if (!view) throw std::invalid_argument("unknown geometry debug view");
                 c.geometryDebug = *view;
             });
+        addValueOption(registry, owner, "--geometry-displacement-prototype", "MM",
+            "M8b.7 prototype: dice cluster triangles and displace them by up to MM "
+            "millimetres (0 = off, at most 127)",
+            "--geometry-displacement-prototype requires millimetres",
+            [&c](std::string_view value) {
+                const float millimetres = std::stof(std::string(value));
+                if (!(millimetres >= 0.0f && millimetres <= 127.0f))
+                    throw std::invalid_argument("displacement outside [0,127] mm");
+                c.geometryDisplacementPrototype =
+                    static_cast<uint32_t>(millimetres * 2.0f + 0.5f);
+            });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",
             "--exposure-ev requires a value",

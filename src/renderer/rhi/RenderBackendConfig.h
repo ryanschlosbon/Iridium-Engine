@@ -395,6 +395,8 @@ namespace Iridium {
         float geometrySoftwareTrianglePixels = 4.0f;
         // What the visibility resolve colours opaque surfaces by (GeometryPath.h).
         GeometryDebugView geometryDebug = GeometryDebugView::Off;
+        // M8b.7 PROTOTYPE: displacement in half millimetres (0 = off).
+        uint32_t geometryDisplacementPrototype = 0;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

@@ -24,8 +24,10 @@ bool iridiumVisibilityEmpty(uvec4 payload) {
 }
 
 uint iridiumVisibilityPrimitive(uvec4 payload) {
-    return payload.x & ~(IRIDIUM_VISIBILITY_FRONT_FACING |
-        IRIDIUM_VISIBILITY_CLUSTER_VERTICES);
+    // M8b.7 PROTOTYPE: a cluster draw's bits 25-29 carry a diced triangle.
+    uint mask = (payload.x & IRIDIUM_VISIBILITY_CLUSTER_VERTICES) != 0u
+        ? 0x01ffffffu : 0x3fffffffu;
+    return payload.x & mask;
 }
 
 bool iridiumVisibilityClusterVertices(uvec4 payload) {

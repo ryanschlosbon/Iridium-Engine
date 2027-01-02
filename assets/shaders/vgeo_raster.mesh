@@ -23,6 +23,7 @@ layout(location = 4) out uint fragVertexIndex[];
 #include "include/gpu_scene_geometry_access.glsl"
 #include "include/visibility_payload.glsl"
 #include "include/vgeo_common.glsl"
+#include "include/vgeo_tess.glsl"
 
 layout(std430, set = 5, binding = 2) readonly buffer VgeoVisible {
     uvec2 values[];
@@ -37,12 +38,57 @@ void main() {
     VgeoItem item = vgeoItems.values[entry.x];
     VgeoWords pages = VgeoWords(item.pageBase);
     VgeoCluster record = vgeoReadCluster(item, entry.y);
-    SetMeshOutputsEXT(record.vertexCount, record.triangleCount);
 
     GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
     uvec4 references = instances.values[primitive.binding.x].references;
     mat4 renderMatrix = affineMatrix(references.x);
     mat4 viewProjection = ubo.jitteredProjection * ubo.view;
+
+    // M8b.7 PROTOTYPE: each workgroup in y dices two of the cluster's triangles.
+    float tessAmount = vgeoTessAmount(ubo.renderInfo.w);
+    if (tessAmount > 0.0) {
+        uint firstTriangle = gl_WorkGroupID.y * 2u;
+        if (firstTriangle >= record.triangleCount) {
+            SetMeshOutputsEXT(0u, 0u);
+            return;
+        }
+        uint count = min(2u, record.triangleCount - firstTriangle);
+        SetMeshOutputsEXT(count * VgeoTessTriangles * 3u, count * VgeoTessTriangles);
+        for (uint base = 0u; base < count; ++base) {
+            uvec3 address;
+            for (uint corner = 0u; corner < 3u; ++corner) {
+                uint byteIndex = record.localIndexByte + (firstTriangle + base) * 3u + corner;
+                address[corner] = record.vertexWord + VgeoVertexWords *
+                    ((pages.values[record.pageWord + (byteIndex >> 2u)] >>
+                        ((byteIndex & 3u) * 8u)) & 0xffu);
+            }
+            IridiumVertex v0 = vgeoFetchVertex(pages, address.x);
+            IridiumVertex v1 = vgeoFetchVertex(pages, address.y);
+            IridiumVertex v2 = vgeoFetchVertex(pages, address.z);
+            for (uint micro = 0u; micro < VgeoTessTriangles; ++micro) {
+                ivec2 lattice[3];
+                vgeoTessCorners(micro, lattice[0], lattice[1], lattice[2]);
+                uint first = (base * VgeoTessTriangles + micro) * 3u;
+                for (uint corner = 0u; corner < 3u; ++corner) {
+                    IridiumVertex source = vgeoTessVertex(v0, v1, v2, lattice[corner], tessAmount);
+                    uint vertex = first + corner;
+                    gl_MeshVerticesEXT[vertex].gl_Position =
+                        viewProjection * (renderMatrix * vec4(source.position, 1.0));
+                    fragColor[vertex] = source.color;
+                    fragTexCoord0[vertex] = source.uv0;
+                    fragTexCoord1[vertex] = source.uv1;
+                    fragPrimitive[vertex] = item.primitiveIndex |
+                        IRIDIUM_VISIBILITY_CLUSTER_VERTICES | VgeoTessBit |
+                        (micro << VgeoTessIndexShift);
+                    fragVertexIndex[vertex] = address[corner];
+                }
+                gl_PrimitiveTriangleIndicesEXT[base * VgeoTessTriangles + micro] =
+                    uvec3(first, first + 1u, first + 2u);
+            }
+        }
+        return;
+    }
+    SetMeshOutputsEXT(record.vertexCount, record.triangleCount);
 
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
         uint vertexWord = record.vertexWord + vertex * VgeoVertexWords;

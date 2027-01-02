@@ -29,6 +29,10 @@ namespace Iridium {
     inline constexpr uint32_t ViewTransportGeometryDebugShift = 1u;
     inline constexpr uint32_t ViewTransportGeometryDebugMask =
         7u << ViewTransportGeometryDebugShift;
+    // M8b.7 PROTOTYPE: the displacement amount in half millimetres, eight bits.
+    inline constexpr uint32_t ViewTransportDisplacementShift = 16u;
+    inline constexpr uint32_t ViewTransportDisplacementMask =
+        0xffu << ViewTransportDisplacementShift;
     inline constexpr uint32_t ViewTransportDebugViewShift = 8u;
     inline constexpr uint32_t ViewTransportDebugViewMask =
         0xffu << ViewTransportDebugViewShift;

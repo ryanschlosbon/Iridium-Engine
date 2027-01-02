@@ -35,7 +35,8 @@ namespace Iridium {
         // pyramid availability and the debug view.
         void update(uint32_t frame, const ViewTransportRecord& view,
             bool refractionPyramidsAvailable, RenderDebugView debugView,
-            GeometryDebugView geometryDebug = GeometryDebugView::Off);
+            GeometryDebugView geometryDebug = GeometryDebugView::Off,
+            uint32_t displacementPrototype = 0);
         void destroy(VulkanResourceAllocator& allocator) noexcept;
 
         [[nodiscard]] VkDescriptorSet globalSet(uint32_t frame) const noexcept {

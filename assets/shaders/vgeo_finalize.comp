@@ -10,6 +10,7 @@
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 
+#include "include/view_uniforms.glsl"
 #include "include/vgeo_common.glsl"
 
 VGEO_COUNTERS;
@@ -55,7 +56,9 @@ void main() {
     for (uint list = first; list < first + VgeoClassCount; ++list) {
         vgeoCounters.drawArguments[list * 3u] =
             min(vgeoCounters.visibleCount[list], vgeo.capacity);
-        vgeoCounters.drawArguments[list * 3u + 1u] = 1u;
+        // M8b.7 PROTOTYPE: 64 workgroups a cluster, two diced triangles each.
+        vgeoCounters.drawArguments[list * 3u + 1u] =
+            ((ubo.renderInfo.w >> 16u) & 0xffu) != 0u ? 64u : 1u;
         vgeoCounters.drawArguments[list * 3u + 2u] = 1u;
     }
     // M8.6: the software rasterizer's dispatch for this pass, one workgroup

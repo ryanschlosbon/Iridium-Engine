@@ -23,6 +23,7 @@
 #include "include/gpu_scene_geometry_access.glsl"
 #include "include/vgeo_vertex.glsl"
 #include "include/vgeo_debug.glsl"
+#include "include/vgeo_tess.glsl"
 
 layout(std430, set = 1, binding = 0) readonly buffer MaterialTable {
     PackedMaterial materials[];
@@ -144,6 +145,21 @@ void resolvePixel(uvec4 payload) {
         v2 = iridiumFetchVertex(addresses, vertices.z);
     }
 
+    // M8b.7 PROTOTYPE: a diced cluster triangle. Rebuild the micro-triangle the
+    // raster drew from the base triangle and its index.
+    bool diced = iridiumVisibilityClusterVertices(payload) && (payload.x & VgeoTessBit) != 0u;
+    float tessAmount = vgeoTessAmount(ubo.renderInfo.w);
+    IridiumVertex base0 = v0;
+    IridiumVertex base1 = v1;
+    IridiumVertex base2 = v2;
+    if (diced) {
+        ivec2 lattice[3];
+        vgeoTessCorners((payload.x >> VgeoTessIndexShift) & 15u, lattice[0], lattice[1], lattice[2]);
+        v0 = vgeoTessVertex(base0, base1, base2, lattice[0], tessAmount);
+        v1 = vgeoTessVertex(base0, base1, base2, lattice[1], tessAmount);
+        v2 = vgeoTessVertex(base0, base1, base2, lattice[2], tessAmount);
+    }
+
     // The vertex stage's transforms (gpu_scene_material.vert).
     uvec4 references = instances.values[primitive.binding.x].references;
     mat4 renderMatrix = affineMatrix(references.x);
@@ -172,6 +188,28 @@ void resolvePixel(uvec4 payload) {
     vec3 normal = bary.lambda.x * (normalMatrix * v0.normal) +
         bary.lambda.y * (normalMatrix * v1.normal) +
         bary.lambda.z * (normalMatrix * v2.normal);
+    if (diced) {
+        // The displaced surface's normal: P' = P + h N over the base triangle's
+        // own parameterisation, h's slope by central differences.
+        vec3 e1 = mat3(renderMatrix) * (base1.position - base0.position);
+        vec3 e2 = mat3(renderMatrix) * (base2.position - base0.position);
+        vec2 d1 = base1.uv0 - base0.uv0;
+        vec2 d2 = base2.uv0 - base0.uv0;
+        float det = d1.x * d2.y - d1.y * d2.x;
+        if (abs(det) > 1e-12) {
+            vec3 pu = (e1 * d2.y - e2 * d1.y) / det;
+            vec3 pv = (e2 * d1.x - e1 * d2.x) / det;
+            const float step = 0.001;
+            float hu = (vgeoTessHeight(resolveUv0 + vec2(step, 0.0)) -
+                vgeoTessHeight(resolveUv0 - vec2(step, 0.0))) * tessAmount / (2.0 * step);
+            float hv = (vgeoTessHeight(resolveUv0 + vec2(0.0, step)) -
+                vgeoTessHeight(resolveUv0 - vec2(0.0, step))) * tessAmount / (2.0 * step);
+            vec3 n = normalize(normal);
+            vec3 flat_ = cross(pu, pv);
+            vec3 bent = flat_ + hv * cross(pu, n) + hu * cross(n, pv);
+            normal = normalize(dot(flat_, n) < 0.0 ? -bent : bent);
+        }
+    }
     mat3 tangentMatrix = mat3(renderMatrix);
     vec4 tangent = bary.lambda.x * vec4(tangentMatrix * v0.tangent.xyz, v0.tangent.w) +
         bary.lambda.y * vec4(tangentMatrix * v1.tangent.xyz, v1.tangent.w) +

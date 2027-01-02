@@ -64,6 +64,7 @@ namespace Iridium {
         bool indexedOcclusion = false;   // --indexed-occlusion on|off
         float geometrySoftwareTrianglePixels = 4.0f;   // --geometry-raster-pixels
         GeometryDebugView geometryDebug = GeometryDebugView::Off;
+        uint32_t geometryDisplacementPrototype = 0;   // half millimetres
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;
