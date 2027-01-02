@@ -73,6 +73,9 @@ namespace Iridium {
         RenderGraph::GraphResourceId probeClusterIndices;
         VulkanClusterGraphIds cluster;
         RenderGraph::PassId clusterReadback;
+        // M7.8 virtual shadow maps (invalid unless the graph declares them).
+        RenderGraph::PassId virtualShadowResidency;
+        RenderGraph::PassId virtualShadowMarkLate;
         RenderGraph::PassId lighting;
         RenderGraph::PassId forwardOpaque;
         RenderGraph::PassId refractionPyramids;

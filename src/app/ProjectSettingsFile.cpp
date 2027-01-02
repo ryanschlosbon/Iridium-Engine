@@ -81,6 +81,9 @@ namespace Iridium {
         constexpr std::pair<ShadowFilterMode, const char*> FilterNames[]{
             { ShadowFilterMode::FixedPcf, "fixed_pcf" },
             { ShadowFilterMode::ContactHardeningPcss, "contact_hardening_pcss" } };
+        constexpr std::pair<ShadowRepresentation, const char*> RepresentationNames[]{
+            { ShadowRepresentation::ConventionalMap, "conventional" },
+            { ShadowRepresentation::VirtualMap, "virtual" } };
         constexpr std::pair<ShadowQualityProfile, const char*> QualityNames[]{
             { ShadowQualityProfile::Low, "low" }, { ShadowQualityProfile::Medium, "medium" },
             { ShadowQualityProfile::High, "high" }, { ShadowQualityProfile::Ultra, "ultra" },
@@ -355,7 +358,14 @@ namespace Iridium {
                 { "point_pool_512_capacity", s.pointPool512Capacity },
                 { "point_pool_1024_capacity", s.pointPool1024Capacity },
                 { "maximum_point_rendered_texels_per_frame", s.maximumPointRenderedTexelsPerFrame },
-                { "maximum_compatible_point_stale_frames", s.maximumCompatiblePointStaleFrames } };
+                { "maximum_compatible_point_stale_frames", s.maximumCompatiblePointStaleFrames },
+                // M7.8 virtual shadow maps (ADR-0022 section 9).
+                { "representation", enumName(s.virtualMaps.representation, RepresentationNames) },
+                { "virtual_pool_pages", s.virtualMaps.poolPages },
+                { "virtual_map_slots", s.virtualMaps.mapSlots },
+                { "virtual_first_clip_level", s.virtualMaps.firstClipLevel },
+                { "virtual_resolution_bias", s.virtualMaps.resolutionBias },
+                { "virtual_raster_pages_per_frame", s.virtualMaps.rasterPagesPerFrame } };
         }
         void readShadows(const Json& j, ProjectShadowSettings& s) {
             readEnum(j, "filter", s.filterMode, FilterNames);
@@ -380,6 +390,13 @@ namespace Iridium {
             read(j, "point_pool_1024_capacity", s.pointPool1024Capacity);
             read(j, "maximum_point_rendered_texels_per_frame", s.maximumPointRenderedTexelsPerFrame);
             read(j, "maximum_compatible_point_stale_frames", s.maximumCompatiblePointStaleFrames);
+            readEnum(j, "representation", s.virtualMaps.representation, RepresentationNames);
+            read(j, "virtual_pool_pages", s.virtualMaps.poolPages);
+            read(j, "virtual_map_slots", s.virtualMaps.mapSlots);
+            read(j, "virtual_first_clip_level", s.virtualMaps.firstClipLevel);
+            read(j, "virtual_resolution_bias", s.virtualMaps.resolutionBias);
+            read(j, "virtual_raster_pages_per_frame", s.virtualMaps.rasterPagesPerFrame);
+            s.virtualMaps = sanitised(s.virtualMaps);
         }
 
         Json probeJson(const ProjectReflectionProbeSettings& p) {

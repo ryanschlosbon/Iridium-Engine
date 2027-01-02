@@ -1,0 +1,34 @@
+#version 460
+
+// M7.8.1: the serial step between a count pass and its scatter pass (as
+// vgeo_finalize.comp): a running sum over classes, then blocks, that replaces each
+// block's count with its first slot. Writes the total and the first class's total
+// to two header words. One thread; blocks x classes is a few hundred to a few
+// thousand words.
+
+layout(local_size_x = 1) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+
+layout(push_constant) uniform Parameters {
+    uint counts;      // first word of the blocks x classes counts
+    uint blocks;
+    uint classes;
+    uint headerWord;  // total here, the first class's total in the next word
+} parameters;
+
+void main() {
+    uint running = 0u;
+    for (uint c = 0u; c < parameters.classes; ++c) {
+        for (uint b = 0u; b < parameters.blocks; ++b) {
+            uint index = parameters.counts + b * parameters.classes + c;
+            uint count = vsmWork.words[index];
+            vsmWork.words[index] = running;
+            running += count;
+        }
+        if (c == 0u) vsmWork.words[parameters.headerWord + 1u] = running;
+    }
+    vsmWork.words[parameters.headerWord] = running;
+}

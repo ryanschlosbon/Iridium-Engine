@@ -1,0 +1,67 @@
+#version 460
+
+// M7.8.1: new page requests (ADR-0022 section 4, step 3). A request is a table
+// entry stamped this frame that has no physical page. mode 0 counts them per block
+// and class (fallback pages first); mode 1 scatters their entry indices into
+// `requests` in (class, entry index) order after vsm_finalize. One workgroup is one
+// block of VsmBlockElements entries of one scanned slot, 16 per thread.
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+
+layout(push_constant) uniform Parameters {
+    VsmWorkLayout work;
+    uint mode;
+} parameters;
+
+shared uint sharedCounts[64][VsmRequestClasses];
+
+void main() {
+    uint block = gl_WorkGroupID.x;
+    uint thread = gl_LocalInvocationIndex;
+    uint slot = parameters.work.scanFirstSlot + block / parameters.work.scanBlocksPerSlot;
+    uint local = (block % parameters.work.scanBlocksPerSlot) * VsmBlockElements + thread * 16u;
+    uint counts[VsmRequestClasses] = uint[VsmRequestClasses](0u, 0u);
+    uint classes[16];
+    uint stamped = 0u, fallbackStamped = 0u;
+    for (uint i = 0u; i < 16u; ++i) {
+        classes[i] = 0xffffffffu;
+        if (local + i >= VsmEntriesPerSlot) continue;
+        uint entry = slot * VsmEntriesPerSlot + local + i;
+        uint stamp = vsmStamps.values[entry];
+        if ((stamp >> 1u) != vsmFrame.frame) continue;
+        ++stamped;
+        fallbackStamped += stamp & 1u;
+        if ((vsmTable.entries[entry] & VsmEntryAllocated) != 0u) continue;
+        classes[i] = 1u - (stamp & 1u);
+        ++counts[classes[i]];
+    }
+    uint countsBase = parameters.work.requestCounts + block * VsmRequestClasses;
+    if (parameters.mode == 0u) {
+        for (uint c = 0u; c < VsmRequestClasses; ++c)
+            if (counts[c] != 0u) atomicAdd(vsmWork.words[countsBase + c], counts[c]);
+        if (stamped != 0u) atomicAdd(vsmStats.words[VsmStatRequested], stamped);
+        if (fallbackStamped != 0u)
+            atomicAdd(vsmStats.words[VsmStatFallbackRequested], fallbackStamped);
+        return;
+    }
+    for (uint c = 0u; c < VsmRequestClasses; ++c) sharedCounts[thread][c] = counts[c];
+    barrier();
+    uint slots[VsmRequestClasses];
+    for (uint c = 0u; c < VsmRequestClasses; ++c) {
+        uint first = vsmWork.words[countsBase + c];
+        for (uint t = 0u; t < thread; ++t) first += sharedCounts[t][c];
+        slots[c] = first;
+    }
+    for (uint i = 0u; i < 16u; ++i) {
+        uint requestClass = classes[i];
+        if (requestClass == 0xffffffffu) continue;
+        uint index = slots[requestClass]++;
+        if (index < parameters.work.requestCapacity)
+            vsmWork.words[parameters.work.requests + index] =
+                slot * VsmEntriesPerSlot + local + i;
+    }
+}

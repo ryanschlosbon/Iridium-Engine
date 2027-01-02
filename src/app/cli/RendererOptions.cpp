@@ -163,6 +163,34 @@ namespace Iridium::AppCli {
                     throw std::invalid_argument("--shadow-filter requires fixed or pcss");
                 }
             });
+        addValueOption(registry, owner, "--shadow-representation", "NAME",
+            "conventional (default) or virtual (virtual shadow maps, ADR-0022)",
+            "--shadow-representation requires conventional or virtual",
+            [&c](std::string_view value) {
+                if (value == "conventional") {
+                    c.shadowSettings.virtualMaps.representation =
+                        ShadowRepresentation::ConventionalMap;
+                }
+                else if (value == "virtual") {
+                    c.shadowSettings.virtualMaps.representation =
+                        ShadowRepresentation::VirtualMap;
+                }
+                else {
+                    throw std::invalid_argument(
+                        "--shadow-representation requires conventional or virtual");
+                }
+            });
+        addValueOption(registry, owner, "--shadow-virtual-pool-pages", "PAGES",
+            "Virtual shadow pool: 2048, 4096, 8192 (default), or 16384 pages of 128 texels",
+            "--shadow-virtual-pool-pages requires 2048, 4096, 8192, or 16384",
+            [&c](std::string_view value) {
+                const uint64_t pages = parseUnsigned(value, "--shadow-virtual-pool-pages");
+                if (pages != 2048 && pages != 4096 && pages != 8192 && pages != 16384) {
+                    throw std::invalid_argument(
+                        "--shadow-virtual-pool-pages requires 2048, 4096, 8192, or 16384");
+                }
+                c.shadowSettings.virtualMaps.poolPages = static_cast<uint32_t>(pages);
+            });
         addValueOption(registry, owner, "--shadow-spot-atlas-resolution", "SIZE",
             "Persistent spot atlas size: 2048, 4096, or 8192",
             "--shadow-spot-atlas-resolution requires 2048, 4096, or 8192",

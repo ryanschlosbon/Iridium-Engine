@@ -1,5 +1,7 @@
 #pragma once
 
+#include "renderer/rhi/VisibilityContracts.h"
+
 #include <algorithm>
 #include <cstdint>
 
@@ -37,9 +39,47 @@ namespace Iridium {
         kPointShadowPool256Capacity + kPointShadowPool512Capacity +
         kPointShadowPool1024Capacity;
 
+    // M7.8 / ADR-0022 section 9: virtual shadow map policy. `representation`
+    // selects which shadow maps a project renders; the one not selected allocates
+    // nothing and runs nothing. Pool, slots and representation are startup policy
+    // (they size persistent storage); the rest can change between frames.
+    struct VirtualShadowSettings {
+        ShadowRepresentation representation = ShadowRepresentation::ConventionalMap;
+        // Physical pool in 128-texel pages: 2,048 / 4,096 / 8,192 / 16,384.
+        uint32_t poolPages = 8'192;
+        // Map slots in the page table (a clip level or a spot light takes one, a
+        // point light six).
+        uint32_t mapSlots = 256;
+        // The finest directional clip level in use (level 0 spans 8 m).
+        uint32_t firstClipLevel = 0;
+        // Levels added to the density choice: 0 is one shadow texel per output
+        // pixel, +1 halves the shadow resolution, -1 doubles it.
+        float resolutionBias = 0.0f;
+        // New pages given storage per frame (fallback pages are exempt).
+        uint32_t rasterPagesPerFrame = 2'048;
+    };
+
+    [[nodiscard]] constexpr VirtualShadowSettings sanitised(
+        VirtualShadowSettings settings) noexcept {
+        if (settings.representation != ShadowRepresentation::VirtualMap)
+            settings.representation = ShadowRepresentation::ConventionalMap;
+        uint32_t pool = 2'048;
+        while (pool < 16'384 && pool < settings.poolPages) pool *= 2;
+        settings.poolPages = pool;
+        settings.mapSlots = settings.mapSlots < 16 ? 16
+            : settings.mapSlots > 1'024 ? 1'024 : settings.mapSlots;
+        if (settings.firstClipLevel > 8) settings.firstClipLevel = 8;
+        if (!(settings.resolutionBias >= -2.0f)) settings.resolutionBias = -2.0f;
+        if (settings.resolutionBias > 4.0f) settings.resolutionBias = 4.0f;
+        settings.rasterPagesPerFrame = settings.rasterPagesPerFrame < 16 ? 16
+            : settings.rasterPagesPerFrame > 16'384 ? 16'384 : settings.rasterPagesPerFrame;
+        return settings;
+    }
+
     // Backend-neutral project policy. The editor may own and persist this
     // structure without depending on ImGui, GLM, or Vulkan objects.
     struct ProjectShadowSettings {
+        VirtualShadowSettings virtualMaps{};
         ShadowFilterMode filterMode = ShadowFilterMode::ContactHardeningPcss;
         ShadowQualityProfile qualityProfile = ShadowQualityProfile::Ultra;
         // Apparent diameter of the directional emitter. The default matches

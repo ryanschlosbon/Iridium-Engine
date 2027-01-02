@@ -1,0 +1,74 @@
+#version 460
+
+// M7.8.1: page marking from depth. Every depth pixel requests the page of the
+// directional clip level whose texel matches the pixel's footprint (ADR-0022
+// section 1), and the page VsmFallbackLevelOffset levels coarser. A request is the
+// stamp (frame << 1) | fallback, written with a max.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+
+layout(std430, set = VSM_SET, binding = 3) buffer VsmStamps { uint values[]; } vsmStamps;
+layout(set = VSM_SET, binding = 7) uniform sampler2D sceneDepth;
+
+layout(push_constant) uniform Parameters {
+    mat4 inverseViewProjection;
+    vec4 cameraPosition;   // w: the sky's depth value
+    uvec2 extent;
+    uint stampFrame;       // the frame these requests are for
+    uint reserved;
+} parameters;
+
+void request(uint slot, ivec2 page, uint stamp) {
+    uint index = slot * VsmEntriesPerSlot + vsmToroidalIndex(page);
+    // Most pixels find the stamp already written; only the first few pay the atomic.
+    if (vsmStamps.values[index] < stamp) atomicMax(vsmStamps.values[index], stamp);
+}
+
+// The page of `world` in directional level `index`, if the level's window holds it.
+bool levelPage(uint index, vec3 world, out ivec2 page) {
+    VsmSlot slot = vsmSlots.slots[vsmFrame.directionalFirstSlot + index];
+    vec4 clip = slot.worldToClip * vec4(world, 1.0);
+    vec2 cell = (clip.xy * 0.5 + 0.5) * float(VsmPagesPerAxis);
+    page = slot.originPage + ivec2(floor(cell));
+    return all(greaterThanEqual(cell, vec2(0.0))) &&
+        all(lessThan(cell, vec2(float(VsmPagesPerAxis))));
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= int(parameters.extent.x) || pixel.y >= int(parameters.extent.y)) return;
+    uint levels = vsmFrame.directionalLevelCount;
+    if (levels == 0u) return;
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    if (depth == parameters.cameraPosition.w) return;
+    vec2 ndc = (vec2(pixel) + 0.5) / vec2(parameters.extent) * 2.0 - 1.0;
+    vec4 homogeneous = parameters.inverseViewProjection * vec4(ndc, depth, 1.0);
+    if (abs(homogeneous.w) <= 1.0e-12) return;
+    vec3 world = homogeneous.xyz / homogeneous.w;
+    if (any(isnan(world)) || any(isinf(world))) return;
+
+    // Density choice: the level whose texel is no larger than the pixel's footprint.
+    float footprint = distance(world, parameters.cameraPosition.xyz) * vsmFrame.pixelAngle;
+    float finest = vsmSlots.slots[vsmFrame.directionalFirstSlot].worldUnitsPerTexel;
+    float choice = floor(log2(max(footprint, 1.0e-9) / finest) + vsmFrame.resolutionBias);
+    uint level = uint(clamp(choice, 0.0, float(levels - 1u)));
+    ivec2 page;
+    // A level's window is centred on the camera; step coarser until one holds the point.
+    while (!levelPage(level, world, page)) {
+        if (level + 1u >= levels) return;
+        ++level;
+    }
+    uint fallback = min(level + VsmFallbackLevelOffset, levels - 1u);
+    uint stamp = parameters.stampFrame << 1u;
+    if (fallback == level) {
+        request(vsmFrame.directionalFirstSlot + level, page, stamp | 1u);
+        return;
+    }
+    request(vsmFrame.directionalFirstSlot + level, page, stamp);
+    ivec2 coarse;
+    if (levelPage(fallback, world, coarse))
+        request(vsmFrame.directionalFirstSlot + fallback, coarse, stamp | 1u);
+}

@@ -136,6 +136,11 @@ namespace Iridium {
         // M8.3: --geometry-path virtualized (needs visibility). Declares
         // "vgeo.select", whose mesh-draw arguments "visibility.raster" reads.
         bool virtualizedGeometry = false;
+        // M7.8 / ADR-0022: the virtual shadow representation. Declares
+        // "shadow.virtual.residency" (reads the deferred depth, before lighting)
+        // and "shadow.virtual.mark-late" (reads the depth after the opaque
+        // forward pass). Their buffers are owner-managed.
+        bool virtualShadows = false;
         // Copies the 64-byte cluster diagnostics for CPU telemetry; only needed
         // when frame counters are collected.
         bool clusterTelemetryReadback = true;

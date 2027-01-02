@@ -328,7 +328,10 @@ function Get-M7RRouteArgs([string] $exe) {
             # M8: measurement routes stay on indexed geometry so the frozen sets and
             # admission baselines stay comparable (the product default is auto since
             # gate 4); M8 captures pass --geometry-path themselves.
-            $(if ($usage -match '--geometry-path ') { '--geometry-path'; 'indexed' }))
+            $(if ($usage -match '--geometry-path ') { '--geometry-path'; 'indexed' })
+            # M7.8: measurement routes stay on conventional shadow maps until virtual
+            # shadow maps are admitted (ADR-0022); M7.8 captures pass the flag themselves.
+            $(if ($usage -match '--shadow-representation ') { '--shadow-representation'; 'conventional' }))
     }
     return $M7RRouteSupport[$exe]
 }

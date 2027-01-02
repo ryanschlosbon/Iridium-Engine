@@ -225,6 +225,9 @@ namespace {
         field("shadow.receiverPlaneClamp", exact(sh.directionalReceiverPlaneClampTexels));
         field("shadow.normalOffset", exact(sh.directionalNormalOffsetTexels));
         field("shadow.spotAtlasResolution", exact(sh.spotAtlasResolution));
+        field("shadow.virtual.representation",
+            exact(static_cast<uint32_t>(sh.virtualMaps.representation)));
+        field("shadow.virtual.poolPages", exact(sh.virtualMaps.poolPages));
         field("shadow.maximumSpotRenderedTexelsPerFrame", exact(sh.maximumSpotRenderedTexelsPerFrame));
         field("shadow.maximumCompatibleSpotStaleFrames", exact(sh.maximumCompatibleSpotStaleFrames));
         field("shadow.pointPool256Capacity", exact(sh.pointPool256Capacity));
@@ -568,6 +571,17 @@ namespace {
                 c.shadowSettings.filterMode = ShadowFilterMode::FixedPcf; },
                 "--shadow-filter requires fixed or pcss",
                 { { "variance", "--shadow-filter requires fixed or pcss" } } },
+            // M7.8.1.
+            { "--shadow-representation", G, "virtual", {}, [](C& c) {
+                c.shadowSettings.virtualMaps.representation =
+                    ShadowRepresentation::VirtualMap; },
+                "--shadow-representation requires conventional or virtual",
+                { { "ray", "--shadow-representation requires conventional or virtual" } } },
+            { "--shadow-virtual-pool-pages", G, "4096", {}, [](C& c) {
+                c.shadowSettings.virtualMaps.poolPages = 4096; },
+                "--shadow-virtual-pool-pages requires 2048, 4096, 8192, or 16384",
+                { { "1000", "--shadow-virtual-pool-pages requires 2048, 4096, 8192, or "
+                            "16384" } } },
             { "--shadow-spot-atlas-resolution", G, "4096", {}, [](C& c) {
                 c.shadowSettings.spotAtlasResolution = 4096; },
                 "--shadow-spot-atlas-resolution requires 2048, 4096, or 8192",
@@ -1288,8 +1302,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 178);
-        CHECK(registry.options().size() == 178);
+        CHECK(table.size() == 180);
+        CHECK(registry.options().size() == 180);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1414,7 +1428,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 97);
+        CHECK(ownerCounts[G] == 99);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1468,7 +1482,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 178);
+        CHECK(optionLines(usage).size() == 180);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1487,7 +1501,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 116);
+        CHECK(registry.options().size() == 118);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);

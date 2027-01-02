@@ -633,6 +633,14 @@ if(TARGET iridium_shaders)
             LIBS iridium_test_vulkan_support iridium_vulkan
             LABELS vulkan)
 
+    # M7.8.1: the virtual shadow residency compute passes against a serial CPU
+    # model (ADR-0022 section 4), on a headless device under validation.
+    iridium_add_test(VulkanVirtualShadowResidencyTests
+            SOURCES renderer/VulkanVirtualShadowResidencyTests.cpp
+            LIBS iridium_test_vulkan_support iridium_rhi
+            LABELS vulkan)
+    add_dependencies(VulkanVirtualShadowResidencyTests iridium_shaders)
+
     # M7R R4b: VulkanResourceAllocator over VMA (legacy memory types, dedicated
     # images, persistent mappings, category accounting, memory budget).
     iridium_add_test(VulkanResourceAllocatorTests

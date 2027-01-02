@@ -1,0 +1,30 @@
+#version 460
+
+// M7.8.1: publication (ADR-0022 section 4, step 4). The pages allocated this frame
+// are the first entries of `available`; each becomes sampleable here, after its
+// raster was recorded (M7.8.2 puts the raster before this pass).
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+
+layout(push_constant) uniform Parameters {
+    VsmWorkLayout work;
+    uint mode;
+} parameters;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    uint served = min(min(vsmWork.words[VsmHeaderRequests], vsmWork.words[VsmHeaderAvailable]),
+        min(parameters.work.requestCapacity,
+            vsmWork.words[VsmHeaderFallbackRequests] + vsmFrame.rasterBudgetPages));
+    if (index >= served) return;
+    uint entry = vsmPages.pages[vsmWork.words[parameters.work.available + index]].entry;
+    if (entry == VsmFreePageEntry) return;
+    uint value = vsmTable.entries[entry];
+    if ((value & VsmEntryPending) == 0u) return;
+    vsmTable.entries[entry] = (value & ~VsmEntryPending) | VsmEntrySampleable;
+    atomicAdd(vsmStats.words[VsmStatPublished], 1u);
+}

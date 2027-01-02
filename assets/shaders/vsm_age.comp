@@ -1,0 +1,86 @@
+#version 460
+
+// M7.8.1: physical page ageing and the eviction order (ADR-0022 section 4, step 2).
+// mode 0: per page, release pages whose slot was reset or whose world page scrolled
+//         out of its clip level's window, refresh pages requested this frame, give
+//         every page a class and count classes per block;
+// mode 1: scatter available pages into `available` in (class, page index) order,
+//         after vsm_finalize turned the block counts into first slots.
+// One workgroup is one block of VsmBlockElements pages, 16 per thread.
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+
+layout(push_constant) uniform Parameters {
+    VsmWorkLayout work;
+    uint mode;
+} parameters;
+
+shared uint sharedCounts[64][VsmPageClasses];
+
+uint classify(uint page) {
+    VsmPageRecord record = vsmPages.pages[page];
+    if (record.entry == VsmFreePageEntry) return 0u;
+    VsmSlot slot = vsmSlots.slots[record.entry / VsmEntriesPerSlot];
+    bool keep = (slot.flags & VsmSlotActive) != 0u && (slot.flags & VsmSlotReset) == 0u;
+    if (keep && (slot.flags & VsmSlotDirectional) != 0u)
+        keep = vsmPageInWindow(slot.originPage, ivec2(record.pageX, record.pageY));
+    if (!keep) {
+        vsmTable.entries[record.entry] = 0u;
+        vsmPages.pages[page].entry = VsmFreePageEntry;
+        atomicAdd(vsmStats.words[VsmStatReleased], 1u);
+        return 0u;
+    }
+    atomicAdd(vsmStats.words[VsmStatResident], 1u);
+    if ((vsmStamps.values[record.entry] >> 1u) == vsmFrame.frame) {
+        vsmPages.pages[page].lastRequestFrame = vsmFrame.frame;
+        return VsmPageInUse;
+    }
+    uint age = min(vsmFrame.frame - record.lastRequestFrame, VsmAgeBins);
+    return 1u + (VsmAgeBins - max(age, 1u));
+}
+
+void main() {
+    uint block = gl_WorkGroupID.x;
+    uint thread = gl_LocalInvocationIndex;
+    uint first = block * VsmBlockElements + thread * 16u;
+    uint counts[VsmPageClasses];
+    for (uint c = 0u; c < VsmPageClasses; ++c) counts[c] = 0u;
+    uint classes[16];
+    for (uint i = 0u; i < 16u; ++i) {
+        uint page = first + i;
+        uint pageClass = VsmPageInUse;
+        if (page < vsmFrame.poolPages) {
+            if (parameters.mode == 0u) {
+                pageClass = classify(page);
+                vsmWork.words[parameters.work.pageClass + page] = pageClass;
+            } else {
+                pageClass = vsmWork.words[parameters.work.pageClass + page];
+            }
+        }
+        classes[i] = pageClass;
+        if (pageClass != VsmPageInUse) ++counts[pageClass];
+    }
+    uint countsBase = parameters.work.pageCounts + block * VsmPageClasses;
+    if (parameters.mode == 0u) {
+        for (uint c = 0u; c < VsmPageClasses; ++c)
+            if (counts[c] != 0u) atomicAdd(vsmWork.words[countsBase + c], counts[c]);
+        return;
+    }
+    for (uint c = 0u; c < VsmPageClasses; ++c) sharedCounts[thread][c] = counts[c];
+    barrier();
+    uint slots[VsmPageClasses];
+    for (uint c = 0u; c < VsmPageClasses; ++c) {
+        uint slot = vsmWork.words[countsBase + c];
+        for (uint t = 0u; t < thread; ++t) slot += sharedCounts[t][c];
+        slots[c] = slot;
+    }
+    for (uint i = 0u; i < 16u; ++i) {
+        uint pageClass = classes[i];
+        if (pageClass == VsmPageInUse) continue;
+        vsmWork.words[parameters.work.available + slots[pageClass]++] = first + i;
+    }
+}

@@ -1,0 +1,43 @@
+#version 460
+
+// M7.8.1: step-down propagation for directional clip levels (ADR-0022 section 2).
+// Run once per level from the coarsest to the finest: each entry learns how many
+// levels to step down to reach a sampleable page, from its parent's answer, so
+// sampling a page that is not resident costs one extra fetch, not a search.
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS
+#include "include/vsm_common.glsl"
+
+layout(push_constant) uniform Parameters {
+    uint level;   // index into the light's levels; the coarsest has no parent
+} parameters;
+
+void main() {
+    uint cell = gl_GlobalInvocationID.x;
+    if (cell >= VsmPagesPerAxis * VsmPagesPerAxis) return;
+    uint slotIndex = vsmFrame.directionalFirstSlot + parameters.level;
+    uint entry = slotIndex * VsmEntriesPerSlot + cell;
+    uint steps = VsmEntryNoCoarser;
+    if (parameters.level + 1u < vsmFrame.directionalLevelCount) {
+        VsmSlot slot = vsmSlots.slots[slotIndex];
+        VsmSlot parent = vsmSlots.slots[slotIndex + 1u];
+        ivec2 page = vsmCellWorldPage(slot.originPage,
+            uvec2(cell % VsmPagesPerAxis, cell / VsmPagesPerAxis));
+        ivec2 parentPage = page >> 1;
+        if (vsmPageInWindow(parent.originPage, parentPage)) {
+            uint value = vsmTable.entries[(slotIndex + 1u) * VsmEntriesPerSlot +
+                vsmToroidalIndex(parentPage)];
+            if ((value & VsmEntrySampleable) != 0u) steps = 1u;
+            else {
+                uint above = (value >> VsmEntryStepShift) & VsmEntryStepMask;
+                steps = above >= VsmEntryNoCoarser - 1u ? VsmEntryNoCoarser : above + 1u;
+            }
+        }
+    }
+    uint value = vsmTable.entries[entry];
+    uint updated = (value & ~(VsmEntryStepMask << VsmEntryStepShift)) |
+        (steps << VsmEntryStepShift);
+    if (updated != value) vsmTable.entries[entry] = updated;
+}

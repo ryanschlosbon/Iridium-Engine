@@ -69,6 +69,7 @@ add_library(iridium_vulkan STATIC
         VulkanSceneDescriptors.cpp
         VulkanShadowCasters.cpp
         VulkanShadowFeature.cpp
+        VulkanVirtualShadowFeature.cpp
         VulkanSpotShadowAtlas.cpp
         VulkanStagingRing.cpp
         VulkanTransparencyPyramid.cpp

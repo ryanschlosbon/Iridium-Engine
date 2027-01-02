@@ -1,0 +1,54 @@
+#version 460
+
+// M7.8.1: allocation (ADR-0022 section 4, steps 3 and 4). Request i takes entry i of
+// the ordered available list: no locks, no search, and the same inputs give the same
+// mapping. Fallback requests come first and are exempt from the per-frame budget.
+// A served entry is written allocated and pending; vsm_publish makes it sampleable
+// once its raster is recorded.
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+
+layout(push_constant) uniform Parameters {
+    VsmWorkLayout work;
+    uint mode;
+} parameters;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    uint requests = vsmWork.words[VsmHeaderRequests];
+    // The dispatch covers requestCapacity requests; the ones past it are counted once.
+    if (index == 0u && requests > parameters.work.requestCapacity)
+        atomicAdd(vsmStats.words[VsmStatFailed], requests - parameters.work.requestCapacity);
+    if (index >= requests || index >= parameters.work.requestCapacity) return;
+    uint available = vsmWork.words[VsmHeaderAvailable];
+    uint fallback = vsmWork.words[VsmHeaderFallbackRequests];
+    if (index >= available) {
+        atomicAdd(vsmStats.words[VsmStatFailed], 1u);
+        return;
+    }
+    if (index >= fallback + vsmFrame.rasterBudgetPages) {
+        atomicAdd(vsmStats.words[VsmStatOverBudget], 1u);
+        return;
+    }
+    uint entry = vsmWork.words[parameters.work.requests + index];
+    uint page = vsmWork.words[parameters.work.available + index];
+    uint previous = vsmPages.pages[page].entry;
+    if (previous != VsmFreePageEntry) {
+        vsmTable.entries[previous] = 0u;
+        atomicAdd(vsmStats.words[VsmStatEvicted], 1u);
+    }
+    uint slotIndex = entry / VsmEntriesPerSlot;
+    uint local = entry - slotIndex * VsmEntriesPerSlot;
+    VsmSlot slot = vsmSlots.slots[slotIndex];
+    ivec2 pageCoordinate = ivec2(local % VsmPagesPerAxis, local / VsmPagesPerAxis);
+    if ((slot.flags & VsmSlotDirectional) != 0u)
+        pageCoordinate = vsmCellWorldPage(slot.originPage, uvec2(pageCoordinate));
+    vsmPages.pages[page] = VsmPageRecord(entry, vsmFrame.frame, pageCoordinate.x,
+        pageCoordinate.y);
+    vsmTable.entries[entry] = VsmEntryAllocated | VsmEntryPending | page;
+    atomicAdd(vsmStats.words[VsmStatAllocated], 1u);
+}

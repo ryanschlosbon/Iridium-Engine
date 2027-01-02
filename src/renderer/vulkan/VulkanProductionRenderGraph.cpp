@@ -554,6 +554,14 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         : graph.write(gbuffer, depth, Access::DepthAttachmentWrite, LoadOp::Clear,
             StoreOp::Store, farDepth);
 
+    // M7.8.1: page marking from the deferred depth and GPU residency run before
+    // anything samples shadows (ADR-0022 section 4).
+    if (features.virtualShadows) {
+        const RenderGraph::PassHandle residency = graph.addPass(
+            "shadow.virtual.residency", RenderGraph::QueueClass::Compute);
+        graph.read(residency, depth, Access::SampledRead);
+    }
+
     // Reflection-probe clustering (R3b.7): per-slot imported header/index
     // buffers written by compute and read by every lit consumer through
     // readClusterProduct; the compute -> fragment dependency is an executor
@@ -686,6 +694,14 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
         Access::ColorAttachment, LoadOp::Load);
     velocity = graph.write(opaqueForward, velocity,
         Access::ColorAttachment, LoadOp::Load);
+
+    // M7.8.1: receivers the opaque forward pass drew request their pages for
+    // the next frame.
+    if (features.virtualShadows) {
+        const RenderGraph::PassHandle markLate = graph.addPass(
+            "shadow.virtual.mark-late", RenderGraph::QueueClass::Compute);
+        graph.read(markLate, depth, Access::SampledRead);
+    }
 
     if (transparencyPyramids) {
         const RenderGraph::PassHandle pyramidBuild =
@@ -1306,6 +1322,8 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
         .lightBounds = resource(kClusterLightBoundsResourceName),
     };
     ids.clusterReadback = pass("lighting.cluster.readback");
+    ids.virtualShadowResidency = pass("shadow.virtual.residency");
+    ids.virtualShadowMarkLate = pass("shadow.virtual.mark-late");
     ids.lighting = pass("lighting");
     ids.forwardOpaque = pass("forward-opaque");
     ids.refractionPyramids = pass("transparent.refraction-pyramids");

@@ -117,6 +117,8 @@ namespace Iridium {
         paperWhiteNits_ = static_cast<float>(config.paperWhiteNits);
         peakNits_ = static_cast<float>(config.peakNits);
         directionalShadowResolution_ = config.directionalShadowResolution;
+        virtualShadows_.configure(config.virtualShadows,
+            config.directionalShadowMaximumDistanceMeters);
         spotShadowAtlasResolution_ = config.spotShadowAtlasResolution;
         pointShadowCapacities_ = {
             config.pointShadowPool256Capacity,
@@ -364,6 +366,7 @@ namespace Iridium {
             shadowViewSettings(), casterScratch_,
             { cullerServices(), indirectCullerSetLayout_ });
         localShadows_.create(*featureContext_);
+        virtualShadows_.create(*featureContext_);
 
         // 3. G-Buffer Pass (R3c.7: the opaque owner, with its culler and the
         // depth pyramid).
@@ -663,6 +666,7 @@ namespace Iridium {
         renderGraph_.cleanupAfterDeviceIdle();
         shadows_.destroy();
         localShadows_.destroy();
+        virtualShadows_.destroy();
         probes_.destroy();
 
         if (indirectCullerSetLayout_ != VK_NULL_HANDLE) {
@@ -745,6 +749,7 @@ namespace Iridium {
             .depthPyramid = opaque_.depthPyramidEnabled(),
             .visibility = opaque_.visibilityEnabled(),
             .virtualizedGeometry = clusterGeometry_.enabled(),
+            .virtualShadows = virtualShadows_.enabled(),
             // The CPU profiler's enabled state is fixed for the process.
             .clusterTelemetryReadback =
                 cpuProfiler_ != nullptr && cpuProfiler_->isEnabled(),
@@ -1758,6 +1763,8 @@ namespace Iridium {
                 "Directional shadows require an open frame");
         // R3c.5 drain point: compaction and cascades.
         shadows_.submit(shadowCasters, shadows);
+        // M7.8.1: the virtual representation's clip levels for this frame.
+        virtualShadows_.stage(shadows);
     }
 
     void VulkanVertexBackend::submitSpotShadows(

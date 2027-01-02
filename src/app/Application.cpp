@@ -286,6 +286,9 @@ namespace Iridium {
                 config_.shadowSettings.pointPool512Capacity,
             .pointShadowPool1024Capacity =
                 config_.shadowSettings.pointPool1024Capacity,
+            .virtualShadows = config_.shadowSettings.virtualMaps,
+            .directionalShadowMaximumDistanceMeters =
+                config_.shadowSettings.directionalMaximumDistanceMeters,
             .reflectionProbeSettings = config_.reflectionProbeSettings,
             .manualExposureEv = config_.manualExposureEv,
             .outputOperator = config_.outputOperator,

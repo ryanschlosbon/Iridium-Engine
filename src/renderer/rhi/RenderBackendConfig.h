@@ -401,6 +401,10 @@ namespace Iridium {
         uint32_t pointShadowPool256Capacity = kPointShadowPool256Capacity;
         uint32_t pointShadowPool512Capacity = kPointShadowPool512Capacity;
         uint32_t pointShadowPool1024Capacity = kPointShadowPool1024Capacity;
+        // M7.8 / ADR-0022: the virtual shadow representation and its startup
+        // policy, and the directional coverage distance its clip levels reach.
+        VirtualShadowSettings virtualShadows{};
+        float directionalShadowMaximumDistanceMeters = 250.0f;
         ProjectReflectionProbeSettings reflectionProbeSettings{};
         double manualExposureEv = 0.0;
         OutputTransformOperator outputOperator = OutputTransformOperator::Aces2;

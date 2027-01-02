@@ -1,0 +1,130 @@
+#pragma once
+
+// M7.8 / ADR-0022: virtual shadow maps as a feature owner. M7.8.1 builds the
+// residency half: the page table, the physical page records and the compute passes
+// that mark pages from depth, age and order the pool, allocate, publish and
+// propagate (ADR-0022 section 4). Nothing is drawn into pages and nothing samples
+// them yet (M7.8.2, M7.8.3), so the image does not change.
+//
+// Nothing is allocated and no pass runs unless the project selects the virtual
+// representation. Registers "shadow.virtual.residency" (after the deferred depth,
+// before lighting; gpu.shadow.virtual.residency) and "shadow.virtual.mark-late"
+// (after the opaque forward pass: forward receivers request pages for the next
+// frame; it also copies the statistics block).
+//
+// The persistent buffers are owner-managed (one copy, updated in command order);
+// the graph's tracked external buffers are per frame slot. Barriers between the
+// owner's dispatches are recorded here; the graph orders the passes and moves the
+// scene depth. The only readback is the statistics block: one small host-cached
+// buffer per frame slot, read after the slot retires.
+
+#include "VulkanFeatureContext.h"
+#include "VulkanFrameScheduler.h"
+#include "VulkanRenderGraphExecutor.h"
+#include "VulkanResourceAllocator.h"
+#include "renderer/rhi/ShadowSettings.h"
+#include "renderer/rhi/ShadowTypes.h"
+#include "renderer/rhi/VirtualShadowPages.h"
+
+#include <glm/glm.hpp>
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+namespace Iridium {
+
+    class VulkanVirtualShadowFeature final : public IVulkanFeature {
+    public:
+        static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
+        // Map slots [0, MaxClipLevels) hold the shadowed directional light's clip
+        // levels: slot i is level firstClipLevel + i.
+        static constexpr uint32_t DirectionalFirstSlot = 0;
+
+        VulkanVirtualShadowFeature() = default;
+        VulkanVirtualShadowFeature(const VulkanVirtualShadowFeature&) = delete;
+        VulkanVirtualShadowFeature& operator=(const VulkanVirtualShadowFeature&) = delete;
+
+        // Before create(): the project's policy (pool, slots and representation are
+        // fixed for the process) and the directional coverage distance.
+        void configure(const VirtualShadowSettings& settings,
+            float directionalMaximumDistanceMeters) noexcept;
+        [[nodiscard]] bool enabled() const noexcept { return enabled_; }
+
+        // IVulkanFeature
+        void create(const VulkanFeatureContext& context) override;
+        void onGraphRebuilt(const VulkanProductionGraphIds& ids) override;
+        void registerPasses(VulkanRenderGraphExecutor& graph) override;
+        void onFrameSlotRetired(uint32_t frameIndex) override;
+        void destroy() noexcept override;
+
+        // Stages the frame: the first shadowed directional light's clip levels
+        // around the camera. Called where directional shadows are submitted; the
+        // passes run when a later owner drains through them.
+        void stage(std::span<const DirectionalShadowFramePacket> shadows);
+
+        // The statistics of the most recently retired frame.
+        [[nodiscard]] const VirtualShadow::Statistics& statistics() const noexcept {
+            return statistics_;
+        }
+
+    private:
+        enum Pipeline : uint32_t {
+            Mark, Age, Finalize, Requests, Allocate, Publish, Propagate, PipelineCount
+        };
+
+        static bool active(void* owner, const VulkanFrameRecordContext& frame);
+        static void executeResidency(void* owner, VulkanPassContext& context);
+        static void executeMarkLate(void* owner, VulkanPassContext& context);
+
+        void bindDepth(uint32_t slot);
+        void recordMark(VkCommandBuffer cmd, uint32_t slot, VkExtent2D extent,
+            uint32_t stampFrame);
+        void barrier(VkCommandBuffer cmd, VkPipelineStageFlags source, VkAccessFlags sourceAccess,
+            VkPipelineStageFlags destination, VkAccessFlags destinationAccess) const;
+
+        const VulkanFeatureContext* context_ = nullptr;
+        bool enabled_ = false;
+        VirtualShadowSettings settings_{};
+        float coverageMeters_ = 250.0f;
+        VirtualShadow::WorkLayout layout_{};
+
+        RenderGraph::PassId residencyPass_{};
+        RenderGraph::PassId markLatePass_{};
+
+        // Persistent, device-local.
+        VulkanBufferResource frameBuffer_;     // VsmFrameBlock
+        VulkanBufferResource slots_;
+        VulkanBufferResource table_;
+        VulkanBufferResource stamps_;
+        VulkanBufferResource pages_;
+        VulkanBufferResource work_;
+        VulkanBufferResource stats_;
+        // Per frame slot, host-cached.
+        std::array<VulkanBufferResource, FrameCount> readbacks_{};
+        std::array<bool, FrameCount> readbackPending_{};
+
+        VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
+        VkPipelineLayout layoutHandle_ = VK_NULL_HANDLE;
+        std::array<VkPipeline, PipelineCount> pipelines_{};
+        std::array<VkDescriptorSet, FrameCount> sets_{};
+        std::array<VkImageView, FrameCount> depthBindings_{};
+        bool initialised_ = false;   // the persistent buffers hold their first values
+
+        // Identity of the directional slots (a change resets them).
+        SceneEntityUuid lightOwner_{};
+        glm::vec3 lightForward_{ 0.0f };
+        uint32_t firstLevel_ = 0;
+        bool hadLight_ = false;
+
+        // Staged for the frame's callbacks.
+        VirtualShadow::FrameHeader stagedFrame_{};
+        std::array<VirtualShadow::SlotRecord, VirtualShadow::MaxClipLevels> stagedSlots_{};
+        float stagedFocal_ = 0.0f;
+        uint32_t frameCounter_ = 0;
+        bool staged_ = false;
+
+        VirtualShadow::Statistics statistics_{};
+    };
+
+} // namespace Iridium

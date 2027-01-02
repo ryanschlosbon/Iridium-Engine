@@ -46,6 +46,7 @@
 #include "VulkanScreenshotFeature.h"
 #include "VulkanShadowFeature.h"
 #include "VulkanLocalShadowFeature.h"
+#include "VulkanVirtualShadowFeature.h"
 #include "VulkanReflectionProbeFeature.h"
 #include "VulkanShadowCasters.h"
 #include "VulkanCasterRevisions.h"
@@ -140,6 +141,7 @@ namespace Iridium {
         // R3c.5: directional cascades, and spot/point shadows.
         VulkanShadowFeature shadows_;
         VulkanLocalShadowFeature localShadows_;
+        VulkanVirtualShadowFeature virtualShadows_;
 
 
         // Translucency Pass Raw Images
@@ -274,8 +276,9 @@ namespace Iridium {
         void collectIndirectViewValidations(uint32_t frameIndex);
 
         // Feature owners in registration (and graph) order.
-        [[nodiscard]] std::array<IVulkanFeature*, 20> features() noexcept {
-            return { &shadows_, &localShadows_, &probes_, &clusterGeometry_, &opaque_,
+        [[nodiscard]] std::array<IVulkanFeature*, 21> features() noexcept {
+            return { &shadows_, &localShadows_, &virtualShadows_, &probes_, &clusterGeometry_,
+                &opaque_,
                 &clusterLighting_, &lighting_, &forward_, &layered_, &taa_, &exposure_,
                 &depthOfField_, &motionBlur_, &bloom_, &lensFlare_, &output_, &oit_, &hooks_, &ui_,
                 &screenshot_ };
