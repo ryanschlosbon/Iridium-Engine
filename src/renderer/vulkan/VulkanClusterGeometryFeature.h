@@ -168,6 +168,9 @@ namespace Iridium {
             // (point-light faces, whose projection mirrors); always so for
             // the Point set.
             bool counterClockwiseFront = false;
+            // M7.8.2d: the virtual shadow map slot of the clip level this view
+            // is (Virtual set only), or UINT32_MAX.
+            uint32_t pageSlot = UINT32_MAX;
         };
         // A perspective shadow view from its world-to-clip matrix (column
         // major, 16 floats) and resolution in texels.
@@ -178,12 +181,18 @@ namespace Iridium {
         // `Probe` is the reflection-probe capture's set: its views are
         // capture faces, shaded by the capture's own fragment stage, and cut
         // at the main view's error in capture texels.
-        enum class ShadowSetKind : uint32_t { Directional, Spot, Point, Probe };
-        static constexpr uint32_t ShadowSetCount = 4;
+        // `Virtual` (M7.8.2d, ADR-0022 section 5) is the virtual shadow maps'
+        // set: its views are the clip levels with pages drawn this frame, its
+        // selection also tests the map of those pages, and a selected cluster is
+        // written once per page it touches into four class lists all levels share
+        // (not five lists per view).
+        enum class ShadowSetKind : uint32_t { Directional, Spot, Point, Probe, Virtual };
+        static constexpr uint32_t ShadowSetCount = 5;
         [[nodiscard]] static constexpr uint32_t shadowViewCapacity(ShadowSetKind kind) noexcept {
             return kind == ShadowSetKind::Directional ? 8u
                 : kind == ShadowSetKind::Spot ? 64u
-                : kind == ShadowSetKind::Point ? 192u : 24u;
+                : kind == ShadowSetKind::Point ? 192u
+                : kind == ShadowSetKind::Probe ? 24u : 16u;
         }
         struct ShadowStatistics {
             uint32_t items = 0;
@@ -246,6 +255,26 @@ namespace Iridium {
         // (capture face, materials, samplers, lighting) once, after create();
         // without mesh shaders or cluster casters this creates nothing.
         void createProbeCasters(std::span<const VkDescriptorSetLayout, 4> captureSetLayouts);
+
+        // M7.8.2d: virtual shadow pages draw clustered primitives as clusters.
+        // The virtual shadow feature names its state set layout once, after
+        // create() (set 3 of the Virtual set's layout; include/vsm_common.glsl);
+        // without mesh shaders, cluster casters or the hierarchy traversal this
+        // creates nothing and the Virtual set is never planned.
+        void createVirtualShadowCasters(VkDescriptorSetLayout virtualShadowSetLayout);
+        [[nodiscard]] bool virtualShadowCastersEnabled() const noexcept {
+            return shadowCastersEnabled() && virtualLayout_ != VK_NULL_HANDLE;
+        }
+        // Outside rendering, after the map of drawn pages was written:
+        // selects the Virtual set's clusters. `virtualShadowSet` is the virtual
+        // shadow state set of this frame slot.
+        void recordVirtualShadowSelect(VkCommandBuffer commandBuffer, uint32_t frame,
+            VkDescriptorSet virtualShadowSet);
+        // Inside the pool's rendering scope, with its viewport, scissor and
+        // depth bias set: the Virtual set's cluster draws, each cluster placed
+        // in the pool tile of its page.
+        void recordVirtualShadowDraw(VkCommandBuffer commandBuffer, uint32_t frame,
+            VkDescriptorSet virtualShadowSet);
         [[nodiscard]] bool probeCastersEnabled() const noexcept {
             return shadowCastersEnabled() && probeLayout_ != VK_NULL_HANDLE;
         }
@@ -500,7 +529,7 @@ namespace Iridium {
         // no face; otherwise back faces are culled with the given front face.
         [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule first,
             VkShaderModule fragment, bool twoSided, bool counterClockwiseFront,
-            bool merge = false) const;
+            bool merge = false, VkPipelineLayout layout = VK_NULL_HANDLE) const;
         struct ShadowSet;
         void createShadowResources();
         void ensureShadowSet(ShadowSet& set, ShadowSetKind kind, uint32_t softwareResolution);
@@ -580,6 +609,13 @@ namespace Iridium {
         VkPipeline shadowMergePipeline_ = VK_NULL_HANDLE;
         VkPipelineLayout probeLayout_ = VK_NULL_HANDLE;
         std::array<VkPipeline, ClassCount> probePipelines_{};
+        // M7.8.2d: the Virtual set's layout (set 3: the virtual shadow state)
+        // and its selection and mesh pipelines.
+        VkPipelineLayout virtualLayout_ = VK_NULL_HANDLE;
+        VkPipeline virtualSeedPipeline_ = VK_NULL_HANDLE;
+        VkPipeline virtualFinalizePipeline_ = VK_NULL_HANDLE;
+        std::array<VkPipeline, 2> virtualTraversePipelines_{};
+        std::array<VkPipeline, ClassCount> virtualPipelines_{};
         struct ShadowSet {
             uint32_t viewCapacity = 0;
             uint32_t listCapacity = 0;

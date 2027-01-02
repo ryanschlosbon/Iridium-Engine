@@ -1,0 +1,38 @@
+#version 460
+
+// M7.8.2d: the map of pages drawn this frame, for the cluster caster selection.
+// Per clip level: one word per page-table cell (toroidal, as the table), holding the
+// physical page + 1 when the page is drawn this frame, else 0; then 16 x 16 words
+// per level saying whether any page of an 8 x 8 block of cells is drawn, so a large
+// bound is rejected with a few reads. Cleared by the owner before this pass.
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+#include "include/vsm_raster_map.glsl"
+
+layout(std430, set = VSM_SET, binding = 12) writeonly buffer VsmRasterMap {
+    uint words[];
+} vsmRasterMap;
+
+layout(push_constant) uniform Parameters {
+    VsmWorkLayout work;
+    uint mode;
+} parameters;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= vsmWork.words[VsmHeaderRaster]) return;
+    uint page = vsmWork.words[parameters.work.dirty + index];
+    VsmPageRecord record = vsmPages.pages[page];
+    if (record.entry == VsmFreePageEntry) return;
+    uint slot = record.entry / VsmEntriesPerSlot;
+    if (slot < vsmFrame.directionalFirstSlot ||
+        slot >= vsmFrame.directionalFirstSlot + vsmFrame.directionalLevelCount) return;
+    uint level = slot - vsmFrame.directionalFirstSlot;
+    ivec2 cell = ivec2(record.pageX, record.pageY);
+    vsmRasterMap.words[vsmRasterMapCell(level, cell)] = page + 1u;
+    vsmRasterMap.words[vsmRasterMapBlock(level, cell >> 3)] = 1u;
+}

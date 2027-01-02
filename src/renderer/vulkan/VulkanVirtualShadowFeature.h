@@ -38,6 +38,8 @@
 
 namespace Iridium {
 
+    class VulkanClusterGeometryFeature;
+
     class VulkanVirtualShadowFeature final : public IVulkanFeature {
     public:
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
@@ -54,6 +56,10 @@ namespace Iridium {
         void configure(const VirtualShadowSettings& settings,
             float directionalMaximumDistanceMeters) noexcept;
         [[nodiscard]] bool enabled() const noexcept { return enabled_; }
+        // M7.8.2d: after both features' create(): clustered primitives are drawn
+        // into pages as clusters (the feature's Virtual caster set); the rest stay
+        // indexed casters.
+        void attachClusterGeometry(VulkanClusterGeometryFeature& clusters);
         // The pool image's extent in texels (zero when disabled).
         [[nodiscard]] VkExtent2D poolExtent() const noexcept {
             if (!enabled_) return {};
@@ -89,7 +95,7 @@ namespace Iridium {
     private:
         enum Pipeline : uint32_t {
             Mark, Age, Finalize, Requests, Allocate, Dirty, Publish, Propagate, Casters,
-            CasterFinalize, PipelineCount
+            CasterFinalize, RasterMap, PipelineCount
         };
 
         static bool active(void* owner, const VulkanFrameRecordContext& frame);
@@ -97,7 +103,8 @@ namespace Iridium {
         static void executeRaster(void* owner, VulkanPassContext& context);
         static void executePublish(void* owner, VulkanPassContext& context);
         void createRasterPipelines();
-        void stageCasters(const ShadowCasterSubmission& casters, uint32_t frameIndex);
+        void stageCasters(std::span<const uint32_t> indexedPrimitives,
+            const ShadowCasterSubmission& casters, uint32_t frameIndex);
         void recordCasterCompaction(VkCommandBuffer cmd, uint32_t frameIndex);
         void recordCasterDraws(VkCommandBuffer cmd, uint32_t frameIndex);
         static void executeMarkLate(void* owner, VulkanPassContext& context);
@@ -131,6 +138,12 @@ namespace Iridium {
         VulkanBufferResource casterCounts_;
         VulkanBufferResource casterCommands_;
         VulkanBufferResource casterRecords_;
+        // The pages drawn this frame, per clip level (vsm_raster_map.comp), for
+        // the cluster caster selection.
+        VulkanBufferResource rasterMap_;
+        VulkanClusterGeometryFeature* clusterGeometry_ = nullptr;
+        size_t membershipPrimitives_ = 0;
+        bool stagedClusters_ = false;    // this frame has cluster casters to select
         // [masked | doubleSided << 1]
         std::array<VkPipeline, 4> casterPipelines_{};
         std::vector<VulkanIndirectBin> bins_;

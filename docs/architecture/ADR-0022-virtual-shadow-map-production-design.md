@@ -150,6 +150,16 @@ sections 4.2 to 4.4 in the test tree, and the kept CPU planner
   reproducible and memory follows the budget, not views x capacity. The view index
   grows beyond 8 bits (at least 4,096 views). Clusters dropped for capacity are
   counted, and their pages are left pending, never published incomplete.
+  *Amended 2027-01-02 (M7.8.2d, lead; for the owner's acknowledgement at gate 2):*
+  as built, the shared list is four class lists common to every level, filled
+  with atomic appends as the existing caster selection does, not by count, prefix
+  sum and write. Depth output does not depend on the order of the entries (the
+  depth test keeps the nearest), so images are reproducible; the entry order is
+  not. A count pass would run the hierarchy traversal twice. Memory follows the
+  list capacity (two frame slots of 21 MiB), not views x capacity, as intended.
+  Not yet built: leaving pages pending when the list overflows. Overflow is
+  counted (`shadow.virtual.clusters.overflow`) and was zero in every run so far;
+  the guard belongs to M7.8.4 with the other re-raster paths.
 - **Indexed casters.** The existing GPU compaction emits one command per caster
   and dirty page it overlaps, with the LOD chosen from the page's texel density
   (ADR-0010 point 4; this makes density LOD the rule on pages, where conventional

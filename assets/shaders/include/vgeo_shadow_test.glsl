@@ -18,6 +18,56 @@ layout(std430, set = 5, binding = 2) writeonly buffer VgeoVisible {
     uvec2 values[];
 } vgeoVisible;
 
+#ifdef VGEO_SHADOW_VIRTUAL
+// M7.8.2d / ADR-0022 section 5: virtual shadow pages. Set 3 is the virtual shadow
+// state (include/vsm_common.glsl); the map says which pages are drawn this frame.
+#define VSM_SET 3
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_raster_map.glsl"
+layout(std430, set = 3, binding = 12) readonly buffer VsmRasterMap {
+    uint words[];
+} vsmRasterMap;
+
+// The world pages of the view's level a bound touches (inclusive), from its clip
+// centre and radius; false when it is outside the level's window.
+bool vgeoVirtualPageRect(VgeoShadowView view, vec4 clip, vec2 clipRadius,
+        out ivec2 low, out ivec2 high) {
+    ivec2 lowCell = max(ivec2(floor(((clip.xy - clipRadius) * 0.5 + 0.5) * 128.0)), ivec2(0));
+    ivec2 highCell = min(ivec2(floor(((clip.xy + clipRadius) * 0.5 + 0.5) * 128.0)),
+        ivec2(127));
+    if (any(greaterThan(lowCell, highCell))) return false;
+    ivec2 origin = vsmSlots.slots[view.pageSlot].originPage;
+    low = origin + lowCell;
+    high = origin + highCell;
+    return true;
+}
+
+// True when no page drawn this frame can hold anything inside the bound. Small
+// bounds read the page cells, larger ones the 8 x 8 blocks; a bound over more than
+// sixteen blocks is kept (conservative).
+bool vgeoVirtualNoPage(VgeoShadowView view, vec4 clip, vec2 clipRadius) {
+    ivec2 low, high;
+    if (!vgeoVirtualPageRect(view, clip, clipRadius, low, high)) return true;
+    uint level = view.pageSlot - vsmFrame.directionalFirstSlot;
+    ivec2 size = high - low + 1;
+    if (size.x * size.y <= 16) {
+        for (int y = low.y; y <= high.y; ++y)
+            for (int x = low.x; x <= high.x; ++x)
+                if (vsmRasterMap.words[vsmRasterMapCell(level, ivec2(x, y))] != 0u) return false;
+        return true;
+    }
+    ivec2 blockLow = low >> 3;
+    ivec2 blockHigh = high >> 3;
+    ivec2 blocks = blockHigh - blockLow + 1;
+    if (blocks.x * blocks.y > 16) return false;
+    for (int y = blockLow.y; y <= blockHigh.y; ++y)
+        for (int x = blockLow.x; x <= blockHigh.x; ++x)
+            if (vsmRasterMap.words[vsmRasterMapBlock(level, ivec2(x, y))] != 0u) return false;
+    return true;
+}
+#endif
+
 vec3 vgeoShadowPoint(GpuSceneTransform transform, vec3 point) {
     return vec3(dot(transform.row0.xyz, point) + transform.row0.w,
         dot(transform.row1.xyz, point) + transform.row1.w,
@@ -78,6 +128,10 @@ bool vgeoShadowOutside(VgeoShadowView view, vec3 centre, float radius,
         return true;
     if (clip.z - depthRadius > clip.w + wRadius || clip.z + depthRadius < 0.0)
         return true;
+#ifdef VGEO_SHADOW_VIRTUAL
+    if ((view.flags & VgeoShadowViewPages) != 0u && vgeoVirtualNoPage(view, clip, clipRadius))
+        return true;
+#endif
     return false;
 }
 
@@ -144,6 +198,36 @@ void vgeoShadowTestCluster(uint viewIndex, VgeoShadowView view, uint itemIndex,
     }
     atomicAdd(vgeoCounters.values[VgeoShadowSelectedWord], 1u);
 
+#ifdef VGEO_SHADOW_VIRTUAL
+    if ((view.flags & VgeoShadowViewPages) != 0u) {
+        // One entry per drawn page the cluster touches, into the class lists all
+        // levels share: x is the caster in the low 16 bits and the physical page
+        // above, y the cluster. A cluster over more than 8 x 8 pages (it should be
+        // tens of texels across at its level) keeps the first 64 and is counted.
+        ivec2 low, high;
+        if (!vgeoVirtualPageRect(view, clip, clipRadius, low, high)) return;
+        if (any(greaterThan(high - low, ivec2(7)))) {
+            atomicAdd(vgeoCounters.values[VgeoShadowOversizeWord], 1u);
+            high = min(high, low + ivec2(7));
+        }
+        uint level = view.pageSlot - vsmFrame.directionalFirstSlot;
+        uint classList = item.classIndex | (mirrored ? 2u : 0u);
+        for (int y = low.y; y <= high.y; ++y) {
+            for (int x = low.x; x <= high.x; ++x) {
+                uint mapped = vsmRasterMap.words[vsmRasterMapCell(level, ivec2(x, y))];
+                if (mapped == 0u) continue;
+                uint entry = atomicAdd(vgeoCounters.values[vgeoShadowVisibleWord(classList)], 1u);
+                if (entry >= vgeoShadow.capacity) {
+                    atomicAdd(vgeoCounters.values[vgeoShadowOverflowWord(classList)], 1u);
+                    continue;
+                }
+                vgeoVisible.values[classList * vgeoShadow.capacity + entry] =
+                    uvec2(itemIndex | ((mapped - 1u) << 16u), cluster);
+            }
+        }
+        return;
+    }
+#endif
     uint listBase = viewIndex * VgeoShadowViewLists;
     // M8.7 candidate: an opaque cluster of small triangles, small in the view
     // and wholly inside its depth range (orthographic views only), goes to the

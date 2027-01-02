@@ -150,11 +150,14 @@ struct VgeoShadowView {
     uint softwareResolution;
     float softwareTexels;
     uint flags;                // VgeoShadowView* bits
-    uint reserved0;
+    uint pageSlot;             // VgeoShadowViewPages: the level's virtual shadow map slot
     uint reserved1;
 };
 // Back-face cone culling of one-sided clusters (off in the reference selection).
 const uint VgeoShadowViewConeCull = 1u;
+// M7.8.2d: the view is a virtual shadow clip level. Only the pages drawn this
+// frame are selected for, and a cluster is written once per such page.
+const uint VgeoShadowViewPages = 2u;
 #define VGEO_SHADOW_VIEWS \
     layout(std430, set = 5, binding = 4) readonly buffer VgeoShadowViews { \
         VgeoShadowView values[]; \
@@ -185,6 +188,7 @@ const uint VgeoShadowQueueCountWord = 4u;      // two words, one per node queue
 const uint VgeoShadowBackfaceWord = 6u;
 const uint VgeoShadowSeededWord = 7u;          // (view, caster) pairs in view
 const uint VgeoShadowTraverseDispatchWord = 8u; // three words
+const uint VgeoShadowOversizeWord = 11u;       // virtual: clusters over 8 x 8 pages
 uint vgeoShadowVisibleWord(uint list) { return VgeoShadowHeaderWords + list; }
 uint vgeoShadowOverflowWord(uint list) {
     return VgeoShadowHeaderWords + vgeoShadow.listCount + list;

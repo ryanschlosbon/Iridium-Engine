@@ -28,6 +28,34 @@ layout(std430, set = 5, binding = 2) readonly buffer VgeoVisible {
     uvec2 values[];
 } vgeoVisible;
 
+#ifdef VGEO_SHADOW_VIRTUAL
+// M7.8.2d: the cluster is drawn into one virtual shadow page: projected by the
+// page's map slot, placed in the page's pool tile and clipped to it (as
+// include/vsm_caster_vertex.glsl does for indexed casters).
+#define VSM_SET 3
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+layout(std430, set = 3, binding = 4) readonly buffer VsmPageRecords {
+    VsmPageRecord pages[];
+} vsmPages;
+out gl_MeshPerVertexEXT {
+    vec4 gl_Position;
+    float gl_ClipDistance[4];
+} gl_MeshVerticesEXT[];
+
+void vgeoVirtualPlace(uint vertex, uint page, VsmPageRecord pageRecord, VsmSlot slot,
+        vec4 world) {
+    vec4 clip = slot.worldToClip * world;
+    vec2 cell = (clip.xy / clip.w * 0.5 + 0.5) * float(VsmPagesPerAxis) -
+        vec2(ivec2(pageRecord.pageX, pageRecord.pageY) - slot.originPage);
+    gl_MeshVerticesEXT[vertex].gl_Position = vec4(vsmTileNdc(page, cell), clip.z / clip.w, 1.0);
+    gl_MeshVerticesEXT[vertex].gl_ClipDistance[0] = cell.x;
+    gl_MeshVerticesEXT[vertex].gl_ClipDistance[1] = 1.0 - cell.x;
+    gl_MeshVerticesEXT[vertex].gl_ClipDistance[2] = cell.y;
+    gl_MeshVerticesEXT[vertex].gl_ClipDistance[3] = 1.0 - cell.y;
+}
+#endif
+
 void main() {
     if (gl_WorkGroupID.x >= vgeoShadow.capacity) {
         SetMeshOutputsEXT(0u, 0u);
@@ -35,6 +63,12 @@ void main() {
     }
     uint list = vgeoShadow.listBase + vgeoShadow.classIndex;
     uvec2 entry = vgeoVisible.values[list * vgeoShadow.capacity + gl_WorkGroupID.x];
+#ifdef VGEO_SHADOW_VIRTUAL
+    uint virtualPage = entry.x >> 16u;
+    entry.x &= 0xffffu;
+    VsmPageRecord virtualRecord = vsmPages.pages[virtualPage];
+    VsmSlot virtualSlot = vsmSlots.slots[virtualRecord.entry / VsmEntriesPerSlot];
+#endif
     VgeoItem item = vgeoItems.values[entry.x];
     VgeoWords pages = VgeoWords(item.pageBase);
     VgeoCluster record = vgeoReadCluster(item, entry.y);
@@ -50,12 +84,22 @@ void main() {
         // caster's depth does not depend on which path drew it.
 #ifdef IRIDIUM_VGEO_SHADOW_OPAQUE
         vec3 position = vgeoVertexPosition(pages, vertexWord);
+#ifdef VGEO_SHADOW_VIRTUAL
+        vgeoVirtualPlace(vertex, virtualPage, virtualRecord, virtualSlot,
+            renderMatrix * vec4(position, 1.0));
+#else
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
             renderMatrix * vec4(position, 1.0);
+#endif
 #else
         IridiumVertex source = vgeoFetchVertex(pages, vertexWord);
+#ifdef VGEO_SHADOW_VIRTUAL
+        vgeoVirtualPlace(vertex, virtualPage, virtualRecord, virtualSlot,
+            renderMatrix * vec4(source.position, 1.0));
+#else
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
             renderMatrix * vec4(source.position, 1.0);
+#endif
         fragColor[vertex] = source.color;
         fragTexCoord0[vertex] = source.uv0;
         fragTexCoord1[vertex] = source.uv1;

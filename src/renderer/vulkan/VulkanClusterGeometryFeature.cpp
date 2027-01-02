@@ -641,6 +641,10 @@ namespace Iridium {
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
+        for (VkPipeline& pipeline : virtualPipelines_) {
+            if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        }
         context_->allocator.destroy(pixels_);
         pixels_ = {};
         context_->allocator.destroy(marks_);
@@ -654,13 +658,15 @@ namespace Iridium {
                  &traversePipelines_[0], &traversePipelines_[1], &shadowSelectPipeline_,
                  &shadowSeedPipeline_, &shadowTraversePipelines_[0],
                  &shadowTraversePipelines_[1],
-                 &shadowFinalizePipeline_, &shadowSoftwarePipeline_, &shadowMergePipeline_ }) {
+                 &shadowFinalizePipeline_, &shadowSoftwarePipeline_, &shadowMergePipeline_,
+                 &virtualSeedPipeline_, &virtualFinalizePipeline_,
+                 &virtualTraversePipelines_[0], &virtualTraversePipelines_[1] }) {
             if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
             *pipeline = VK_NULL_HANDLE;
         }
         if (sampler_ != VK_NULL_HANDLE) vkDestroySampler(device, sampler_, nullptr);
         for (VkPipelineLayout* layout : { &layout_, &pyramidLayout_, &shadowLayout_,
-                 &probeLayout_ }) {
+                 &probeLayout_, &virtualLayout_ }) {
             if (*layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, *layout, nullptr);
             *layout = VK_NULL_HANDLE;
         }

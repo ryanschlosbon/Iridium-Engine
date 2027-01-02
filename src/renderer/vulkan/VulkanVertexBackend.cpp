@@ -386,6 +386,7 @@ namespace Iridium {
         clusterGeometry_.create(*featureContext_);
         opaque_.setClusterGeometry(&clusterGeometry_);
         shadows_.setClusterGeometry(&clusterGeometry_);
+        virtualShadows_.attachClusterGeometry(clusterGeometry_);
         localShadows_.setClusterGeometry(&clusterGeometry_);
         probes_.setClusterGeometry(&clusterGeometry_);
 

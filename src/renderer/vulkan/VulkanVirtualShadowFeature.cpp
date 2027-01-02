@@ -1,6 +1,7 @@
 #include "VulkanVirtualShadowFeature.h"
 
 #include "DescriptorAllocator.h"
+#include "VulkanClusterGeometryFeature.h"
 #include "VulkanFrameTargets.h"
 #include "VulkanGpuSceneState.h"
 #include "VkContext.h"
@@ -116,6 +117,9 @@ namespace Iridium {
         casterRecords_ = context.allocator.createBuffer(
             2u * kWord * CasterCommandCapacity, storage, local, false,
             ProfileMemoryCategory::VirtualShadowWorkingSet);
+        rasterMap_ = context.allocator.createBuffer(
+            static_cast<VkDeviceSize>(MaxClipLevels) * (PagesPerAxis * PagesPerAxis + 256u) * kWord,
+            storage, local, false, ProfileMemoryCategory::VirtualShadowWorkingSet);
         const VkExtent2D extent = poolExtent();
         pool_ = context.allocator.createImage2D(extent, VK_FORMAT_D32_SFLOAT,
             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
@@ -132,11 +136,14 @@ namespace Iridium {
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, true,
                 ProfileMemoryCategory::VirtualShadowWorkingSet);
 
-        std::array<VkDescriptorSetLayoutBinding, 12> bindings{};
+        // The cluster caster stages (mesh) read the state too, when they exist.
+        const VkShaderStageFlags stages = kStages |
+            (context.vk.hasMeshShader() ? VK_SHADER_STAGE_MESH_BIT_EXT : 0u);
+        std::array<VkDescriptorSetLayoutBinding, 13> bindings{};
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
             bindings[binding].binding = binding;
             bindings[binding].descriptorCount = 1;
-            bindings[binding].stageFlags = kStages;
+            bindings[binding].stageFlags = stages;
             bindings[binding].descriptorType = binding == 0
                 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                 : binding == 7 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
@@ -171,20 +178,21 @@ namespace Iridium {
             "assets/shaders/vsm_allocate_comp.spv", "assets/shaders/vsm_dirty_comp.spv",
             "assets/shaders/vsm_publish_comp.spv",
             "assets/shaders/vsm_propagate_comp.spv", "assets/shaders/vsm_casters_comp.spv",
-            "assets/shaders/vsm_caster_finalize_comp.spv" };
+            "assets/shaders/vsm_caster_finalize_comp.spv",
+            "assets/shaders/vsm_raster_map_comp.spv" };
         for (uint32_t index = 0; index < PipelineCount; ++index)
             pipelines_[index] = createComputePipeline(device, context.pipelineCache,
                 layoutHandle_, shaders[index], "virtual shadow");
         createRasterPipelines();
 
         // Binding 7 is the scene depth (bindDepth).
-        const std::array<const VulkanBufferResource*, 12> buffers{ &frameBuffer_, &slots_,
+        const std::array<const VulkanBufferResource*, 13> buffers{ &frameBuffer_, &slots_,
             &table_, &stamps_, &pages_, &work_, &stats_, nullptr, &casterRecords_,
-            &candidateBuffer_, &casterCounts_, &casterCommands_ };
+            &candidateBuffer_, &casterCounts_, &casterCommands_, &rasterMap_ };
         for (uint32_t slot = 0; slot < FrameCount; ++slot) {
             sets_[slot] = context.descriptors.allocate(setLayout_);
-            std::array<VkDescriptorBufferInfo, 12> infos{};
-            std::array<VkWriteDescriptorSet, 12> writes{};
+            std::array<VkDescriptorBufferInfo, 13> infos{};
+            std::array<VkWriteDescriptorSet, 13> writes{};
             uint32_t writeCount = 0;
             for (uint32_t binding = 0; binding < buffers.size(); ++binding) {
                 if (buffers[binding] == nullptr) continue;
@@ -199,6 +207,12 @@ namespace Iridium {
             }
             vkUpdateDescriptorSets(device, writeCount, writes.data(), 0, nullptr);
         }
+    }
+
+    void VulkanVirtualShadowFeature::attachClusterGeometry(
+        VulkanClusterGeometryFeature& clusters) {
+        clusterGeometry_ = &clusters;
+        if (enabled_) clusters.createVirtualShadowCasters(setLayout_);
     }
 
     void VulkanVirtualShadowFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
@@ -256,7 +270,7 @@ namespace Iridium {
                 pipeline = VK_NULL_HANDLE;
             }
             for (VulkanBufferResource* buffer : { &candidateBuffer_, &casterCounts_,
-                    &casterCommands_, &casterRecords_ })
+                    &casterCommands_, &casterRecords_, &rasterMap_ })
                 context_->allocator.destroy(*buffer);
             context_->allocator.destroy(pool_);
             if (layoutHandle_ != VK_NULL_HANDLE)
@@ -274,20 +288,22 @@ namespace Iridium {
         context_ = nullptr;
     }
 
-    void VulkanVirtualShadowFeature::stageCasters(const ShadowCasterSubmission& casters,
-        uint32_t frameIndex) {
+    void VulkanVirtualShadowFeature::stageCasters(std::span<const uint32_t> indexedPrimitives,
+        const ShadowCasterSubmission& casters, uint32_t frameIndex) {
         const VulkanIndirectScene scene = context_->gpuScene.indirectScene(frameIndex);
         // The caster set changes with the submission's membership revision (zero:
-        // unknown, rebuilt every frame), as for the conventional view cullers.
+        // unknown, rebuilt every frame), as for the conventional view cullers, and
+        // when the cluster split takes a different number of primitives.
         if (!membershipKnown_ || casters.membershipRevision == 0u ||
-            casters.membershipRevision != membershipRevision_) {
+            casters.membershipRevision != membershipRevision_ ||
+            indexedPrimitives.size() != membershipPrimitives_) {
             bins_.clear();
             candidates_.clear();
             unsortedCandidates_.clear();
             // ADR-0022 section 5: on pages the level of detail follows the page's
             // texel size, within one texel of error.
             const GpuSceneIndirectFallbackReason reason = buildIndirectMembership(scene,
-                vulkanIndirectAssets(*context_), casters.gpuScenePrimitiveIndices,
+                vulkanIndirectAssets(*context_), indexedPrimitives,
                 GpuSceneConsumerShadow, 1.0f, 15u,
                 { .bins = bins_, .candidates = candidates_,
                   .unsortedCandidates = unsortedCandidates_, .binCursor = binCursorScratch_,
@@ -299,6 +315,7 @@ namespace Iridium {
                 candidates_.clear();
             }
             membershipRevision_ = casters.membershipRevision;
+            membershipPrimitives_ = indexedPrimitives.size();
             membershipKnown_ = true;
             candidatesDirty_ = true;
         }
@@ -323,7 +340,6 @@ namespace Iridium {
         const ShadowCasterSubmission& casters) {
         if (!enabled_) return;
         const uint32_t slot = context_->scheduler.currentFrameIndex();
-        stageCasters(casters, slot);
         const ViewTransportRecord& view = context_->gpuScene.views()[slot];
         const VirtualShadowSettings& live = settings_;
 
@@ -386,6 +402,30 @@ namespace Iridium {
         } else {
             hadLight_ = false;
         }
+        // M7.8.2d: clustered primitives leave the indexed caster list and are
+        // selected per clip level against the pages drawn this frame.
+        std::span<const uint32_t> indexedPrimitives = casters.gpuScenePrimitiveIndices;
+        stagedClusters_ = false;
+        if (clusterGeometry_ != nullptr && clusterGeometry_->virtualShadowCastersEnabled() &&
+            stagedFrame_.directionalLevelCount != 0u) {
+            std::array<VulkanClusterGeometryFeature::ShadowView, MaxClipLevels> views{};
+            for (uint32_t index = 0; index < stagedFrame_.directionalLevelCount; ++index) {
+                auto& levelView = views[index];
+                std::memcpy(levelView.worldToClip, &stagedSlots_[index].worldToClip,
+                    sizeof(levelView.worldToClip));
+                levelView.worldUnitsPerTexel = stagedSlots_[index].worldUnitsPerTexel;
+                levelView.key = index;
+                levelView.pageSlot = DirectionalFirstSlot + index;
+            }
+            indexedPrimitives = clusterGeometry_->planShadowCasters(
+                VulkanClusterGeometryFeature::ShadowSetKind::Virtual, slot,
+                casters.gpuScenePrimitiveIndices, context_->gpuScene.indirectScene(slot),
+                std::span(views.data(), stagedFrame_.directionalLevelCount));
+            stagedClusters_ = clusterGeometry_->shadowWork(
+                VulkanClusterGeometryFeature::ShadowSetKind::Virtual, slot);
+        }
+        stageCasters(indexedPrimitives, casters, slot);
+
         // The vertical focal scale; the residency pass turns it into radians per
         // output pixel with the scene extent.
         stagedFocal_ = std::abs(view.projection[1][1]);
@@ -478,6 +518,7 @@ namespace Iridium {
             static_cast<VkDeviceSize>(layout.pageBlocks) * RequestClasses * kWord, 0u);
         vkCmdFillBuffer(cmd, self.stats_.buffer, 0, VK_WHOLE_SIZE, 0u);
         vkCmdFillBuffer(cmd, self.casterCounts_.buffer, 0, VK_WHOLE_SIZE, 0u);
+        vkCmdFillBuffer(cmd, self.rasterMap_.buffer, 0, VK_WHOLE_SIZE, 0u);
         if (self.candidatesDirty_) {
             // The caster table changes with membership only; vkCmdUpdateBuffer
             // takes at most 65,536 bytes a call.
@@ -542,11 +583,23 @@ namespace Iridium {
                 dispatch(Dirty, 1, layout.pageBlocks);
                 dispatch(Dirty, 2, 1);
                 self.recordCasterCompaction(cmd, slot);
+                if (self.stagedClusters_) {
+                    // The pages drawn this frame are final now: map them and
+                    // select the cluster casters against the map.
+                    dispatch(RasterMap, 0, (self.settings_.poolPages + 63u) / 64u);
+                    self.clusterGeometry_->recordVirtualShadowSelect(cmd, slot,
+                        self.sets_[slot]);
+                    // The cluster selection bound its own layout.
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                        self.layoutHandle_, 0, 1, &self.sets_[slot], 0, nullptr);
+                }
             }
         }
-        // The raster reads the dirty list and its draw arguments.
+        // The raster reads the dirty list and its draw arguments (the cluster
+        // casters' mesh stage reads the page records and slots).
         self.barrier(cmd, compute, kShaderReadWrite,
-            VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+            VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
+                (self.stagedClusters_ ? VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT : 0u),
             VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT);
     }
 
@@ -568,8 +621,13 @@ namespace Iridium {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, self.clearPipeline_);
         vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0, sizeof(dirty), &dirty);
         vkCmdDrawIndirect(cmd, self.work_.buffer, HeaderClearDraw * kWord, 1, 0);
+        vkCmdSetDepthBias(cmd, VulkanDirectionalShadowMap::DepthBiasConstant, 0.0f,
+            VulkanDirectionalShadowMap::DepthBiasSlope);
         self.recordCasterDraws(cmd, context.frame.frameIndex);
-        // M7.8.2d: the cluster casters of the dirty pages draw here.
+        // M7.8.2d: the cluster casters of the pages drawn this frame.
+        if (self.stagedClusters_)
+            self.clusterGeometry_->recordVirtualShadowDraw(cmd, context.frame.frameIndex,
+                self.sets_[context.frame.frameIndex]);
         context.endRendering();
         // The scene passes after this one keep the viewport the opaque pass set.
         const VkExtent2D scene = self.context_->frameTargets.extent();
@@ -635,8 +693,6 @@ namespace Iridium {
         if (!castersValid_ || stagedCasters_.candidateCount == 0u) return;
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layoutHandle_, 3, 1,
             &context_->gpuScene.descriptorSets()[frameIndex], 0, nullptr);
-        vkCmdSetDepthBias(cmd, VulkanDirectionalShadowMap::DepthBiasConstant, 0.0f,
-            VulkanDirectionalShadowMap::DepthBiasSlope);
         bool materialsBound = false;
         VkPipeline bound = VK_NULL_HANDLE;
         for (uint32_t binIndex = 0; binIndex < bins_.size(); ++binIndex) {
@@ -832,6 +888,19 @@ namespace Iridium {
             // Casters with no GPU-scene index are not drawn into pages yet.
             profiler->recordCounter("shadow.virtual.casters.direct_skipped",
                 stagedDirectCasters_);
+            if (clusterGeometry_ != nullptr) {
+                const auto& clusters = clusterGeometry_->shadowStatistics(
+                    VulkanClusterGeometryFeature::ShadowSetKind::Virtual);
+                profiler->recordCounter("shadow.virtual.clusters.items", clusters.items);
+                profiler->recordCounter("shadow.virtual.clusters.tested",
+                    clusters.testedClusters);
+                profiler->recordCounter("shadow.virtual.clusters.selected",
+                    clusters.selectedClusters);
+                profiler->recordCounter("shadow.virtual.clusters.overflow",
+                    clusters.overflowClusters);
+                profiler->recordCounter("shadow.virtual.clusters.visited_nodes",
+                    clusters.visitedNodes);
+            }
             profiler->recordCounter("shadow.virtual.pool_pages", settings_.poolPages);
             profiler->recordCounter("shadow.virtual.clip.levels",
                 stagedFrame_.directionalLevelCount);

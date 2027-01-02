@@ -166,6 +166,23 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse.comp"
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster.mesh"
         "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster_opaque_mesh.spv"
         --target-env=vulkan1.2 -DIRIDIUM_VGEO_SHADOW_OPAQUE=1)
+# M7.8.2d: the cluster caster selection and mesh stages for virtual shadow pages
+# (ADR-0022 section 5): the same sources with the page map and page placement.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_seed.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_seed_virtual_comp.spv"
+        --target-env=vulkan1.2 -DVGEO_SHADOW_VIRTUAL=1)
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse_virtual_comp.spv"
+        --target-env=vulkan1.2 -DVGEO_SHADOW_VIRTUAL=1)
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse_virtual_odd_comp.spv"
+        --target-env=vulkan1.2 -DVGEO_SHADOW_VIRTUAL=1 -DIRIDIUM_VGEO_QUEUE_INPUT=1)
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster.mesh"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster_virtual_mesh.spv"
+        --target-env=vulkan1.2 -DVGEO_SHADOW_VIRTUAL=1)
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster.mesh"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster_virtual_opaque_mesh.spv"
+        --target-env=vulkan1.2 -DVGEO_SHADOW_VIRTUAL=1 -DIRIDIUM_VGEO_SHADOW_OPAQUE=1)
 # M8.3: the alpha-clipped visibility stage for cluster draws (material from
 # the primitive record).
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"

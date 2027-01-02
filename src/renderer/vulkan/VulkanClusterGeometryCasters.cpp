@@ -25,7 +25,7 @@ namespace Iridium {
 
     VkPipeline VulkanClusterGeometryFeature::createShadowPipeline(VkShaderModule mesh,
         VkShaderModule fragment, bool twoSided, bool counterClockwiseFront,
-        bool merge) const {
+        bool merge, VkPipelineLayout layout) const {
         std::array<VkPipelineShaderStageCreateInfo, 2> stages{
             VkPipelineShaderStageCreateInfo{
                 VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
@@ -96,7 +96,7 @@ namespace Iridium {
         info.pDepthStencilState = &depth;
         info.pColorBlendState = &blend;
         info.pDynamicState = &dynamic;
-        info.layout = shadowLayout_;
+        info.layout = layout != VK_NULL_HANDLE ? layout : shadowLayout_;
         VkPipeline pipeline = VK_NULL_HANDLE;
         require(vkCreateGraphicsPipelines(context_->device, context_->pipelineCache, 1,
             &info, nullptr, &pipeline), "shadow mesh pipeline creation failed");
@@ -178,13 +178,16 @@ namespace Iridium {
         }
 
         const uint32_t listCapacities[ShadowSetCount]{ settings_.shadowListCapacity,
-            8192u, 4096u, 16384u };
+            8192u, 4096u, 16384u, settings_.shadowListCapacity };
         for (uint32_t kind = 0; kind < ShadowSetCount; ++kind) {
             ShadowSet& set = shadowSets_[kind];
             set.viewCapacity = shadowViewCapacity(static_cast<ShadowSetKind>(kind));
             set.listCapacity = (std::min)(listCapacities[kind],
                 context.vk.maxMeshWorkGroupCount());
-            set.listCount = set.viewCapacity * ShadowViewLists;
+            // The Virtual set's lists are per class, shared by every level: one
+            // view's worth (the fifth, the software list, stays empty).
+            set.listCount = static_cast<ShadowSetKind>(kind) == ShadowSetKind::Virtual
+                ? ShadowViewLists : set.viewCapacity * ShadowViewLists;
         }
     }
 
@@ -329,6 +332,10 @@ namespace Iridium {
         set.views.clear();
         if (!shadowCastersEnabled() || views.empty() || views.size() > set.viewCapacity)
             return primitives;
+        // The Virtual set needs its own pipelines and the hierarchy traversal.
+        if (kind == ShadowSetKind::Virtual &&
+            (virtualLayout_ == VK_NULL_HANDLE || !settings_.traversal))
+            return primitives;
         // Nothing clustered among the casters: leave the set uncreated.
         if (!set.created && std::none_of(primitives.begin(), primitives.end(),
                 [&](uint32_t primitive) { return clustered(scene, primitive); }))
@@ -453,6 +460,11 @@ namespace Iridium {
             // back-face cone test, as the main view's does.
             record.flags = settings_.traversal ? 1u : 0u;
             record.reserved[0] = record.reserved[1] = 0u;
+            // VgeoShadowViewPages and the level's map slot.
+            if (view.pageSlot != UINT32_MAX) {
+                record.flags |= 2u;
+                record.reserved[0] = view.pageSlot;
+            }
         }
         set.statistics.items = set.itemCount;
         set.statistics.views = static_cast<uint32_t>(views.size());
@@ -492,6 +504,15 @@ namespace Iridium {
         VkCommandBuffer cmd, uint32_t frame) {
         if (!shadowWork(kind, frame)) return;
         const ShadowSet& set = shadowSets_[static_cast<uint32_t>(kind)];
+        // The Virtual set selects with its own layout and shader builds (the
+        // caller bound the virtual shadow state at set 3).
+        const bool virtualSet = kind == ShadowSetKind::Virtual;
+        const VkPipelineLayout layout = virtualSet ? virtualLayout_ : shadowLayout_;
+        const VkPipeline seedPipeline = virtualSet ? virtualSeedPipeline_ : shadowSeedPipeline_;
+        const VkPipeline finalizePipeline =
+            virtualSet ? virtualFinalizePipeline_ : shadowFinalizePipeline_;
+        const std::array<VkPipeline, 2>& traversePipelines =
+            virtualSet ? virtualTraversePipelines_ : shadowTraversePipelines_;
         // One range a frame per caster set kind (they share the name).
         const VulkanGpuScope gpuScope(context_->scheduler, "gpu.vgeo.shadow.select");
         const std::array hostBarriers{
@@ -506,9 +527,9 @@ namespace Iridium {
             static_cast<uint32_t>(hostBarriers.size()), hostBarriers.data(), 0, nullptr);
 
         const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 4u, 1u,
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 4u, 1u,
             &gpuSceneSet, 0u, nullptr);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowLayout_, 5u, 1u,
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 5u, 1u,
             &set.sets[frame], 0u, nullptr);
         const uint32_t viewCount = static_cast<uint32_t>(set.views.size());
         const VkBufferMemoryBarrier countersReady = bufferBarrier(set.counters[frame],
@@ -520,8 +541,8 @@ namespace Iridium {
             // hierarchies, each sized on the GPU from the queue the previous
             // step filled (as the main view's selection).
             push.totalChunks = settings_.queueCapacity;
-            vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowSeedPipeline_);
+            vkCmdPushConstants(cmd, layout, kFeatureStages, 0u, sizeof(push), &push);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, seedPipeline);
             // The queues were last used by another selection.
             const std::array queueBarriers{
                 bufferBarrier(queues_[frame][0], kShaderReadWrite, VK_ACCESS_SHADER_WRITE_BIT),
@@ -545,9 +566,9 @@ namespace Iridium {
                     static_cast<uint32_t>(stepBarriers.size()), stepBarriers.data(),
                     0, nullptr);
                 push.classIndex = input;
-                vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
+                vkCmdPushConstants(cmd, layout, kFeatureStages, 0u, sizeof(push), &push);
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                    shadowFinalizePipeline_);
+                    finalizePipeline);
                 vkCmdDispatch(cmd, 1u, 1u, 1u);
                 const VkBufferMemoryBarrier dispatchReady = bufferBarrier(
                     set.counters[frame], VK_ACCESS_SHADER_WRITE_BIT,
@@ -556,7 +577,7 @@ namespace Iridium {
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                     0, 0, nullptr, 1, &dispatchReady, 0, nullptr);
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                    shadowTraversePipelines_[input]);
+                    traversePipelines[input]);
                 vkCmdDispatchIndirect(cmd, set.counters[frame].buffer,
                     ShadowTraverseDispatchWord * sizeof(uint32_t));
             }
@@ -566,7 +587,7 @@ namespace Iridium {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowSelectPipeline_);
             for (uint32_t view = 0; view < viewCount; ++view) {
                 push = shadowParameters(set, view, 0u);
-                vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push),
+                vkCmdPushConstants(cmd, layout, kFeatureStages, 0u, sizeof(push),
                     &push);
                 vkCmdDispatch(cmd, (std::min)(set.chunks, kDispatchWidth),
                     (set.chunks + kDispatchWidth - 1u) / kDispatchWidth, 1u);
@@ -576,8 +597,8 @@ namespace Iridium {
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &countersReady, 0, nullptr);
         // The draw arguments of every list.
         push.classIndex = 2u;
-        vkCmdPushConstants(cmd, shadowLayout_, kFeatureStages, 0u, sizeof(push), &push);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, shadowFinalizePipeline_);
+        vkCmdPushConstants(cmd, layout, kFeatureStages, 0u, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finalizePipeline);
         vkCmdDispatch(cmd, 1u, 1u, 1u);
         const std::array drawBarriers{
             bufferBarrier(set.visible[frame], VK_ACCESS_SHADER_WRITE_BIT,
@@ -803,6 +824,96 @@ namespace Iridium {
                 (ShadowHeaderWords + set.listCount * 5u + view * 4u) * sizeof(uint32_t),
                 1u, 4u * sizeof(uint32_t));
             set.texelsStale = false;
+        }
+    }
+
+    void VulkanClusterGeometryFeature::createVirtualShadowCasters(
+        VkDescriptorSetLayout virtualShadowSetLayout) {
+        if (!shadowCastersEnabled() || !settings_.traversal ||
+            virtualShadowSetLayout == VK_NULL_HANDLE || virtualLayout_ != VK_NULL_HANDLE) return;
+        const VulkanFeatureContext& context = *context_;
+        // As the shadow layout, with the virtual shadow state at the empty set.
+        const std::array setLayouts{
+            context.meshLayouts.getGlobalSetLayout(),
+            context.meshLayouts.getMaterialSetLayout(),
+            context.meshLayouts.getSamplerSetLayout(),
+            virtualShadowSetLayout,
+            context.meshLayouts.getGpuSceneSetLayout(),
+            setLayout_,
+        };
+        const VkPushConstantRange push{ kFeatureStages, 0, sizeof(ShadowParameters) };
+        VkPipelineLayoutCreateInfo layoutInfo{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        layoutInfo.setLayoutCount = static_cast<uint32_t>(setLayouts.size());
+        layoutInfo.pSetLayouts = setLayouts.data();
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges = &push;
+        require(vkCreatePipelineLayout(context.device, &layoutInfo, nullptr, &virtualLayout_),
+            "virtual shadow caster pipeline layout creation failed");
+        virtualSeedPipeline_ = createComputePipeline(
+            "assets/shaders/vgeo_shadow_seed_virtual_comp.spv", virtualLayout_);
+        virtualFinalizePipeline_ = createComputePipeline(
+            "assets/shaders/vgeo_shadow_finalize_comp.spv", virtualLayout_);
+        virtualTraversePipelines_[0] = createComputePipeline(
+            "assets/shaders/vgeo_shadow_traverse_virtual_comp.spv", virtualLayout_);
+        virtualTraversePipelines_[1] = createComputePipeline(
+            "assets/shaders/vgeo_shadow_traverse_virtual_odd_comp.spv", virtualLayout_);
+        const VkShaderModule mesh =
+            loadShader("assets/shaders/vgeo_shadow_raster_virtual_mesh.spv");
+        const VkShaderModule opaque =
+            loadShader("assets/shaders/vgeo_shadow_raster_virtual_opaque_mesh.spv");
+        const VkShaderModule masked = loadShader("assets/shaders/vgeo_shadow_mask_frag.spv");
+        const auto destroyModules = [&] {
+            vkDestroyShaderModule(context.device, mesh, nullptr);
+            vkDestroyShaderModule(context.device, opaque, nullptr);
+            vkDestroyShaderModule(context.device, masked, nullptr);
+        };
+        try {
+            // Clip levels are orthographic with the cascades' winding: clockwise
+            // front faces; the two-sided classes cull nothing.
+            for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex)
+                virtualPipelines_[classIndex] = createShadowPipeline(
+                    (classIndex & 1u) != 0u ? mesh : opaque,
+                    (classIndex & 1u) != 0u ? masked : VK_NULL_HANDLE,
+                    (classIndex & 2u) != 0u, false, false, virtualLayout_);
+        } catch (...) {
+            destroyModules();
+            throw;
+        }
+        destroyModules();
+    }
+
+    void VulkanClusterGeometryFeature::recordVirtualShadowSelect(VkCommandBuffer cmd,
+        uint32_t frame, VkDescriptorSet virtualShadowSet) {
+        if (!shadowWork(ShadowSetKind::Virtual, frame)) return;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, virtualLayout_, 3u, 1u,
+            &virtualShadowSet, 0u, nullptr);
+        recordShadowSelect(ShadowSetKind::Virtual, cmd, frame);
+    }
+
+    void VulkanClusterGeometryFeature::recordVirtualShadowDraw(VkCommandBuffer cmd,
+        uint32_t frame, VkDescriptorSet virtualShadowSet) {
+        if (!shadowWork(ShadowSetKind::Virtual, frame)) return;
+        const ShadowSet& set = shadowSets_[static_cast<uint32_t>(ShadowSetKind::Virtual)];
+        const VkDescriptorSet gpuSceneSet = context_->gpuScene.descriptorSets()[frame];
+        if ((set.classMask & 0b1010u) != 0u)
+            context_->resources.bindMaterialDescriptors(cmd, frame, virtualLayout_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, virtualLayout_, 3u, 1u,
+            &virtualShadowSet, 0u, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, virtualLayout_, 4u, 1u,
+            &gpuSceneSet, 0u, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, virtualLayout_, 5u, 1u,
+            &set.sets[frame], 0u, nullptr);
+        // One draw per class for every page drawn this frame: the lists hold
+        // (caster, page, cluster) entries of all levels.
+        for (uint32_t classIndex = 0; classIndex < ClassCount; ++classIndex) {
+            if ((set.classMask & (1u << classIndex)) == 0u) continue;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                virtualPipelines_[classIndex]);
+            const ShadowParameters push = shadowParameters(set, 0u, classIndex);
+            vkCmdPushConstants(cmd, virtualLayout_, kFeatureStages, 0u, sizeof(push), &push);
+            drawMeshTasksIndirect_(cmd, set.counters[frame].buffer,
+                (ShadowHeaderWords + set.listCount * 2u + classIndex * 3u) * sizeof(uint32_t),
+                1u, 3u * sizeof(uint32_t));
         }
     }
 
