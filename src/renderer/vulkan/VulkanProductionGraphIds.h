@@ -76,6 +76,9 @@ namespace Iridium {
         // M7.8 virtual shadow maps (invalid unless the graph declares them).
         RenderGraph::PassId virtualShadowResidency;
         RenderGraph::PassId virtualShadowMarkLate;
+        RenderGraph::PassId virtualShadowRaster;
+        RenderGraph::PassId virtualShadowPublish;
+        RenderGraph::GraphResourceId virtualShadowPool;
         RenderGraph::PassId lighting;
         RenderGraph::PassId forwardOpaque;
         RenderGraph::PassId refractionPyramids;

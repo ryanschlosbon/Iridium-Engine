@@ -3,7 +3,10 @@
 #include "DescriptorAllocator.h"
 #include "VulkanFrameTargets.h"
 #include "VulkanGpuSceneState.h"
+#include "VkContext.h"
 #include "VulkanIndirectCullerShared.h"
+#include "VulkanUploadContext.h"
+#include "utils/File.h"
 #include "profiling/CpuProfiler.h"
 #include "renderer/rhi/VirtualShadowMap.h"
 
@@ -11,8 +14,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace Iridium {
 
@@ -38,7 +44,10 @@ namespace Iridium {
         };
         struct FinalizePush { uint32_t counts, blocks, classes, headerWord; };
 
-        constexpr uint32_t kPushWords = sizeof(MarkPush) / sizeof(uint32_t);
+        constexpr uint32_t kPushBytes = sizeof(MarkPush);
+        // One push range for the compute passes and the raster stages.
+        constexpr VkShaderStageFlags kStages = VK_SHADER_STAGE_COMPUTE_BIT |
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         constexpr VkDeviceSize kWord = sizeof(uint32_t);
     }
 
@@ -55,6 +64,14 @@ namespace Iridium {
     void VulkanVirtualShadowFeature::create(const VulkanFeatureContext& context) {
         context_ = &context;
         if (!enabled_) return;
+        if (!context.vk.hasShaderClipDistance()) {
+            // ADR-0022 section 5 places pages with clip distances. Without them the
+            // project stays on conventional maps, and says so.
+            std::fprintf(stderr, "Virtual shadow maps need shaderClipDistance, which this "
+                "device lacks; using conventional shadow maps.\n");
+            enabled_ = false;
+            return;
+        }
         const VkDevice device = context.device;
         const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
             VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -72,8 +89,15 @@ namespace Iridium {
             ProfileMemoryCategory::VirtualShadowPageTable);
         pages_ = context.allocator.createBuffer(sizeof(PageRecord) * settings_.poolPages,
             storage, local, false, ProfileMemoryCategory::VirtualShadowWorkingSet);
-        work_ = context.allocator.createBuffer(layout_.totalWords * kWord, storage, local,
-            false, ProfileMemoryCategory::VirtualShadowWorkingSet);
+        work_ = context.allocator.createBuffer(layout_.totalWords * kWord,
+            storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, local, false,
+            ProfileMemoryCategory::VirtualShadowWorkingSet);
+        const VkExtent2D extent = poolExtent();
+        pool_ = context.allocator.createImage2D(extent, VK_FORMAT_D32_SFLOAT,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            VK_IMAGE_ASPECT_DEPTH_BIT, ProfileMemoryCategory::VirtualShadowPhysicalPool);
+        // Sampled between frames, as the graph's imported binding says.
+        context.uploads.enqueueTransition(pool_, ResourceState::ShaderResource);
         stats_ = context.allocator.createBuffer(sizeof(Statistics),
             storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, local, false,
             ProfileMemoryCategory::VirtualShadowWorkingSet);
@@ -88,7 +112,7 @@ namespace Iridium {
         for (uint32_t binding = 0; binding < bindings.size(); ++binding) {
             bindings[binding].binding = binding;
             bindings[binding].descriptorCount = 1;
-            bindings[binding].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+            bindings[binding].stageFlags = kStages;
             bindings[binding].descriptorType = binding == 0
                 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                 : binding == 7 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
@@ -100,8 +124,16 @@ namespace Iridium {
         layoutInfo.pBindings = bindings.data();
         if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &setLayout_) != VK_SUCCESS)
             throw std::runtime_error("failed to create the virtual shadow set layout");
-        layoutHandle_ = createComputePipelineLayout(device, std::span(&setLayout_, 1),
-            kPushWords, "virtual shadow");
+        const VkPushConstantRange pushRange{ kStages, 0, kPushBytes };
+        VkPipelineLayoutCreateInfo pipelineLayoutInfo{
+            VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+        pipelineLayoutInfo.setLayoutCount = 1;
+        pipelineLayoutInfo.pSetLayouts = &setLayout_;
+        pipelineLayoutInfo.pushConstantRangeCount = 1;
+        pipelineLayoutInfo.pPushConstantRanges = &pushRange;
+        if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &layoutHandle_) !=
+                VK_SUCCESS)
+            throw std::runtime_error("failed to create the virtual shadow pipeline layout");
         constexpr std::array<const char*, PipelineCount> shaders{
             "assets/shaders/vsm_mark_comp.spv", "assets/shaders/vsm_age_comp.spv",
             "assets/shaders/vsm_finalize_comp.spv", "assets/shaders/vsm_requests_comp.spv",
@@ -111,6 +143,7 @@ namespace Iridium {
         for (uint32_t index = 0; index < PipelineCount; ++index)
             pipelines_[index] = createComputePipeline(device, context.pipelineCache,
                 layoutHandle_, shaders[index], "virtual shadow");
+        createRasterPipelines();
 
         const std::array<const VulkanBufferResource*, 7> buffers{ &frameBuffer_, &slots_,
             &table_, &stamps_, &pages_, &work_, &stats_ };
@@ -135,6 +168,14 @@ namespace Iridium {
     void VulkanVirtualShadowFeature::onGraphRebuilt(const VulkanProductionGraphIds& ids) {
         residencyPass_ = ids.virtualShadowResidency;
         markLatePass_ = ids.virtualShadowMarkLate;
+        rasterPass_ = ids.virtualShadowRaster;
+        publishPass_ = ids.virtualShadowPublish;
+        poolResource_ = ids.virtualShadowPool;
+        // The pool is one persistent image for every frame slot; the executor keeps
+        // its layout (sampled between frames, like the conventional maps).
+        if (enabled_ && residencyPass_.isValid())
+            context_->graph.bindExternalImage(VulkanGlobalBinding, poolResource_, pool_,
+                RenderGraph::Access::SampledRead, ExternalSyncPolicy::executorOwned());
         // The graph's depth targets may be new images.
         depthBindings_.fill(VK_NULL_HANDLE);
     }
@@ -143,6 +184,10 @@ namespace Iridium {
         if (!enabled_ || !residencyPass_.isValid()) return;
         graph.registerPass(residencyPass_, { this, &active, &executeResidency,
             "gpu.shadow.virtual.residency", GpuRangePlacement::AfterBarriers });
+        graph.registerPass(rasterPass_, { this, &active, &executeRaster,
+            "gpu.shadow.virtual.raster", GpuRangePlacement::AfterBarriers, true });
+        graph.registerPass(publishPass_, { this, &active, &executePublish,
+            "gpu.shadow.virtual.publish", GpuRangePlacement::AfterBarriers });
         graph.registerPass(markLatePass_, { this, &active, &executeMarkLate,
             "gpu.shadow.virtual.mark-late", GpuRangePlacement::AfterBarriers });
     }
@@ -155,6 +200,10 @@ namespace Iridium {
                 if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
                 pipeline = VK_NULL_HANDLE;
             }
+            if (clearPipeline_ != VK_NULL_HANDLE)
+                vkDestroyPipeline(device, clearPipeline_, nullptr);
+            clearPipeline_ = VK_NULL_HANDLE;
+            context_->allocator.destroy(pool_);
             if (layoutHandle_ != VK_NULL_HANDLE)
                 vkDestroyPipelineLayout(device, layoutHandle_, nullptr);
             if (setLayout_ != VK_NULL_HANDLE)
@@ -280,7 +329,7 @@ namespace Iridium {
         push.extent[1] = extent.height;
         push.stampFrame = stampFrame;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines_[Mark]);
-        vkCmdPushConstants(cmd, layoutHandle_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        vkCmdPushConstants(cmd, layoutHandle_, kStages, 0, sizeof(push), &push);
         vkCmdDispatch(cmd, (extent.width + 7u) / 8u, (extent.height + 7u) / 8u, 1);
     }
 
@@ -312,6 +361,9 @@ namespace Iridium {
         FrameHeader header = self.stagedFrame_;
         const float height = static_cast<float>((std::max)(context.frame.sceneExtent.height, 1u));
         header.pixelAngle = self.stagedFocal_ > 0.0f ? 2.0f / (self.stagedFocal_ * height) : 0.0f;
+        const PoolGrid grid = poolGrid(self.settings_.poolPages);
+        header.poolTilesPerRow = grid.tilesPerRow;
+        header.poolTileRows = grid.tileRows;
         vkCmdUpdateBuffer(cmd, self.frameBuffer_.buffer, 0, sizeof(header), &header);
         vkCmdUpdateBuffer(cmd, self.slots_.buffer,
             static_cast<VkDeviceSize>(DirectionalFirstSlot) * sizeof(SlotRecord),
@@ -343,7 +395,7 @@ namespace Iridium {
             if (groups == 0u) return;
             work.mode = mode;
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipelines_[pipeline]);
-            vkCmdPushConstants(cmd, self.layoutHandle_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+            vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0,
                 sizeof(work), &work);
             vkCmdDispatch(cmd, groups, 1, 1);
             between();
@@ -352,7 +404,7 @@ namespace Iridium {
             uint32_t headerWord) {
             const FinalizePush push{ counts, blocks, classes, headerWord };
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipelines_[Finalize]);
-            vkCmdPushConstants(cmd, self.layoutHandle_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+            vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0,
                 sizeof(push), &push);
             vkCmdDispatch(cmd, 1, 1, 1);
             between();
@@ -373,17 +425,132 @@ namespace Iridium {
             finalize(layout.dirtyCounts, layout.pageBlocks, RequestClasses, HeaderDirty);
             dispatch(Dirty, 1, layout.pageBlocks);
             dispatch(Dirty, 2, 1);
-            // M7.8.2 records the page raster here, before publication.
-            dispatch(Publish, 0, (self.settings_.poolPages + 63u) / 64u);
-            for (uint32_t level = levels; level-- > 0u;) {
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                    self.pipelines_[Propagate]);
-                vkCmdPushConstants(cmd, self.layoutHandle_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                    sizeof(level), &level);
-                vkCmdDispatch(cmd, PagesPerAxis * PagesPerAxis / 64u, 1, 1);
-                between();
-            }
         }
+        // The raster reads the dirty list and its draw arguments.
+        self.barrier(cmd, compute, kShaderReadWrite,
+            VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+            VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT);
+    }
+
+    void VulkanVirtualShadowFeature::executeRaster(void* owner, VulkanPassContext& context) {
+        auto& self = *static_cast<VulkanVirtualShadowFeature*>(owner);
+        if (self.stagedFrame_.directionalLevelCount == 0u) return;
+        const VkCommandBuffer cmd = context.commandBuffer;
+        const VkExtent2D extent = self.poolExtent();
+        context.beginRendering();
+        const VkViewport viewport{ 0.0f, 0.0f, static_cast<float>(extent.width),
+            static_cast<float>(extent.height), 0.0f, 1.0f };
+        const VkRect2D scissor{ { 0, 0 }, extent };
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, self.layoutHandle_, 0, 1,
+            &self.sets_[context.frame.frameIndex], 0, nullptr);
+        // Every page drawn this frame starts from the far depth.
+        const uint32_t dirty = self.layout_.dirty;
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, self.clearPipeline_);
+        vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0, sizeof(dirty), &dirty);
+        vkCmdDrawIndirect(cmd, self.work_.buffer, HeaderClearDraw * kWord, 1, 0);
+        // M7.8.2b/c: the indexed and cluster casters of the dirty pages draw here.
+        context.endRendering();
+        // The scene passes after this one keep the viewport the opaque pass set.
+        const VkExtent2D scene = self.context_->frameTargets.extent();
+        const VkViewport sceneViewport{ 0.0f, 0.0f, static_cast<float>(scene.width),
+            static_cast<float>(scene.height), 0.0f, 1.0f };
+        const VkRect2D sceneScissor{ { 0, 0 }, scene };
+        vkCmdSetViewport(cmd, 0, 1, &sceneViewport);
+        vkCmdSetScissor(cmd, 0, 1, &sceneScissor);
+    }
+
+    void VulkanVirtualShadowFeature::executePublish(void* owner, VulkanPassContext& context) {
+        auto& self = *static_cast<VulkanVirtualShadowFeature*>(owner);
+        const uint32_t levels = self.stagedFrame_.directionalLevelCount;
+        if (levels == 0u) return;
+        const VkCommandBuffer cmd = context.commandBuffer;
+        constexpr VkPipelineStageFlags compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        const auto between = [&] {
+            self.barrier(cmd, compute, kShaderReadWrite, compute, kShaderReadWrite);
+        };
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.layoutHandle_, 0, 1,
+            &self.sets_[context.frame.frameIndex], 0, nullptr);
+        WorkPush work{};
+        std::memcpy(work.layout, &self.layout_, sizeof(work.layout));
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipelines_[Publish]);
+        vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0, sizeof(work), &work);
+        vkCmdDispatch(cmd, (self.settings_.poolPages + 63u) / 64u, 1, 1);
+        between();
+        for (uint32_t level = levels; level-- > 0u;) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, self.pipelines_[Propagate]);
+            vkCmdPushConstants(cmd, self.layoutHandle_, kStages, 0, sizeof(level), &level);
+            vkCmdDispatch(cmd, PagesPerAxis * PagesPerAxis / 64u, 1, 1);
+            between();
+        }
+    }
+
+    void VulkanVirtualShadowFeature::createRasterPipelines() {
+        const VkDevice device = context_->device;
+        const std::vector<char> code = readFile(std::string(PROJECT_ROOT_DIR) +
+            "assets/shaders/vsm_clear_vert.spv");
+        VkShaderModuleCreateInfo moduleInfo{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
+        moduleInfo.codeSize = code.size();
+        moduleInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+        VkShaderModule vertex = VK_NULL_HANDLE;
+        if (vkCreateShaderModule(device, &moduleInfo, nullptr, &vertex) != VK_SUCCESS)
+            throw std::runtime_error("failed to create the virtual shadow clear shader");
+        const VkPipelineShaderStageCreateInfo stage{
+            VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+            VK_SHADER_STAGE_VERTEX_BIT, vertex, "main", nullptr };
+        VkPipelineVertexInputStateCreateInfo vertexInput{
+            VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+        VkPipelineInputAssemblyStateCreateInfo assembly{
+            VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+        assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        VkPipelineViewportStateCreateInfo viewport{
+            VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO };
+        viewport.viewportCount = 1;
+        viewport.scissorCount = 1;
+        VkPipelineRasterizationStateCreateInfo raster{
+            VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
+        raster.polygonMode = VK_POLYGON_MODE_FILL;
+        raster.cullMode = VK_CULL_MODE_NONE;
+        raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+        raster.lineWidth = 1.0f;
+        VkPipelineMultisampleStateCreateInfo multisample{
+            VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
+        multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+        VkPipelineDepthStencilStateCreateInfo depth{
+            VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+        depth.depthTestEnable = VK_TRUE;
+        depth.depthWriteEnable = VK_TRUE;
+        depth.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+        VkPipelineColorBlendStateCreateInfo blend{
+            VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+        const std::array<VkDynamicState, 2> dynamicValues{
+            VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+        VkPipelineDynamicStateCreateInfo dynamic{
+            VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };
+        dynamic.dynamicStateCount = static_cast<uint32_t>(dynamicValues.size());
+        dynamic.pDynamicStates = dynamicValues.data();
+        VkPipelineRenderingCreateInfo rendering{
+            VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+        rendering.depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+        VkGraphicsPipelineCreateInfo create{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
+        create.pNext = &rendering;
+        create.stageCount = 1;
+        create.pStages = &stage;
+        create.pVertexInputState = &vertexInput;
+        create.pInputAssemblyState = &assembly;
+        create.pViewportState = &viewport;
+        create.pRasterizationState = &raster;
+        create.pMultisampleState = &multisample;
+        create.pDepthStencilState = &depth;
+        create.pColorBlendState = &blend;
+        create.pDynamicState = &dynamic;
+        create.layout = layoutHandle_;
+        const VkResult result = vkCreateGraphicsPipelines(device, context_->pipelineCache, 1,
+            &create, nullptr, &clearPipeline_);
+        vkDestroyShaderModule(device, vertex, nullptr);
+        if (result != VK_SUCCESS)
+            throw std::runtime_error("failed to create the virtual shadow clear pipeline");
     }
 
     void VulkanVirtualShadowFeature::executeMarkLate(void* owner, VulkanPassContext& context) {

@@ -428,6 +428,10 @@ void VkContext::createLogicalDevice() {
 	deviceFeatures.pipelineStatisticsQuery = pipelineStatisticsEnabled
 		? VK_TRUE : VK_FALSE;
 	multiDrawIndirectEnabled = supportedFeatures.multiDrawIndirect == VK_TRUE;
+	// M7.8.2: virtual shadow pages are placed in their pool tile and clipped to it
+	// with four clip distances (ADR-0022 section 5).
+	shaderClipDistanceEnabled = supportedFeatures.shaderClipDistance == VK_TRUE;
+	deviceFeatures.shaderClipDistance = shaderClipDistanceEnabled ? VK_TRUE : VK_FALSE;
 	drawIndirectFirstInstanceEnabled =
 		supportedFeatures.drawIndirectFirstInstance == VK_TRUE;
 	deviceFeatures.multiDrawIndirect = multiDrawIndirectEnabled

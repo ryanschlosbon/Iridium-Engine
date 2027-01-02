@@ -556,10 +556,26 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
 
     // M7.8.1: page marking from the deferred depth and GPU residency run before
     // anything samples shadows (ADR-0022 section 4).
+    // M7.8.2: the dirty pages are then cleared and drawn into the pool (a
+    // persistent imported image, kept across frames) and published.
     if (features.virtualShadows) {
+        RenderGraph::ResourceDesc poolDesc = imageDesc(RenderGraph::Format::D32Float,
+            { features.virtualShadowPoolWidth, features.virtualShadowPoolHeight },
+            RenderGraph::ResourceLifetime::External);
+        poolDesc.imported = true;
+        poolDesc.initialAccess = Access::SampledRead;
+        RenderGraph::ResourceHandle pool = graph.createResource(
+            "shadow.virtual.pool", poolDesc);
         const RenderGraph::PassHandle residency = graph.addPass(
             "shadow.virtual.residency", RenderGraph::QueueClass::Compute);
         graph.read(residency, depth, Access::SampledRead);
+        const RenderGraph::PassHandle raster = graph.addPass("shadow.virtual.raster");
+        graph.addDependency(residency, raster);
+        pool = graph.write(raster, pool, Access::DepthAttachmentWrite, LoadOp::Load);
+        const RenderGraph::PassHandle publish = graph.addPass(
+            "shadow.virtual.publish", RenderGraph::QueueClass::Compute);
+        graph.addDependency(raster, publish);
+        graph.exportResource(pool, Access::SampledRead);
     }
 
     // Reflection-probe clustering (R3b.7): per-slot imported header/index
@@ -1324,6 +1340,9 @@ VulkanProductionGraphIds resolveVulkanProductionGraphIds(
     ids.clusterReadback = pass("lighting.cluster.readback");
     ids.virtualShadowResidency = pass("shadow.virtual.residency");
     ids.virtualShadowMarkLate = pass("shadow.virtual.mark-late");
+    ids.virtualShadowRaster = pass("shadow.virtual.raster");
+    ids.virtualShadowPublish = pass("shadow.virtual.publish");
+    ids.virtualShadowPool = resource("shadow.virtual.pool");
     ids.lighting = pass("lighting");
     ids.forwardOpaque = pass("forward-opaque");
     ids.refractionPyramids = pass("transparent.refraction-pyramids");

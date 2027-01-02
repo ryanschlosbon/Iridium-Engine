@@ -30,6 +30,10 @@ void main() {
         uint drawn = min(dirty, vsmWork.words[VsmHeaderFallbackDirty] +
             vsmFrame.rasterBudgetPages);
         vsmWork.words[VsmHeaderRaster] = drawn;
+        vsmWork.words[VsmHeaderClearDraw] = 6u;
+        vsmWork.words[VsmHeaderClearDraw + 1u] = drawn;
+        vsmWork.words[VsmHeaderClearDraw + 2u] = 0u;
+        vsmWork.words[VsmHeaderClearDraw + 3u] = 0u;
         vsmStats.words[VsmStatOverBudget] = dirty - drawn;
         return;
     }

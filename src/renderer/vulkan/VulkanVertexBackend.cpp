@@ -750,6 +750,8 @@ namespace Iridium {
             .visibility = opaque_.visibilityEnabled(),
             .virtualizedGeometry = clusterGeometry_.enabled(),
             .virtualShadows = virtualShadows_.enabled(),
+            .virtualShadowPoolWidth = virtualShadows_.poolExtent().width,
+            .virtualShadowPoolHeight = virtualShadows_.poolExtent().height,
             // The CPU profiler's enabled state is fixed for the process.
             .clusterTelemetryReadback =
                 cpuProfiler_ != nullptr && cpuProfiler_->isEnabled(),

@@ -81,6 +81,7 @@ public:
 	bool hasBufferDeviceAddress() const { return bufferDeviceAddressEnabled; }
 	// M7.11d: VK_KHR_fragment_shader_barycentric (per-vertex fragment inputs).
 	bool hasFragmentShaderBarycentric() const { return fragmentShaderBarycentricEnabled; }
+	bool hasShaderClipDistance() const { return shaderClipDistanceEnabled; }
 	// M8.3: VK_EXT_mesh_shader with the mesh stage enabled.
 	bool hasMeshShader() const { return meshShaderEnabled; }
 	// M8.6: shaderInt64 and shaderBufferInt64Atomics.
@@ -151,6 +152,7 @@ private:
 	bool timelineSemaphoreEnabled = false;
 	bool bufferDeviceAddressEnabled = false;
 	bool fragmentShaderBarycentricEnabled = false;
+	bool shaderClipDistanceEnabled = false;
 	bool meshShaderEnabled = false;
 	// M8b.6: false (--mesh-shaders off) never enables the extension.
 	bool meshShadersAllowed = true;

@@ -82,7 +82,7 @@ layout(std140, set = VSM_SET, binding = 0) uniform VsmFrameBlock {
     float resolutionBias;
     float pixelAngle;
     uint poolTilesPerRow;
-    uint reserved0;
+    uint poolTileRows;
     uint reserved1;
 } vsmFrame;
 layout(std430, set = VSM_SET, binding = 1) readonly buffer VsmSlots { VsmSlot slots[]; } vsmSlots;
@@ -101,6 +101,13 @@ bool vsmPageInWindow(ivec2 origin, ivec2 page) {
     ivec2 local = page - origin;
     return local.x >= 0 && local.y >= 0 && local.x < int(VsmPagesPerAxis) &&
         local.y < int(VsmPagesPerAxis);
+}
+
+// Atlas NDC of a point of physical page `page`, `cell` in [0, 1]^2 across the page.
+vec2 vsmTileNdc(uint page, vec2 cell) {
+    vec2 tile = vec2(float(page % vsmFrame.poolTilesPerRow), float(page / vsmFrame.poolTilesPerRow));
+    return (tile + cell) / vec2(float(vsmFrame.poolTilesPerRow), float(vsmFrame.poolTileRows)) *
+        2.0 - 1.0;
 }
 
 #endif

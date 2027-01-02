@@ -114,7 +114,7 @@ namespace Iridium::VirtualShadow {
         float resolutionBias = 0.0f;      // levels added to the density choice
         float pixelAngle = 0.0f;          // radians per output pixel
         uint32_t poolTilesPerRow = 0;
-        uint32_t reserved0 = 0;
+        uint32_t poolTileRows = 0;
         uint32_t reserved1 = 0;
     };
     static_assert(sizeof(FrameHeader) == 48);
@@ -164,7 +164,7 @@ namespace Iridium::VirtualShadow {
     static_assert(AgeBins + 1 == PageClasses);
 
     // Header words of the residency work buffer.
-    inline constexpr uint32_t HeaderWords = 8;
+    inline constexpr uint32_t HeaderWords = 16;
     inline constexpr uint32_t HeaderAvailable = 0;
     inline constexpr uint32_t HeaderFree = 1;
     inline constexpr uint32_t HeaderRequests = 2;
@@ -172,6 +172,8 @@ namespace Iridium::VirtualShadow {
     inline constexpr uint32_t HeaderDirty = 4;            // pending pages requested this frame
     inline constexpr uint32_t HeaderFallbackDirty = 5;
     inline constexpr uint32_t HeaderRaster = 6;           // dirty pages drawn this frame
+    // VkDrawIndirectCommand of the dirty-tile clear: 6 vertices, HeaderRaster instances.
+    inline constexpr uint32_t HeaderClearDraw = 8;
 
     // The residency work buffer's regions, in words (vsm_work.glsl VsmWorkLayout:
     // the first WorkLayoutPushWords fields are the shaders' push block, in this
@@ -218,5 +220,17 @@ namespace Iridium::VirtualShadow {
     inline constexpr std::array<uint32_t, 4> PoolPageChoices{ 2'048, 4'096, 8'192, 16'384 };
     inline constexpr uint32_t DefaultPoolPages = 8'192;
     inline constexpr uint32_t DefaultMapSlots = 256;
+
+    // The pool's tile grid: 64 x 32, 64 x 64, 128 x 64 or 128 x 128 tiles for 2,048
+    // to 16,384 pages (a power of two of pages).
+    struct PoolGrid {
+        uint32_t tilesPerRow = 0;
+        uint32_t tileRows = 0;
+    };
+    [[nodiscard]] constexpr PoolGrid poolGrid(uint32_t poolPages) noexcept {
+        uint32_t tilesPerRow = 1;
+        while (tilesPerRow * tilesPerRow < poolPages) tilesPerRow *= 2;
+        return { tilesPerRow, (poolPages + tilesPerRow - 1u) / tilesPerRow };
+    }
 
 } // namespace Iridium::VirtualShadow

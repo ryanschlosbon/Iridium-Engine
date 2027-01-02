@@ -141,6 +141,9 @@ namespace Iridium {
         // and "shadow.virtual.mark-late" (reads the depth after the opaque
         // forward pass). Their buffers are owner-managed.
         bool virtualShadows = false;
+        // The pool image's extent in texels (with virtualShadows).
+        uint32_t virtualShadowPoolWidth = 0;
+        uint32_t virtualShadowPoolHeight = 0;
         // Copies the 64-byte cluster diagnostics for CPU telemetry; only needed
         // when frame counters are collected.
         bool clusterTelemetryReadback = true;

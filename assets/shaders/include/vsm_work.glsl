@@ -29,6 +29,7 @@ const uint VsmHeaderFallbackRequests = 3u;
 const uint VsmHeaderDirty = 4u;           // pending pages requested this frame
 const uint VsmHeaderFallbackDirty = 5u;
 const uint VsmHeaderRaster = 6u;          // dirty pages drawn this frame
+const uint VsmHeaderClearDraw = 8u;       // VkDrawIndirectCommand of the tile clear
 
 struct VsmWorkLayout {
     uint pageClass;

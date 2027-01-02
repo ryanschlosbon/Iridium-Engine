@@ -50,6 +50,13 @@ namespace Iridium {
         void configure(const VirtualShadowSettings& settings,
             float directionalMaximumDistanceMeters) noexcept;
         [[nodiscard]] bool enabled() const noexcept { return enabled_; }
+        // The pool image's extent in texels (zero when disabled).
+        [[nodiscard]] VkExtent2D poolExtent() const noexcept {
+            if (!enabled_) return {};
+            const VirtualShadow::PoolGrid grid = VirtualShadow::poolGrid(settings_.poolPages);
+            return { grid.tilesPerRow * VirtualShadow::PageTexels,
+                grid.tileRows * VirtualShadow::PageTexels };
+        }
 
         // IVulkanFeature
         void create(const VulkanFeatureContext& context) override;
@@ -75,6 +82,9 @@ namespace Iridium {
 
         static bool active(void* owner, const VulkanFrameRecordContext& frame);
         static void executeResidency(void* owner, VulkanPassContext& context);
+        static void executeRaster(void* owner, VulkanPassContext& context);
+        static void executePublish(void* owner, VulkanPassContext& context);
+        void createRasterPipelines();
         static void executeMarkLate(void* owner, VulkanPassContext& context);
 
         void bindDepth(uint32_t slot);
@@ -91,6 +101,13 @@ namespace Iridium {
 
         RenderGraph::PassId residencyPass_{};
         RenderGraph::PassId markLatePass_{};
+        RenderGraph::PassId rasterPass_{};
+        RenderGraph::PassId publishPass_{};
+        RenderGraph::GraphResourceId poolResource_{};
+
+        // The physical pool: one D32 image of 128-texel tiles.
+        VulkanImageResource pool_;
+        VkPipeline clearPipeline_ = VK_NULL_HANDLE;
 
         // Persistent, device-local.
         VulkanBufferResource frameBuffer_;     // VsmFrameBlock
