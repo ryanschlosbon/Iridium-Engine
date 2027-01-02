@@ -22,6 +22,11 @@ if(MSVC)
             "IRIDIUM_ALLOW_KNOWN_BAD_MSVC=ON and run CompilerCodegenCanaryTests.")
     endif()
 
+    # The exception model is a compile option, not part of CMAKE_CXX_FLAGS (where
+    # CMake's MSVC default puts /EHsc), so a target can replace it: the cluster
+    # builder needs /EHs (src/assets/CMakeLists.txt). Every other target compiles
+    # exactly as before.
+    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
     add_compile_options(
         $<$<COMPILE_LANGUAGE:CXX>:/EHsc>
     )

@@ -14,6 +14,13 @@ Fixtures (full preset):
                   along its normal; curved silhouettes everywhere.
   thin_detail     1.3M triangles: 150,000 bent blades 4 mm wide and a lattice of 6 mm
                   rods; thin, high-frequency, sub-pixel geometry (double-sided).
+  dense_wall      379K triangles: a closed, welded 4 m x 3 m x 0.4 m slab with coursed,
+                  displaced faces; the wall and floor piece of the generated scenes
+                  (tools/m8/Generate-SceneManifest.py).
+  plant           17K triangles: a 1 m shrub of 36 thin stems and 8,000 leaves as real
+                  geometry (double-sided); the unit of the M8b.7 foliage prototype.
+  plant_patch     3.9M triangles: 225 of those shrubs merged into one 10 m mesh, the
+                  same layout the meadow scene instances one by one.
 
 Everything derives from integer hashing and IEEE add, multiply, divide and square
 root (no trigonometry or library noise), so the bytes do not depend on a maths
@@ -142,16 +149,27 @@ def write_gltf(out, name, positions, normals, uvs, indices, base_color, double_s
           f'{offset / 1048576:.0f} MiB\n  bin  sha256 {digest.hexdigest()}\n  gltf sha256 {hashlib.sha256(text).hexdigest()}')
 
 
-def terrain(out, small):
-    cells = 64 if small else 1448
-    size = 40.0
-    axis = np.arange(cells + 1, dtype=np.float64) / cells
-    z, x = np.meshgrid(axis, axis, indexing='ij')
+TERRAIN_SIZE = 40.0
+
+
+def terrain_height(x, z):
+    """Height of the terrain at normalised coordinates in [0, 1] (float64 arrays).
+
+    The scene generator places objects on the terrain with it.
+    """
     points = np.stack([x, z], axis=-1) * 6.0
     broad = fractal(points, 8, seed=11)
     ridged = 1.0 - np.abs(fractal(points * 1.7 + 31.5, 6, seed=47))
     fine = fractal(points * 96.0, 3, seed=83)
-    height = 2.2 * broad + 1.4 * ridged * ridged + 0.03 * fine
+    return 2.2 * broad + 1.4 * ridged * ridged + 0.03 * fine
+
+
+def terrain(out, small):
+    cells = 64 if small else 1448
+    size = TERRAIN_SIZE
+    axis = np.arange(cells + 1, dtype=np.float64) / cells
+    z, x = np.meshgrid(axis, axis, indexing='ij')
+    height = terrain_height(x, z)
     positions = np.stack([(x - 0.5) * size, height, (z - 0.5) * size], axis=-1).reshape(-1, 3).astype(F32)
     uvs = np.stack([x, z], axis=-1).reshape(-1, 2).astype(F32)
     indices = grid_indices(cells, cells)
@@ -262,7 +280,166 @@ def thin_detail(out, small):
                [0.35, 0.5, 0.25, 1.0], double_sided=True)
 
 
-FIXTURES = {'terrain': terrain, 'sphere': sphere, 'thin': thin_detail}
+WALL_SIZE = (4.0, 3.0, 0.4)   # x in [-2, 2], y in [0, 3], z in [-0.2, 0.2]
+
+
+def wall(out, small):
+    cells = (16, 12, 2) if small else (320, 240, 32)
+    mx, my, mz = cells
+
+    def face(fixed_axis, fixed_value, rows, columns):
+        a, b = np.meshgrid(np.arange(rows + 1, dtype=np.int64), np.arange(columns + 1, dtype=np.int64),
+                           indexing='ij')
+        coords = [None, None, None]
+        coords[fixed_axis] = np.full_like(a, fixed_value)
+        free = [axis for axis in range(3) if axis != fixed_axis]
+        coords[free[0]], coords[free[1]] = a, b
+        return np.stack(coords, axis=-1).reshape(-1, 3), grid_indices(rows, columns).astype(np.int64)
+
+    faces = [face(0, 0, my, mz), face(0, mx, my, mz), face(1, 0, mx, mz), face(1, my, mx, mz),
+             face(2, 0, mx, my), face(2, mz, mx, my)]
+    lattice = np.concatenate([points for points, _ in faces])
+    key = (lattice[:, 0] * (my + 1) + lattice[:, 1]) * (mz + 1) + lattice[:, 2]
+    unique, inverse = np.unique(key, return_inverse=True)
+    welded = np.stack([unique // ((my + 1) * (mz + 1)), (unique // (mz + 1)) % (my + 1), unique % (mz + 1)],
+                      axis=-1)
+    indices, offset = [], 0
+    for points, local in faces:
+        indices.append(inverse[local + offset].reshape(-1, 3))
+        offset += len(points)
+    tri = np.concatenate(indices)
+
+    unit = welded.astype(np.float64) / np.array(cells, dtype=np.float64)
+    flat = (unit - np.array([0.5, 0.0, 0.5])) * np.array(WALL_SIZE)
+    # The slab is convex: a triangle faces outward when its normal points away from the centre.
+    centre = np.array([0.0, WALL_SIZE[1] * 0.5, 0.0])
+    outward = (np.cross(flat[tri[:, 1]] - flat[tri[:, 0]], flat[tri[:, 2]] - flat[tri[:, 0]])
+               * (flat[tri[:, 0]] + flat[tri[:, 1]] + flat[tri[:, 2]] - 3.0 * centre)).sum(axis=1)
+    tri = np.where(outward[:, None] < 0.0, tri[:, ::-1], tri)
+
+    # Each vertex moves along the sum of the normals of the faces it lies on, so the
+    # welded edges and corners stay closed. Courses of blocks 50 cm x 25 cm with
+    # recessed joints, and three octaves of roughness.
+    direction = ((welded == np.array(cells)).astype(np.float64) - (welded == 0).astype(np.float64))
+    direction /= np.sqrt((direction * direction).sum(axis=1, keepdims=True))
+    course = np.floor(flat[:, 1] / 0.25)
+    along = flat[:, 0] + flat[:, 2] + 0.25 * (course % 2.0)
+    joint_y = np.abs(flat[:, 1] / 0.25 - course - 0.5) * 2.0
+    joint_x = np.abs(along / 0.5 - np.floor(along / 0.5) - 0.5) * 2.0
+    joint = np.maximum(joint_x, joint_y)
+    recess = np.clip((joint - 0.86) / 0.14, 0.0, 1.0)
+    block = hash_unit(np.floor(along / 0.5), course, seed=511)
+    rough = fractal(flat * 22.0 + 5.0, 3, seed=523)
+    displacement = 0.012 * block + 0.004 * rough - 0.014 * recess * recess
+    positions = (flat + direction * displacement[:, None]).astype(F32)
+    indices = np.ascontiguousarray(tri).astype(np.uint32).reshape(-1)
+    uvs = np.stack([flat[:, 0] + flat[:, 2], flat[:, 1]], axis=-1).astype(F32)
+    write_gltf(out, 'dense_wall', positions, area_normals(positions, indices), uvs, indices,
+               [0.62, 0.58, 0.52, 1.0])
+
+
+def unit_rows(vectors):
+    return vectors / (np.sqrt((vectors * vectors).sum(axis=-1, keepdims=True)) + 1e-12)
+
+
+def plant_mesh(small):
+    """One shrub about 1 m tall standing at the origin: (positions, uvs, indices)."""
+    stems = 6 if small else 36
+    leaves = 60 if small else 8000
+    segments = 6
+    s = np.arange(stems, dtype=np.int64)
+    base = np.stack([(hash_unit(s, seed=801) - 0.5) * 0.3, np.zeros(stems),
+                     (hash_unit(s, seed=802) - 0.5) * 0.3], axis=-1)
+    direction = unit_rows(np.stack([(hash_unit(s, seed=803) - 0.5) * 1.2, np.ones(stems),
+                                    (hash_unit(s, seed=804) - 0.5) * 1.2], axis=-1))
+    length = 0.5 + 0.5 * hash_unit(s, seed=805)
+    droop = direction * np.array([1.0, 0.0, 1.0]) * 0.35
+
+    def centre(stem, t):
+        return (base[stem] + direction[stem] * (length[stem] * t)[..., None]
+                + droop[stem] * (length[stem] * t * t)[..., None])
+
+    # Stems: tapered tubes of triangular section.
+    u = unit_rows(np.cross(direction, np.array([0.0, 0.0, 1.0])))
+    v = np.cross(direction, u)
+    corners = np.stack([u, -0.5 * u + 0.866 * v, -0.5 * u - 0.866 * v], axis=1)       # stem, 3, 3
+    along = np.arange(segments + 1, dtype=np.float64) / segments
+    ring_centre = centre(s[:, None], np.broadcast_to(along, (stems, segments + 1)))    # stem, ring, 3
+    radius = 0.006 * (1.0 - 0.8 * along)
+    stem_positions = (ring_centre[:, :, None, :] + corners[:, None, :, :] * radius[None, :, None, None]).reshape(-1, 3)
+    ring = np.arange(segments, dtype=np.int64)[None, :, None] * 3
+    corner = np.arange(3, dtype=np.int64)[None, None, :]
+    start = s[:, None, None] * (segments + 1) * 3 + ring
+    a0 = start + corner
+    a1 = start + (corner + 1) % 3
+    stem_indices = np.stack([a0, a1, a0 + 3, a1, a1 + 3, a0 + 3], axis=-1).reshape(-1)
+    stem_uvs = np.zeros((len(stem_positions), 2))
+
+    # Leaves: a folded diamond of two triangles each, attached along the stems.
+    k = np.arange(leaves, dtype=np.int64)
+    stem = (hash_u32(k, seed=811) % np.uint32(stems)).astype(np.int64)
+    root = centre(stem, 0.25 + 0.75 * hash_unit(k, seed=812))
+    axis = unit_rows(np.stack([hash_unit(k, seed=813) - 0.5, (hash_unit(k, seed=814) - 0.2) * 0.8,
+                               hash_unit(k, seed=815) - 0.5], axis=-1))
+    side = unit_rows(np.cross(axis, np.stack([hash_unit(k, seed=816) - 0.5, np.ones(leaves),
+                                              hash_unit(k, seed=817) - 0.5], axis=-1)))
+    fold = np.cross(side, axis)
+    long = (0.05 + 0.04 * hash_unit(k, seed=818))[:, None]
+    wide = (0.018 + 0.012 * hash_unit(k, seed=819))[:, None]
+    middle = root + axis * 0.45 * long + fold * 0.004
+    leaf_positions = np.stack([root, middle + side * wide, middle - side * wide, root + axis * long],
+                              axis=1).reshape(-1, 3)
+    leaf_uvs = np.broadcast_to(np.array([[0.5, 0.0], [0.0, 0.45], [1.0, 0.45], [0.5, 1.0]]),
+                               (leaves, 4, 2)).reshape(-1, 2)
+    first = k[:, None] * 4 + len(stem_positions)
+    leaf_indices = (first + np.array([0, 1, 3, 0, 3, 2])).reshape(-1)
+    return (np.concatenate([stem_positions, leaf_positions]), np.concatenate([stem_uvs, leaf_uvs]),
+            np.concatenate([stem_indices, leaf_indices]))
+
+
+PLANT_PATCH_SIZE = 10.0
+PLANT_PATCH_SIDE = 15
+
+
+def plant_patch_layout():
+    """The shrubs of one patch: x, z, (cosine, sine) of the yaw, and scale (float64).
+
+    The scene generator instances single shrubs with the same layout.
+    """
+    side = PLANT_PATCH_SIDE
+    a, b = np.meshgrid(np.arange(side, dtype=np.int64), np.arange(side, dtype=np.int64), indexing='ij')
+    a, b = a.reshape(-1), b.reshape(-1)
+    spacing = PLANT_PATCH_SIZE / side
+    x = (a + 0.15 + 0.7 * hash_unit(a, b, seed=831)) * spacing - 0.5 * PLANT_PATCH_SIZE
+    z = (b + 0.15 + 0.7 * hash_unit(a, b, seed=832)) * spacing - 0.5 * PLANT_PATCH_SIZE
+    turn = unit_rows(np.stack([hash_unit(a, b, seed=833) - 0.5, hash_unit(a, b, seed=834) - 0.5], axis=-1))
+    scale = 0.7 + 0.6 * hash_unit(a, b, seed=835)
+    return x, z, turn, scale
+
+
+def plant(out, small):
+    positions, uvs, indices = plant_mesh(small)
+    positions = positions.astype(F32)
+    write_gltf(out, 'plant', positions, area_normals(positions, indices), uvs.astype(F32),
+               indices.astype(np.uint32), [0.3, 0.46, 0.2, 1.0], double_sided=True)
+
+
+def plant_patch(out, small):
+    positions, uvs, indices = plant_mesh(small)
+    x, z, turn, scale = plant_patch_layout()
+    cosine, sine = turn[:, 0, None], turn[:, 1, None]
+    px, py, pz = positions[None, :, 0], positions[None, :, 1], positions[None, :, 2]
+    # A yaw about +y (the engine's convention for rotation_degrees.y), then scale and offset.
+    moved = np.stack([(cosine * px + sine * pz) * scale[:, None] + x[:, None],
+                      np.broadcast_to(py, (len(x), positions.shape[0])) * scale[:, None],
+                      (-sine * px + cosine * pz) * scale[:, None] + z[:, None]], axis=-1).reshape(-1, 3).astype(F32)
+    all_indices = (indices[None, :] + np.arange(len(x), dtype=np.int64)[:, None] * len(positions)).reshape(-1)
+    write_gltf(out, 'plant_patch', moved, area_normals(moved, all_indices), np.tile(uvs, (len(x), 1)).astype(F32),
+               all_indices.astype(np.uint32), [0.3, 0.46, 0.2, 1.0], double_sided=True)
+
+
+FIXTURES = {'terrain': terrain, 'sphere': sphere, 'thin': thin_detail, 'wall': wall,
+            'plant': plant, 'plant_patch': plant_patch}
 
 
 def main():

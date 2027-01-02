@@ -191,6 +191,42 @@ namespace AssetImportSettingsEditor {
                 }
                 ImGui::TextDisabled(
                     "Uniformly bakes source units into render, bounds, and RT geometry.");
+                // M8b.6: virtualized geometry is cooked per model. Importer 8
+                // and later (the frozen legacy importer has no such settings).
+                ImGui::BeginDisabled(record.importerVersion < 8);
+                ImGui::SeparatorText("Geometry detail");
+                changed |= jsonBoolControl(
+                    "Generate cluster hierarchy",
+                    settings,
+                    "generate_clusters",
+                    false);
+                itemTooltip(
+                    "Cooks opaque and alpha-masked geometry into a hierarchy of small clusters, so the renderer draws only as much detail as each pixel can show and streams the rest from disk. Models without it draw as whole meshes. Turning it on recooks the model; dense scans take minutes.");
+                const bool clusters = settings.value("generate_clusters", false);
+                ImGui::BeginDisabled(!clusters);
+                changed |= jsonBoolControl(
+                    "Preserve coverage of double-sided geometry",
+                    settings,
+                    "cluster_thin_coverage",
+                    true);
+                itemTooltip(
+                    "For foliage, grass and cards (double-sided materials): coarse levels keep the area the geometry covers (fewer, wider pieces) instead of thinning out with distance.");
+                changed |= jsonBoolControl(
+                    "Preserve coverage of all geometry",
+                    settings,
+                    "cluster_preserve_coverage",
+                    false);
+                itemTooltip(
+                    "The same for every primitive of the model, for thin, disconnected geometry with one-sided materials (wires, rods). Off matches the source shape more closely where the geometry is connected.");
+                ImGui::EndDisabled();
+                changed |= jsonBoolControl(
+                    "Generate indexed levels of detail",
+                    settings,
+                    "generate_lods",
+                    false);
+                itemTooltip(
+                    "Cooks a chain of simplified meshes for the indexed geometry path (used where clusters cannot be drawn, and by models without a cluster hierarchy). With a cluster hierarchy the chain is cut from it.");
+                ImGui::EndDisabled();
                 ImGui::TextUnformatted("Transparency renderer");
                 ImGui::SameLine();
                 ImGui::TextDisabled("Classified hybrid (production)");

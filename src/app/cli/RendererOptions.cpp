@@ -200,6 +200,15 @@ namespace Iridium::AppCli {
                 if (!path) throw std::invalid_argument("unknown geometry path");
                 c.geometryPath = *path;
             });
+        addValueOption(registry, owner, "--mesh-shaders", "STATE",
+            "on (default) or off: off leaves VK_EXT_mesh_shader disabled, as on a "
+            "device without it (clustered models then draw through the indexed path)",
+            "--mesh-shaders requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.meshShaders = true;
+                else if (value == "off") c.meshShaders = false;
+                else throw std::invalid_argument("unknown mesh shader state");
+            });
         addValueOption(registry, owner, "--geometry-error-pixels", "PIXELS",
             "Virtualized geometry detail: allowed error in pixels, 0.25 to 16 (default 1)",
             "--geometry-error-pixels requires a value in [0.25,16]",
@@ -226,6 +235,16 @@ namespace Iridium::AppCli {
                 else if (value == "off") c.geometryTraversal = false;
                 else throw std::invalid_argument("unknown geometry traversal state");
             });
+        addValueOption(registry, owner, "--geometry-page-budget-mb", "MIB",
+            "the cluster page pool in MiB, at most 4096; 0 (default) keeps "
+            "everything resident",
+            "--geometry-page-budget-mb requires a size in MiB",
+            [&c](std::string_view value) {
+                const uint64_t size = parseUnsigned(value, "--geometry-page-budget-mb");
+                if (size > GeometryClusterPoolMaximumMiB)
+                    throw std::invalid_argument("geometry page budget out of range");
+                c.geometryPageBudgetMiB = static_cast<uint32_t>(size);
+            });
         addValueOption(registry, owner, "--geometry-shadow-casters", "STATE",
             "on (default) or off: virtualized geometry casts shadows and is captured "
             "by reflection probes as clusters, or through the indexed paths",
@@ -234,6 +253,15 @@ namespace Iridium::AppCli {
                 if (value == "on") c.geometryShadowCasters = true;
                 else if (value == "off") c.geometryShadowCasters = false;
                 else throw std::invalid_argument("unknown geometry shadow caster state");
+            });
+        addValueOption(registry, owner, "--geometry-shadow-one-sided", "STATE",
+            "on (default) or off: cluster shadow casters of one-sided materials cull "
+            "their back faces, or every cluster caster is drawn two-sided",
+            "--geometry-shadow-one-sided requires on or off",
+            [&c](std::string_view value) {
+                if (value == "on") c.geometryShadowOneSided = true;
+                else if (value == "off") c.geometryShadowOneSided = false;
+                else throw std::invalid_argument("unknown geometry shadow sidedness state");
             });
         addValueOption(registry, owner, "--geometry-shadow-error-texels", "TEXELS",
             "Virtualized shadow caster detail: allowed error in shadow texels, 0.1 to 16 "
@@ -255,8 +283,8 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("unknown geometry rasterizer");
             });
         addValueOption(registry, owner, "--geometry-shadow-raster", "NAME",
-            "hybrid (default) or mesh: cluster shadow casters of small triangles "
-            "rasterized in compute (directional cascades), or all through mesh shaders",
+            "mesh (default) or hybrid: cluster shadow casters all through mesh shaders, "
+            "or those of small triangles rasterized in compute (directional cascades)",
             "--geometry-shadow-raster requires mesh or hybrid",
             [&c](std::string_view value) {
                 if (value == "hybrid") c.geometryShadowSoftwareRaster = true;
@@ -283,12 +311,22 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("unknown indexed occlusion state");
             });
         addValueOption(registry, owner, "--geometry-debug", "NAME",
-            "off (default) or triangles (colour every opaque triangle)",
-            "--geometry-debug requires off or triangles",
+            "off (default), triangles (colour every opaque triangle), or clusters, "
+            "levels, pages (colour virtualized geometry by cluster, DAG level or "
+            "streamed page)",
+            "--geometry-debug requires off, triangles, clusters, levels or pages",
             [&c](std::string_view value) {
-                if (value == "triangles") c.geometryTriangleDebug = true;
-                else if (value == "off") c.geometryTriangleDebug = false;
-                else throw std::invalid_argument("unknown geometry debug view");
+                const auto view = parseGeometryDebugView(value);
+                if (!view) throw std::invalid_argument("unknown geometry debug view");
+                c.geometryDebug = *view;
+            });
+        addValueOption(registry, owner, "--geometry-freeze-culling-frame", "FRAME",
+            "Debug aid: from this frame on, cluster culling keeps the camera it had "
+            "while the camera moves on (0 = never, the default)",
+            "--geometry-freeze-culling-frame requires a frame number",
+            [&c](std::string_view value) {
+                c.geometryFreezeCullingFrame =
+                    static_cast<uint32_t>(std::stoul(std::string(value)));
             });
         addValueOption(registry, owner, "--exposure-ev", "EV",
             "Manual output exposure in [-16,+16] stops",

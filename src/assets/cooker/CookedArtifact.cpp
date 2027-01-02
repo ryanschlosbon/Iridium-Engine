@@ -6,6 +6,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <set>
@@ -354,6 +355,58 @@ namespace Iridium {
         }
         result.valid = true;
         return result;
+    }
+
+    std::optional<CookedArtifactSectionLocation> locateCookedArtifactSection(
+        const std::filesystem::path& path, std::string_view expectedCookKey,
+        uint32_t sectionId) {
+        std::error_code error;
+        const uint64_t fileSize = std::filesystem::file_size(path, error);
+        if (error || fileSize < kCookedArtifactHeaderSize) return std::nullopt;
+        std::ifstream input(path, std::ios::binary);
+        std::vector<std::byte> header(kCookedArtifactHeaderSize);
+        if (!input || !input.read(reinterpret_cast<char*>(header.data()),
+                static_cast<std::streamsize>(header.size()))) {
+            return std::nullopt;
+        }
+        if (!probeCookedArtifactHeader(header, fileSize, expectedCookKey).valid)
+            return std::nullopt;
+        uint32_t artifactSchema = 0;
+        uint32_t sectionCount = 0;
+        uint64_t sectionTableOffset = 0;
+        uint64_t dataOffset = 0;
+        readInteger(header, 16, artifactSchema);
+        readInteger(header, 24, sectionCount);
+        readInteger(header, 184, sectionTableOffset);
+        readInteger(header, 192, dataOffset);
+        const uint64_t tableSize = uint64_t{ sectionCount } * kSectionRecordSize;
+        if (sectionTableOffset < kCookedArtifactHeaderSize || dataOffset < sectionTableOffset ||
+            tableSize > dataOffset - sectionTableOffset || dataOffset > fileSize) {
+            return std::nullopt;
+        }
+        std::vector<std::byte> table(static_cast<size_t>(tableSize));
+        input.seekg(static_cast<std::streamoff>(sectionTableOffset));
+        if (tableSize != 0 && !input.read(reinterpret_cast<char*>(table.data()),
+                static_cast<std::streamsize>(table.size()))) {
+            return std::nullopt;
+        }
+        for (uint32_t index = 0; index < sectionCount; ++index) {
+            const size_t record = size_t{ index } * kSectionRecordSize;
+            uint32_t id = 0;
+            CookedArtifactSectionLocation location;
+            readInteger(table, record, id);
+            readInteger(table, record + 4, location.schemaVersion);
+            readInteger(table, record + 8, location.offset);
+            readInteger(table, record + 16, location.size);
+            if (id != sectionId) continue;
+            if (location.offset < dataOffset || location.offset > fileSize ||
+                location.size > fileSize - location.offset) {
+                return std::nullopt;
+            }
+            location.artifactSchemaVersion = artifactSchema;
+            return location;
+        }
+        return std::nullopt;
     }
 
     CookedArtifactReadResult readCookedArtifact(

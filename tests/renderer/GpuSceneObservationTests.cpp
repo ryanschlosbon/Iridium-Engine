@@ -245,6 +245,57 @@ namespace {
         CHECK(!frame().empty());
         return true;
     }
+
+    // M8b.6: an instance whose transform mirrors draws each primitive with its
+    // material's other-front-face pipeline, on both observation modes, and
+    // goes back when the transform does.
+    bool mirroredTransformPicksMirroredPipeline() {
+        std::mt19937_64 random(11);
+        Scene scene;
+        scene.models.push_back(makeModel(random, ModelShape::Opaque, 0));
+        for (MaterialBinding& binding : scene.models[0]->materials)
+            binding.mirroredPipeline = PipelineHandle{ binding.pipeline.id + 100u };
+        Registry& registry = scene.world.registry();
+        const Entity entity = scene.world.createEntity();
+        registry.addComponent<TransformComponent>(entity).isDirty = true;
+        auto& mesh = registry.addComponent<MeshComponent>(entity);
+        mesh.model = scene.models[0];
+        mesh.enabled = true;
+        GpuSceneObservation changeDrivenObservation(scene.world,
+            GpuSceneObservation::Mode::ChangeDriven);
+        GpuSceneObservation fullWalkObservation(scene.world,
+            GpuSceneObservation::Mode::FullWalk);
+        const auto frame = [&](uint32_t offset) {
+            (void)scene.transforms.update(registry, &scene.changed);
+            const GpuSceneObservationInputs inputs{ .changedTransforms = scene.changed };
+            changeDrivenObservation.observe(inputs);
+            fullWalkObservation.observe(inputs);
+            if (!GpuSceneObservation::compare(fullWalkObservation,
+                    changeDrivenObservation).empty()) return false;
+            const auto observations = changeDrivenObservation.observations();
+            if (observations.size() != 1u || observations[0].primitives.empty())
+                return false;
+            for (const GpuSceneObservedPrimitive& primitive : observations[0].primitives) {
+                const uint32_t base = primitive.material.id + 10u;   // makeModel
+                if (primitive.pipeline.id != base + offset) return false;
+            }
+            return true;
+        };
+        auto& transform = registry.getComponent<TransformComponent>(entity);
+        CHECK(frame(0u));
+        transform.setScale({ -1.0f, 1.0f, 1.0f });
+        CHECK(frame(100u));
+        transform.setScale({ -2.0f, -1.0f, 1.0f });   // two mirrors: not mirrored
+        CHECK(frame(0u));
+        transform.setScale({ 1.0f, 1.0f, -3.0f });
+        CHECK(frame(100u));
+        transform.setScale({ 1.0f, 1.0f, 1.0f });
+        CHECK(frame(0u));
+        // A binding without a mirrored pipeline keeps its own.
+        CHECK(instancePipeline(MaterialBinding{ .material = MaterialHandle{ 1u },
+            .pipeline = PipelineHandle{ 7u } }, true).id == 7u);
+        return true;
+    }
 }
 
 int main() {
@@ -252,6 +303,8 @@ int main() {
     const Test tests[] = {
         { "randomized edits match the full walk", randomizedSequences },
         { "a writer bypassing the journal is detected", bypassingWriterIsDetected },
+        { "a mirrored transform picks the mirrored pipeline",
+            mirroredTransformPicksMirroredPipeline },
     };
     size_t passed = 0;
     for (const Test& test : tests) {

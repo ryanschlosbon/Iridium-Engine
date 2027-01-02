@@ -482,7 +482,10 @@ namespace Iridium {
                         static_cast<uint32_t>(geometry.indexFormat))
                     return reject(GpuSceneIndirectFallbackReason::InvalidPacket);
                 const bool alphaMasked = material.alphaMode == 1u;
-                const bool doubleSided = material.doubleSided != 0u;
+                // M8b.6: a mirrored caster's windings are reversed; it casts
+                // from both faces, as the cluster casters do.
+                const bool doubleSided = material.doubleSided != 0u ||
+                    glm::determinant(glm::mat3(caster.worldTransform)) < 0.0f;
                 const VkIndexType indexType = toVkIndexType(geometry.indexFormat);
                 auto bin = std::find_if(bins_.begin(), bins_.end(),
                     [&](const Bin& candidate) {

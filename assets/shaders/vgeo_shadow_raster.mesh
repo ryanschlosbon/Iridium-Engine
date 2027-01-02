@@ -6,15 +6,18 @@
 // M8.7: draws one selected cluster into a shadow view (depth only). The
 // alpha-clipped pipelines read the texture coordinates, vertex colour and
 // primitive index (vgeo_shadow_mask.frag); the opaque ones have no fragment
-// stage.
+// stage and use the IRIDIUM_VGEO_SHADOW_OPAQUE build, which reads and writes
+// positions only.
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 layout(triangles, max_vertices = 128, max_primitives = 128) out;
 
+#ifndef IRIDIUM_VGEO_SHADOW_OPAQUE
 layout(location = 0) out vec4 fragColor[];
 layout(location = 1) out vec2 fragTexCoord0[];
 layout(location = 2) flat out uint fragPrimitive[];
 layout(location = 3) out vec2 fragTexCoord1[];
+#endif
 
 #define VGEO_SHADOW_PARAMETERS
 #include "include/gpu_scene_records.glsl"
@@ -33,34 +36,38 @@ void main() {
     uint list = vgeoShadow.listBase + vgeoShadow.classIndex;
     uvec2 entry = vgeoVisible.values[list * vgeoShadow.capacity + gl_WorkGroupID.x];
     VgeoItem item = vgeoItems.values[entry.x];
-    VgeoWords words = VgeoWords(item.clusterData);
-    VgeoCluster record = vgeoReadCluster(words, entry.y);
+    VgeoWords pages = VgeoWords(item.pageBase);
+    VgeoCluster record = vgeoReadCluster(item, entry.y);
     SetMeshOutputsEXT(record.vertexCount, record.triangleCount);
 
     GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
     uvec4 references = instances.values[primitive.binding.x].references;
     mat4 renderMatrix = affineMatrix(references.x);
-    GpuSceneGeometryAddresses addresses = geometryAddresses.values[item.geometryIndex];
 
-    uint vertexRefBase = (words.values[1] >> 2u) + record.vertexRefStart;
     for (uint vertex = 0u; vertex < record.vertexCount; ++vertex) {
-        uint streamIndex = words.values[vertexRefBase + vertex] + item.baseVertex;
-        IridiumVertex source = iridiumFetchVertex(addresses, streamIndex);
+        uint vertexWord = record.vertexWord + vertex * VgeoVertexWords;
         // The same expression as directional_shadow_gpu_scene*.vert, so a
         // caster's depth does not depend on which path drew it.
+#ifdef IRIDIUM_VGEO_SHADOW_OPAQUE
+        vec3 position = vgeoVertexPosition(pages, vertexWord);
+        gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
+            renderMatrix * vec4(position, 1.0);
+#else
+        IridiumVertex source = vgeoFetchVertex(pages, vertexWord);
         gl_MeshVerticesEXT[vertex].gl_Position = vgeoShadow.worldToClip *
             renderMatrix * vec4(source.position, 1.0);
         fragColor[vertex] = source.color;
         fragTexCoord0[vertex] = source.uv0;
         fragTexCoord1[vertex] = source.uv1;
         fragPrimitive[vertex] = item.primitiveIndex;
+#endif
     }
-    uint localIndexBase = words.values[2] + record.localIndexStart;
+    uint localIndexBase = record.localIndexByte;
     for (uint triangle = 0u; triangle < record.triangleCount; ++triangle) {
         uvec3 corners;
         for (uint corner = 0u; corner < 3u; ++corner) {
             uint byteIndex = localIndexBase + triangle * 3u + corner;
-            corners[corner] = (words.values[byteIndex >> 2u] >>
+            corners[corner] = (pages.values[record.pageWord + (byteIndex >> 2u)] >>
                 ((byteIndex & 3u) * 8u)) & 0xffu;
         }
         gl_PrimitiveTriangleIndicesEXT[triangle] = corners;

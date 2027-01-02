@@ -45,18 +45,26 @@ namespace Iridium {
         OpaquePath opaquePath = OpaquePath::Auto;
         // M8: --geometry-path auto|indexed|virtualized.
         GeometryPath geometryPath = GeometryPath::Auto;
+        // M8b.6: --mesh-shaders on|off. Off leaves VK_EXT_mesh_shader disabled
+        // (a device without it): clustered models draw through indexed.
+        bool meshShaders = true;
         // M8: --geometry-error-pixels (the virtualized path's quality level)
         // and --geometry-debug triangles.
         float geometryErrorPixels = 1.0f;
         bool geometryOcclusion = true;   // --geometry-occlusion on|off
         bool geometryTraversal = true;   // --geometry-traversal on|off
+        // M8b.4: --geometry-page-budget-mb. Cluster pages kept resident per
+        // model, in MiB; 0 keeps everything resident (streaming off).
+        uint32_t geometryPageBudgetMiB = 0;
         bool geometryShadowCasters = true;   // --geometry-shadow-casters on|off
+        bool geometryShadowOneSided = true;   // --geometry-shadow-one-sided on|off
         float geometryShadowErrorTexels = 1.0f;   // --geometry-shadow-error-texels
         bool geometrySoftwareRaster = true;   // --geometry-raster mesh|hybrid
-        bool geometryShadowSoftwareRaster = true;   // --geometry-shadow-raster mesh|hybrid
+        bool geometryShadowSoftwareRaster = false;   // --geometry-shadow-raster mesh|hybrid
         bool indexedOcclusion = false;   // --indexed-occlusion on|off
         float geometrySoftwareTrianglePixels = 4.0f;   // --geometry-raster-pixels
-        bool geometryTriangleDebug = false;
+        GeometryDebugView geometryDebug = GeometryDebugView::Off;
+        uint32_t geometryFreezeCullingFrame = 0;   // --geometry-freeze-culling-frame
         bool showHelp = false;
         bool windowVisible = true;
         bool windowDecorated = true;

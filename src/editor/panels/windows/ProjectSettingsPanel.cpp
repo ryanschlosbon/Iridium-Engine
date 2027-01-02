@@ -1104,11 +1104,36 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                     outputSettings->textureAnisotropyDiagnostic.c_str());
         }
         if (show(7)) {
+            // M8b.6: which path draws clustered models (applies at the next start).
+            ImGui::SeparatorText("Geometry path");
+            int geometryPath = static_cast<int>(outputSettings->geometryPath);
+            if (ImGui::Combo("Clustered models", &geometryPath,
+                    "Automatic\0Indexed (whole meshes)\0Virtualized (required)\0")) {
+                outputSettings->geometryPath =
+                    static_cast<Iridium::GeometryPath>(geometryPath);
+                outputSettings->changed = true;
+            }
+            ImGui::TextWrapped("Automatic draws models cooked with a cluster hierarchy as "
+                "clusters when the graphics card supports mesh shaders, and as whole meshes "
+                "otherwise. Indexed always draws whole meshes (their cluster data is not "
+                "loaded). Virtualized refuses to start on a card that cannot draw clusters. "
+                "Takes effect the next time the project starts.");
+            ImGui::Text("This run: %s", outputSettings->geometryVirtualized
+                ? "clusters" : "whole meshes (indexed)");
+            // M8b.8: a debug aid, not saved with the project.
+            ImGui::BeginDisabled(!outputSettings->geometryVirtualized);
+            ImGui::Checkbox("Freeze cluster culling (debug)",
+                &outputSettings->freezeGeometryCulling);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("Culling keeps the camera it has now. Move the camera "
+                    "to see what was kept and what was rejected as off-screen or hidden. "
+                    "Clustered models only; not saved.");
+            }
             // M8: the virtualized geometry detail level (applies live).
             ImGui::SeparatorText("Virtualized geometry detail");
             if (!outputSettings->geometryVirtualized)
-                ImGui::TextWrapped("This run draws through the indexed path "
-                    "(--geometry-path indexed, or the device lacks mesh shaders), so "
+                ImGui::TextWrapped("This run draws through the indexed path, so "
                     "these values are saved "
                     "with the project but change nothing on screen now.");
             if (ImGui::SliderFloat("Allowed error (pixels)",
@@ -1128,6 +1153,31 @@ void ProjectSettingsPanel::OnImGuiRender(Registry& registry, Iridium::AssetManag
                 outputSettings->geometryShadowErrorTexels = 1.0f;
                 outputSettings->changed = true;
             }
+            // M8b.4: the cluster page pool (applies at the next start).
+            ImGui::SeparatorText("Virtualized geometry streaming");
+            bool streaming = outputSettings->geometryPageBudgetMiB != 0;
+            if (ImGui::Checkbox("Stream geometry pages", &streaming)) {
+                outputSettings->geometryPageBudgetMiB = streaming ? 1024u : 0u;
+                outputSettings->changed = true;
+            }
+            if (streaming) {
+                int budget = static_cast<int>(outputSettings->geometryPageBudgetMiB);
+                if (ImGui::SliderInt("Page pool (MiB)", &budget, 64,
+                        static_cast<int>(Iridium::GeometryClusterPoolMaximumMiB), "%d",
+                        ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) {
+                    outputSettings->geometryPageBudgetMiB = static_cast<uint32_t>(budget);
+                    outputSettings->changed = true;
+                }
+            }
+            ImGui::TextWrapped("Off keeps every model's full detail in video memory. On keeps "
+                "only the coarse levels and loads finer pages from disk as the view needs "
+                "them, within this much memory; a pool that is too small shows coarser "
+                "geometry, never holes. Takes effect the next time the project starts.");
+            if (outputSettings->geometryPageBudgetActiveMiB != 0)
+                ImGui::Text("This run: streaming, %u MiB pool",
+                    outputSettings->geometryPageBudgetActiveMiB);
+            else
+                ImGui::TextUnformatted("This run: everything resident");
         }
         ImGui::EndChild();
     }

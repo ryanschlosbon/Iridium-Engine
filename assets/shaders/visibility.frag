@@ -33,7 +33,11 @@ layout(set = 2, binding = 0) uniform sampler materialSamplers[];
 // M8.3: cluster draws mix materials in one draw, so the material comes from
 // the primitive record (as the resolve reads it) instead of a push constant.
 #include "include/gpu_scene_records.glsl"
-uint clipMaterialIndex() { return primitives.values[fragPrimitive].binding.z & 0x000fffffu; }
+// M8b.3: cluster draws carry the payload's cluster-vertices bit in fragPrimitive.
+uint clipMaterialIndex() {
+    return primitives.values[fragPrimitive & ~IRIDIUM_VISIBILITY_CLUSTER_VERTICES]
+        .binding.z & 0x000fffffu;
+}
 #else
 layout(push_constant) uniform CanonicalPushConstants {
     mat4 renderMatrix;

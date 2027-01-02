@@ -57,15 +57,4 @@ bool vgeoSoftwareRoute(uint classIndex, uint triangleCount, vec4 clip, float rad
         diameter <= vgeo.softwarePixels * sqrt(float(max(triangleCount, 1u)));
 }
 
-// Appends a cluster to the pass's software list. False when the list is full
-// (the caller then draws it through the mesh path).
-#define VGEO_SOFTWARE_APPEND(pass, entry, appended) \
-    { \
-        uint softwareSlot = atomicAdd(vgeoCounters.softwareCount[pass], 1u); \
-        appended = softwareSlot < vgeo.softwareCapacity; \
-        if (appended) \
-            vgeoSoftwareList.values[(pass) * vgeo.softwareCapacity + softwareSlot] = entry; \
-        else atomicAdd(vgeoCounters.softwareOverflow[pass], 1u); \
-    }
-
 #endif

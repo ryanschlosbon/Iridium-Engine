@@ -26,7 +26,9 @@ namespace Iridium {
     // M8.2: schema 8 data plus an MCR1 section that names each clustered
     // primitive's cluster-DAG child artifact. CookedModelPrimitive::
     // meshletSection is the primitive's index into those references.
-    inline constexpr uint32_t kClusteredCookedModelSchemaVersion = 9;
+    // 10 (M8b.3, ADR-0021): the children are paged and their clusters own
+    // their vertices; schema 9 products are rejected and cooked again.
+    inline constexpr uint32_t kClusteredCookedModelSchemaVersion = 10;
     [[nodiscard]] constexpr bool referencesChildArtifacts(uint32_t modelSchema) noexcept {
         return modelSchema == kReferencedCookedModelSchemaVersion ||
             modelSchema == kClusteredCookedModelSchemaVersion;
@@ -202,10 +204,12 @@ namespace Iridium {
         uint32_t groupCount = 0;
         uint32_t nodeCount = 0;
         uint32_t levelCount = 0;
-        uint32_t vertexRefCount = 0;
+        // Vertices over all clusters (each cluster owns its own).
+        uint32_t vertexCount = 0;
         uint32_t localIndexCount = 0;
         uint32_t maxTriangles = 0;
         uint32_t maxVertices = 0;
+        uint32_t pageCount = 0;
         std::string cookKey;
         std::string artifactHash;
 
@@ -215,11 +219,19 @@ namespace Iridium {
     // M8.3: a model's cluster DAGs in GPU layout (renderer/rhi/
     // GeometryClusters.h), built when the product is read with
     // CookedModelReadOptions::loadClusters. Never serialized.
+    struct ModelClusterStreamSource;
     struct CookedModelClusterRuntime {
         struct Range {
             uint32_t primitiveIndex = 0;
             uint64_t byteOffset = 0;
             uint32_t clusterCount = 0;
+            // Nodes on the longest root-to-leaf path of the hierarchy.
+            uint32_t hierarchyDepth = 0;
+            // M8b.4: the page table's byte offset within the primitive's blob.
+            uint32_t pageTableOffset = 0;
+            // M8b.4 streaming: set when the primitive's pages are streamed
+            // (the blob then holds only its index).
+            std::shared_ptr<const ModelClusterStreamSource> stream;
         };
         std::vector<std::byte> blob;
         std::vector<Range> ranges;
@@ -322,10 +334,13 @@ namespace Iridium {
     // Schema 8 parents resolve their texture children through `resolver`
     // (MODEL_TEXTURE_CHILD_MISSING without one).
     struct CookedModelReadOptions {
-        // M8.3: also fetch a schema 9 model's cluster children and build
+        // M8.3: also fetch a schema 10 model's cluster children and build
         // CookedModelProductData::clusterRuntime. Unavailable children are
         // not an error: those primitives keep the indexed path.
         bool loadClusters = false;
+        // M8b.4: build only each primitive's cluster index; the streamer
+        // brings its pages into the backend's page pool.
+        bool streamClusterPages = false;
     };
     [[nodiscard]] CookedModelReadResult readCookedModelProduct(
         const CookedArtifact& artifact,

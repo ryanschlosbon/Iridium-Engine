@@ -54,12 +54,21 @@ namespace Iridium {
     namespace {
 
         // The cluster builder's settings for a normalized settings object.
-        ModelClusterBuildSettings clusterBuildSettings(const nlohmann::json& values) {
+        // M8b.8: coverage is preserved on every primitive when
+        // cluster_preserve_coverage is set, and by default on double-sided
+        // primitives (foliage, grass, cards), which thin out otherwise.
+        ModelClusterBuildSettings clusterBuildSettings(const nlohmann::json& values,
+                bool doubleSided = false) {
             ModelClusterBuildSettings settings{};
             if (values.value("cluster_triangles_64", false)) {
                 settings.maxTriangles = 64;
                 settings.maxVertices = 64;
             }
+            if (values.value("cluster_keep_source_vertices", false))
+                settings.updateVertices = 0;
+            if (values.value("cluster_preserve_coverage", false) ||
+                    (doubleSided && values.value("cluster_thin_coverage", true)))
+                settings.preserveCoverage = 2;
             return settings;
         }
 
@@ -433,6 +442,22 @@ namespace Iridium {
             // M8.8 candidate: clusters of at most 64 triangles and 64 vertices
             // instead of 128 (absent by default, so cook keys do not move).
             "cluster_triangles_64",
+            // M8b.3 (ADR-0021): every DAG level keeps the source's vertices
+            // exactly, instead of positions and normals fitted to the level
+            // (absent by default).
+            "cluster_keep_source_vertices",
+            // M8b.5: thin, disconnected geometry (grass, leaves, wires) keeps
+            // its covered area as it is simplified: what survives grows
+            // (absent by default; wrong for ordinary surfaces).
+            "cluster_preserve_coverage",
+            // M8b.8: the same for double-sided primitives only (on by
+            // default; false turns it off).
+            "cluster_thin_coverage",
+            // M8b.5: with generate_lods and generate_clusters, a clustered
+            // primitive's indexed LOD chain is cut from its cluster DAG, so
+            // both geometry paths simplify alike; true keeps the separate
+            // LOD generator for it instead (absent by default).
+            "cluster_separate_lods",
             // Derived below from the cluster builder; a stored value (a
             // sidecar written from normalized settings) is replaced.
             "cluster_builder",
@@ -458,6 +483,10 @@ namespace Iridium {
             known.erase("generate_lods");
             known.erase("generate_clusters");
             known.erase("cluster_triangles_64");
+            known.erase("cluster_keep_source_vertices");
+            known.erase("cluster_separate_lods");
+            known.erase("cluster_preserve_coverage");
+            known.erase("cluster_thin_coverage");
             known.erase("cluster_builder");
             known.erase("lod_allow_boundary_collapse");
             known.erase("lod_split_boundary_fans");
@@ -730,7 +759,25 @@ namespace Iridium {
                 std::to_string(defaults.sloppyFallback) + "/" +
                 std::to_string(defaults.sloppyErrorFactor) + "/" +
                 std::to_string(defaults.preserveFolds) + "/" +
-                std::to_string(defaults.permissive);
+                std::to_string(defaults.permissive) + "/" +
+                std::to_string(defaults.orientToSource) + "/" +
+                std::to_string(defaults.updateVertices) + "/" +
+                std::to_string(defaults.fallbackTriangleDivisor);
+            if (defaults.preserveCoverage != 0u) {
+                result.values["cluster_builder"] =
+                    result.values["cluster_builder"].get<std::string>() + "/coverage" + std::to_string(defaults.preserveCoverage);
+            }
+            // M8b.8: double-sided primitives preserve coverage by default.
+            if (result.values.value("cluster_thin_coverage", true)) {
+                result.values["cluster_builder"] =
+                    result.values["cluster_builder"].get<std::string>() + "/thin2";
+            }
+            // M8b.5: LOD chains cut from the DAG are part of the product.
+            if (result.values.value("generate_lods", false) &&
+                !result.values.value("cluster_separate_lods", false)) {
+                result.values["cluster_builder"] =
+                    result.values["cluster_builder"].get<std::string>() + "/cutlods2";
+            }
         }
         if (result.values["bake_node_transforms"] != true ||
             result.values["preserve_rt_geometry"] != true) {
@@ -1774,6 +1821,48 @@ namespace Iridium {
             data.manifest.indexCount = data.indices.size();
             data.manifest.rtPositionCount = data.rtPositions.size();
             data.manifest.rtIndexCount = data.rtIndices.size();
+            // M8.2: primitives that get a cluster DAG (opaque or alpha-masked
+            // triangles). M8b.3 (ADR-0021): a cluster vertex stores colour as
+            // eight bits a channel in [0,1]; a primitive with vertex colours
+            // outside that range stays on the indexed path.
+            const bool generateClusters = settings.values.value("generate_clusters", false) &&
+                referenceTextures;
+            std::vector<uint32_t> clusterEligible;
+            uint64_t colourExcluded = 0;
+            if (generateClusters) {
+                const auto colourFits = [&](const CookedModelPrimitive& primitive) {
+                    for (uint64_t item = 0; item < primitive.vertexCount; ++item) {
+                        for (const float channel : data.vertices[static_cast<size_t>(
+                                primitive.firstVertex + item)].color) {
+                            if (!(channel >= 0.0f && channel <= 1.0f)) return false;
+                        }
+                    }
+                    return true;
+                };
+                for (uint32_t index = 0; index < data.manifest.primitives.size(); ++index) {
+                    const CookedModelPrimitive& primitive = data.manifest.primitives[index];
+                    if (primitive.topology == ModelPrimitiveTopology::Triangles &&
+                        (primitive.coverage == ModelCoverage::Opaque ||
+                            primitive.coverage == ModelCoverage::Masked) &&
+                        primitive.indexCount != 0) {
+                        if (colourFits(primitive)) clusterEligible.push_back(index);
+                        else ++colourExcluded;
+                    }
+                }
+            }
+            // M8b.5: with LODs on, an opaque clustered primitive's chain is
+            // cut from its DAG below, not generated separately.
+            const bool clusterCutLods = generateClusters &&
+                settings.values.value("generate_lods", false) &&
+                !settings.values.value("cluster_separate_lods", false);
+            std::vector<uint8_t> lodFromClusters;
+            if (clusterCutLods) {
+                lodFromClusters.assign(data.manifest.primitives.size(), 0u);
+                for (const uint32_t index : clusterEligible) {
+                    if (data.manifest.primitives[index].coverage == ModelCoverage::Opaque)
+                        lodFromClusters[index] = 1u;
+                }
+            }
             if (settings.values.value("generate_lods", false)) {
                 if (revision_ == GltfModelImporterRevision::LegacyLod0V7)
                     throw std::invalid_argument("LOD generation requires importer version 8.");
@@ -1802,7 +1891,7 @@ namespace Iridium {
                             completed, total,
                             "LOD candidates for " + std::to_string(completed) +
                                 " of " + std::to_string(total) + " primitives");
-                    });
+                    }, lodFromClusters);
                 addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Info,
                     "GLTF_LOD_CHAINS_GENERATED", "/lod_chains",
                     "Generated " + std::to_string(generatedChains) +
@@ -1882,26 +1971,28 @@ namespace Iridium {
                         "Cluster DAGs are child artifacts; this cook does not emit "
                         "children, so none were generated.");
                 } else {
-                    const std::vector<bool> lodChildren = makeCookedModelLodChildMask(data);
-                    std::vector<uint32_t> eligible;
-                    for (uint32_t index = 0; index < data.manifest.primitives.size(); ++index) {
-                        const CookedModelPrimitive& primitive = data.manifest.primitives[index];
-                        if (primitive.topology == ModelPrimitiveTopology::Triangles &&
-                            (primitive.coverage == ModelCoverage::Opaque ||
-                                primitive.coverage == ModelCoverage::Masked) &&
-                            primitive.indexCount != 0 && !lodChildren[index]) {
-                            eligible.push_back(index);
-                        }
+                    const std::vector<uint32_t>& eligible = clusterEligible;
+                    if (colourExcluded != 0) {
+                        addDiagnostic(failed.diagnostics, CookDiagnosticSeverity::Warning,
+                            "GLTF_CLUSTERS_VERTEX_COLOUR_RANGE", "/generate_clusters",
+                            std::to_string(colourExcluded) + " primitives have vertex colours "
+                            "outside [0,1] and keep the indexed path.");
                     }
                     reportCookProgress(context, "geometry-clusters", 0, eligible.size(),
                         "Building cluster hierarchies");
                     uint64_t reused = 0;
                     uint64_t clusterCount = 0;
+                    uint64_t cutChains = 0;
                     std::vector<uint32_t> localIndices;
+                    std::vector<ModelClusterCutLevel> cutLevels;
+                    std::vector<GeneratedModelLod> chainLevels;
                     for (size_t item = 0; item < eligible.size(); ++item) {
                         cancelled();
                         CookedModelPrimitive& primitive =
                             data.manifest.primitives[eligible[item]];
+                        const bool cutsWanted = clusterCutLods &&
+                            lodFromClusters[eligible[item]] != 0u;
+                        cutLevels.clear();
                         localIndices.resize(static_cast<size_t>(primitive.indexCount));
                         for (size_t corner = 0; corner < localIndices.size(); ++corner) {
                             localIndices[corner] = static_cast<uint32_t>(
@@ -1913,7 +2004,9 @@ namespace Iridium {
                             std::span<const CookedModelVertex>(data.vertices).subspan(
                                 static_cast<size_t>(primitive.firstVertex),
                                 static_cast<size_t>(primitive.vertexCount)),
-                            localIndices, clusterBuildSettings(settings.values), stopToken);
+                            localIndices, clusterBuildSettings(settings.values,
+                                (primitive.flags & ModelPrimitiveDoubleSided) != 0u), stopToken,
+                            cutsWanted ? &cutLevels : nullptr);
                         cancelled();
                         if (built.reference.cookKey.empty()) {
                             throw std::runtime_error("Cluster build produced no clusters.");
@@ -1925,6 +2018,17 @@ namespace Iridium {
                         reused += built.cacheHit ? 1u : 0u;
                         data.clusterReferences.push_back(std::move(built.reference));
                         clusterChildren.push_back(std::move(built.child));
+                        if (!cutLevels.empty()) {
+                            // Appending moves the primitive table: `primitive`
+                            // is not used past this point.
+                            chainLevels.clear();
+                            for (ModelClusterCutLevel& level : cutLevels) {
+                                chainLevels.push_back({ std::move(level.vertices),
+                                    std::move(level.indices), level.error });
+                            }
+                            appendModelLodChain(data, eligible[item], chainLevels, stopToken);
+                            ++cutChains;
+                        }
                         reportCookProgress(context, "geometry-clusters", item + 1,
                             eligible.size(), "Cluster hierarchies for " +
                                 std::to_string(item + 1) + " of " +
@@ -1934,7 +2038,9 @@ namespace Iridium {
                         "GLTF_CLUSTERS_GENERATED", "/cluster_references",
                         "Built cluster hierarchies for " + std::to_string(eligible.size()) +
                         " primitives (" + std::to_string(clusterCount) + " clusters, " +
-                        std::to_string(reused) + " reused from the cache).");
+                        std::to_string(reused) + " reused from the cache)." +
+                        (clusterCutLods ? " Cut " + std::to_string(cutChains) +
+                            " indexed LOD chains from them." : std::string()));
                 }
             }
             const bool clustered = !data.clusterReferences.empty();

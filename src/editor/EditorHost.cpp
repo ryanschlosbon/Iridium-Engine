@@ -102,6 +102,14 @@ namespace Iridium {
         editor_->setGeometryDetail(errorPixels, shadowErrorTexels, virtualized);
     }
 
+    void EditorHost::setGeometryPageBudget(uint32_t mebibytes) {
+        editor_->setGeometryPageBudget(mebibytes);
+    }
+
+    void EditorHost::setGeometryPath(GeometryPath path) {
+        editor_->setGeometryPath(path);
+    }
+
     void EditorHost::setOutputLutStatus(std::string displayStatus, std::string lutStatus,
         float windowsPeakNits, float edidPeakNits) {
         editor_->setOutputLutStatus(std::move(displayStatus), std::move(lutStatus),
@@ -426,6 +434,8 @@ namespace Iridium {
         view.selectedEntity = view.assetPreviewActive
             ? NULL_ENTITY : editor.getSelectedEntity();
         view.debugView = editor.getDebugView();
+        view.freezeGeometryCulling = !view.assetPreviewActive &&
+            editor.freezeGeometryCulling();
         view.wireframe = view.assetPreviewActive
             ? viewer.debugRenderMode == 1 : editor.currentRenderMode == 1;
         view.layeredInterfaceOverride = editor.layeredInterfaceOverride();

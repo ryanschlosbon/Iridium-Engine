@@ -997,6 +997,7 @@ namespace Iridium {
             .history = lastViewMotion_.history,
             .viewDeltaSeconds = lastViewMotion_.deltaSeconds,
             .debugView = debugView,
+            .freezeGeometryCulling = view.freezeGeometryCulling,
             .output = { viewExposure, static_cast<float>(inputs.paperWhiteNits),
                 static_cast<float>(inputs.peakNits), static_cast<float>(inputs.blackNits),
                 inputs.ditherStrength, inputs.ditherFrame, inputs.calibrationPattern },
@@ -1154,7 +1155,13 @@ namespace Iridium {
                     packet.geometry = subMesh.geometry.isValid()
                         ? subMesh.geometry : model.geometry;
                     packet.material = binding->material;
-                    packet.pipeline = binding->pipeline;
+                    // M8b.6: an opaque draw under a mirroring transform uses
+                    // the other front face (transparent draws pick theirs at
+                    // draw time from TransparentWorkMirrored).
+                    packet.pipeline = binding->renderQueue == RenderQueue::Transparent
+                        ? binding->pipeline
+                        : instancePipeline(*binding,
+                            glm::determinant(glm::mat3(worldTransform)) < 0.0f);
                     packet.opaqueSortKey = binding->opaqueSortKey;
                     packet.indexCount = subMesh.indexCount;
                     packet.firstIndex = subMesh.indexStart;

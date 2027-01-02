@@ -67,7 +67,8 @@ namespace Iridium {
             // Select through each model's cluster hierarchy (the default)
             // instead of testing every cluster. Both select the same clusters.
             bool traversal = true;
-            // Hierarchy nodes waiting per traversal step.
+            // Hierarchy nodes waiting per traversal step (the main view's
+            // selection and every caster set's share the queues).
             uint32_t queueCapacity = 1u << 20u;
             // M8.7: clustered primitives cast shadows and are captured by
             // reflection probes as clusters selected per view, instead of
@@ -75,8 +76,16 @@ namespace Iridium {
             bool shadowCasters = true;
             // The cascades' level-of-detail cut, in shadow texels of error.
             float shadowErrorTexels = 1.0f;
-            // Visible clusters per (shadow view, pipeline class) and frame.
-            uint32_t shadowListCapacity = 1u << 16u;
+            // M8b.1: a one-sided material's cluster casters cull their back
+            // faces, as its indexed casters do. Off: every cluster caster is
+            // drawn two-sided (the M8 behaviour).
+            bool shadowOneSided = true;
+            // Visible clusters per (shadow view, pipeline class) and frame, for
+            // the directional cascades. M8b.6: 2^19, as the main view's lists
+            // (2^16 dropped casters in the generated scenes: the dressed field
+            // selects a million caster clusters over four cascades). 84 MiB of
+            // lists per frame slot, allocated with the first cluster caster.
+            uint32_t shadowListCapacity = 1u << 19u;
             // M8.6 (ADR-0019): opaque clusters of small triangles are
             // rasterized in compute into a per-pixel depth-and-name buffer and
             // merged into the visibility payload.
@@ -119,6 +128,8 @@ namespace Iridium {
             uint32_t queueOverflow = 0;
             // Dropped because every triangle faces away from the camera.
             uint32_t backfaceClusters = 0;
+            // M8b.1: hierarchy nodes (whole subtrees) outside the view.
+            uint32_t culledNodes = 0;
             uint32_t items = 0;
             uint64_t candidateClusters = 0;
             // M8.6: clusters sent to the compute rasterizer by the first and
@@ -146,6 +157,17 @@ namespace Iridium {
             // software-rasterized casters (recordShadowSoftware before the
             // view's rendering scope), else zero.
             uint32_t softwareResolution = 0;
+            // M8b.1: the part of the view's clip space that is drawn, as NDC
+            // min x, min y, max x, max y. Casters outside it are not selected
+            // (a virtual shadow map passes the rectangle of its dirty pages).
+            float clipRect[4]{ -1.0f, -1.0f, 1.0f, 1.0f };
+            // The level-of-detail cut in this view's texels; zero takes the
+            // set's (the shadow or, for probe faces, the main view's setting).
+            float errorTexels = 0.0f;
+            // Front faces are counter-clockwise in this view's framebuffer
+            // (point-light faces, whose projection mirrors); always so for
+            // the Point set.
+            bool counterClockwiseFront = false;
         };
         // A perspective shadow view from its world-to-clip matrix (column
         // major, 16 floats) and resolution in texels.
@@ -171,6 +193,13 @@ namespace Iridium {
             uint32_t overflowClusters = 0;
             // Of the selected: sent to the compute rasterizer.
             uint32_t softwareClusters = 0;
+            // M8b.1: hierarchy nodes visited, (view, caster) pairs with
+            // something in view, one-sided clusters dropped as facing away,
+            // and node-queue entries that did not fit.
+            uint32_t visitedNodes = 0;
+            uint32_t seededPairs = 0;
+            uint32_t backfaceClusters = 0;
+            uint32_t queueOverflow = 0;
             // The largest values of a frame so far (static scenes stop
             // updating their shadow views, so the last frame reads zero).
             uint32_t peakSelectedClusters = 0;
@@ -265,6 +294,14 @@ namespace Iridium {
         // temporalInfo.y, turns since the last cut): zero invalidates the
         // occlusion history.
         void setTurnsSinceCut(uint32_t turns) noexcept { turnsSinceCut_ = turns; }
+        // M8b.8 (debug aid): the view the selection culls with, and whether it
+        // is frozen. While frozen the occlusion pyramids are kept as they were,
+        // so the frozen view's culling is replayed while the camera moves on.
+        // The indexed culler is not frozen.
+        void setCullingView(VkDescriptorSet cullingSet, bool frozen) noexcept {
+            cullingSet_ = cullingSet;
+            cullingFrozen_ = frozen;
+        }
         // True when this frame's plan has cluster work (the payload needs
         // resolving even if the indexed path drew nothing).
         [[nodiscard]] bool drawsThisFrame(uint32_t frame) const noexcept {
@@ -304,10 +341,13 @@ namespace Iridium {
             uint64_t clusterData = 0;
             uint32_t clusterCount = 0;
             uint32_t classIndex = 0;
-            uint32_t baseVertex = 0;
-            uint32_t geometryIndex = 0;
+            // M8b.4: VgeoItem's pageBase and pageTable (vgeo_common.glsl).
+            uint64_t pageBase = 0;
+            uint64_t pageTable = 0;
+            uint32_t flags = 0;     // bit 0: streamed
+            uint32_t reserved = 0;
         };
-        static_assert(sizeof(Item) == 32);
+        static_assert(sizeof(Item) == 48);
         static constexpr uint32_t ListCount = 8;
         struct Counters {
             uint32_t visible[ListCount];
@@ -324,7 +364,9 @@ namespace Iridium {
             uint32_t queueOverflow;
             uint32_t visitedNodes;
             uint32_t backface;
-            uint32_t reserved2[3];
+            // M8b.1: hierarchy nodes whose culling sphere is outside the view.
+            uint32_t culledNodes;
+            uint32_t reserved2[2];
             uint32_t softwareCount[2];
             uint32_t softwareOverflow[2];
             uint32_t softwareDispatch[6];
@@ -335,7 +377,16 @@ namespace Iridium {
         static_assert(sizeof(Counters) == 312);
         // More steps than any hierarchy is deep (eight children per node:
         // sixteen levels cover 2^48 groups); an empty step dispatches nothing.
+        // The most traversal steps a selection issues. A selection issues as
+        // many as its deepest hierarchy has nodes on a root-to-leaf path
+        // (traversalSteps), or all of them when a depth is unknown.
         static constexpr uint32_t TraversalSteps = 16;
+        [[nodiscard]] static constexpr uint32_t traversalSteps(uint32_t current,
+                uint32_t hierarchyDepth) noexcept {
+            const uint32_t wanted = hierarchyDepth == 0u || hierarchyDepth > TraversalSteps
+                ? TraversalSteps : hierarchyDepth;
+            return current > wanted ? current : wanted;
+        }
         // The occlusion depth pyramid: farthest depth, level 0 at half
         // resolution, kept in GENERAL layout.
         struct Pyramid {
@@ -357,6 +408,7 @@ namespace Iridium {
             uint32_t softwareCapacity;
             float softwarePixels;
             uint32_t viewportWidth;
+            uint32_t markChunks;
         };
         struct PyramidParameters {
             int32_t sourceSize[2];
@@ -377,11 +429,37 @@ namespace Iridium {
             uint32_t excludedInstance;
             uint32_t softwareResolution;
             float softwareTexels;
-            uint32_t reserved;
+            uint32_t viewCount;
         };
         static_assert(sizeof(ShadowParameters) == 128);
-        // Counter words before the per-list arrays (tested, selected, spare).
-        static constexpr uint32_t ShadowHeaderWords = 4;
+        // M8b.1: one view of a caster set, as the selection reads it
+        // (VgeoShadowView in include/vgeo_common.glsl).
+        struct ShadowViewRecord {
+            float worldToClip[16];
+            float viewPositionScale[4];
+            float clipRect[4];
+            float worldUnitsPerTexel;
+            float errorTexels;
+            uint32_t excludedInstance;
+            uint32_t softwareResolution;
+            float softwareTexels;
+            uint32_t flags;
+            uint32_t reserved[2];
+        };
+        static_assert(sizeof(ShadowViewRecord) == 128);
+        // Counter words before the per-list arrays (VgeoShadow*Word in
+        // include/vgeo_common.glsl).
+        static constexpr uint32_t ShadowHeaderWords = 16;
+        static constexpr uint32_t ShadowTestedWord = 0;
+        static constexpr uint32_t ShadowSelectedWord = 1;
+        static constexpr uint32_t ShadowQueueOverflowWord = 2;
+        static constexpr uint32_t ShadowVisitedNodesWord = 3;
+        static constexpr uint32_t ShadowBackfaceWord = 6;
+        static constexpr uint32_t ShadowSeededWord = 7;
+        static constexpr uint32_t ShadowTraverseDispatchWord = 8;
+        // A view's lists: the four pipeline classes, then its software list.
+        static constexpr uint32_t ShadowViewLists = 5;
+        static constexpr uint32_t ShadowSoftwareList = 4;
         static constexpr uint32_t FrameCount = VulkanFrameScheduler::FramesInFlight;
         static constexpr uint32_t ClassCount = 4;
 
@@ -397,6 +475,14 @@ namespace Iridium {
         // (outside rendering; pass 0 after the first selection, 1 after the late).
         void recordSoftwareRaster(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t pass);
         void ensurePixels(VkExtent2D extent);
+        // M8b.2: the lists, queues and marks exist from the first frame with a
+        // clustered primitive (or cluster caster); nothing before.
+        void ensureClusterBuffers();
+        // The marks buffer holds at least `chunks` chunks (it only grows).
+        void ensureMarks(uint32_t chunks);
+        // Writes the pass's lists from the selection's marks (count, the
+        // finalize pass, scatter); `finalizeMode` is the finalize pass's.
+        void recordCompact(VkCommandBuffer commandBuffer, uint32_t frame, uint32_t pass);
         void bindCompute(VkCommandBuffer commandBuffer, uint32_t frame, VkDescriptorSet set);
         void ensurePyramids(VkExtent2D extent);
         void destroyPyramid(Pyramid& pyramid, bool deferred) noexcept;
@@ -410,9 +496,11 @@ namespace Iridium {
             VkShaderModule fragment, bool twoSided,
             VkShaderStageFlagBits firstStage = VK_SHADER_STAGE_MESH_BIT_EXT) const;
         // `first` is the mesh stage, or with `merge` the vertex stage of the
-        // software merge's full-screen draw (no depth bias).
+        // software merge's full-screen draw (no depth bias). `twoSided` culls
+        // no face; otherwise back faces are culled with the given front face.
         [[nodiscard]] VkPipeline createShadowPipeline(VkShaderModule first,
-            VkShaderModule fragment, bool merge = false) const;
+            VkShaderModule fragment, bool twoSided, bool counterClockwiseFront,
+            bool merge = false) const;
         struct ShadowSet;
         void createShadowResources();
         void ensureShadowSet(ShadowSet& set, ShadowSetKind kind, uint32_t softwareResolution);
@@ -463,6 +551,12 @@ namespace Iridium {
         uint32_t pixelsUnmerged_ = 0;
         VkPipeline softwarePipeline_ = VK_NULL_HANDLE;
         VkPipeline mergePipeline_ = VK_NULL_HANDLE;
+        // M8b.2: the selection's marks (one for the renderer, as pixels_) and
+        // the pass that writes the lists from them in a fixed order.
+        VkPipeline compactPipeline_ = VK_NULL_HANDLE;
+        VulkanBufferResource marks_{};
+        uint32_t markChunks_ = 0;
+        bool clusterBuffers_ = false;
         bool softwareActive_ = false;
         uint32_t softwareCapacity_ = 1;
         void (*drawMeshTasksIndirect_)(VkCommandBuffer, VkBuffer, VkDeviceSize,
@@ -478,7 +572,10 @@ namespace Iridium {
         VkPipelineLayout shadowLayout_ = VK_NULL_HANDLE;
         VkPipeline shadowSelectPipeline_ = VK_NULL_HANDLE;
         VkPipeline shadowFinalizePipeline_ = VK_NULL_HANDLE;
-        std::array<VkPipeline, ClassCount> shadowPipelines_{};
+        VkPipeline shadowSeedPipeline_ = VK_NULL_HANDLE;
+        std::array<VkPipeline, 2> shadowTraversePipelines_{};
+        // [front face: clockwise, counter-clockwise][pipeline class].
+        std::array<std::array<VkPipeline, ClassCount>, 2> shadowPipelines_{};
         VkPipeline shadowSoftwarePipeline_ = VK_NULL_HANDLE;
         VkPipeline shadowMergePipeline_ = VK_NULL_HANDLE;
         VkPipelineLayout probeLayout_ = VK_NULL_HANDLE;
@@ -486,9 +583,11 @@ namespace Iridium {
         struct ShadowSet {
             uint32_t viewCapacity = 0;
             uint32_t listCapacity = 0;
-            uint32_t listCount = 0;   // viewCapacity x pipeline classes
+            uint32_t listCount = 0;   // viewCapacity x ShadowViewLists
             bool created = false;
             std::array<VulkanBufferResource, FrameCount> items{};
+            // The frame's view records (ShadowViewRecord per view).
+            std::array<VulkanBufferResource, FrameCount> viewRecords{};
             std::array<VulkanBufferResource, FrameCount> counters{};
             std::array<VulkanBufferResource, FrameCount> visible{};
             std::array<VkDescriptorSet, FrameCount> sets{};
@@ -496,6 +595,7 @@ namespace Iridium {
             std::vector<ShadowView> views;
             uint32_t itemCount = 0;
             uint32_t chunks = 0;
+            uint32_t traversalSteps = 0;
             uint32_t classMask = 0;
             uint32_t plannedFrame = UINT32_MAX;
             ShadowStatistics statistics{};
@@ -515,9 +615,12 @@ namespace Iridium {
         std::vector<uint32_t> indexedOrder_;
         uint32_t itemCount_ = 0;
         uint32_t totalChunks_ = 0;
+        uint32_t traversalSteps_ = 0;
         uint32_t classMask_ = 0;
         uint32_t plannedFrame_ = UINT32_MAX;
         VkDescriptorSet globalSet_ = VK_NULL_HANDLE;
+        VkDescriptorSet cullingSet_ = VK_NULL_HANDLE;
+        bool cullingFrozen_ = false;
         VkExtent2D extent_{};
         uint64_t serial_ = 0;
         uint32_t turnsSinceCut_ = 0;

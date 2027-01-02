@@ -13,6 +13,7 @@
 #include "scene/components/TransformComponent.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -144,7 +145,14 @@ namespace Iridium {
         const uint32_t previousMaximumLod = observation.maximumLod;
         const uint32_t previousConsumerMask = observation.consumerMask;
         const uint64_t signature = overrideSignature(mesh);
+        const glm::mat4& world =
+            std::as_const(*pools.transforms).get(entity).worldMatrix;
+        // M8b.6: a mirroring transform reverses every winding, so its
+        // primitives draw with the material's other-front-face pipeline.
+        const float handedness = glm::determinant(glm::mat3(world));
+        const bool mirrored = std::isfinite(handedness) && handedness < 0.0f;
         const bool rebuildPrimitives = metadata.owner != *owner ||
+            metadata.mirrored != mirrored ||
             metadata.model != &model ||
             metadata.geometry != model.geometry ||
             metadata.cookKey != model.artifactCookKey ||
@@ -161,10 +169,10 @@ namespace Iridium {
                 MeshComponent::MaximumLodLevel));
         observation.consumerMask = metadata.baseConsumerMask |
             (entity == selectedEntity ? GpuSceneConsumerSelection : 0u);
-        observation.worldTransform =
-            std::as_const(*pools.transforms).get(entity).worldMatrix;
+        observation.worldTransform = world;
         if (rebuildPrimitives) {
             metadata.owner = *owner;
+            metadata.mirrored = mirrored;
             metadata.model = &model;
             metadata.geometry = model.geometry;
             metadata.cookKey = model.artifactCookKey;
@@ -209,7 +217,7 @@ namespace Iridium {
                     .legacyGeometry = subMesh.geometry.isValid()
                         ? subMesh.geometry : model.geometry,
                     .material = binding->material,
-                    .pipeline = binding->pipeline,
+                    .pipeline = instancePipeline(*binding, mirrored),
                     .firstIndex = subMesh.indexStart,
                     .indexCount = subMesh.indexCount,
                     .vertexOffset = subMesh.vertexOffset,

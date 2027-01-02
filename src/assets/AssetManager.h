@@ -22,6 +22,7 @@
 #include "assets/cooker/CookedArtifactResolver.h"
 #include "assets/environment/EnvironmentProduct.h"
 #include "assets/model/ModelRuntimeProduct.h"
+#include "assets/model/ClusterPageStreamer.h"
 #include "assets/model/MaterialPreviewCompileQueue.h"
 #include "assets/MaterialProvenance.h"
 #include "material/MaterialTextureCompatibility.h"
@@ -130,11 +131,20 @@ namespace Iridium {
             uint32_t minimumResidentLodLevel = 0);
         ~AssetManager();
 
-        // M8.3: load the cluster DAGs of schema 9 models and upload them with
+        // M8.3: load the cluster DAGs of schema 10 models and upload them with
         // the model's geometry (the virtualized geometry path). Off by
         // default; set before any model is loaded.
-        void setClusterGeometryEnabled(bool enabled) noexcept {
-            clusterGeometryEnabled_ = enabled;
+        // M8b.4: pageBudgetBytes is the size of the cluster page pool; with
+        // it, models load only their cluster indices and root pages and the
+        // rest is streamed. 0 keeps every page resident.
+        void setClusterGeometryEnabled(bool enabled, uint64_t pageBudgetBytes = 0);
+        // Once per frame: page requests in, loads, installs and evictions.
+        // Uploads at most `uploadBudgetBytes` (one page always goes) and
+        // returns the bytes uploaded.
+        uint64_t streamClusterPages(uint64_t uploadBudgetBytes);
+        [[nodiscard]] const ClusterPageStreamer::Statistics&
+            clusterPageStatistics() const noexcept {
+            return clusterPages_.statistics();
         }
 
         // M7.9.3c progressive texture publication. When enabled, a model's
@@ -203,6 +213,7 @@ namespace Iridium {
         void setTaskSystem(Tasks::TaskSystem* tasks) {
             previewCompiler_.setTaskSystem(tasks);
             tasks_ = tasks;
+            clusterPages_.setTaskSystem(tasks);
         }
 
         // M7.9.1c: `children` resolves the texture children of a schema 8
@@ -478,6 +489,14 @@ namespace Iridium {
             TransparencyExecutionMode::Classified;
         uint32_t minimumResidentLodLevel_ = 0;
         bool clusterGeometryEnabled_ = false;
+        uint64_t clusterPageBudgetBytes_ = 0;
+        // M8b.4: the streamer, and the page tables of each streamed arena
+        // (keyed by the arena's first geometry handle).
+        ClusterPageStreamer clusterPages_;
+        std::unordered_map<uint32_t, std::vector<uint32_t>> clusterPageTables_;
+        void attachClusterStreams(const RuntimeModelCpuData& geometry,
+            const GeometryArenaAllocation& allocation);
+        void freeModelArena(std::span<const GeometryHandle> primitiveGeometry);
 
         std::unordered_map<AssetGuid, std::shared_ptr<ModelAsset>, AssetGuidHash>
             cookedModelCache;

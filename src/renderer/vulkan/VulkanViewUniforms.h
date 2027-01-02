@@ -5,6 +5,7 @@
 // backend-owned service: the backend writes it in updateCamera and stages
 // globalSet(frame) into each owner's per-frame inputs.
 
+#include "renderer/rhi/GeometryPath.h"
 #include "renderer/rhi/Mesh.h"
 #include "renderer/rhi/RenderDebugView.h"
 
@@ -14,7 +15,9 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 class DescriptorAllocator;
 
@@ -34,7 +37,16 @@ namespace Iridium {
         // pyramid availability and the debug view.
         void update(uint32_t frame, const ViewTransportRecord& view,
             bool refractionPyramidsAvailable, RenderDebugView debugView,
-            bool geometryTriangleDebug = false);
+            GeometryDebugView geometryDebug = GeometryDebugView::Off,
+            bool freezeCulling = false);
+        // M8b.8: the culling view, a second set 0 the cluster selection binds.
+        // It follows the camera, except while culling is frozen (a debug aid):
+        // then it keeps the uniforms of the last frame before the freeze.
+        void allocateCullingSet(uint32_t frame, ::DescriptorAllocator& descriptors,
+            VkDescriptorSetLayout layout, VkDevice device);
+        [[nodiscard]] VkDescriptorSet cullingSet(uint32_t frame) const noexcept {
+            return cullingSets_[frame];
+        }
         void destroy(VulkanResourceAllocator& allocator) noexcept;
 
         [[nodiscard]] VkDescriptorSet globalSet(uint32_t frame) const noexcept {
@@ -44,6 +56,9 @@ namespace Iridium {
     private:
         std::array<VulkanBufferResource, FrameCount> buffers_{};
         std::array<VkDescriptorSet, FrameCount> sets_{};
+        std::array<VulkanBufferResource, FrameCount> cullingBuffers_{};
+        std::array<VkDescriptorSet, FrameCount> cullingSets_{};
+        std::vector<std::byte> cullingUniforms_;
     };
 
 } // namespace Iridium

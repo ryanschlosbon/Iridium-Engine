@@ -73,11 +73,13 @@ namespace Iridium {
             .traversal = config.geometryTraversal,
             .shadowCasters = config.geometryShadowCasters,
             .shadowErrorTexels = config.geometryShadowErrorTexels,
+            .shadowOneSided = config.geometryShadowOneSided,
             .softwareRaster = config.geometrySoftwareRaster,
             .softwareTrianglePixels = config.geometrySoftwareTrianglePixels,
             .shadowSoftwareRaster = config.geometryShadowSoftwareRaster,
         });
-        geometryTriangleDebug_ = config.geometryTriangleDebug;
+        geometryDebug_ = config.geometryDebug;
+        freezeCullingFrame_ = config.geometryFreezeCullingFrame;
         oit_.configure(config.weightedOitOrderSeed);
         forceDirectGBufferReference_ = config.forceDirectGBufferReference;
         forceDirectShadowReference_ = config.forceDirectShadowReference;
@@ -133,7 +135,7 @@ namespace Iridium {
             config.enableGpuProfiling,
             config.enableTransparentPipelineStatistics, window,
             config.enableValidation && config.enableSynchronizationValidation,
-            config.gpuCrashCheckpoints);
+            config.gpuCrashCheckpoints, config.meshShaders);
         // R4c.4: before any pipeline is created.
         pipelineCache_.init(vkContext->getDevice(),
             VulkanPipelineCacheIdentity::of(vkContext->getPhysicalDevice()),
@@ -483,6 +485,11 @@ namespace Iridium {
                 descriptorAllocator.allocate(meshLayouts.getGpuSceneSetLayout()));
             opaque_.culler().allocateSet(i);
             view_.writeSet(i, vkContext->getDevice());
+        }
+        // After the loop above, so the existing sets keep their allocation order.
+        for (uint32_t i = 0; i < VulkanFrameScheduler::FramesInFlight; i++) {
+            view_.allocateCullingSet(i, descriptorAllocator, meshLayouts.getGlobalSetLayout(),
+                vkContext->getDevice());
         }
         gpuScene_.bindBuffers();
         opaque_.culler().bindBuffers();
@@ -1525,6 +1532,9 @@ namespace Iridium {
         opaque_.onFrameFenceCompleted(completedFrameIndex, scheduler.completedSerial());
         for (IVulkanFeature* feature : features())
             feature->onFrameSlotRetired(completedFrameIndex);
+        // M8b.4: the slot's page requests are final; its page table is
+        // refreshed for the frame about to be built.
+        resources_.clusterPagePool().beginFrame(frameSlot);
         opaque_.culler().collect(completedFrameIndex);
         collectIndirectViewValidations(completedFrameIndex);
         {
@@ -1560,6 +1570,8 @@ namespace Iridium {
             scheduler.addFrameWait(uploadWaits.graphicsTimeline,
                 uploadWaits.graphicsValue);
         }
+        // M8b.8c: this frame's page table, into device-local memory.
+        resources_.clusterPagePool().recordFrameBegin(frame.commandBuffer, frameSlot);
         // M7.9.3: texture levels this frame has acquired become sampleable.
         resources_.applyTextureResidency();
 
@@ -1624,7 +1636,8 @@ namespace Iridium {
                 .frameSerial = scheduler.lastSubmittedSerial() + 1u,
                 .scene = &scene, .resources = &resources_,
                 .casters = &shadowCasters, .revisions = { &revision, 1u } });
-        return revision;
+        // M8b.4: cluster casters change with the pages that are resident.
+        return revision + resources_.clusterPagePool().residencyRevision();
     }
 
     std::array<uint64_t, kDirectionalShadowCascadeCount>
@@ -1647,6 +1660,9 @@ namespace Iridium {
                 .frameSerial = scheduler.lastSubmittedSerial() + 1u,
                 .scene = &scene, .resources = &resources_,
                 .casters = &shadowCasters, .plan = &plan, .revisions = revisions });
+        // M8b.4: cluster casters change with the pages that are resident.
+        for (uint64_t& revision : revisions)
+            revision += resources_.clusterPagePool().residencyRevision();
         return revisions;
     }
 
@@ -1682,6 +1698,11 @@ namespace Iridium {
         ditherFrame_ = output.ditherFrame;
         calibrationPattern_ = output.calibrationPattern;   // M9d D2c
         debugView_ = frame.debugView;
+        // M8b.8: cluster culling frozen by the editor, or from a given frame
+        // on (--geometry-freeze-culling-frame). Read by the next updateCamera.
+        ++stagedFrames_;
+        freezeCulling_ = frame.freezeGeometryCulling ||
+            (freezeCullingFrame_ != 0u && stagedFrames_ >= freezeCullingFrame_);
         // M9 G1: History is keyed by this frame's view before any pass runs.
         renderGraph_.beginViewExecution(frame.history);
         updateCamera(frame.view, frame.history);
@@ -1950,7 +1971,9 @@ namespace Iridium {
         gpuScene_.views()[scheduler.currentFrameIndex()] = view;
         view_.update(scheduler.currentFrameIndex(), view,
             forward_.pyramidResidency().enabled(), debugView_,
-            geometryTriangleDebug_);
+            geometryDebug_, freezeCulling_);
+        clusterGeometry_.setCullingView(view_.cullingSet(scheduler.currentFrameIndex()),
+            freezeCulling_);
     }
 
     void VulkanVertexBackend::submitLightingPass(const ViewTransportRecord& view,
@@ -2185,6 +2208,11 @@ namespace Iridium {
     }
 
     FrameStatus VulkanVertexBackend::endFrame() {
+        // M8b.8c: the frame's page requests, back to host memory.
+        if (frameOpen_) {
+            resources_.clusterPagePool().recordFrameEnd(currentCmd,
+                scheduler.currentFrameIndex());
+        }
         if (frameOpen_) deviceLoss_.markFrameSubmit(currentCmd);
         const FrameStatus status = scheduler.endFrame(
             vkSwapchain->getSwapchain(), currentImageIndex);

@@ -91,7 +91,19 @@ namespace Iridium {
         PipelineHandle pipeline;
         RenderQueue renderQueue;
         uint64_t opaqueSortKey;
+        // M8b.6: the same state with the other front face, for an instance
+        // whose transform mirrors (its windings arrive reversed). Equal to
+        // `pipeline` for a material that culls nothing; invalid on a binding
+        // built without one, which then draws with `pipeline`.
+        PipelineHandle mirroredPipeline{};
     };
+
+    // The pipeline an instance under `worldTransform` draws a binding with.
+    [[nodiscard]] constexpr PipelineHandle instancePipeline(
+        const MaterialBinding& binding, bool mirrored) noexcept {
+        return mirrored && binding.mirroredPipeline.isValid()
+            ? binding.mirroredPipeline : binding.pipeline;
+    }
 
     struct CanonicalMaterialAsset {
         std::string name;

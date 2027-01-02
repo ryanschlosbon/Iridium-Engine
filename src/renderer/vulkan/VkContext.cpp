@@ -60,13 +60,15 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityF
 // Constructor
 VkContext::VkContext(bool enableValidation, bool enableDebugUtils,
 	bool enablePipelineStatistics, GLFWwindow* window,
-	bool enableSynchronizationValidation, bool enableDiagnosticCheckpoints)
+	bool enableSynchronizationValidation, bool enableDiagnosticCheckpoints,
+	bool allowMeshShaders)
 	: enableValidationLayers(enableValidation),
 	  synchronizationValidationRequested(
 		  enableValidation && enableSynchronizationValidation),
 	  diagnosticCheckpointsRequested(enableDiagnosticCheckpoints),
 	  requestDebugUtils(enableValidation || enableDebugUtils),
 	  pipelineStatisticsRequested(enablePipelineStatistics) {
+	meshShadersAllowed = allowMeshShaders;   // M8b.6
 	// Initialize the library
 	createInstance();
 
@@ -544,7 +546,8 @@ void VkContext::createLogicalDevice() {
 				VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) == 0)
 			fragmentShaderBarycentricEnabled = true;
 		// M8.3: mesh shaders draw cluster geometry (virtualized path).
-		if (strcmp(extension.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME) == 0)
+		if (meshShadersAllowed &&
+				strcmp(extension.extensionName, VK_EXT_MESH_SHADER_EXTENSION_NAME) == 0)
 			meshShaderEnabled = true;
 		if (diagnosticCheckpointsRequested && strcmp(extension.extensionName,
 				VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME) == 0) {

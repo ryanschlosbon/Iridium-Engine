@@ -50,6 +50,7 @@ namespace Iridium {
         // Null while an asset preview is rendered.
         Entity selectedEntity = NULL_ENTITY;
         RenderDebugView debugView = RenderDebugView::Final;
+        bool freezeGeometryCulling = false;   // M8b.8 debug aid
         // The rendered view's render mode is wireframe.
         bool wireframe = false;
         int layeredInterfaceOverride = 0;

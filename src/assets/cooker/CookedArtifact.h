@@ -54,6 +54,21 @@ namespace Iridium {
     [[nodiscard]] CookedArtifactReadResult readCookedArtifact(
         std::span<const std::byte> bytes,
         std::optional<std::string_view> expectedArtifactHash = std::nullopt);
+    // M8b.4: where one section's bytes are in an artifact file, found from
+    // the header and the section table alone (the header's own checksum, the
+    // cook key and the table's bounds are checked; nothing else is read or
+    // hashed). For readers that fetch parts of a large section and verify
+    // those parts themselves.
+    struct CookedArtifactSectionLocation {
+        uint64_t offset = 0;
+        uint64_t size = 0;
+        uint32_t schemaVersion = 0;
+        uint32_t artifactSchemaVersion = 0;
+    };
+    [[nodiscard]] std::optional<CookedArtifactSectionLocation> locateCookedArtifactSection(
+        const std::filesystem::path& path, std::string_view expectedCookKey,
+        uint32_t sectionId);
+
     [[nodiscard]] CookedArtifactHeaderProbe probeCookedArtifactHeader(
         std::span<const std::byte> headerBytes, uint64_t fileSize,
         std::optional<std::string_view> expectedCookKey = std::nullopt);

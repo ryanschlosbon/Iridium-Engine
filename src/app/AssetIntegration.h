@@ -62,8 +62,9 @@ namespace Iridium {
         // (BackendReady) follow it and precede every asset service.
         // M8.3: models the editor prepares also load their cluster DAGs.
         // Set before createAssetManager.
-        void setClusterGeometryEnabled(bool enabled) noexcept {
+        void setClusterGeometryEnabled(bool enabled, uint64_t pageBudgetBytes = 0) noexcept {
             clusterGeometryEnabled_ = enabled;
+            clusterPageBudgetBytes_ = pageBudgetBytes;
         }
         AssetManager& createAssetManager(IRenderBackend& backend,
             IEditorRenderBridge* editorBridge,
@@ -183,6 +184,7 @@ namespace Iridium {
         std::unique_ptr<AssetManager> assetManager_;
         TextureStreamingBudget textureStreamBudget_{};
         bool clusterGeometryEnabled_ = false;
+        uint64_t clusterPageBudgetBytes_ = 0;
         std::unique_ptr<AssetCatalog> assetCatalog_;
         std::unique_ptr<AssetCatalogService> assetCatalogService_;
         std::shared_ptr<LocalDerivedDataCache> editorModelDdc_;

@@ -1,0 +1,85 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8b.1: one step of the caster selection's hierarchy traversal, for every
+// view of a caster set at once. Each thread takes a (view, caster, node)
+// entry from the input queue. The subtree is done when nothing below the
+// node can still be too coarse for the view, or when the node's culling
+// sphere is outside the view. Otherwise an internal node puts its children
+// into the output queue, and a leaf tests its group's clusters
+// (include/vgeo_shadow_test.glsl). The queues swap every step, as in
+// vgeo_traverse.comp.
+//
+// Compiled twice: IRIDIUM_VGEO_QUEUE_INPUT 0 reads queue 0 and writes queue
+// 1, and 1 the reverse.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#define VGEO_SHADOW_PARAMETERS
+#include "include/gpu_scene_records.glsl"
+#include "include/vgeo_common.glsl"
+
+VGEO_SHADOW_COUNTERS;
+#include "include/vgeo_shadow_test.glsl"
+
+#ifndef IRIDIUM_VGEO_QUEUE_INPUT
+#define IRIDIUM_VGEO_QUEUE_INPUT 0
+#endif
+#if IRIDIUM_VGEO_QUEUE_INPUT == 0
+layout(std430, set = 5, binding = 5) readonly buffer VgeoQueueInput { uvec2 values[]; } queueInput;
+layout(std430, set = 5, binding = 6) writeonly buffer VgeoQueueOutput { uvec2 values[]; } queueOutput;
+const uint InputQueue = 0u;
+#else
+layout(std430, set = 5, binding = 6) readonly buffer VgeoQueueInput { uvec2 values[]; } queueInput;
+layout(std430, set = 5, binding = 5) writeonly buffer VgeoQueueOutput { uvec2 values[]; } queueOutput;
+const uint InputQueue = 1u;
+#endif
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= min(vgeoCounters.values[VgeoShadowQueueCountWord + InputQueue],
+            vgeoShadow.totalChunks)) return;
+    uvec2 entry = queueInput.values[index];
+    uint viewIndex = entry.x >> 24u;
+    uint itemIndex = entry.x & 0xffffffu;
+    VgeoItem item = vgeoItems.values[itemIndex];
+    VgeoShadowView view = vgeoShadowViews.values[viewIndex];
+    VgeoWords words = VgeoWords(item.clusterData);
+    VgeoNode node = vgeoReadNode(words, entry.y);
+    atomicAdd(vgeoCounters.values[VgeoShadowVisitedNodesWord], 1u);
+
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    GpuSceneInstance instance = instances.values[primitive.binding.x];
+    GpuSceneTransform transform = transforms.values[instance.references.x];
+    float scale = vgeoShadowScale(transform);
+    float nodeError = vgeoShadowTexels(view, node.sphere, node.error, transform, scale);
+    if (!(nodeError > view.errorTexels)) return;
+    vec4 clip;
+    vec2 clipRadius;
+    if (vgeoShadowOutside(view, vgeoShadowPoint(transform, node.cullSphere.xyz),
+            node.cullSphere.w * scale, clip, clipRadius)) return;
+
+    if (node.group == 0xffffffffu) {
+        uint first = atomicAdd(
+            vgeoCounters.values[VgeoShadowQueueCountWord + 1u - InputQueue], node.childCount);
+        for (uint child = 0u; child < node.childCount; ++child) {
+            if (first + child >= vgeoShadow.totalChunks) {
+                atomicAdd(vgeoCounters.values[VgeoShadowQueueOverflowWord], 1u);
+                return;
+            }
+            queueOutput.values[first + child] = uvec2(entry.x, node.firstChild + child);
+        }
+        return;
+    }
+    bool mirrored = vgeoShadowMirrored(transform);
+    uvec2 range = vgeoReadGroup(words, node.group);
+    // As vgeo_traverse.comp: an absent page the view wants is requested here.
+    if (!vgeoClusterResident(item, range.x)) {
+        vgeoRequestCasterPage(item, vgeoClusterPage(item, range.x), nodeError);
+        return;
+    }
+    for (uint cluster = range.x; cluster < range.x + range.y; ++cluster)
+        vgeoShadowTestCluster(viewIndex, view, itemIndex, item, cluster, transform, scale,
+            mirrored);
+}

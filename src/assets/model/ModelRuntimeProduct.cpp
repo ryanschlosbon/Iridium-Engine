@@ -157,6 +157,10 @@ namespace Iridium {
                 }
                 found->clusterByteOffset = range.byteOffset;
                 found->clusterCount = range.clusterCount;
+                found->clusterHierarchyDepth = range.hierarchyDepth;
+                found->clusterPageTableOffset = range.pageTableOffset;
+                found->clusterRange = static_cast<uint32_t>(
+                    &range - product.clusterRuntime->ranges.data());
             }
             runtime.clusters = product.clusterRuntime;
             runtime.geometryArena.clusterBytes = product.clusterRuntime->blob.size();

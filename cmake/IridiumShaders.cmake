@@ -158,6 +158,14 @@ iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_traverse.comp"
         "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_traverse_odd_comp.spv"
         --target-env=vulkan1.2 -DIRIDIUM_VGEO_QUEUE_INPUT=1)
+# M8b.1: the caster selection's traversal step reading node queue 1.
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse.comp"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_traverse_odd_comp.spv"
+        --target-env=vulkan1.2 -DIRIDIUM_VGEO_QUEUE_INPUT=1)
+# M8b gate 1: the opaque cluster casters' mesh stage (positions only).
+iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster.mesh"
+        "${IRIDIUM_SHADER_SOURCE_DIR}/vgeo_shadow_raster_opaque_mesh.spv"
+        --target-env=vulkan1.2 -DIRIDIUM_VGEO_SHADOW_OPAQUE=1)
 # M8.3: the alpha-clipped visibility stage for cluster draws (material from
 # the primitive record).
 iridium_compile_shader("${IRIDIUM_SHADER_SOURCE_DIR}/visibility.frag"

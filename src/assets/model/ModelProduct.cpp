@@ -2085,7 +2085,29 @@ namespace Iridium {
             validation.begin(), validation.end());
         if (!hasCookErrors(result.diagnostics)) {
             if (options.loadClusters) {
-                data.clusterRuntime = loadModelClusterRuntime(data, resolver);
+                data.clusterRuntime = loadModelClusterRuntime(data, resolver,
+                    options.streamClusterPages);
+                // M8b.4: a streamed primitive's full-detail mesh is not kept;
+                // the indexed path draws its cooked fallback.
+                if (options.streamClusterPages && applyModelClusterFallbacks(data)) {
+                    GeometryArenaBuildResult rebuilt = buildModelGeometryArena(data);
+                    if (!rebuilt.valid()) {
+                        addError(result.diagnostics, "MODEL_CLUSTER_FALLBACK_ARENA",
+                            "/indices", "Cluster fallback meshes do not form a valid "
+                            "geometry arena.");
+                        return result;
+                    }
+                    for (CookedModelPrimitive& primitive : data.manifest.primitives) {
+                        const GeometryArenaPrimitiveIdentity identity{
+                            primitive.sourcePrimitiveGuid, primitive.primitiveGuid };
+                        const auto found = std::ranges::lower_bound(
+                            rebuilt.data->primitives, identity, {},
+                            &GeometryArenaPrimitiveRange::identity);
+                        primitive.indexFormat = found->indexStream ==
+                                GeometryArenaIndexStream::UInt16
+                            ? ModelIndexFormat::UInt16 : ModelIndexFormat::UInt32;
+                    }
+                }
             }
             result.data = std::move(data);
         }

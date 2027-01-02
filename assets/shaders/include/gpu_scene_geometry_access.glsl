@@ -8,7 +8,8 @@
 // Vertex ABI (src/renderer/rhi/Mesh.h, 72 bytes, tightly packed floats):
 //   position 0-2, color 3-6, normal 7-9, uv0 10-11, tangent 12-15, uv1 16-17.
 
-struct GpuSceneGeometryAddresses { uvec2 vertices; uvec2 indices; };
+// clusters: the primitive's cluster data (M8b.3), zero when it has none.
+struct GpuSceneGeometryAddresses { uvec2 vertices; uvec2 indices; uvec2 clusters; };
 layout(std430, set = 4, binding = 4) readonly buffer GeometryAddressTable {
     GpuSceneGeometryAddresses values[];
 } geometryAddresses;

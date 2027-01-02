@@ -88,11 +88,15 @@ namespace {
         field("gBufferLayout", exact(enumValue(c.gBufferLayout)));
         field("opaquePath", exact(enumValue(c.opaquePath)));
         field("geometryPath", exact(enumValue(c.geometryPath)));
+        flag("meshShaders", c.meshShaders);
+        field("geometryFreezeCullingFrame", std::to_string(c.geometryFreezeCullingFrame));
         field("geometryErrorPixels", exact(c.geometryErrorPixels));
-        flag("geometryTriangleDebug", c.geometryTriangleDebug);
+        field("geometryDebug", exact(enumValue(c.geometryDebug)));
         flag("geometryOcclusion", c.geometryOcclusion);
         flag("geometryTraversal", c.geometryTraversal);
+        field("geometryPageBudgetMiB", exact(c.geometryPageBudgetMiB));
         flag("geometryShadowCasters", c.geometryShadowCasters);
+        flag("geometryShadowOneSided", c.geometryShadowOneSided);
         field("geometryShadowErrorTexels", exact(c.geometryShadowErrorTexels));
         field("geometrySoftwareRaster", c.geometrySoftwareRaster ? "true" : "false");
         field("geometryShadowSoftwareRaster",
@@ -585,16 +589,30 @@ namespace {
             { "--geometry-error-pixels", G, "2", {}, [](C& c) { c.geometryErrorPixels = 2.0f; },
                 "--geometry-error-pixels requires a value in [0.25,16]",
                 { { "0", "geometry error pixels out of range" } } },
+            { "--mesh-shaders", G, "off", {}, [](C& c) { c.meshShaders = false; },
+                "--mesh-shaders requires on or off",
+                { { "maybe", "unknown mesh shader state" } } },
+            { "--geometry-freeze-culling-frame", G, "300", {}, [](C& c) {
+                c.geometryFreezeCullingFrame = 300; },
+                "--geometry-freeze-culling-frame requires a frame number", {} },
             { "--geometry-occlusion", G, "off", {}, [](C& c) { c.geometryOcclusion = false; },
                 "--geometry-occlusion requires on or off",
                 { { "maybe", "unknown geometry occlusion state" } } },
             { "--geometry-traversal", G, "off", {}, [](C& c) { c.geometryTraversal = false; },
                 "--geometry-traversal requires on or off",
                 { { "maybe", "unknown geometry traversal state" } } },
+            { "--geometry-page-budget-mb", G, "256", {}, [](C& c) {
+                c.geometryPageBudgetMiB = 256; },
+                "--geometry-page-budget-mb requires a size in MiB",
+                { { "70000", "geometry page budget out of range" } } },
             { "--geometry-shadow-casters", G, "off", {}, [](C& c) {
                 c.geometryShadowCasters = false; },
                 "--geometry-shadow-casters requires on or off",
                 { { "maybe", "unknown geometry shadow caster state" } } },
+            { "--geometry-shadow-one-sided", G, "off", {}, [](C& c) {
+                c.geometryShadowOneSided = false; },
+                "--geometry-shadow-one-sided requires on or off",
+                { { "maybe", "unknown geometry shadow sidedness state" } } },
             { "--geometry-shadow-error-texels", G, "0.5", {}, [](C& c) {
                 c.geometryShadowErrorTexels = 0.5f; },
                 "--geometry-shadow-error-texels requires a value in [0.1,16]",
@@ -603,8 +621,8 @@ namespace {
                 c.geometrySoftwareRaster = false; },
                 "--geometry-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry rasterizer" } } },
-            { "--geometry-shadow-raster", G, "mesh", {}, [](C& c) {
-                c.geometryShadowSoftwareRaster = false; },
+            { "--geometry-shadow-raster", G, "hybrid", {}, [](C& c) {
+                c.geometryShadowSoftwareRaster = true; },
                 "--geometry-shadow-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry shadow rasterizer" } } },
             { "--geometry-raster-pixels", G, "2", {}, [](C& c) {
@@ -615,9 +633,9 @@ namespace {
                 "--indexed-occlusion requires on or off",
                 { { "maybe", "unknown indexed occlusion state" } } },
             { "--geometry-debug", G, "triangles", {}, [](C& c) {
-                c.geometryTriangleDebug = true; },
-                "--geometry-debug requires off or triangles",
-                { { "clusters", "unknown geometry debug view" } } },
+                c.geometryDebug = GeometryDebugView::Triangles; },
+                "--geometry-debug requires off, triangles, clusters, levels or pages",
+                { { "wireframe", "unknown geometry debug view" } } },
             { "--exposure-ev", G, "-2.5", {}, [](C& c) { c.manualExposureEv = -2.5; },
                 "--exposure-ev requires a value",
                 { { "17", "--exposure-ev requires a finite value in [-16, 16]" },
@@ -1268,8 +1286,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 175);
-        CHECK(registry.options().size() == 175);
+        CHECK(table.size() == 179);
+        CHECK(registry.options().size() == 179);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1394,7 +1412,7 @@ namespace {
         }
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
-        CHECK(ownerCounts[G] == 94);
+        CHECK(ownerCounts[G] == 98);
         CHECK(ownerCounts[Q] == 62);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
@@ -1446,7 +1464,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 175);
+        CHECK(optionLines(usage).size() == 179);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");
@@ -1465,7 +1483,7 @@ namespace {
         AppCli::registerRuntimeOptions(registry, config);
         AppCli::registerEditorOptions(registry, config);
         AppCli::registerRendererOptions(registry, config);
-        CHECK(registry.options().size() == 113);
+        CHECK(registry.options().size() == 117);
         try {
             registry.parse(Args{ "--benchmark", "material_lab_v1" });
             CHECK(false);
@@ -1527,7 +1545,7 @@ int main() {
     };
 
     constexpr TestCase tests[] = {
-        { "Per-flag table (95 flags)", testFlagTable },
+        { "Per-flag table (98 flags)", testFlagTable },
         { "Aliases and removed flags", testAliasesAndRemovedFlags },
         { "Usage parity", testUsageParity },
         { "Registry without qualification", testRegistryWithoutQualification },

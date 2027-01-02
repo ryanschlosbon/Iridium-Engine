@@ -4,7 +4,8 @@
 
 // M8.4: one step of the hierarchy traversal. Each thread takes a node from
 // the input queue. If nothing below the node can still be too coarse (its
-// worst-case error projects at or below the threshold) the subtree is done.
+// worst-case error projects at or below the threshold) the subtree is done;
+// so it is, since M8b.1, when the node's culling sphere is outside the view.
 // Otherwise an internal node puts its children into the output queue, and a
 // leaf tests its group's clusters (include/vgeo_cluster_test.glsl). The two
 // queues swap every step; the CPU issues a fixed number of steps, and a step
@@ -48,8 +49,16 @@ void main() {
     GpuSceneInstance instance = instances.values[primitive.binding.x];
     GpuSceneTransform transform = transforms.values[instance.references.x];
     float scale = vgeoTransformScale(transform);
-    if (!(vgeoProjectedError(node.sphere, node.error, transform, scale) > vgeo.errorPixels))
+    float nodeError = vgeoProjectedError(node.sphere, node.error, transform, scale);
+    if (!(nodeError > vgeo.errorPixels)) return;
+    // The reference selection (--geometry-traversal off) tests every cluster,
+    // so on-versus-off checks this cull as well.
+    vec4 nodeClip;
+    if (vgeoOutsideFrustum(vgeoTransformPoint(transform, node.cullSphere.xyz),
+            node.cullSphere.w * scale, nodeClip)) {
+        atomicAdd(vgeoCounters.culledNodes, 1u);
         return;
+    }
 
     if (node.group == 0xffffffffu) {
         uint first = atomicAdd(vgeoCounters.queueCount[1u - InputQueue], node.childCount);
@@ -63,6 +72,13 @@ void main() {
         return;
     }
     uvec2 range = vgeoReadGroup(words, node.group);
+    // M8b.4: a group the view wants whose page is absent is requested here, so
+    // every level the view needs is asked for in one frame (the streamer loads
+    // the coarser pages first) instead of one level per round trip.
+    if (!vgeoClusterResident(item, range.x)) {
+        vgeoRequestPage(item, vgeoClusterPage(item, range.x), nodeError);
+        return;
+    }
     for (uint cluster = range.x; cluster < range.x + range.y; ++cluster)
         vgeoTestCluster(entry.x, item, cluster, instance, transform, scale);
 }

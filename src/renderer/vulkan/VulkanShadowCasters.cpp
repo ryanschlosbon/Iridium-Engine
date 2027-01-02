@@ -89,7 +89,8 @@ namespace Iridium {
                 context.resources.materials().get(caster.material);
             if (geometry == nullptr || material == nullptr) continue;
             const bool alphaMasked = material->packed.alphaMode == 1u;
-            const bool doubleSided = material->packed.doubleSided != 0u;
+            const bool doubleSided = material->packed.doubleSided != 0u ||
+                glm::determinant(glm::mat3(caster.worldTransform)) < 0.0f;   // M8b.6
             const VkPipeline pipeline = draws.pipeline(draws.pipelineOwner,
                 alphaMasked, doubleSided);
             if (pipeline != activePipeline) {

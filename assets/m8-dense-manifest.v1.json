@@ -1999,6 +1999,288 @@
       ]
     },
     {
+      "id": "m8_dense_lucy_far_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/stanford_lucy/lucy.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_lucy_far_camera_v1",
+        "position": [
+          8.4,
+          7.0,
+          24.0
+        ],
+        "target": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.05,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_lucy_far",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/stanford_lucy/lucy.gltf",
+          "sha256": "8b53c23fc4d9df37569f352a5482194509bc0f2ad50d7bd436824080bf0aab6d"
+        },
+        {
+          "path": "models/stanford_lucy/lucy.bin",
+          "sha256": "48bd560bb586749c6815094d4525d258f58d4f0ddb196289061ae27d4f505d25"
+        },
+        {
+          "path": "models/stanford_lucy/lucy.gltf.iridium.meta",
+          "sha256": "1073a49f826251af0685e1ff458bef9e8f147459596389037460efff74a49286"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, far view. Stanford Lucy scan, 28,055,742 triangles, converted with tools/m8/Convert-PlyToGltf.py. Research-only content, owner-approved for local testing: never committed, never published.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_lucy_mid_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/stanford_lucy/lucy.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_lucy_mid_camera_v1",
+        "position": [
+          1.12,
+          1.8,
+          3.2
+        ],
+        "target": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_lucy_mid",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/stanford_lucy/lucy.gltf",
+          "sha256": "8b53c23fc4d9df37569f352a5482194509bc0f2ad50d7bd436824080bf0aab6d"
+        },
+        {
+          "path": "models/stanford_lucy/lucy.bin",
+          "sha256": "48bd560bb586749c6815094d4525d258f58d4f0ddb196289061ae27d4f505d25"
+        },
+        {
+          "path": "models/stanford_lucy/lucy.gltf.iridium.meta",
+          "sha256": "1073a49f826251af0685e1ff458bef9e8f147459596389037460efff74a49286"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, mid view. Stanford Lucy scan, 28,055,742 triangles, converted with tools/m8/Convert-PlyToGltf.py. Research-only content, owner-approved for local testing: never committed, never published.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
+      "id": "m8_dense_lucy_close_v1",
+      "revision": 1,
+      "required": false,
+      "source_asset": "models/stanford_lucy/lucy.gltf",
+      "environment": {
+        "kind": "procedural_constant",
+        "constant_linear_rgb": [
+          0.3,
+          0.35,
+          0.4
+        ]
+      },
+      "camera": {
+        "id": "m8_dense_lucy_close_camera_v1",
+        "position": [
+          0.4725,
+          1.3375,
+          1.35
+        ],
+        "target": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "vertical_fov_degrees": 50.0,
+        "near": 0.02,
+        "far": 500.0
+      },
+      "scene_factory": {
+        "kind": "instanced_grid",
+        "instance_grid": [
+          1,
+          1,
+          1
+        ],
+        "instance_spacing": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "lights": [
+        {
+          "type": "directional",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation_degrees": [
+            50.0,
+            35.0,
+            0.0
+          ],
+          "color_linear_rec709": [
+            1.0,
+            0.96,
+            0.9
+          ],
+          "illuminance_lux": 10000.0,
+          "range_meters": 1.0,
+          "casts_shadows": true,
+          "shadow_quality": "high",
+          "priority": 1
+        }
+      ],
+      "output_label": "m8_dense_lucy_close",
+      "warmup_frames": 300,
+      "measured_frames": 2000,
+      "content_files": [
+        {
+          "path": "models/stanford_lucy/lucy.gltf",
+          "sha256": "8b53c23fc4d9df37569f352a5482194509bc0f2ad50d7bd436824080bf0aab6d"
+        },
+        {
+          "path": "models/stanford_lucy/lucy.bin",
+          "sha256": "48bd560bb586749c6815094d4525d258f58d4f0ddb196289061ae27d4f505d25"
+        },
+        {
+          "path": "models/stanford_lucy/lucy.gltf.iridium.meta",
+          "sha256": "1073a49f826251af0685e1ff458bef9e8f147459596389037460efff74a49286"
+        }
+      ],
+      "expected_behavior": [
+        "M8 dense geometry, close view. Stanford Lucy scan, 28,055,742 triangles, converted with tools/m8/Convert-PlyToGltf.py. Research-only content, owner-approved for local testing: never committed, never published.",
+        "One shadowed directional light and a constant environment."
+      ]
+    },
+    {
       "id": "m8_dense_intel_sponza_far_v1",
       "revision": 1,
       "required": false,

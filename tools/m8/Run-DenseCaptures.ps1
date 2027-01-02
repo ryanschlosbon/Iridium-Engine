@@ -10,7 +10,9 @@ param(
     [string] $Exe = 'out/build/x64-release/bin/IridiumEngine.exe',
     [string] $Cook = 'out/build/x64-release/bin/IridiumCookAsset.exe',
     [string[]] $Only = @(),
-    # Another benchmark manifest (single-model fixtures), e.g. an M7 shadow manifest.
+    # Another benchmark manifest, e.g. an M7 shadow manifest or the generated scenes
+    # (assets/m8-scenes-manifest.v1.json, tools/m8/Generate-SceneManifest.py). A
+    # composition fixture's models are each cooked and passed to the engine.
     [string] $ManifestFile = 'assets/m8-dense-manifest.v1.json',
     [string[]] $Points = @('final-sdr'),
     [string[]] $ExtraArgs = @(),
@@ -20,6 +22,14 @@ param(
     [switch] $Clusters,
     # With -Clusters: clusters of at most 64 triangles (cluster_triangles_64, M8.8).
     [switch] $Clusters64,
+    # With -Clusters: every DAG level keeps the source's vertices
+    # (cluster_keep_source_vertices, M8b.3), instead of vertices fitted per level.
+    [switch] $ClustersKeepSource,
+    # With -Clusters: use an existing metadata variant out/m8/meta/<model><suffix>
+    # (for example .clusterlods.iridium.meta) instead of writing the default one.
+    [string] $MetaSuffix = '',
+    # With -Clusters: the geometry path to draw with (virtualized, indexed or auto).
+    [string] $GeometryPath = 'virtualized',
     # A cook that runs longer than this is stopped and reported as failed.
     [int] $CookTimeoutSeconds = 900
 )
@@ -46,7 +56,13 @@ try {
     foreach ($fixture in $manifest.fixtures) {
         $key = $fixture.output_label -replace '^m8_dense_', ''
         if ($Only.Count -gt 0 -and -not ($Only | Where-Object { $key -like "$_*" })) { continue }
-        $source = $fixture.source_asset
+        # The startup model first, then every other model its entities name.
+        $sources = @($fixture.source_asset)
+        if ($fixture.scene_factory.kind -eq 'composition') {
+            $sources += @($fixture.scene_factory.entities | ForEach-Object { $_.source_asset } |
+                Where-Object { $_ -and $_ -ne $fixture.source_asset } | Select-Object -Unique)
+        }
+        foreach ($source in $sources) {
         if (-not $artifacts.ContainsKey($source)) {
             $sourcePath = Resolve-IridiumAssetPath $root $source
             $cookLog = Join-Path $outDir ("cook__" + ($source -replace '[\\/]', '_') + '.json')
@@ -55,9 +71,14 @@ try {
             if ($Clusters) {
                 $metaDir = Join-Path $root 'out/m8/meta'
                 New-Item -ItemType Directory -Force $metaDir | Out-Null
-                $suffix = if ($Clusters64) { '.clusters64.iridium.meta' } else { '.clusters.iridium.meta' }
+                $suffix = if ($Clusters64) { '.clusters64.iridium.meta' } elseif ($ClustersKeepSource) { '.clusterskeep.iridium.meta' } else { '.clusters.iridium.meta' }
                 $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + $suffix)
-                if ($Clusters64) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant 64 }
+                if ($MetaSuffix) {
+                    $variant = Join-Path $metaDir (([IO.Path]::GetFileNameWithoutExtension($source)) + $MetaSuffix)
+                    if (-not (Test-Path $variant)) { throw "Missing metadata variant $variant" }
+                }
+                elseif ($Clusters64) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant 64 }
+                elseif ($ClustersKeepSource) { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant keep }
                 else { python (Join-Path $PSScriptRoot 'New-ClusterMetadata.py') "$sourcePath.iridium.meta" $variant }
                 if ($LASTEXITCODE -ne 0) { throw "Cluster metadata failed for $source" }
                 $cookArguments += @('--metadata', "`"$variant`"")
@@ -74,6 +95,10 @@ try {
             $artifacts[$source] = Join-Path $ddc "$($cookKey.Substring(0, 2))/$($cookKey.Substring(2)).irartifact"
             Write-Host ("cook {0,-58} {1,-9} {2,6:N1} s" -f $source, $cooked.status, ((Get-Date) - $started).TotalSeconds)
         }
+        }
+        $source = $sources[0]
+        $modelArguments = @($sources | Select-Object -Skip 1 | ForEach-Object {
+            '--benchmark-model-artifact'; $artifacts[$_] })
         foreach ($point in $Points) {
             $captureDir = Join-Path $outDir "$key/$point"
             New-Item -ItemType Directory -Force $captureDir | Out-Null
@@ -87,12 +112,12 @@ try {
                 '--capture-frame', '4', '--capture-directory', $captureDir,
                 '--capture-point', $point, '--require-capture-signal',
                 $(if ($Validation) { '--validation' } else { '--no-validation' })
-            ) + $baseArgs + $ExtraArgs
+            ) + $modelArguments + $baseArgs + $ExtraArgs
             if ($Clusters) {
                 # The measurement route pins indexed geometry; replace the pin.
                 $pin = [array]::IndexOf($arguments, '--geometry-path')
-                if ($pin -ge 0) { $arguments[$pin + 1] = 'virtualized' }
-                else { $arguments += @('--geometry-path', 'virtualized') }
+                if ($pin -ge 0) { $arguments[$pin + 1] = $GeometryPath }
+                else { $arguments += @('--geometry-path', $GeometryPath) }
             }
             $started = Get-Date
             $exit = Invoke-M7REngine $exePath $arguments $log

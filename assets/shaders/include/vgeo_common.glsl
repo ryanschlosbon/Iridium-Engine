@@ -4,6 +4,10 @@
 // M8.3: virtualized geometry (cluster DAG) shared declarations. Mirrors
 // renderer/rhi/GeometryClusters.h and VulkanClusterGeometryFeature. Requires
 // GL_EXT_buffer_reference and GL_EXT_buffer_reference_uvec2.
+// M8b.3 (ADR-0021): a primitive's cluster data is an index (hierarchy nodes,
+// groups, each cluster's page) and its pages; a page holds whole groups'
+// records, local indices and the clusters' own vertices. M8b.4: the pages and
+// the page table are reached through the work item (pageBase, pageTable).
 //
 // Set 5 belongs to the feature:
 //   0  work items: one per clustered primitive drawn this frame, ordered by
@@ -19,6 +23,15 @@
 //      (item, cluster)
 //   8  M8.6: one uint64 per pixel, depth bits << 32 | triangle name
 //      (include/vgeo_software.glsl)
+//   9  M8b.2: the selection's marks. The selection sets one bit per chosen
+//      cluster (race-free, order-free); "vgeo.compact" then writes the visible
+//      and software lists in (work item, cluster) order, so equal-depth
+//      surfaces resolve the same way every run. Layout, in 32-bit words:
+//        per pass (first, late), per block of 1024 chunks, five counts
+//        (the four pipeline classes, then software), turned into each
+//        block's first slot by the finalize pass;
+//        then four planes of two words per chunk: first pass mesh, first
+//        pass software, late pass mesh, late pass software.
 // Pipeline classes: bit 0 alpha-masked, bit 1 two-sided. Lists 0-3 are the
 // first pass's classes, lists 4-7 the late pass's.
 
@@ -28,9 +41,20 @@ struct VgeoItem {
     uvec2 clusterData;     // device address of the GeometryClusterHeader
     uint clusterCount;
     uint classIndex;
-    uint baseVertex;       // the primitive's first vertex in its arena stream
-    uint geometryIndex;    // base geometry record (vertex stream address)
+    // M8b.4: where the primitive's pages are. pageBase is the address page
+    // offsets, vertex names and index offsets count from (the cluster data
+    // itself when everything is resident, the page pool when streaming);
+    // pageTable is this frame's page table for the primitive: four words per
+    // page, the page's offset from pageBase in 16-byte units (0: not
+    // resident), its first cluster, and the frame's request word
+    // (vgeoRequestPage).
+    uvec2 pageBase;
+    uvec2 pageTable;
+    uint flags;            // bit 0: streamed (selection writes request words)
+    uint reserved;
 };
+const uint VgeoItemStreamed = 1u;
+const uint VgeoPageEntryWords = 4u;
 
 const uint VgeoClassCount = 4u;
 const uint VgeoListCount = 8u;
@@ -58,19 +82,43 @@ layout(push_constant) uniform VgeoParameters {
     uint softwareCapacity; // M8.6: software clusters per pass
     float softwarePixels;  // M8.6: the routing threshold (triangle size in pixels)
     uint viewportWidth;
+    uint markChunks;       // M8b.2: chunks the marks buffer holds (a multiple of 1024)
 } vgeo;
+
+const uint VgeoMarkBlockChunks = 1024u;
+const uint VgeoMarkLists = 5u;         // the four pipeline classes, then software
+const uint VgeoMarkSoftwareList = 4u;
+#define VGEO_MARKS \
+    layout(std430, set = 5, binding = 9) buffer VgeoMarks { \
+        uint values[]; \
+    } vgeoMarks
+uint vgeoMarkBlockWord(uint pass, uint block, uint list) {
+    return (pass * (vgeo.markChunks / VgeoMarkBlockChunks) + block) * VgeoMarkLists + list;
+}
+// The first of a chunk's two words in a plane (pass * 2 + software).
+uint vgeoMarkWord(uint plane, uint chunk) {
+    return 2u * (vgeo.markChunks / VgeoMarkBlockChunks) * VgeoMarkLists +
+        (plane * vgeo.markChunks + chunk) * 2u;
+}
+// Marks a cluster of a work item as chosen for a plane.
+#define VGEO_MARK(plane, item, cluster) \
+    atomicOr(vgeoMarks.values[vgeoMarkWord(plane, (item).firstChunk + ((cluster) >> 6u)) + \
+        (((cluster) >> 5u) & 1u)], 1u << ((cluster) & 31u))
 #else
-// M8.7: a shadow view's selection and raster (one view per dispatch or draw).
+// M8.7: a shadow view's raster (one view per draw), and since M8b.1 the
+// view-generic caster selection (every view of a caster set in one traversal;
+// the per-view fields are then read from the set's view records).
 layout(push_constant) uniform VgeoShadowParameters {
-    mat4 worldToClip;          // the view's world-to-shadow-clip matrix
-    float errorTexels;         // the level-of-detail cut, in shadow texels
+    mat4 worldToClip;          // raster: the view's world-to-shadow-clip matrix
+    float errorTexels;         // (unused by the selection: see VgeoShadowView)
     float worldUnitsPerTexel;  // orthographic views; 0 for perspective views
     uint itemCount;
-    uint totalChunks;
+    uint totalChunks;          // traversal: the node queues' capacity instead
     uint capacity;             // entries per visible list
-    uint listBase;             // this view's first list (one per pipeline class)
-    uint classIndex;           // raster: the class drawn
-    uint listCount;            // lists in the counters buffer (views x classes)
+    uint listBase;             // this view's first list (VgeoShadowViewLists each)
+    uint classIndex;           // raster: the class drawn; traversal step and
+                               // finalize: the input queue, or 2 for the draws
+    uint listCount;            // lists in the counters buffer
     // Perspective views: xyz the view position, w texels per world unit at
     // unit distance (half the resolution times the focal scale). In the
     // software rasterizer's dispatch (orthographic views only): x and y the
@@ -85,24 +133,58 @@ layout(push_constant) uniform VgeoShadowParameters {
     // count, in texels).
     uint softwareResolution;
     float softwareTexels;
+    uint viewCount;            // selection: the set's views this frame
 } vgeoShadow;
 
-// The view's software list is its otherwise unused pipeline class 2 (shadow
-// casters cull no faces, so they have no two-sided classes).
-const uint VgeoShadowSoftwareClass = 2u;
+// M8b.1: one view of a caster set (set 5, binding 4 of a caster set; mirrors
+// VulkanClusterGeometryFeature::ShadowViewRecord). Any light-space or capture
+// view: a directional cascade, a spot light, a point-light or probe face, and
+// later a virtual shadow map's page set.
+struct VgeoShadowView {
+    mat4 worldToClip;
+    vec4 viewPositionScale;    // perspective: xyz position, w texels at unit distance
+    vec4 clipRect;             // the part of clip space drawn: NDC min xy, max xy
+    float worldUnitsPerTexel;  // orthographic views; 0 for perspective views
+    float errorTexels;         // the level-of-detail cut, in the view's texels
+    uint excludedInstance;
+    uint softwareResolution;
+    float softwareTexels;
+    uint flags;                // VgeoShadowView* bits
+    uint reserved0;
+    uint reserved1;
+};
+// Back-face cone culling of one-sided clusters (off in the reference selection).
+const uint VgeoShadowViewConeCull = 1u;
+#define VGEO_SHADOW_VIEWS \
+    layout(std430, set = 5, binding = 4) readonly buffer VgeoShadowViews { \
+        VgeoShadowView values[]; \
+    } vgeoShadowViews
+
+// A view's lists: one per pipeline class (bit 0 alpha-masked, bit 1 drawn
+// two-sided), then its software list (opaque clusters of either sidedness;
+// the compute rasterizer reads each item's own class).
+const uint VgeoShadowViewLists = 5u;
+const uint VgeoShadowSoftwareClass = 4u;
 // A workgroup count the compute dispatch may always have.
 const uint VgeoShadowSoftwareLimit = 65535u;
 // As VgeoSoftwareMaxDiameter (vgeo_software.glsl).
 const float VgeoShadowSoftwareMaxDiameter = 80.0;
 
-// The shadow counters: four header words (tested, selected, two spare), then
-// listCount visible counts, listCount overflow counts and listCount draw
-// arguments of three words each.
+// The shadow counters: sixteen header words, then listCount visible counts,
+// listCount overflow counts and listCount draw arguments of three words each.
 #define VGEO_SHADOW_COUNTERS \
     layout(std430, set = 5, binding = 1) buffer VgeoShadowCounters { \
         uint values[]; \
     } vgeoCounters
-const uint VgeoShadowHeaderWords = 4u;
+const uint VgeoShadowHeaderWords = 16u;
+const uint VgeoShadowTestedWord = 0u;
+const uint VgeoShadowSelectedWord = 1u;
+const uint VgeoShadowQueueOverflowWord = 2u;
+const uint VgeoShadowVisitedNodesWord = 3u;
+const uint VgeoShadowQueueCountWord = 4u;      // two words, one per node queue
+const uint VgeoShadowBackfaceWord = 6u;
+const uint VgeoShadowSeededWord = 7u;          // (view, caster) pairs in view
+const uint VgeoShadowTraverseDispatchWord = 8u; // three words
 uint vgeoShadowVisibleWord(uint list) { return VgeoShadowHeaderWords + list; }
 uint vgeoShadowOverflowWord(uint list) {
     return VgeoShadowHeaderWords + vgeoShadow.listCount + list;
@@ -132,7 +214,8 @@ uint vgeoShadowMergeWord(uint view) {
         uint queueOverflow; \
         uint visitedNodes; \
         uint backfaceClusters; \
-        uint reserved2[3]; \
+        uint culledNodes; \
+        uint reserved2[2]; \
         uint softwareCount[2]; \
         uint softwareOverflow[2]; \
         uint softwareDispatch[6]; \
@@ -141,8 +224,7 @@ uint vgeoShadowMergeWord(uint view) {
 
 #include "vgeo_occlusion.glsl"
 
-layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer
-    VgeoWords { uint values[]; };
+#include "vgeo_vertex.glsl"
 
 struct VgeoCluster {
     vec4 boundsSphere;
@@ -151,11 +233,17 @@ struct VgeoCluster {
     vec4 coneAxisCutoff;   // back-face cone; cutoff 1 means no usable cone
     float refinedError;
     float parentError;
-    uint vertexRefStart;
-    uint localIndexStart;
+    // In VgeoWords(item.pageBase): the word the cluster's page starts at,
+    // the word of its first vertex (VgeoVertexWords each; also the vertex's
+    // name in the visibility payload), and, from the start of the page, the
+    // byte of its first local index.
+    uint pageWord;
+    uint vertexWord;
+    uint localIndexByte;
     uint triangleCount;
     uint vertexCount;
     uint level;
+    uint refinedPage;      // the finer group's page, 0xFFFFFFFF for original geometry
 };
 
 vec4 vgeoSphere(VgeoWords words, uint base) {
@@ -165,21 +253,72 @@ vec4 vgeoSphere(VgeoWords words, uint base) {
         uintBitsToFloat(words.values[base + 3u]));
 }
 
-VgeoCluster vgeoReadCluster(VgeoWords words, uint cluster) {
-    uint base = VgeoHeaderWords + cluster * VgeoRecordWords;
+// M8b.4: pages may be absent. A page table entry's first word is zero then.
+bool vgeoPageResident(VgeoItem item, uint page) {
+    return VgeoWords(item.pageTable).values[page * VgeoPageEntryWords] != 0u;
+}
+uint vgeoClusterPage(VgeoItem item, uint cluster) {
+    VgeoWords words = VgeoWords(item.clusterData);
+    return words.values[(words.values[2] >> 2u) + cluster];
+}
+bool vgeoClusterResident(VgeoItem item, uint cluster) {
+    return vgeoPageResident(item, vgeoClusterPage(item, cluster));
+}
+// The cut with missing pages: a cluster whose finer group is fine enough to
+// replace it stays drawn while that group's page is absent. Every cluster
+// simplified from one group names the same finer page, so neighbours agree
+// and the cut stays closed. Sound only while a page is never resident without
+// the pages of the coarser groups above it (page order guarantees that for a
+// prefix; the streamer keeps it true).
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer
+    VgeoPageTable { uint values[]; };
+// M8b.4 streaming: records that this frame used (a resident page) or wanted
+// (an absent one) `page` of a streamed primitive, with a priority (the
+// projected error involved, larger is more urgent). The CPU reads the words
+// once the frame has retired: this is the engine's one GPU readback.
+void vgeoRequestPage(VgeoItem item, uint page, float priority) {
+    if ((item.flags & VgeoItemStreamed) == 0u) return;
+    atomicMax(VgeoPageTable(item.pageTable).values[page * VgeoPageEntryWords + 2u],
+        floatBitsToUint(max(priority, 1.0e-6)));
+}
+
+// A caster view (a shadow map, a probe capture) wanting an absent page also
+// says so in the entry's fourth word: a cached map is drawn again when a page
+// its view wanted arrives, and only then.
+void vgeoRequestCasterPage(VgeoItem item, uint page, float priority) {
+    if ((item.flags & VgeoItemStreamed) == 0u) return;
+    vgeoRequestPage(item, page, priority);
+    atomicMax(VgeoPageTable(item.pageTable).values[page * VgeoPageEntryWords + 3u], 1u);
+}
+
+bool vgeoRefinedAvailable(VgeoItem item, uint refinedPage) {
+    return refinedPage == 0xffffffffu || vgeoPageResident(item, refinedPage);
+}
+
+// The cluster's page must be resident (vgeoClusterResident).
+VgeoCluster vgeoReadCluster(VgeoItem item, uint cluster) {
+    // The cluster's page, then the page's place (in 16-byte units) and its
+    // first cluster.
+    VgeoWords table = VgeoWords(item.pageTable);
+    uint entry = vgeoClusterPage(item, cluster) * VgeoPageEntryWords;
+    uint pageWord = table.values[entry] * 4u;
+    VgeoWords words = VgeoWords(item.pageBase);
+    uint base = pageWord + (cluster - table.values[entry + 1u]) * VgeoRecordWords;
     VgeoCluster result;
+    result.pageWord = pageWord;
     result.boundsSphere = vgeoSphere(words, base);
     result.refinedSphere = vgeoSphere(words, base + 4u);
     result.parentSphere = vgeoSphere(words, base + 8u);
     result.coneAxisCutoff = vgeoSphere(words, base + 12u);
     result.refinedError = uintBitsToFloat(words.values[base + 16u]);
     result.parentError = uintBitsToFloat(words.values[base + 17u]);
-    result.vertexRefStart = words.values[base + 18u];
-    result.localIndexStart = words.values[base + 19u];
+    result.vertexWord = pageWord + words.values[base + 18u];
+    result.localIndexByte = words.values[base + 19u];
     uint counts = words.values[base + 20u];
     result.triangleCount = counts & 0xffu;
     result.vertexCount = (counts >> 8u) & 0xffu;
     result.level = words.values[base + 21u];
+    result.refinedPage = words.values[base + 22u];
     return result;
 }
 
@@ -189,16 +328,18 @@ struct VgeoNode {
     uint group;        // 0xFFFFFFFF for an internal node
     uint firstChild;
     uint childCount;
+    vec4 cullSphere;   // the triangles of every cluster below the node
 };
 
 VgeoNode vgeoReadNode(VgeoWords words, uint node) {
-    uint base = (words.values[4] >> 2u) + node * 8u;
+    uint base = (words.values[4] >> 2u) + node * 12u;
     VgeoNode result;
     result.sphere = vgeoSphere(words, base);
     result.error = uintBitsToFloat(words.values[base + 4u]);
     result.group = words.values[base + 5u];
     result.firstChild = words.values[base + 6u];
     result.childCount = words.values[base + 7u];
+    result.cullSphere = vgeoSphere(words, base + 8u);
     return result;
 }
 

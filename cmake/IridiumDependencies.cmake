@@ -134,10 +134,19 @@ set(MESHOPT_INSTALL OFF CACHE BOOL "" FORCE)
 set(MESHOPT_WERROR OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(meshoptimizer)
 if(MSVC)
+    # The library asks for /W4 itself; replace it (adding /w beside it made the
+    # compiler warn D9025 for each of its files).
+    get_target_property(_iridium_meshopt_options meshoptimizer COMPILE_OPTIONS)
+    if(_iridium_meshopt_options)
+        list(REMOVE_ITEM _iridium_meshopt_options /W4)
+        set_target_properties(meshoptimizer PROPERTIES
+                COMPILE_OPTIONS "${_iridium_meshopt_options}")
+    endif()
     target_compile_options(meshoptimizer PRIVATE /w)
 endif()
 # clusterlod.h lives outside the library's include directory.
-set(IRIDIUM_CLUSTERLOD_INCLUDE_DIR "${meshoptimizer_SOURCE_DIR}/demo")
+# M8b.3 (ADR-0021): a project copy of demo/clusterlod.h with marked changes.
+set(IRIDIUM_CLUSTERLOD_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/src/vendor/clusterlod")
 
 # E. M3 production texture codec. CPU-only configuration is part of the
 # deterministic cook contract; GPU compression and OpenMP are deliberately disabled.

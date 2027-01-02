@@ -1,4 +1,4 @@
-#include "assets/cooker/CookedArtifact.h"
+﻿#include "assets/cooker/CookedArtifact.h"
 #include "assets/model/ModelClusterProduct.h"
 #include "assets/model/ModelLodGenerator.h"
 #include "assets/model/ModelProduct.h"
@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
+#include <cmath>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -249,6 +251,7 @@ int main(int argc, char** argv) {
         std::cerr << "Usage: IridiumInspectCookedModel "
             "<artifact> [--upload-profile | --material-index N | "
             "--verify-source gltf | "
+            "--cluster-facing-analysis rebuild | "
             "--lod-generation-analysis locked|boundary|boundary-fans|"
             "transactional|topology-transactional]\n";
         return 1;
@@ -257,6 +260,7 @@ int main(int argc, char** argv) {
         std::optional<uint32_t> selectedIndex;
         std::optional<std::filesystem::path> verificationSource;
         std::optional<std::string> lodGenerationAnalysisMode;
+        bool clusterFacingRebuild = false;
         if (argc == 4) {
             const std::string_view option(argv[2]);
             if (option == "--material-index") {
@@ -265,6 +269,11 @@ int main(int argc, char** argv) {
             }
             else if (option == "--verify-source") {
                 verificationSource = argv[3];
+            }
+            else if (option == "--cluster-facing-analysis") {
+                if (std::string_view(argv[3]) != "rebuild")
+                    throw std::runtime_error("Cluster facing analysis mode must be rebuild.");
+                clusterFacingRebuild = true;
             }
             else if (option == "--lod-generation-analysis") {
                 const std::string_view mode(argv[3]);
@@ -867,16 +876,54 @@ int main(int argc, char** argv) {
             };
         }
         // M8.2: every cluster child is fetched and validated against its
-        // reference, so a clean report means the DAGs are usable.
+        // reference, so a clean report means the DAGs are usable. M8b.3:
+        // clusters own their vertices and are stored in pages.
         if (!model.data->clusterReferences.empty()) {
             uint64_t clusters = 0, groups = 0, clusterTriangles = 0, payloadBytes = 0;
+            uint64_t pages = 0, vertices = 0, residentBytes = 0, rootBytes = 0;
+            uint64_t fallbackVertices = 0, fallbackTriangles = 0;
             uint32_t levels = 0;
+            std::vector<uint64_t> levelTriangles;
+            Json cutAreas = Json::array();
+            struct Variant {
+                const char* name;
+                ModelClusterBuildSettings settings;
+                std::vector<uint64_t> levelTriangles;
+                uint64_t coarsestCutTriangles = 0;
+            };
+            std::vector<Variant> variants;
+            if (clusterFacingRebuild) {
+                ModelClusterBuildSettings sloppy;
+                sloppy.sloppyFallback = 1;
+                ModelClusterBuildSettings strict;
+                strict.permissive = 0;
+                ModelClusterBuildSettings folds;
+                folds.preserveFolds = 1;
+                ModelClusterBuildSettings fixed;
+                fixed.updateVertices = 0;
+                variants.push_back({ "default", {}, {} });
+                variants.push_back({ "sloppy_on", sloppy, {} });
+                variants.push_back({ "permissive_off", strict, {} });
+                variants.push_back({ "preserve_folds", folds, {} });
+                variants.push_back({ "update_off", fixed, {} });
+            }
+            const auto countLevels = [](const ModelClusterDag& dag,
+                    std::vector<uint64_t>& triangles, uint64_t* coarsest) {
+                for (const ModelCluster& cluster : dag.clusters) {
+                    const uint32_t level = dag.groups[cluster.group].depth;
+                    if (triangles.size() <= level) triangles.resize(level + 1u);
+                    triangles[level] += cluster.triangleCount;
+                    if (coarsest && dag.groups[cluster.group].simplified.error >= FLT_MAX)
+                        *coarsest += cluster.triangleCount;
+                }
+            };
             for (const CookedModelClusterReference& reference :
                     model.data->clusterReferences) {
                 std::vector<CookDiagnostic> diagnostics;
+                const CookedModelPrimitive& source =
+                    model.data->manifest.primitives[reference.primitiveIndex];
                 const std::optional<ModelClusterDag> dag = resolveModelClusterDag(
-                    reference, model.data->manifest.primitives[reference.primitiveIndex],
-                    children ? &*children : nullptr, diagnostics);
+                    reference, source, children ? &*children : nullptr, diagnostics);
                 if (!dag) {
                     throw std::runtime_error("Cluster child failed validation: " +
                         (diagnostics.empty() ? std::string("unknown")
@@ -884,19 +931,174 @@ int main(int argc, char** argv) {
                 }
                 clusters += dag->clusters.size();
                 groups += dag->groups.size();
+                pages += dag->pages.size();
+                vertices += dag->vertices.size();
+                fallbackVertices += dag->fallbackVertices.size();
+                fallbackTriangles += dag->fallbackIndices.size() / 3u;
                 levels = std::max(levels, dag->levelCount);
                 for (const ModelCluster& cluster : dag->clusters)
                     clusterTriangles += cluster.triangleCount;
+                for (size_t index = 0; index < dag->pages.size(); ++index) {
+                    const ModelClusterPage& page = dag->pages[index];
+                    const uint64_t bytes = modelClusterPageGpuBytes(page.clusterCount,
+                        page.localIndexCount, page.vertexCount);
+                    residentBytes += bytes;
+                    if (index == 0) rootBytes += bytes;
+                }
                 payloadBytes += encodeModelClusterDag(*dag).size();
+                countLevels(*dag, levelTriangles, nullptr);
+                {
+                    // M8b.5: surface area of uniform cuts (quarter steps in
+                    // triangles), against the original geometry: what thin,
+                    // disconnected geometry loses as it is simplified.
+                    const auto area = [](std::span<const CookedModelVertex> vertices,
+                            std::span<const uint32_t> indices, uint64_t base) {
+                        double total = 0.0;
+                        for (size_t corner = 0; corner + 2u < indices.size(); corner += 3u) {
+                            const auto& a = vertices[indices[corner] - base].position;
+                            const auto& b = vertices[indices[corner + 1u] - base].position;
+                            const auto& c = vertices[indices[corner + 2u] - base].position;
+                            const double ab[3]{ double(b[0]) - a[0], double(b[1]) - a[1],
+                                double(b[2]) - a[2] };
+                            const double ac[3]{ double(c[0]) - a[0], double(c[1]) - a[1],
+                                double(c[2]) - a[2] };
+                            const double n[3]{ ab[1] * ac[2] - ab[2] * ac[1],
+                                ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0] };
+                            total += 0.5 * std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                        }
+                        return total;
+                    };
+                    const double full = area(std::span(model.data->vertices).subspan(
+                            static_cast<size_t>(source.firstVertex),
+                            static_cast<size_t>(source.vertexCount)),
+                        std::span(model.data->indices).subspan(
+                            static_cast<size_t>(source.firstIndex),
+                            static_cast<size_t>(source.indexCount)), source.firstVertex);
+                    Json levels = Json::array();
+                    for (const ModelClusterCutLevel& level :
+                            buildModelClusterCutLevels(*dag, 12u)) {
+                        levels.push_back({ { "triangles", level.indices.size() / 3u },
+                            { "error", level.error },
+                            { "areaRatio", full > 0.0
+                                ? area(level.vertices, level.indices, 0u) / full : 0.0 } });
+                    }
+                    cutAreas.push_back({ { "primitive", reference.primitiveIndex },
+                        { "triangles", source.indexCount / 3u }, { "cuts", levels } });
+                }
+                const auto reportLoss = [&](const ModelClusterDag& lossDag, const char* name) {
+                    const ModelClusterDag* const dag = &lossDag;
+                    // Facing area along the six axes (the summed projections
+                    // of the triangles facing each way) of cuts through the
+                    // hierarchy at several object-space error thresholds,
+                    // against full detail. A cut that loses a share of the
+                    // area facing one way lost a one-sided surface.
+                    const double thresholds[]{ 0.0, 1.0e-4, 1.0e-3, 1.0e-2, 3.0e-2, 1.0e-1 };
+                    std::array<double, 6> full{};
+                    for (size_t cutIndex = 0; cutIndex < std::size(thresholds); ++cutIndex) {
+                        const double threshold = thresholds[cutIndex];
+                        std::array<double, 6> area{};
+                        for (const ModelCluster& cluster : dag->clusters) {
+                            const bool original = cluster.refinedGroup == kNoModelClusterGroup;
+                            if (cutIndex == 0) {
+                                if (!original) continue;
+                            } else {
+                                const bool ownTooCoarse = double(
+                                    dag->groups[cluster.group].simplified.error) > threshold;
+                                const bool fineEnough = original || double(dag->groups[
+                                    cluster.refinedGroup].simplified.error) <= threshold;
+                                if (!ownTooCoarse || !fineEnough) continue;
+                            }
+                            for (uint32_t triangle = 0; triangle < cluster.triangleCount;
+                                    ++triangle) {
+                                const float* corner[3];
+                                for (uint32_t c = 0; c < 3u; ++c) {
+                                    corner[c] = dag->vertices[cluster.firstVertex +
+                                        dag->localIndices[cluster.firstLocalIndex +
+                                            triangle * 3u + c]].position;
+                                }
+                                double e0[3], e1[3];
+                                for (int axis = 0; axis < 3; ++axis) {
+                                    e0[axis] = double(corner[1][axis]) - corner[0][axis];
+                                    e1[axis] = double(corner[2][axis]) - corner[0][axis];
+                                }
+                                const double normal[3]{ e0[1] * e1[2] - e0[2] * e1[1],
+                                    e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0] };
+                                for (int axis = 0; axis < 3; ++axis) {
+                                    if (normal[axis] > 0.0) area[axis * 2] += normal[axis];
+                                    else area[axis * 2 + 1] -= normal[axis];
+                                }
+                            }
+                        }
+                        if (cutIndex == 0) {
+                            full = area;
+                            continue;
+                        }
+                        double total = 0.0;
+                        for (const double value : full) total += value;
+                        for (int direction = 0; direction < 6; ++direction) {
+                            if (full[direction] < 0.01 * total) continue;
+                            const double ratio = area[direction] / full[direction];
+                            if (ratio < 0.97) {
+                                output["clusters"]["facingAreaLoss"].push_back({
+                                    { "primitive", reference.primitiveIndex },
+                                    { "threshold", threshold }, { "direction", direction },
+                                    { "ratio", ratio }, { "fullArea", full[direction] * 0.5 },
+                                    { "sourceKey", source.sourceKey },
+                                    { "variant", name },
+                                });
+                            }
+                        }
+                    }
+                };
+                if (clusterFacingRebuild) reportLoss(*dag, "cooked");
+                std::vector<uint32_t> localIndices;
+                if (!variants.empty()) {
+                    localIndices.resize(static_cast<size_t>(source.indexCount));
+                    for (size_t corner = 0; corner < localIndices.size(); ++corner) {
+                        localIndices[corner] = static_cast<uint32_t>(model.data->indices[
+                            static_cast<size_t>(source.firstIndex) + corner] - source.firstVertex);
+                    }
+                }
+                for (Variant& variant : variants) {
+                    const ModelClusterDag rebuilt = buildModelClusterDag(
+                        std::span<const CookedModelVertex>(model.data->vertices).subspan(
+                            static_cast<size_t>(source.firstVertex),
+                            static_cast<size_t>(source.vertexCount)),
+                        localIndices, variant.settings);
+                    countLevels(rebuilt, variant.levelTriangles, &variant.coarsestCutTriangles);
+                    reportLoss(rebuilt, variant.name);
+                }
             }
+            const Json facingAreaLoss = output.contains("clusters")
+                ? output["clusters"]["facingAreaLoss"] : Json::array();
             output["clusters"] = {
+                { "facingAreaLoss", facingAreaLoss },
                 { "primitives", model.data->clusterReferences.size() },
                 { "clusters", clusters },
                 { "groups", groups },
+                { "pages", pages },
+                { "clusterVertices", vertices },
                 { "maxLevels", levels },
                 { "trianglesInAllLevels", clusterTriangles },
                 { "payloadBytes", payloadBytes },
+                { "residentBytes", residentBytes },
+                { "rootPageBytes", rootBytes },
+                { "fallbackVertices", fallbackVertices },
+                { "fallbackTriangles", fallbackTriangles },
+                { "levelTriangles", levelTriangles },
             };
+            // The largest primitives' cuts (every primitive's would be long).
+            std::stable_sort(cutAreas.begin(), cutAreas.end(), [](const Json& a, const Json& b) {
+                return a["triangles"].get<uint64_t>() > b["triangles"].get<uint64_t>();
+            });
+            if (cutAreas.size() > 4u) cutAreas.erase(cutAreas.begin() + 4, cutAreas.end());
+            output["clusters"]["cutAreas"] = cutAreas;
+            for (const Variant& variant : variants) {
+                output["clusters"]["rebuilt"][variant.name] = {
+                    { "levelTriangles", variant.levelTriangles },
+                    { "coarsestCutTriangles", variant.coarsestCutTriangles },
+                };
+            }
         }
         std::cout << output.dump(2) << '\n';
         return sourceParityValid ? 0 : 3;

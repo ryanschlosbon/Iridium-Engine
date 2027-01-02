@@ -13,6 +13,7 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 #include "include/vgeo_common.glsl"
 
 VGEO_COUNTERS;
+VGEO_MARKS;
 #include "include/vgeo_software_tiles.glsl"
 
 void main() {
@@ -28,6 +29,29 @@ void main() {
         return;
     }
     uint first = vgeo.mode == 0u ? 0u : VgeoClassCount;
+    // M8b.2: the pass's list sizes from the counts "vgeo.compact" left per
+    // block, each block's count replaced by its first slot (a running sum in
+    // block order, which is what fixes the order of the lists).
+    uint running[VgeoMarkLists];
+    for (uint list = 0u; list < VgeoMarkLists; ++list) running[list] = 0u;
+    uint blocks = (vgeo.totalChunks + VgeoMarkBlockChunks - 1u) / VgeoMarkBlockChunks;
+    for (uint block = 0u; block < blocks; ++block) {
+        for (uint list = 0u; list < VgeoMarkLists; ++list) {
+            uint word = vgeoMarkBlockWord(vgeo.mode, block, list);
+            uint count = vgeoMarks.values[word];
+            vgeoMarks.values[word] = running[list];
+            running[list] += count;
+        }
+    }
+    for (uint classIndex = 0u; classIndex < VgeoClassCount; ++classIndex) {
+        vgeoCounters.visibleCount[first + classIndex] = running[classIndex];
+        vgeoCounters.overflowCount[first + classIndex] =
+            running[classIndex] > vgeo.capacity ? running[classIndex] - vgeo.capacity : 0u;
+    }
+    vgeoCounters.softwareCount[vgeo.mode] = running[VgeoMarkSoftwareList];
+    vgeoCounters.softwareOverflow[vgeo.mode] =
+        running[VgeoMarkSoftwareList] > vgeo.softwareCapacity
+            ? running[VgeoMarkSoftwareList] - vgeo.softwareCapacity : 0u;
     for (uint list = first; list < first + VgeoClassCount; ++list) {
         vgeoCounters.drawArguments[list * 3u] =
             min(vgeoCounters.visibleCount[list], vgeo.capacity);

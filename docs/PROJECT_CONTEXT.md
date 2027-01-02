@@ -1,6 +1,6 @@
 # Iridium Engine Project Context
 
-## Current direction (2026-12-19, read first)
+## Current direction (2027-01-02, read first)
 
 Claude Code took over from Codex on 2026-10-02.
 
@@ -55,15 +55,25 @@ Claude Code took over from Codex on 2026-10-02.
   (`--geometry-path auto`, the default; `indexed` is the fallback and the measurement
   route). Known cost: Intel Sponza is slower on the cluster path, and its cluster
   shadow casters exceed the shadow row under camera motion (M8b).
-- **Next:** M8b cluster streaming and caster culling (ready; lead prompt
-  `docs/milestones/M8b-task-lead-prompt.md`), resumed M7.8 Virtual Shadow Maps, M10b,
-  M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
+- **M8b cluster streaming is accepted** (2027-01-02, branch `m8b-cluster-streaming`;
+  completion report in `docs/milestones/M8b-cluster-streaming.md`; hand-off
+  `docs/milestones/M8b-to-M7.8-handoff.md`; ADR-0021). Clusters are paged with
+  per-level vertices; cluster shadow casters are selected hierarchically, cast
+  one-sided and draw with mesh shaders by default; cluster draws are deterministic.
+  **Streaming is a per-project switch, off by default** (Project Settings >
+  Virtualized geometry streaming, `geometry.page_budget_mib`,
+  `--geometry-page-budget-mb`, at most 4,096 MiB). Double-sided geometry keeps its
+  covered area when simplified. Known cost: dense generated scenes (thousands of scan
+  instances) run at 10 to 24 ms, mostly cascades redrawn under motion.
+- **Next:** resumed M7.8 Virtual Shadow Maps (ready; the director writes the lead
+  prompt), M8c (displacement, foliage at scale, instance occlusion; created
+  2027-01-01), M10b, M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
   the colour reference.
 - **Shared-shader rule from M9d gate 4:** a branch added to a shared material shader is
   timed on a route that does not take it; a constant-bound loop there was unrolled by the
   GPU compiler and slowed all glass by 37% until it got a run-time bound.
 - **Watch:** files nearest the 2,500-line cap: `GltfModelImporterTests.cpp` 2,463,
-  `RenderExtractor.cpp` 2,445, `AssetBrowserPanel.cpp` 2,432.
+  `RenderExtractor.cpp` 2,455, `AssetBrowserPanel.cpp` 2,448.
 - Evidence tiers, the 6.94 ms budget, the M7R CPU baseline, the M9 admission and the M7
   completion outcome are in `docs/performance/FRAME_BUDGET.md`.
 - Third-party content is never committed; it lives in the local asset library

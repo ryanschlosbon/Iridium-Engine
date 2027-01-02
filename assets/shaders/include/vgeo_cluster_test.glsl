@@ -10,18 +10,14 @@
 // The cut: a cluster is drawn when its own group's simplified error projects
 // above the pixel threshold and the group it was simplified from projects at
 // or below it. All clusters of a group share those two values, so
-// neighbouring clusters always agree and the surface has no cracks.
+// neighbouring clusters always agree and the surface has no cracks. M8b.4: a
+// cluster whose finer group's page is not resident is drawn in its place.
 
-layout(std430, set = 5, binding = 2) writeonly buffer VgeoVisible {
-    uvec2 values[];
-} vgeoVisible;
 layout(set = 5, binding = 3) uniform sampler2D vgeoPyramid;
 layout(std430, set = 5, binding = 4) writeonly buffer VgeoRetest {
     uvec2 values[];
 } vgeoRetest;
-layout(std430, set = 5, binding = 7) writeonly buffer VgeoSoftwareList {
-    uvec2 values[];
-} vgeoSoftwareList;
+VGEO_MARKS;
 #include "vgeo_software.glsl"
 
 vec3 vgeoTransformPoint(GpuSceneTransform transform, vec3 point) {
@@ -41,10 +37,15 @@ float vgeoTransformScale(GpuSceneTransform transform) {
             transform.row2.z * transform.row2.z));
 }
 
+// M8b.5: an orthographic main view (no perspective divide: clip w is 1).
+#include "vgeo_frustum.glsl"
+
 // Pixels of error a simplification of `error` (object units) makes at the
-// distance of its sphere.
+// distance of its sphere. Orthographic: the same at every distance.
 float vgeoProjectedError(vec4 sphere, float error, GpuSceneTransform transform,
         float scale) {
+    if (vgeoOrthographic())
+        return error * scale * (0.5 * abs(ubo.proj[1][1]) * vgeo.viewportHeight);
     vec3 centre = vgeoTransformPoint(transform, sphere.xyz);
     float distance = max(length(centre - ubo.cameraPosition.xyz) - sphere.w * scale,
         1.0e-3);
@@ -53,7 +54,8 @@ float vgeoProjectedError(vec4 sphere, float error, GpuSceneTransform transform,
 
 void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         GpuSceneInstance instance, GpuSceneTransform transform, float scale) {
-    VgeoCluster record = vgeoReadCluster(VgeoWords(item.clusterData), cluster);
+    if (!vgeoClusterResident(item, cluster)) return;
+    VgeoCluster record = vgeoReadCluster(item, cluster);
     atomicAdd(vgeoCounters.testedClusters, 1u);
 
     // Level of detail first: most clusters of a deep hierarchy fail it.
@@ -61,17 +63,26 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         transform, scale);
     float parent = vgeoProjectedError(record.parentSphere, record.parentError,
         transform, scale);
-    if (!(parent > vgeo.errorPixels && refined <= vgeo.errorPixels)) return;
+    if (!(parent > vgeo.errorPixels)) return;
+    // A finer group is wanted. When its page is resident this cluster is not
+    // drawn (it still marks its own page as in use: a page under use by its
+    // finer pages must not be evicted first); when it is absent this cluster
+    // stands in and the page is requested below.
+    bool finerWanted = refined > vgeo.errorPixels;
+    bool finerMissing = finerWanted && !vgeoRefinedAvailable(item, record.refinedPage);
+    if (finerWanted && !finerMissing) {
+        vgeoRequestPage(item, vgeoClusterPage(item, cluster), refined);
+        return;
+    }
 
     // Frustum: the bounding sphere against the four side planes and the near
-    // plane, in clip space (unjittered projection).
+    // plane.
     vec3 centre = vgeoTransformPoint(transform, record.boundsSphere.xyz);
     float radius = record.boundsSphere.w * scale;
-    vec4 clip = ubo.proj * ubo.view * vec4(centre, 1.0);
-    float sideX = radius * sqrt(ubo.proj[0][0] * ubo.proj[0][0] + 1.0);
-    float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
-    if (clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
-        abs(clip.y) - clip.w > sideY) return;
+    vec4 clip;
+    if (vgeoOutsideFrustum(centre, radius, clip)) return;
+    vgeoRequestPage(item, vgeoClusterPage(item, cluster), parent);
+    if (finerMissing) vgeoRequestPage(item, record.refinedPage, refined);
 
     // Back faces: when every triangle of a one-sided cluster faces away from
     // the camera nothing of it can be drawn. The cone is in object space, so
@@ -92,9 +103,13 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
             vec3 axis = -(column0 * record.coneAxisCutoff.x +
                 column1 * record.coneAxisCutoff.y +
                 column2 * record.coneAxisCutoff.z) / largest;
-            vec3 toCluster = centre - ubo.cameraPosition.xyz;
-            if (dot(toCluster, axis) >=
-                    record.coneAxisCutoff.w * length(toCluster) + radius) {
+            // Orthographic: every ray has the view's direction (the radius
+            // term accounts for a perspective view's rays fanning out).
+            bool orthographic = vgeoOrthographic();
+            vec3 toCluster = orthographic ? -ubo.inverseView[2].xyz
+                : centre - ubo.cameraPosition.xyz;
+            if (dot(toCluster, axis) >= record.coneAxisCutoff.w * length(toCluster) +
+                    (orthographic ? 0.0 : radius)) {
                 atomicAdd(vgeoCounters.backfaceClusters, 1u);
                 return;
             }
@@ -116,18 +131,13 @@ void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,
         }
     }
 
-    // M8.6: small-triangle clusters go to the compute rasterizer.
+    // Chosen: one mark, in the software plane for small-triangle clusters
+    // (M8.6). "vgeo.compact" writes the lists from the marks in a fixed order.
     if (vgeoSoftwareRoute(item.classIndex, record.triangleCount, clip, radius, ubo.proj)) {
-        bool appended;
-        VGEO_SOFTWARE_APPEND(0u, uvec2(itemIndex, cluster), appended)
-        if (appended) return;
+        VGEO_MARK(1u, item, cluster);
+    } else {
+        VGEO_MARK(0u, item, cluster);
     }
-    uint slot = atomicAdd(vgeoCounters.visibleCount[item.classIndex], 1u);
-    if (slot >= vgeo.capacity) {
-        atomicAdd(vgeoCounters.overflowCount[item.classIndex], 1u);
-        return;
-    }
-    vgeoVisible.values[item.classIndex * vgeo.capacity + slot] = uvec2(itemIndex, cluster);
 }
 
 #endif

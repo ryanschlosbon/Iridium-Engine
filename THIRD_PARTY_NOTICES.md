@@ -99,12 +99,25 @@ sources reformat the values without changing them.
 
 ## meshoptimizer and clusterlod
 
-Used at cook time only, in `src/assets/model/ModelClusterBuilder.cpp` (the cluster
-DAG for virtualized geometry, M8.2): the meshoptimizer library (meshlet building,
-partitioning, simplification, bounds) and the single header `demo/clusterlod.h` from
-the same repository, which drives the hierarchy. Both are fetched at build time at the
-v1.3 commit (`cmake/IridiumDependencies.cmake`), unmodified, and are not vendored.
-Owner approval: 2026-12-20 (M8 lead prompt).
+The meshoptimizer library (meshlet building, partitioning, simplification, bounds, and
+since M8b.3 its vertex codec) and the single header `clusterlod.h` from the same
+repository, which drives the cluster hierarchy:
+
+- `src/assets/model/ModelClusterBuilder.cpp` builds the cluster DAG for virtualized
+  geometry at cook time (M8.2).
+- `src/assets/model/ModelClusterProduct.cpp` codes and decodes cluster pages with the
+  vertex codec (M8b.3, ADR-0021); decoding also runs when a cooked model is loaded, so
+  the library is part of the engine runtime, not only the cook.
+- meshoptimizer itself is fetched at build time at the v1.3 commit
+  (`cmake/IridiumDependencies.cmake`), unmodified, and is not vendored.
+- `clusterlod.h` is a **modified project copy** of v1.3's `demo/clusterlod.h`, at
+  `src/vendor/clusterlod/clusterlod.h` (ADR-0021). Two changes, marked `IRIDIUM` in
+  the file: the `simplify_update` option (simplification that moves the vertices a
+  level keeps), and `simplify_dilate_passes` (M8b.5: border dilation repeated until a
+  simplified group has its border area back). The header's copyright and licence text
+  are kept.
+
+Owner approval: 2026-12-20 (M8 lead prompt); the modified copy 2026-12-30 (M8b gate 2).
 
 > MIT License
 >

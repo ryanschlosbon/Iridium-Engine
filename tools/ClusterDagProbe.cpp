@@ -125,14 +125,16 @@ int main(int argc, char** argv) {
         const size_t bytes = dag.clusters.size() * sizeof(Iridium::ModelCluster) +
             dag.groups.size() * sizeof(Iridium::ModelClusterGroup) +
             dag.nodes.size() * sizeof(Iridium::ModelClusterNode) +
-            dag.vertexRefs.size() * sizeof(uint32_t) + dag.localIndices.size();
+            dag.vertices.size() * sizeof(Iridium::GeometryClusterVertex) +
+            dag.localIndices.size();
         std::cout << "source: " << triangleIndices.size() / 3 << " triangles, "
             << vertices.size() << " vertices\n"
             << "build: " << seconds << " s\n"
             << "dag: " << dag.clusters.size() << " clusters, " << dag.groups.size()
             << " groups, " << dag.nodes.size() << " nodes, " << dag.levelCount
             << " levels, " << triangles << " triangles in all levels, "
-            << static_cast<double>(bytes) / (1024.0 * 1024.0) << " MiB\n";
+            << static_cast<double>(bytes) / (1024.0 * 1024.0) << " MiB in "
+            << dag.pages.size() << " pages\n";
         for (uint32_t level = 0; level < dag.levelCount; ++level) {
             std::cout << "  level " << level << ": " << levelClusters[level]
                 << " clusters, " << levelTriangles[level] << " triangles\n";

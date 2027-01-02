@@ -1,6 +1,9 @@
 // M8.2: the cluster DAG respects its size limits, covers the source exactly at
 // its finest level, is deterministic, has monotonic error, and every cut
 // through it on a closed mesh is closed (no cracks).
+// M8b.3 (ADR-0021): clusters own their vertices, so a vertex is identified by
+// its position bits; the DAG is stored in pages of whole groups, and the
+// coded child round-trips exactly and rejects damage.
 #include "assets/model/ModelClusterBuilder.h"
 #include "assets/model/ModelClusterProduct.h"
 #include "assets/model/ModelClusterRuntime.h"
@@ -13,6 +16,7 @@
 #include <cstring>
 #include <cstdint>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 #include <stop_token>
 #include <thread>
@@ -109,21 +113,30 @@ namespace {
         return { c, a, b };
     }
 
+    // A vertex's identity: its position bits (clusters share no vertex stream).
+    using PositionIds = std::map<std::array<uint32_t, 3>, uint32_t>;
+
+    uint32_t positionId(PositionIds& ids, const float* position) {
+        std::array<uint32_t, 3> key;
+        std::memcpy(key.data(), position, sizeof(key));
+        return ids.try_emplace(key, static_cast<uint32_t>(ids.size())).first->second;
+    }
+
     std::vector<Triangle> clusterTriangles(const ModelClusterDag& dag,
-        const ModelCluster& cluster) {
+        const ModelCluster& cluster, PositionIds& ids) {
         std::vector<Triangle> triangles;
         for (uint32_t triangle = 0; triangle < cluster.triangleCount; ++triangle) {
             const uint8_t* local = &dag.localIndices[cluster.firstLocalIndex + triangle * 3u];
             triangles.push_back(canonical(
-                dag.vertexRefs[cluster.firstVertexRef + local[0]],
-                dag.vertexRefs[cluster.firstVertexRef + local[1]],
-                dag.vertexRefs[cluster.firstVertexRef + local[2]]));
+                positionId(ids, dag.vertices[cluster.firstVertex + local[0]].position),
+                positionId(ids, dag.vertices[cluster.firstVertex + local[1]].position),
+                positionId(ids, dag.vertices[cluster.firstVertex + local[2]].position)));
         }
         return triangles;
     }
 
     // The selection rule from ModelClusterBuilder.h with a uniform threshold.
-    std::vector<Triangle> cut(const ModelClusterDag& dag, float threshold) {
+    std::vector<Triangle> cut(const ModelClusterDag& dag, float threshold, PositionIds& ids) {
         std::vector<Triangle> triangles;
         for (const ModelCluster& cluster : dag.clusters) {
             const bool ownGroupTooCoarse =
@@ -131,7 +144,7 @@ namespace {
             const bool fineEnough = cluster.refinedGroup == kNoModelClusterGroup ||
                 dag.groups[cluster.refinedGroup].simplified.error <= threshold;
             if (!ownGroupTooCoarse || !fineEnough) continue;
-            const std::vector<Triangle> own = clusterTriangles(dag, cluster);
+            const std::vector<Triangle> own = clusterTriangles(dag, cluster, ids);
             triangles.insert(triangles.end(), own.begin(), own.end());
         }
         return triangles;
@@ -160,29 +173,28 @@ namespace {
         const ModelClusterBuildSettings& settings) {
         CHECK(!dag.clusters.empty());
         CHECK(dag.levelCount > 1u);
+        CHECK(isValidModelClusterDag(dag));
+        PositionIds ids;
         std::vector<Triangle> finest;
         for (size_t index = 0; index < dag.clusters.size(); ++index) {
             const ModelCluster& cluster = dag.clusters[index];
             CHECK(cluster.triangleCount > 0u);
             CHECK(cluster.triangleCount <= settings.maxTriangles);
             CHECK(cluster.vertexCount <= settings.maxVertices);
-            CHECK(cluster.firstVertexRef + cluster.vertexCount <= dag.vertexRefs.size());
+            CHECK(cluster.firstVertex + cluster.vertexCount <= dag.vertices.size());
             CHECK(cluster.firstLocalIndex + cluster.triangleCount * 3u
                 <= dag.localIndices.size());
             CHECK(cluster.group < dag.groups.size());
             const ModelClusterGroup& group = dag.groups[cluster.group];
             CHECK(index >= group.firstCluster &&
                 index < group.firstCluster + group.clusterCount);
-            for (uint32_t item = 0; item < cluster.vertexCount; ++item) {
-                CHECK(dag.vertexRefs[cluster.firstVertexRef + item] < mesh.vertices.size());
-            }
             for (uint32_t item = 0; item < cluster.triangleCount * 3u; ++item) {
                 CHECK(dag.localIndices[cluster.firstLocalIndex + item] < cluster.vertexCount);
             }
             CHECK(cluster.bounds.radius > 0.0f);
             if (cluster.refinedGroup == kNoModelClusterGroup) {
                 CHECK(group.depth == 0u);
-                const std::vector<Triangle> own = clusterTriangles(dag, cluster);
+                const std::vector<Triangle> own = clusterTriangles(dag, cluster, ids);
                 finest.insert(finest.end(), own.begin(), own.end());
             } else {
                 CHECK(cluster.refinedGroup < dag.groups.size());
@@ -195,8 +207,10 @@ namespace {
         // The finest level is exactly the source triangles.
         std::vector<Triangle> source;
         for (size_t item = 0; item < mesh.indices.size(); item += 3u) {
-            source.push_back(canonical(mesh.indices[item], mesh.indices[item + 1u],
-                mesh.indices[item + 2u]));
+            source.push_back(canonical(
+                positionId(ids, mesh.vertices[mesh.indices[item]].position.data()),
+                positionId(ids, mesh.vertices[mesh.indices[item + 1u]].position.data()),
+                positionId(ids, mesh.vertices[mesh.indices[item + 2u]].position.data())));
         }
         std::ranges::sort(source);
         std::ranges::sort(finest);
@@ -218,19 +232,103 @@ namespace {
                 CHECK(dag.nodes[node.firstChild + child].bounds.error <= node.bounds.error);
             }
         }
+        // M8b.1 culling spheres: a leaf's encloses its group's cluster
+        // spheres, an internal node's its children's.
+        const auto encloses = [](const ModelClusterNode& node, const float* center,
+                float radius) {
+            const float dx = center[0] - node.cullCenter[0];
+            const float dy = center[1] - node.cullCenter[1];
+            const float dz = center[2] - node.cullCenter[2];
+            return std::sqrt(dx * dx + dy * dy + dz * dz) + radius <=
+                node.cullRadius * 1.0001f + 1.0e-5f;
+        };
+        for (const ModelClusterNode& node : dag.nodes) {
+            if (node.group != kNoModelClusterGroup) {
+                const ModelClusterGroup& group = dag.groups[node.group];
+                for (uint32_t item = 0; item < group.clusterCount; ++item) {
+                    const ModelClusterBounds& bounds =
+                        dag.clusters[group.firstCluster + item].bounds;
+                    CHECK(encloses(node, bounds.center.data(), bounds.radius));
+                }
+                continue;
+            }
+            for (uint32_t child = 0; child < node.childCount; ++child) {
+                const ModelClusterNode& source = dag.nodes[node.firstChild + child];
+                CHECK(encloses(node, source.cullCenter.data(), source.cullRadius));
+            }
+        }
         for (const uint32_t uses : leafUses) CHECK(uses == 1u);
+
+        // Pages: whole groups, within the size limits; the root page stops at
+        // the root size unless its first group alone is larger.
+        for (size_t index = 0; index < dag.pages.size(); ++index) {
+            const ModelClusterPage& page = dag.pages[index];
+            const uint64_t bytes = modelClusterPageGpuBytes(page.clusterCount,
+                page.localIndexCount, page.vertexCount);
+            CHECK(bytes <= kModelClusterPageBytes);
+            if (index == 0 && page.groupCount > 1u) CHECK(bytes <= kModelClusterRootPageBytes);
+        }
+        // The coarsest level comes first: the root page holds the top group.
+        CHECK(dag.groups.front().depth + 1u == dag.levelCount);
+
+        // M8b.1 facing: no simplified triangle faces against the original
+        // triangles' winding at all three of its corners. With vertices that
+        // keep their source positions, a corner is found by its position.
+        if (settings.updateVertices != 0u || settings.orientToSource == 0u) return true;
+        const auto normalOf = [](const float* p0, const float* p1, const float* p2) {
+            const double e0[3]{ double(p1[0]) - p0[0], double(p1[1]) - p0[1],
+                double(p1[2]) - p0[2] };
+            const double e1[3]{ double(p2[0]) - p0[0], double(p2[1]) - p0[1],
+                double(p2[2]) - p0[2] };
+            return std::array<double, 3>{ e0[1] * e1[2] - e0[2] * e1[1],
+                e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0] };
+        };
+        std::vector<std::array<double, 3>> winding(ids.size());
+        for (size_t corner = 0; corner + 2u < mesh.indices.size(); corner += 3u) {
+            const float* positions[3]{ mesh.vertices[mesh.indices[corner]].position.data(),
+                mesh.vertices[mesh.indices[corner + 1u]].position.data(),
+                mesh.vertices[mesh.indices[corner + 2u]].position.data() };
+            const std::array<double, 3> normal =
+                normalOf(positions[0], positions[1], positions[2]);
+            for (size_t item = 0; item < 3u; ++item)
+                for (size_t axis = 0; axis < 3u; ++axis)
+                    winding[positionId(ids, positions[item])][axis] += normal[axis];
+        }
+        const size_t sourceIds = ids.size();
+        for (const ModelCluster& cluster : dag.clusters) {
+            if (dag.groups[cluster.group].depth == 0u) continue;
+            for (uint32_t triangle = 0; triangle < cluster.triangleCount; ++triangle) {
+                const uint8_t* local = &dag.localIndices[cluster.firstLocalIndex + triangle * 3u];
+                const float* positions[3]{
+                    dag.vertices[cluster.firstVertex + local[0]].position,
+                    dag.vertices[cluster.firstVertex + local[1]].position,
+                    dag.vertices[cluster.firstVertex + local[2]].position };
+                const std::array<double, 3> normal =
+                    normalOf(positions[0], positions[1], positions[2]);
+                uint32_t against = 0;
+                for (const float* position : positions) {
+                    const uint32_t id = positionId(ids, position);
+                    // Every vertex is a source vertex when nothing moves.
+                    CHECK(id < sourceIds);
+                    const std::array<double, 3>& w = winding[id];
+                    const double facing = normal[0] * w[0] + normal[1] * w[1] + normal[2] * w[2];
+                    const double scale = std::sqrt((normal[0] * normal[0] + normal[1] * normal[1] +
+                        normal[2] * normal[2]) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+                    if (facing < -0.1 * scale) ++against;
+                }
+                CHECK(against < 3u);
+            }
+        }
         return true;
     }
 
-    bool testTorusStructureAndCuts() {
-        const Mesh mesh = makeTorus(256, 192);
-        const ModelClusterBuildSettings settings;
-        const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices, settings);
-        CHECK(checkStructure(mesh, dag, settings));
-
+    // Every cut through the DAG is closed, and it never grows as the
+    // threshold rises.
+    bool checkCuts(const Mesh& mesh, const ModelClusterDag& dag) {
+        PositionIds ids;
         const size_t sourceTriangles = mesh.indices.size() / 3u;
-        CHECK(cut(dag, 0.0f).size() == sourceTriangles);
-        const std::vector<Triangle> coarsest = cut(dag, 1.0e30f);
+        CHECK(cut(dag, 0.0f, ids).size() == sourceTriangles);
+        const std::vector<Triangle> coarsest = cut(dag, 1.0e30f, ids);
         CHECK(!coarsest.empty());
         CHECK(coarsest.size() * 16u < sourceTriangles);
         CHECK(isClosed(coarsest));
@@ -245,11 +343,227 @@ namespace {
         const size_t step = std::max<size_t>(1u, thresholds.size() / 64u);
         size_t previous = sourceTriangles + 1u;
         for (size_t item = 0; item < thresholds.size(); item += step) {
-            const std::vector<Triangle> triangles = cut(dag, thresholds[item]);
+            const std::vector<Triangle> triangles = cut(dag, thresholds[item], ids);
             CHECK(isClosed(triangles));
             CHECK(triangles.size() <= previous);
             previous = triangles.size();
         }
+        return true;
+    }
+
+    bool testTorusStructureAndCuts() {
+        const Mesh mesh = makeTorus(256, 192);
+        const ModelClusterBuildSettings settings;
+        const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices, settings);
+        CHECK(checkStructure(mesh, dag, settings));
+        CHECK(checkCuts(mesh, dag));
+
+        // M8b.4: the indexed fallback is a closed, welded mesh within its
+        // triangle budget, and coarser than the source.
+        const size_t sourceTriangles = mesh.indices.size() / 3u;
+        const size_t budget = std::max<size_t>(kModelClusterFallbackMinTriangles,
+            sourceTriangles / settings.fallbackTriangleDivisor);
+        CHECK(!dag.fallbackIndices.empty() && dag.fallbackIndices.size() % 3u == 0u);
+        CHECK(dag.fallbackIndices.size() / 3u <= budget);
+        CHECK(dag.fallbackVertices.size() < mesh.vertices.size());
+        PositionIds ids;
+        std::vector<Triangle> fallback;
+        for (size_t corner = 0; corner < dag.fallbackIndices.size(); corner += 3u) {
+            for (size_t item = 0; item < 3u; ++item)
+                CHECK(dag.fallbackIndices[corner + item] < dag.fallbackVertices.size());
+            fallback.push_back(canonical(
+                positionId(ids, dag.fallbackVertices[dag.fallbackIndices[corner]].position.data()),
+                positionId(ids,
+                    dag.fallbackVertices[dag.fallbackIndices[corner + 1u]].position.data()),
+                positionId(ids,
+                    dag.fallbackVertices[dag.fallbackIndices[corner + 2u]].position.data())));
+        }
+        CHECK(isClosed(fallback));
+
+        // M8b.5: the indexed LOD chain's levels are uniform cuts: closed, each
+        // with at most a quarter of the triangles of the one before (the last
+        // may be the coarsest cut instead), errors rising, the same every time.
+        const std::vector<ModelClusterCutLevel> levels = buildModelClusterCutLevels(dag);
+        CHECK(levels.size() >= 3u && levels.size() <= kModelClusterCutLevels);
+        size_t previousTriangles = sourceTriangles;
+        float previousError = 0.0f;
+        for (size_t levelIndex = 0; levelIndex < levels.size(); ++levelIndex) {
+            const ModelClusterCutLevel& level = levels[levelIndex];
+            const size_t triangles = level.indices.size() / 3u;
+            CHECK(triangles != 0 && level.indices.size() % 3u == 0u);
+            CHECK(triangles * 4u <= previousTriangles ||
+                (levelIndex + 1u == levels.size() && triangles * 10u <= previousTriangles * 9u));
+            CHECK(level.error > 0.0f && level.error >= previousError);
+            PositionIds levelIds;
+            std::vector<Triangle> cut;
+            for (size_t corner = 0; corner < level.indices.size(); corner += 3u) {
+                for (size_t item = 0; item < 3u; ++item)
+                    CHECK(level.indices[corner + item] < level.vertices.size());
+                cut.push_back(canonical(
+                    positionId(levelIds, level.vertices[level.indices[corner]].position.data()),
+                    positionId(levelIds,
+                        level.vertices[level.indices[corner + 1u]].position.data()),
+                    positionId(levelIds,
+                        level.vertices[level.indices[corner + 2u]].position.data())));
+            }
+            CHECK(isClosed(cut));
+            previousTriangles = triangles;
+            previousError = level.error;
+        }
+        const std::vector<ModelClusterCutLevel> again = buildModelClusterCutLevels(dag);
+        CHECK(again.size() == levels.size());
+        for (size_t levelIndex = 0; levelIndex < levels.size(); ++levelIndex) {
+            CHECK(again[levelIndex].indices == levels[levelIndex].indices);
+            CHECK(again[levelIndex].error == levels[levelIndex].error);
+        }
+        CHECK(buildModelClusterCutLevels(dag, 2u).size() == 2u);
+        ModelClusterBuildSettings none;
+        none.fallbackTriangleDivisor = 0;
+        CHECK(buildModelClusterDag(mesh.vertices, mesh.indices, none).fallbackIndices.empty());
+        return true;
+    }
+
+    // M8b.3: with the vertex update off every vertex keeps its source
+    // position (the M8 behaviour), and cuts are closed all the same; with it
+    // on, coarse levels hold vertices the source does not have.
+    bool testVertexUpdateSwitch() {
+        const Mesh mesh = makeTorus(160, 120);
+        ModelClusterBuildSettings fixed;
+        fixed.updateVertices = 0;
+        const ModelClusterDag kept = buildModelClusterDag(mesh.vertices, mesh.indices, fixed);
+        CHECK(checkStructure(mesh, kept, fixed));
+        CHECK(checkCuts(mesh, kept));
+        PositionIds ids;
+        for (const CookedModelVertex& vertex : mesh.vertices)
+            (void)positionId(ids, vertex.position.data());
+        const size_t sourceIds = ids.size();
+        for (const GeometryClusterVertex& vertex : kept.vertices)
+            CHECK(positionId(ids, vertex.position) < sourceIds);
+        const ModelClusterDag moved = buildModelClusterDag(mesh.vertices, mesh.indices);
+        size_t fresh = 0;
+        for (const GeometryClusterVertex& vertex : moved.vertices)
+            fresh += positionId(ids, vertex.position) >= sourceIds ? 1u : 0u;
+        CHECK(fresh > 0u);
+        // Level 0 is the source either way, and moved vertices still close.
+        for (const ModelCluster& cluster : moved.clusters) {
+            if (cluster.refinedGroup != kNoModelClusterGroup) continue;
+            for (uint32_t item = 0; item < cluster.vertexCount; ++item) {
+                CHECK(positionId(ids, moved.vertices[cluster.firstVertex + item].position) <
+                    sourceIds);
+            }
+        }
+        CHECK(checkCuts(mesh, moved));
+        return true;
+    }
+
+    // M8b.4: the selection rule with missing pages. Only the first
+    // `residentPages` pages are resident; a cluster whose finer group's page
+    // is absent is drawn in that group's place.
+    std::vector<Triangle> cutResident(const ModelClusterDag& dag, float threshold,
+        uint32_t residentPages, PositionIds& ids) {
+        std::vector<uint32_t> groupPage(dag.groups.size());
+        for (uint32_t page = 0; page < dag.pages.size(); ++page) {
+            for (uint32_t item = 0; item < dag.pages[page].groupCount; ++item)
+                groupPage[dag.pages[page].firstGroup + item] = page;
+        }
+        std::vector<Triangle> triangles;
+        for (const ModelCluster& cluster : dag.clusters) {
+            if (groupPage[cluster.group] >= residentPages) continue;
+            const bool ownGroupTooCoarse =
+                dag.groups[cluster.group].simplified.error > threshold;
+            const bool fineEnough = cluster.refinedGroup == kNoModelClusterGroup ||
+                dag.groups[cluster.refinedGroup].simplified.error <= threshold ||
+                groupPage[cluster.refinedGroup] >= residentPages;
+            if (!ownGroupTooCoarse || !fineEnough) continue;
+            const std::vector<Triangle> own = clusterTriangles(dag, cluster, ids);
+            triangles.insert(triangles.end(), own.begin(), own.end());
+        }
+        return triangles;
+    }
+
+    // Any prefix of the pages gives closed cuts at every threshold, and with
+    // every page resident the rule is the ordinary one.
+    bool testPartialResidency() {
+        const Mesh mesh = makeTorus(256, 192);
+        const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices);
+        const uint32_t pages = static_cast<uint32_t>(dag.pages.size());
+        CHECK(pages > 8u);
+        PositionIds ids;
+        std::vector<float> thresholds{ 0.0f, 1.0e30f };
+        for (size_t index = 0; index < dag.groups.size(); index += dag.groups.size() / 12u + 1u) {
+            if (dag.groups[index].simplified.error < FLT_MAX)
+                thresholds.push_back(dag.groups[index].simplified.error);
+        }
+        for (const float threshold : thresholds) {
+            CHECK(cutResident(dag, threshold, pages, ids).size() ==
+                cut(dag, threshold, ids).size());
+            size_t previous = 0;
+            for (const uint32_t resident : { 1u, 2u, 3u, pages / 8u, pages / 3u,
+                    pages / 2u, pages - 1u, pages }) {
+                const std::vector<Triangle> triangles =
+                    cutResident(dag, threshold, resident, ids);
+                CHECK(!triangles.empty());
+                CHECK(isClosed(triangles));
+                // More pages never give a coarser cut.
+                CHECK(triangles.size() >= previous);
+                previous = triangles.size();
+            }
+        }
+        return true;
+    }
+
+    // The 40-byte vertex: position and both texture coordinate sets exact,
+    // directions within a hundredth of a degree, colour within half a step.
+    bool testVertexPacking() {
+        uint32_t state = 0x1234567u;
+        const auto random = [&] {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float>(state >> 8u) / 16777216.0f * 2.0f - 1.0f;
+        };
+        float worst = 0.0f;
+        for (int sample = 0; sample < 20000; ++sample) {
+            float normal[3]{ random(), random(), random() };
+            float tangent[4]{ random(), random(), random(), sample % 2 == 0 ? 1.0f : -1.0f };
+            if (sample < 6) {
+                for (int axis = 0; axis < 3; ++axis) normal[axis] = axis == sample / 2 ?
+                    (sample % 2 == 0 ? 1.0f : -1.0f) : 0.0f;
+            }
+            const float nl = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] +
+                normal[2] * normal[2]);
+            const float tl = std::sqrt(tangent[0] * tangent[0] + tangent[1] * tangent[1] +
+                tangent[2] * tangent[2]);
+            if (nl < 0.05f || tl < 0.05f) continue;
+            for (int axis = 0; axis < 3; ++axis) {
+                normal[axis] /= nl;
+                tangent[axis] /= tl;
+            }
+            const float position[3]{ random() * 100.0f, random(), random() * 0.001f };
+            const float color[4]{ random() * 0.5f + 0.5f, 0.0f, 1.0f, 0.25f };
+            const float uv0[2]{ random() * 37.0f, random() };
+            const float uv1[2]{ random() * 0.5f + 0.5f, random() * 0.5f + 0.5f };
+            const GeometryClusterVertex packed = packGeometryClusterVertex(position, color,
+                normal, uv0, tangent, uv1);
+            CHECK(std::memcmp(packed.position, position, 12) == 0);
+            CHECK(std::memcmp(packed.texCoord0, uv0, 8) == 0);
+            CHECK(std::memcmp(packed.texCoord1, uv1, 8) == 0);
+            float outColor[4], outNormal[3], outTangent[4];
+            unpackGeometryClusterVertex(packed, outColor, outNormal, outTangent);
+            // The angle from the cross product: acos loses precision near 1.
+            const auto angle = [](const float* x, const float* y) {
+                const double cross[3]{ double(x[1]) * y[2] - double(x[2]) * y[1],
+                    double(x[2]) * y[0] - double(x[0]) * y[2],
+                    double(x[0]) * y[1] - double(x[1]) * y[0] };
+                return static_cast<float>(std::atan2(std::sqrt(cross[0] * cross[0] +
+                    cross[1] * cross[1] + cross[2] * cross[2]),
+                    double(x[0]) * y[0] + double(x[1]) * y[1] + double(x[2]) * y[2]));
+            };
+            worst = std::max(worst, std::max(angle(outNormal, normal),
+                angle(outTangent, tangent)));
+            CHECK(outTangent[3] == tangent[3]);
+            for (int channel = 0; channel < 4; ++channel)
+                CHECK(std::abs(outColor[channel] - color[channel]) <= 0.5f / 255.0f + 1.0e-6f);
+        }
+        CHECK(worst < 1.75e-4f);   // a hundredth of a degree
         return true;
     }
 
@@ -258,7 +572,8 @@ namespace {
         const ModelClusterBuildSettings settings;
         const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices, settings);
         CHECK(checkStructure(mesh, dag, settings));
-        CHECK(cut(dag, 0.0f).size() == mesh.indices.size() / 3u);
+        PositionIds ids;
+        CHECK(cut(dag, 0.0f, ids).size() == mesh.indices.size() / 3u);
         return true;
     }
 
@@ -303,22 +618,58 @@ namespace {
     bool testEncodingRoundTrip() {
         const Mesh mesh = makeTorus(96, 64);
         const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices);
-        CHECK(isValidModelClusterDag(dag, mesh.vertices.size()));
+        CHECK(isValidModelClusterDag(dag));
+        CHECK(dag.pages.size() > 1u);
         const std::vector<std::byte> bytes = encodeModelClusterDag(dag);
-        const std::optional<ModelClusterDag> decoded =
-            decodeModelClusterDag(bytes, mesh.vertices.size());
+        const std::optional<ModelClusterDag> decoded = decodeModelClusterDag(bytes);
         CHECK(decoded && *decoded == dag);
-        // A vertex stream that is too short, a truncated payload and trailing
-        // bytes are all rejected.
-        CHECK(!decodeModelClusterDag(bytes, mesh.vertices.size() - 1u));
-        CHECK(!decodeModelClusterDag(std::span(bytes).first(bytes.size() - 1u),
-            mesh.vertices.size()));
+        // The coded form is smaller than the vertices alone.
+        CHECK(bytes.size() < dag.vertices.size() * sizeof(GeometryClusterVertex));
+        // A truncated payload, trailing bytes and a damaged page are rejected.
+        CHECK(!decodeModelClusterDag(std::span(bytes).first(bytes.size() - 1u)));
         std::vector<std::byte> longer = bytes;
         longer.push_back(std::byte{ 0 });
-        CHECK(!decodeModelClusterDag(longer, mesh.vertices.size()));
+        CHECK(!decodeModelClusterDag(longer));
+        std::vector<std::byte> damaged = bytes;
+        damaged[damaged.size() - 9u] ^= std::byte{ 0x10 };
+        CHECK(!decodeModelClusterDag(damaged));
+        // M8b.4 ranged reads: the header gives the index's size; the index
+        // alone decodes (with the payload's size) and carries its own
+        // checksum; a page decodes from its own bytes.
+        const std::optional<uint64_t> indexBytes = modelClusterIndexBytes(
+            std::span(bytes).first(kModelClusterIndexHeaderBytes));
+        CHECK(indexBytes && *indexBytes < bytes.size());
+        const std::optional<ModelClusterIndex> index = readModelClusterIndex(
+            std::span(bytes).first(static_cast<size_t>(*indexBytes)), bytes.size());
+        CHECK(index && index->pages == dag.pages && index->codedOffset == *indexBytes);
+        CHECK(index->fallbackIndices == dag.fallbackIndices);
+        std::vector<std::byte> damagedIndex = bytes;
+        damagedIndex[kModelClusterIndexHeaderBytes + 9u] ^= std::byte{ 0x01 };
+        CHECK(!readModelClusterIndex(damagedIndex));
+        const uint32_t lastPage = static_cast<uint32_t>(dag.pages.size() - 1u);
+        const ModelClusterPageLocation& location = index->locations[lastPage];
+        ModelClusterPageData page;
+        CHECK(decodeModelClusterPage(*index, lastPage, std::span(bytes).subspan(
+            static_cast<size_t>(index->codedOffset) + location.offset, location.size), page));
+        CHECK(page.clusters.size() == dag.pages[lastPage].clusterCount);
+        CHECK(std::memcmp(page.vertices.data(),
+            dag.vertices.data() + dag.pages[lastPage].firstVertex,
+            page.vertices.size() * sizeof(GeometryClusterVertex)) == 0);
+        // Every parent is an earlier page, and every page but the root has one.
+        for (uint32_t item = 1; item < index->pages.size(); ++item) {
+            CHECK(index->parentOffsets[item + 1u] > index->parentOffsets[item]);
+            for (uint32_t parent = index->parentOffsets[item];
+                    parent < index->parentOffsets[item + 1u]; ++parent) {
+                CHECK(index->parents[parent] < item);
+            }
+        }
+
         ModelClusterDag broken = dag;
         broken.clusters.front().group = static_cast<uint32_t>(dag.groups.size());
-        CHECK(!isValidModelClusterDag(broken, mesh.vertices.size()));
+        CHECK(!isValidModelClusterDag(broken));
+        broken = dag;
+        std::swap(broken.pages[0], broken.pages[1]);
+        CHECK(!isValidModelClusterDag(broken));
         return true;
     }
 
@@ -381,61 +732,89 @@ namespace {
         return true;
     }
 
-    // M8.3: the GPU layout is what the shaders assume: counts, offsets, the
-    // vertex references and local indices in place, original clusters with
-    // zero refined error, root clusters with the root sentinel, and every
-    // cluster of a group carrying the same parent sphere and error.
+    // M8b.3: the GPU layout is what the shaders assume: the index parts in
+    // place, every cluster reachable through its page, its indices and
+    // vertices where its record says, original clusters with zero refined
+    // error, root clusters with the root sentinel, and every cluster of a
+    // group carrying the same parent sphere and error.
     bool testGpuLayout() {
         const Mesh mesh = makeTorus(96, 64);
         const ModelClusterDag dag = buildModelClusterDag(mesh.vertices, mesh.indices);
         std::vector<std::byte> stream(48);   // an earlier primitive's data
         const uint64_t offset = appendGeometryClusterBlob(stream, dag);
         CHECK(offset == 48u && stream.size() % 16u == 0u);
+        const std::byte* base = stream.data() + offset;
         GeometryClusterHeader header;
-        std::memcpy(&header, stream.data() + offset, sizeof(header));
+        std::memcpy(&header, base, sizeof(header));
         CHECK(header.clusterCount == dag.clusters.size());
         CHECK(header.abiVersion == GeometryClusterAbiVersion);
-        CHECK(header.vertexRefOffset ==
-            sizeof(header) + dag.clusters.size() * sizeof(GeometryClusterRecord));
-        CHECK(header.localIndexOffset ==
-            header.vertexRefOffset + dag.vertexRefs.size() * sizeof(uint32_t));
-        CHECK(offset + header.localIndexOffset + dag.localIndices.size() <= stream.size());
         CHECK(header.nodeCount == dag.nodes.size() && header.levelCount == dag.levelCount);
-        CHECK(header.nodeOffset >= header.localIndexOffset + dag.localIndices.size());
+        CHECK(header.nodeOffset == sizeof(header));
         CHECK(header.groupOffset ==
             header.nodeOffset + dag.nodes.size() * sizeof(GeometryClusterNode));
-        CHECK(offset + header.groupOffset +
-            dag.groups.size() * sizeof(GeometryClusterGroup) <= stream.size());
+        CHECK(header.clusterPageOffset ==
+            header.groupOffset + dag.groups.size() * sizeof(GeometryClusterGroup));
+        CHECK(header.pageTableOffset ==
+            header.clusterPageOffset + dag.clusters.size() * sizeof(uint32_t));
         std::vector<GeometryClusterGroup> groups(dag.groups.size());
-        std::memcpy(groups.data(), stream.data() + offset + header.groupOffset,
+        std::memcpy(groups.data(), base + header.groupOffset,
             groups.size() * sizeof(GeometryClusterGroup));
         for (size_t index = 0; index < groups.size(); ++index) {
             CHECK(groups[index].firstCluster == dag.groups[index].firstCluster);
             CHECK(groups[index].clusterCount == dag.groups[index].clusterCount);
         }
-        CHECK(std::memcmp(stream.data() + offset + header.vertexRefOffset,
-            dag.vertexRefs.data(), dag.vertexRefs.size() * sizeof(uint32_t)) == 0);
-        CHECK(std::memcmp(stream.data() + offset + header.localIndexOffset,
-            dag.localIndices.data(), dag.localIndices.size()) == 0);
+        std::vector<GeometryClusterPageEntry> pages(dag.pages.size());
+        std::memcpy(pages.data(), base + header.pageTableOffset,
+            pages.size() * sizeof(GeometryClusterPageEntry));
         std::vector<GeometryClusterRecord> records(dag.clusters.size());
-        std::memcpy(records.data(), stream.data() + offset + sizeof(header),
-            records.size() * sizeof(GeometryClusterRecord));
         bool sawRoot = false;
-        for (size_t index = 0; index < records.size(); ++index) {
+        for (uint32_t index = 0; index < records.size(); ++index) {
             const ModelCluster& cluster = dag.clusters[index];
-            const GeometryClusterRecord& record = records[index];
+            uint32_t pageIndex = 0;
+            std::memcpy(&pageIndex, base + header.clusterPageOffset + index * 4u, 4);
+            CHECK(pageIndex < pages.size());
+            const ModelClusterPage& page = dag.pages[pageIndex];
+            CHECK(index >= page.firstCluster && index < page.firstCluster + page.clusterCount);
+            CHECK(pages[pageIndex].firstCluster == page.firstCluster);
+            CHECK(pages[pageIndex].offset != 0u);
+            const uint64_t pageOffset =
+                uint64_t{ pages[pageIndex].offset } * GeometryClusterPageAlignment;
+            CHECK(offset + pageOffset + modelClusterPageGpuBytes(page.clusterCount,
+                page.localIndexCount, page.vertexCount) <= stream.size());
+            const std::byte* pageBase = base + pageOffset;
+            GeometryClusterRecord& record = records[index];
+            std::memcpy(&record, pageBase + (index - page.firstCluster) * sizeof(record),
+                sizeof(record));
             CHECK((record.counts & 0xffu) == cluster.triangleCount);
             CHECK(((record.counts >> 8u) & 0xffu) == cluster.vertexCount);
-            CHECK(record.vertexRefStart == cluster.firstVertexRef);
-            CHECK(record.localIndexStart == cluster.firstLocalIndex);
+            CHECK(std::memcmp(pageBase + record.localIndexByte,
+                dag.localIndices.data() + cluster.firstLocalIndex,
+                cluster.triangleCount * 3u) == 0);
+            CHECK(std::memcmp(pageBase + size_t{ record.vertexWord } * 4u,
+                dag.vertices.data() + cluster.firstVertex,
+                cluster.vertexCount * sizeof(GeometryClusterVertex)) == 0);
             CHECK(record.level == dag.groups[cluster.group].depth);
             CHECK(record.refinedError <= record.parentError);
-            if (cluster.refinedGroup == kNoModelClusterGroup) CHECK(record.refinedError == 0.0f);
+            if (cluster.refinedGroup == kNoModelClusterGroup) {
+                CHECK(record.refinedError == 0.0f);
+                CHECK(record.refinedPage == GeometryClusterNoPage);
+            } else {
+                CHECK(record.refinedPage < dag.pages.size());
+                const ModelClusterPage& refined = dag.pages[record.refinedPage];
+                CHECK(cluster.refinedGroup >= refined.firstGroup &&
+                    cluster.refinedGroup < refined.firstGroup + refined.groupCount);
+                // A finer group never sits in an earlier page than the
+                // cluster that refines to it.
+                CHECK(record.refinedPage >= pageIndex);
+            }
             sawRoot = sawRoot || record.parentError == GeometryClusterRootError;
+        }
+        for (size_t index = 0; index < records.size(); ++index) {
+            const ModelCluster& cluster = dag.clusters[index];
             const GeometryClusterRecord& first = records[dag.groups[cluster.group].firstCluster];
-            CHECK(std::memcmp(record.parentSphere, first.parentSphere,
-                sizeof(record.parentSphere)) == 0);
-            CHECK(record.parentError == first.parentError);
+            CHECK(std::memcmp(records[index].parentSphere, first.parentSphere,
+                sizeof(first.parentSphere)) == 0);
+            CHECK(records[index].parentError == first.parentError);
         }
         CHECK(sawRoot);
         return true;
@@ -443,17 +822,92 @@ namespace {
 
 } // namespace
 
+    // M8b.5: a streamed primitive with a LOD chain starts the chain at its
+    // first level within the fallback budget, and the finer meshes go.
+    bool testStreamedChainFallback() {
+        CookedModelProductData data;
+        const uint32_t counts[4] = { 600000u, 150000u, 37500u, 9000u };
+        CookedModelLodChain chain{ .basePrimitiveIndex = 0 };
+        for (uint32_t level = 0; level < 4u; ++level) {
+            CookedModelPrimitive primitive;
+            primitive.firstVertex = data.vertices.size();
+            primitive.vertexCount = counts[level] / 6u;
+            primitive.firstIndex = data.indices.size();
+            primitive.indexCount = counts[level];
+            primitive.lodSection = kCookedModelLodSection;
+            for (uint64_t item = 0; item < primitive.vertexCount; ++item) {
+                CookedModelVertex vertex{};
+                vertex.position = { static_cast<float>(level), static_cast<float>(item), 0.0f };
+                data.vertices.push_back(vertex);
+            }
+            for (uint64_t item = 0; item < primitive.indexCount; ++item) {
+                data.indices.push_back(static_cast<uint32_t>(
+                    primitive.firstVertex + item % primitive.vertexCount));
+            }
+            data.manifest.primitives.push_back(primitive);
+            chain.levels.push_back({ level, static_cast<float>(level) });
+        }
+        // An unrelated primitive keeps its mesh.
+        CookedModelPrimitive other;
+        other.firstVertex = data.vertices.size();
+        other.vertexCount = 3;
+        other.firstIndex = data.indices.size();
+        other.indexCount = 3;
+        for (uint32_t item = 0; item < 3u; ++item) {
+            CookedModelVertex vertex{};
+            vertex.position = { 9.0f, static_cast<float>(item), 0.0f };
+            data.vertices.push_back(vertex);
+            data.indices.push_back(static_cast<uint32_t>(other.firstVertex + item));
+        }
+        data.manifest.primitives.push_back(other);
+        data.lodChains.push_back(chain);
+
+        auto runtime = std::make_shared<CookedModelClusterRuntime>();
+        runtime->ranges.push_back({ .primitiveIndex = 0,
+            .stream = std::make_shared<ModelClusterStreamSource>() });
+        data.clusterRuntime = runtime;
+        CHECK(applyModelClusterFallbacks(data));
+        const std::vector<CookedModelPrimitive>& primitives = data.manifest.primitives;
+        // 9,000 indices is the first level within max(6,144, 600,000 / 64).
+        CHECK(data.vertices.size() == 9000u / 6u + 3u);
+        CHECK(data.indices.size() == 9000u + 3u);
+        for (uint32_t level = 0; level < 4u; ++level) {
+            CHECK(primitives[level].indexCount == 9000u);
+            CHECK(primitives[level].vertexCount == 1500u);
+            CHECK(primitives[level].firstVertex == primitives[3].firstVertex);
+            CHECK(primitives[level].firstIndex == primitives[3].firstIndex);
+        }
+        for (uint64_t item = 0; item < 9000u; ++item) {
+            const uint32_t index = data.indices[static_cast<size_t>(
+                primitives[0].firstIndex + item)];
+            CHECK(index >= primitives[0].firstVertex && index < primitives[0].firstVertex + 1500u);
+            CHECK(data.vertices[index].position[0] == 3.0f);
+        }
+        CHECK(primitives[4].indexCount == 3u && primitives[4].vertexCount == 3u);
+        CHECK(data.vertices[static_cast<size_t>(primitives[4].firstVertex)].position[0] == 9.0f);
+
+        // Without streaming the chain is untouched.
+        CookedModelProductData resident;
+        resident.clusterRuntime = std::make_shared<CookedModelClusterRuntime>();
+        CHECK(!applyModelClusterFallbacks(resident));
+        return true;
+    }
+
 int main() {
     struct Test { const char* name; bool (*run)(); };
     const Test tests[] = {
         { "torus: structure, coverage and closed cuts", testTorusStructureAndCuts },
         { "seamed grid: structure and coverage", testSeamedGridStructure },
         { "64-triangle clusters", testSmallerClusters },
+        { "vertex update switch", testVertexUpdateSwitch },
+        { "40-byte vertex packing", testVertexPacking },
+        { "partial residency: closed cuts", testPartialResidency },
         { "determinism", testDeterminism },
         { "empty, malformed and stopped builds", testEdgeCases },
         { "payload encoding round trip", testEncodingRoundTrip },
         { "child artifact and reference section", testChildAndReferences },
         { "GPU cluster layout", testGpuLayout },
+        { "streamed chain starts at a coarse level", testStreamedChainFallback },
     };
     int failures = 0;
     for (const Test& test : tests) {

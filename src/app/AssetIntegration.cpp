@@ -280,7 +280,8 @@ namespace Iridium {
                         .materialSchemaVersion = 2,
                     },
                     &engineLog_);
-            assetModelPreparationService_->setLoadClusters(clusterGeometryEnabled_);
+            assetModelPreparationService_->setLoadClusters(clusterGeometryEnabled_,
+                clusterPageBudgetBytes_);
             assetCatalogService_->setActivityTracker(&assetActivity_);
             assetModelPreparationService_->setActivityTracker(&assetActivity_);
             assetEnvironmentPreparationService_ =
@@ -459,6 +460,26 @@ namespace Iridium {
             "asset.retirements",
             assetStats.publisher.retired);
 
+        // M8b.4: cluster page requests in, loads, installs and evictions.
+        // Pages and textures share the tick's upload budget: pages go first
+        // (missing geometry is the more visible loss), textures get the rest.
+        TextureStreamingBudget textureBudget = textureStreamBudget_;
+        {
+            CpuScope pageScope(cpuProfiler_, "cpu.asset_runtime.cluster_pages");
+            const uint64_t pageBytes =
+                assetManager_->streamClusterPages(textureStreamBudget_.bytes);
+            textureBudget.bytes -= (std::min)(pageBytes, textureBudget.bytes);
+            const ClusterPageStreamer::Statistics& pages =
+                assetManager_->clusterPageStatistics();
+            if (pages.poolBytes != 0) {
+                cpuProfiler_.recordCounter("asset.cluster_pages.resident",
+                    pages.residentPages);
+                cpuProfiler_.recordCounter("asset.cluster_pages.resident_bytes",
+                    pages.residentBytes);
+                cpuProfiler_.recordCounter("asset.cluster_pages.wanted", pages.wantedPages);
+                cpuProfiler_.recordCounter("asset.cluster_pages.upload_bytes", pageBytes);
+            }
+        }
         // M7.9.3c/d: after this tick's publications, so a model published
         // now starts streaming, or a revision staging, in the same frame.
         if (assetManager_->pendingTextureStreams() == 0 &&
@@ -468,7 +489,7 @@ namespace Iridium {
         }
         CpuScope streamScope(cpuProfiler_, "cpu.asset_runtime.texture_stream");
         const TextureStreamingTick stream =
-            assetManager_->streamTextures(textureStreamBudget_);
+            assetManager_->streamTextures(textureBudget);
         const std::vector<StagedRevisionFailure> failures =
             assetManager_->takeStagedRevisionFailures();
         for (const StagedRevisionFailure& failure : failures) {
@@ -1691,8 +1712,14 @@ namespace Iridium {
                                 *metadata.metadata,
                                 sourceContext
                                     ->target,
-                                sourceContext
-                                    ->cookerFeatureVersion,
+                                // M8b.6: a cluster hierarchy is a child
+                                // artifact, whatever the baseline was cooked as.
+                                metadata.metadata->settings.value(
+                                        "generate_clusters", false)
+                                    ? withChildArtifacts(sourceContext
+                                        ->cookerFeatureVersion)
+                                    : sourceContext
+                                        ->cookerFeatureVersion,
                                 stopToken));
                         if (!prepared->valid()) {
                             throw std::runtime_error(

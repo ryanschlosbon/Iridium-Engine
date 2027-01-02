@@ -1,0 +1,66 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// M8b.1: starts the caster selection of every view of a caster set. One
+// thread per (view, clustered caster) pair: the caster's level trees whose
+// root is in the view and coarse enough to matter go into node queue 0 as
+// (view << 24 | caster, node). A caster outside the view costs one thread.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#define VGEO_SHADOW_PARAMETERS
+#include "include/gpu_scene_records.glsl"
+#include "include/vgeo_common.glsl"
+
+VGEO_SHADOW_COUNTERS;
+#include "include/vgeo_shadow_test.glsl"
+layout(std430, set = 5, binding = 5) writeonly buffer VgeoQueue0 {
+    uvec2 values[];
+} vgeoQueue0;
+
+void main() {
+    uint itemIndex = gl_GlobalInvocationID.x;
+    uint viewIndex = gl_WorkGroupID.y;
+    if (itemIndex >= vgeoShadow.itemCount || viewIndex >= vgeoShadow.viewCount) return;
+    VgeoItem item = vgeoItems.values[itemIndex];
+    VgeoShadowView view = vgeoShadowViews.values[viewIndex];
+    GpuScenePrimitive primitive = primitives.values[item.primitiveIndex];
+    if (primitive.binding.x == view.excludedInstance) return;
+    GpuSceneInstance instance = instances.values[primitive.binding.x];
+    GpuSceneTransform transform = transforms.values[instance.references.x];
+    float scale = vgeoShadowScale(transform);
+
+    VgeoWords words = VgeoWords(item.clusterData);
+    uint levels = words.values[6];
+    uint passing = 0u;
+    for (uint level = 0u; level < levels; ++level) {
+        VgeoNode node = vgeoReadNode(words, level);
+        if (!(vgeoShadowTexels(view, node.sphere, node.error, transform, scale) >
+                view.errorTexels)) continue;
+        vec4 clip;
+        vec2 clipRadius;
+        if (vgeoShadowOutside(view, vgeoShadowPoint(transform, node.cullSphere.xyz),
+                node.cullSphere.w * scale, clip, clipRadius)) continue;
+        ++passing;
+    }
+    if (passing == 0u) return;
+    atomicAdd(vgeoCounters.values[VgeoShadowSeededWord], 1u);
+    uint first = atomicAdd(vgeoCounters.values[VgeoShadowQueueCountWord], passing);
+    uint written = 0u;
+    for (uint level = 0u; level < levels && written < passing; ++level) {
+        VgeoNode node = vgeoReadNode(words, level);
+        if (!(vgeoShadowTexels(view, node.sphere, node.error, transform, scale) >
+                view.errorTexels)) continue;
+        vec4 clip;
+        vec2 clipRadius;
+        if (vgeoShadowOutside(view, vgeoShadowPoint(transform, node.cullSphere.xyz),
+                node.cullSphere.w * scale, clip, clipRadius)) continue;
+        if (first + written >= vgeoShadow.totalChunks) {
+            atomicAdd(vgeoCounters.values[VgeoShadowQueueOverflowWord], 1u);
+            return;
+        }
+        vgeoQueue0.values[first + written] = uvec2((viewIndex << 24u) | itemIndex, level);
+        ++written;
+    }
+}

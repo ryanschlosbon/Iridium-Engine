@@ -246,12 +246,18 @@ namespace Iridium {
                         .indices = range.indexStream ==
                                 GeometryArenaIndexStream::UInt16
                             ? uint16Address : uint32Address,
+                        .clusters = clusterAddress != 0 && range.clusterCount != 0
+                            ? clusterAddress + range.clusterByteOffset : 0,
                     },
                     .arenaClusterBuffer = clusterBuffer,
                     .clusters = clusterAddress != 0 && range.clusterCount != 0
                         ? VulkanGeometryClusterAddress{
                             .data = clusterAddress + range.clusterByteOffset,
-                            .clusterCount = range.clusterCount }
+                            .clusterCount = range.clusterCount,
+                            .hierarchyDepth = range.clusterHierarchyDepth,
+                            .pageBase = clusterAddress + range.clusterByteOffset,
+                            .pageTable = clusterAddress + range.clusterByteOffset +
+                                range.clusterPageTableOffset }
                         : VulkanGeometryClusterAddress{},
                 };
                 allocation.primitiveGeometry.push_back(
@@ -713,9 +719,10 @@ namespace Iridium {
         VulkanMaterialPayload materialPayload{};
         materialPayload.pipeline = pipelines_->getOrCreatePipeline(asset.pipelineState);
         PipelineStateDesc mirroredPipelineState = asset.pipelineState;
-        if (mirroredPipelineState.renderPass ==
-                RenderPassClass::Transparent &&
-            mirroredPipelineState.cullMode != CullMode::None) {
+        // M8b.6: opaque classes too (a mirrored opaque instance drew its
+        // back faces). Created right after the base pipeline, so base handles
+        // keep their relative order and with it the opaque sort.
+        if (mirroredPipelineState.cullMode != CullMode::None) {
             mirroredPipelineState.frontFace =
                 mirroredPipelineState.frontFace == FrontFace::Clockwise
                 ? FrontFace::CounterClockwise : FrontFace::Clockwise;
@@ -756,7 +763,8 @@ namespace Iridium {
         VulkanMaterialPayload* stored =
             materialVault_.get(material);
         return { material, stored->pipeline, stored->renderQueue,
-            makeOpaqueSortKey(stored->pipeline, material) };
+            makeOpaqueSortKey(stored->pipeline, material),
+            stored->mirroredPipeline };
     }
 
     void VulkanResourceRegistry::updateCanonicalMaterial(MaterialHandle handle,
@@ -1062,7 +1070,30 @@ namespace Iridium {
             }));
     }
 
+    void VulkanResourceRegistry::setGeometryClusterPageTable(GeometryHandle geometry,
+        uint32_t table) {
+        VulkanGeometryPayload* const payload = geometryVault_.get(geometry);
+        if (!payload) throw std::invalid_argument("Cluster page table: unknown geometry");
+        if (table == GeometryClusterNoPageTable || !clusterPages_.active()) {
+            // No pages to draw from: the primitive keeps the indexed path.
+            payload->clusters = {};
+            payload->addresses.clusters = 0;
+            return;
+        }
+        // The primitive's pages, vertex names and page table are the pool's.
+        payload->clusters.pageBase = clusterPages_.address();
+        payload->clusters.pageTable = 0;
+        payload->clusters.pageTableId = table;
+        payload->addresses.clusters = clusterPages_.address();
+    }
+
+    bool VulkanResourceRegistry::createClusterPagePool(uint64_t bytes, uint32_t maxPages) {
+        if (geometryShaderReadUsage() == 0) return false;
+        return clusterPages_.create(*allocator_, *uploads_, *scheduler_, bytes, maxPages);
+    }
+
     void VulkanResourceRegistry::destroyResources() noexcept {
+        clusterPages_.destroy();
         geometryVault_.forEach([this](VulkanGeometryPayload& payload) {
             if (payload.arenaAllocation) {
                 if (!payload.ownsArenaBuffers) return;

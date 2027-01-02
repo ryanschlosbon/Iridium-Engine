@@ -364,6 +364,8 @@ namespace Iridium {
         // M8: cluster DAG geometry through mesh shaders, or indexed draws only
         // (Auto: virtualized when supported).
         GeometryPath geometryPath = GeometryPath::Auto;
+        // M8b.6: false leaves mesh shaders disabled on a device that has them.
+        bool meshShaders = true;
         // The virtualized path's level-of-detail cut, in pixels of error.
         float geometryErrorPixels = 1.0f;
         // Two-pass occlusion culling of clusters (virtualized path).
@@ -373,6 +375,9 @@ namespace Iridium {
         // Clustered primitives cast directional shadows as per-cascade clusters;
         // off draws them at full detail through the indexed caster path.
         bool geometryShadowCasters = true;
+        // One-sided materials' cluster casters cull their back faces, as their
+        // indexed casters do; off draws every cluster caster two-sided.
+        bool geometryShadowOneSided = true;
         // The cluster casters' level-of-detail cut, in shadow texels of error.
         float geometryShadowErrorTexels = 1.0f;
         // M8.6 (ADR-0019): clusters of small triangles are rasterized in
@@ -380,16 +385,19 @@ namespace Iridium {
         // cluster through mesh shaders. Default since gate 4 (2026-12-29).
         bool geometrySoftwareRaster = true;
         // M8.7: opaque cluster casters of small triangles are rasterized in
-        // compute into directional shadow cascades. Default since gate 4.
-        bool geometryShadowSoftwareRaster = true;
+        // compute into directional shadow cascades. Off by default since M8b
+        // gate 4 (2027-01-01): no faster than mesh casters, 64 MiB more.
+        bool geometryShadowSoftwareRaster = false;
         // M8.5b: two-pass occlusion culling of indexed (non-cluster) opaque
         // geometry on the visibility path (--indexed-occlusion on).
         bool indexedOcclusion = false;
         // A cluster takes the software path when its triangles are about this
         // many pixels across or smaller.
         float geometrySoftwareTrianglePixels = 4.0f;
-        // Colours every opaque triangle in the visibility resolve (both paths).
-        bool geometryTriangleDebug = false;
+        // What the visibility resolve colours opaque surfaces by (GeometryPath.h).
+        GeometryDebugView geometryDebug = GeometryDebugView::Off;
+        // M8b.8 (debug aid): cluster culling freezes from this frame on (0 = never).
+        uint32_t geometryFreezeCullingFrame = 0;
         uint32_t clusterTileSize = 32;
         uint32_t clusterDepthSlices = 24;
         uint32_t directionalShadowResolution = 4096;

@@ -92,7 +92,7 @@ namespace Iridium {
             if (staged.partial) renderBackend->freeTexture(staged.partial->texture);
             staged.partial.reset();
             if (staged.geometry && !staged.geometry->arena.primitiveGeometry.empty())
-                renderBackend->freeGeometryArena(staged.geometry->arena.primitiveGeometry);
+                freeModelArena(staged.geometry->arena.primitiveGeometry);
             staged.geometry.reset();
         } catch (...) {
             // Backend release failures leave the resources to teardown.

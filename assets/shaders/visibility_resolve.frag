@@ -21,6 +21,8 @@
 #include "include/visibility_payload.glsl"
 #include "include/gpu_scene_records.glsl"
 #include "include/gpu_scene_geometry_access.glsl"
+#include "include/vgeo_vertex.glsl"
+#include "include/vgeo_debug.glsl"
 
 layout(std430, set = 1, binding = 0) readonly buffer MaterialTable {
     PackedMaterial materials[];
@@ -126,9 +128,21 @@ void resolvePixel(uvec4 payload) {
     GpuSceneGeometryAddresses addresses =
         geometryAddresses.values[primitive.binding.y];
     uvec3 vertices = iridiumVisibilityVertices(payload);
-    IridiumVertex v0 = iridiumFetchVertex(addresses, vertices.x);
-    IridiumVertex v1 = iridiumFetchVertex(addresses, vertices.y);
-    IridiumVertex v2 = iridiumFetchVertex(addresses, vertices.z);
+    IridiumVertex v0;
+    IridiumVertex v1;
+    IridiumVertex v2;
+    if (iridiumVisibilityClusterVertices(payload)) {
+        // M8b.3: a cluster draw names its own vertices in the primitive's
+        // cluster data.
+        VgeoWords words = VgeoWords(addresses.clusters);
+        v0 = vgeoFetchVertex(words, vertices.x);
+        v1 = vgeoFetchVertex(words, vertices.y);
+        v2 = vgeoFetchVertex(words, vertices.z);
+    } else {
+        v0 = iridiumFetchVertex(addresses, vertices.x);
+        v1 = iridiumFetchVertex(addresses, vertices.y);
+        v2 = iridiumFetchVertex(addresses, vertices.z);
+    }
 
     // The vertex stage's transforms (gpu_scene_material.vert).
     uvec4 references = instances.values[primitive.binding.x].references;
@@ -168,14 +182,35 @@ void resolvePixel(uvec4 payload) {
     // M8 --geometry-debug triangles: each triangle gets a colour from its
     // three vertex indices, lit as a plain diffuse surface, so triangle size
     // (and with it the level of detail) is visible on either geometry path.
-    if ((ubo.renderInfo.w & 2u) != 0u) {
-        uint hash = vertices.x * 0x9e3779b1u ^ vertices.y * 0x85ebca77u ^
-            vertices.z * 0xc2b2ae3du;
-        hash ^= hash >> 15u;
-        hash *= 0x2c1b3c6du;
-        hash ^= hash >> 12u;
-        surface.diffuse = 0.15 + 0.75 * vec3(float(hash & 0xffu),
-            float((hash >> 8u) & 0xffu), float((hash >> 16u) & 0xffu)) / 255.0;
+    // M8b.4 clusters, levels, pages: cluster draws by their cluster, DAG level
+    // or page (root pages grey), found from the first vertex's place in the
+    // primitive's pages; indexed draws stay neutral.
+    uint geometryDebug = (ubo.renderInfo.w >> 1u) & 7u;
+    if (geometryDebug != 0u) {
+        if (geometryDebug == 1u) {
+            uint hash = vertices.x * 0x9e3779b1u ^ vertices.y * 0x85ebca77u ^
+                vertices.z * 0xc2b2ae3du;
+            hash ^= hash >> 15u;
+            hash *= 0x2c1b3c6du;
+            hash ^= hash >> 12u;
+            surface.diffuse = 0.15 + 0.75 * vec3(float(hash & 0xffu),
+                float((hash >> 8u) & 0xffu), float((hash >> 16u) & 0xffu)) / 255.0;
+        } else {
+            surface.diffuse = vec3(0.35);
+            if (iridiumVisibilityClusterVertices(payload)) {
+                VgeoDebugCluster found = vgeoDebugFindCluster(
+                    VgeoWords(addresses.clusters), vertices.x);
+                if (!found.found)
+                    surface.diffuse = vec3(0.9, 0.0, 0.9);
+                else if (geometryDebug == 2u)
+                    surface.diffuse = vgeoDebugHashColour(found.cluster + 1u);
+                else if (geometryDebug == 3u)
+                    surface.diffuse = vgeoDebugLevelColour(found.level);
+                else
+                    surface.diffuse = found.root ? vec3(0.6)
+                        : vgeoDebugHashColour(found.page * 0x85ebca77u + 7u);
+            }
+        }
         surface.f0 = vec3(0.04);
         surface.roughness = 1.0;
         surface.emissive = vec3(0.0);
