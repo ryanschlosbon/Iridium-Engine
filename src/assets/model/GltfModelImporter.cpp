@@ -54,7 +54,11 @@ namespace Iridium {
     namespace {
 
         // The cluster builder's settings for a normalized settings object.
-        ModelClusterBuildSettings clusterBuildSettings(const nlohmann::json& values) {
+        // M8b.8: coverage is preserved on every primitive when
+        // cluster_preserve_coverage is set, and by default on double-sided
+        // primitives (foliage, grass, cards), which thin out otherwise.
+        ModelClusterBuildSettings clusterBuildSettings(const nlohmann::json& values,
+                bool doubleSided = false) {
             ModelClusterBuildSettings settings{};
             if (values.value("cluster_triangles_64", false)) {
                 settings.maxTriangles = 64;
@@ -62,7 +66,8 @@ namespace Iridium {
             }
             if (values.value("cluster_keep_source_vertices", false))
                 settings.updateVertices = 0;
-            if (values.value("cluster_preserve_coverage", false))
+            if (values.value("cluster_preserve_coverage", false) ||
+                    (doubleSided && values.value("cluster_thin_coverage", true)))
                 settings.preserveCoverage = 2;
             return settings;
         }
@@ -445,6 +450,9 @@ namespace Iridium {
             // its covered area as it is simplified: what survives grows
             // (absent by default; wrong for ordinary surfaces).
             "cluster_preserve_coverage",
+            // M8b.8: the same for double-sided primitives only (on by
+            // default; false turns it off).
+            "cluster_thin_coverage",
             // M8b.5: with generate_lods and generate_clusters, a clustered
             // primitive's indexed LOD chain is cut from its cluster DAG, so
             // both geometry paths simplify alike; true keeps the separate
@@ -478,6 +486,7 @@ namespace Iridium {
             known.erase("cluster_keep_source_vertices");
             known.erase("cluster_separate_lods");
             known.erase("cluster_preserve_coverage");
+            known.erase("cluster_thin_coverage");
             known.erase("cluster_builder");
             known.erase("lod_allow_boundary_collapse");
             known.erase("lod_split_boundary_fans");
@@ -757,6 +766,11 @@ namespace Iridium {
             if (defaults.preserveCoverage != 0u) {
                 result.values["cluster_builder"] =
                     result.values["cluster_builder"].get<std::string>() + "/coverage" + std::to_string(defaults.preserveCoverage);
+            }
+            // M8b.8: double-sided primitives preserve coverage by default.
+            if (result.values.value("cluster_thin_coverage", true)) {
+                result.values["cluster_builder"] =
+                    result.values["cluster_builder"].get<std::string>() + "/thin2";
             }
             // M8b.5: LOD chains cut from the DAG are part of the product.
             if (result.values.value("generate_lods", false) &&
@@ -1990,7 +2004,8 @@ namespace Iridium {
                             std::span<const CookedModelVertex>(data.vertices).subspan(
                                 static_cast<size_t>(primitive.firstVertex),
                                 static_cast<size_t>(primitive.vertexCount)),
-                            localIndices, clusterBuildSettings(settings.values), stopToken,
+                            localIndices, clusterBuildSettings(settings.values,
+                                (primitive.flags & ModelPrimitiveDoubleSided) != 0u), stopToken,
                             cutsWanted ? &cutLevels : nullptr);
                         cancelled();
                         if (built.reference.cookKey.empty()) {

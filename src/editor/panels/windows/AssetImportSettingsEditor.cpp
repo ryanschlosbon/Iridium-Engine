@@ -205,12 +205,19 @@ namespace AssetImportSettingsEditor {
                 const bool clusters = settings.value("generate_clusters", false);
                 ImGui::BeginDisabled(!clusters);
                 changed |= jsonBoolControl(
-                    "Preserve thin-geometry coverage",
+                    "Preserve coverage of double-sided geometry",
+                    settings,
+                    "cluster_thin_coverage",
+                    true);
+                itemTooltip(
+                    "For foliage, grass and cards (double-sided materials): coarse levels keep the area the geometry covers (fewer, wider pieces) instead of thinning out with distance.");
+                changed |= jsonBoolControl(
+                    "Preserve coverage of all geometry",
                     settings,
                     "cluster_preserve_coverage",
                     false);
                 itemTooltip(
-                    "For grass, foliage, wires and other thin, disconnected geometry: coarse levels keep the area the geometry covers (fewer, wider pieces) instead of thinning out. Off matches the source shape more closely where the geometry is connected.");
+                    "The same for every primitive of the model, for thin, disconnected geometry with one-sided materials (wires, rods). Off matches the source shape more closely where the geometry is connected.");
                 ImGui::EndDisabled();
                 changed |= jsonBoolControl(
                     "Generate indexed levels of detail",

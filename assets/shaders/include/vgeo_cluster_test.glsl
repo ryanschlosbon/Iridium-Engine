@@ -38,9 +38,7 @@ float vgeoTransformScale(GpuSceneTransform transform) {
 }
 
 // M8b.5: an orthographic main view (no perspective divide: clip w is 1).
-bool vgeoOrthographic() {
-    return ubo.proj[2][3] == 0.0;
-}
+#include "vgeo_frustum.glsl"
 
 // Pixels of error a simplification of `error` (object units) makes at the
 // distance of its sphere. Orthographic: the same at every distance.
@@ -52,23 +50,6 @@ float vgeoProjectedError(vec4 sphere, float error, GpuSceneTransform transform,
     float distance = max(length(centre - ubo.cameraPosition.xyz) - sphere.w * scale,
         1.0e-3);
     return error * scale / distance * (0.5 * abs(ubo.proj[1][1]) * vgeo.viewportHeight);
-}
-
-// Frustum: true when the world-space sphere is wholly outside one of the four
-// side planes or behind the near plane, in clip space (unjittered projection).
-// Exact plane distances, so a sphere inside a rejected sphere is rejected too
-// (the traversal culls a node's subtree by the node's culling sphere).
-bool vgeoOutsideFrustum(vec3 centre, float radius, out vec4 clip) {
-    clip = ubo.proj * ubo.view * vec4(centre, 1.0);
-    if (vgeoOrthographic()) {
-        // Parallel side planes; the depth range is left to the rasterizer.
-        return abs(clip.x) - clip.w > radius * abs(ubo.proj[0][0]) ||
-            abs(clip.y) - clip.w > radius * abs(ubo.proj[1][1]);
-    }
-    float sideX = radius * sqrt(ubo.proj[0][0] * ubo.proj[0][0] + 1.0);
-    float sideY = radius * sqrt(ubo.proj[1][1] * ubo.proj[1][1] + 1.0);
-    return clip.w + radius <= 0.0 || abs(clip.x) - clip.w > sideX ||
-        abs(clip.y) - clip.w > sideY;
 }
 
 void vgeoTestCluster(uint itemIndex, VgeoItem item, uint cluster,

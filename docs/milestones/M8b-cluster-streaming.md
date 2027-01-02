@@ -1359,6 +1359,45 @@ every pair.
 - Not timed: the generated scenes (the script takes single-model fixtures; they are
   timed with whole-instance culling), a pool under pressure, page upload speed.
 
+### 2027-01-01 - Streaming default (owner decision)
+
+Streaming is a per-project switch, off by default (everything resident): the
+existing `geometry.page_budget_mib` project setting and its Project Settings
+control. The owner also wants it available as a player-facing option in a shipped
+game, as texture streaming options are; that needs a player settings surface the
+engine does not have yet, and the pool is sized at start, so it is recorded for the
+milestone that adds player settings rather than built here.
+
+### 2027-01-01 - M8b.8a: kept items after gate 4 (instance culling, coverage default, caster default)
+
+- **Whole-instance frustum culling (main view).** `vgeo_seed.comp` rejects a
+  clustered primitive whose instance sphere, with a 1.5x margin, is wholly outside
+  the frustum, before any level root is queued (the frustum test moved to
+  `include/vgeo_frustum.glsl`). The margin is there because a coarse level's
+  geometry may lie slightly outside the source's bounds. No image changes: 29 of 34
+  dense fixtures byte-identical to `m8b6-res` (the other five are the coverage
+  default below). Node visits, last frame: meadow near 83,660 -> 64,466, maze
+  inside 73,841 -> 61,428. Rejected instances are counted in `culled_nodes`.
+  Whole-instance occlusion is not built: the late pass retests clusters, not
+  hierarchies, so it needs a second traversal (M8c, with the scatter cells).
+- **Coverage is the default for double-sided geometry.** New setting
+  `cluster_thin_coverage` (absent = on): double-sided primitives cook with
+  coverage preservation; `cluster_preserve_coverage` still applies it to every
+  primitive. Single-sided geometry is untouched (widening open borders is wrong for
+  ordinary surfaces). The parent cook key gains `/thin2`, so every clustered model
+  recooks once; single-sided children are cache hits. Editor: two checkboxes under
+  "Geometry detail". `New-ClusterMetadata.py nothin` turns it off. Images: only
+  `thin_*` and `intel_ivy_mid/far` change (thin_far 0.33% of pixels); the meadow
+  stays solid at 180 m with the default cook; the dressed overview keeps its grass
+  patches (5.65% of pixels changed, by eye the patches that used to vanish).
+- **Cluster shadow casters default to mesh shaders** (`--geometry-shadow-raster
+  mesh`; `hybrid` stays selectable), on the gate 4 timing. Images against hybrid on
+  five fixtures: at most 5/255 on single pixels, none over 8/255.
+- Checks: Release build clean, 160 of 160 tests, validation 0 messages on 34 dense
+  fixtures and 7 scene views. New references: `m8b8-hyb` (dense, hybrid casters
+  forced) and `m8b8-sc` (scenes). Not re-timed (the generated scenes still need a
+  timing pair; ask first).
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

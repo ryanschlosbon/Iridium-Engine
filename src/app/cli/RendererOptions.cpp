@@ -283,8 +283,8 @@ namespace Iridium::AppCli {
                 else throw std::invalid_argument("unknown geometry rasterizer");
             });
         addValueOption(registry, owner, "--geometry-shadow-raster", "NAME",
-            "hybrid (default) or mesh: cluster shadow casters of small triangles "
-            "rasterized in compute (directional cascades), or all through mesh shaders",
+            "mesh (default) or hybrid: cluster shadow casters all through mesh shaders, "
+            "or those of small triangles rasterized in compute (directional cascades)",
             "--geometry-shadow-raster requires mesh or hybrid",
             [&c](std::string_view value) {
                 if (value == "hybrid") c.geometryShadowSoftwareRaster = true;

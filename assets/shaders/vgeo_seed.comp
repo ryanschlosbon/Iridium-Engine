@@ -4,10 +4,19 @@
 
 // M8.4: starts the hierarchy traversal: one thread per clustered primitive
 // puts the root node of each of its level trees into node queue 0.
+// M8b.8: an instance wholly outside the view's frustum seeds nothing. The test
+// uses the instance's bounding sphere with a margin (VgeoInstanceCullMargin),
+// because a coarse level's geometry may lie slightly outside the source's
+// bounds; the traversal's own node tests stay exact.
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
+#include "include/view_uniforms.glsl"
+#include "include/gpu_scene_records.glsl"
 #include "include/vgeo_common.glsl"
+#include "include/vgeo_frustum.glsl"
+
+const float VgeoInstanceCullMargin = 1.5;
 
 VGEO_COUNTERS;
 layout(std430, set = 5, binding = 5) writeonly buffer VgeoQueue0 {
@@ -17,6 +26,16 @@ layout(std430, set = 5, binding = 5) writeonly buffer VgeoQueue0 {
 void main() {
     uint itemIndex = gl_GlobalInvocationID.x;
     if (itemIndex >= vgeo.itemCount) return;
+    GpuSceneInstance instance =
+        instances.values[primitives.values[vgeoItems.values[itemIndex].primitiveIndex].binding.x];
+    // A negative radius marks bounds that are not usable: such an instance is kept.
+    vec4 clip;
+    if (instance.worldBoundsSphere.w >= 0.0 &&
+            vgeoOutsideFrustum(instance.worldBoundsSphere.xyz,
+                instance.worldBoundsSphere.w * VgeoInstanceCullMargin, clip)) {
+        atomicAdd(vgeoCounters.culledNodes, 1u);
+        return;
+    }
     VgeoWords words = VgeoWords(vgeoItems.values[itemIndex].clusterData);
     uint levels = words.values[6];
     uint first = atomicAdd(vgeoCounters.queueCount[0], levels);

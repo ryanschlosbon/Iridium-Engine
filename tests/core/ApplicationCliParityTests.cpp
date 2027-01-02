@@ -617,8 +617,8 @@ namespace {
                 c.geometrySoftwareRaster = false; },
                 "--geometry-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry rasterizer" } } },
-            { "--geometry-shadow-raster", G, "mesh", {}, [](C& c) {
-                c.geometryShadowSoftwareRaster = false; },
+            { "--geometry-shadow-raster", G, "hybrid", {}, [](C& c) {
+                c.geometryShadowSoftwareRaster = true; },
                 "--geometry-shadow-raster requires mesh or hybrid",
                 { { "compute", "unknown geometry shadow rasterizer" } } },
             { "--geometry-raster-pixels", G, "2", {}, [](C& c) {
