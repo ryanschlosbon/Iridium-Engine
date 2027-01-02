@@ -280,6 +280,31 @@ namespace Iridium {
                         "--benchmark-aperture-samples requires N in [1, 4096]");
                 q.benchmarkApertureSamples = static_cast<uint32_t>(samples);
             });
+        addValueOption(registry, owner, "--benchmark-light-samples", "N,SUN_DEGREES",
+            "With --benchmark-hold-frame: move every light over N stratified points of its "
+            "emitting area, one per frame (a sun over a disc of SUN_DEGREES angular diameter, "
+            "local lights inside their source sphere); averaged hard shadows are the "
+            "penumbra ground truth",
+            "--benchmark-light-samples requires N,SUN_DEGREES",
+            [&q](std::string_view value) {
+                const size_t comma = value.find(',');
+                if (comma == std::string_view::npos)
+                    throw std::invalid_argument(
+                        "--benchmark-light-samples requires N,SUN_DEGREES");
+                const uint64_t samples = parseUnsigned(value.substr(0, comma),
+                    "--benchmark-light-samples");
+                double degrees = 0.0;
+                const std::string_view text = value.substr(comma + 1);
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(),
+                    degrees);
+                if (samples < 1 || samples > 4096 || error != std::errc{} ||
+                    end != text.data() + text.size() || !std::isfinite(degrees) ||
+                    degrees < 0.0 || degrees > 20.0)
+                    throw std::invalid_argument("--benchmark-light-samples requires N in "
+                        "[1, 4096] and SUN_DEGREES in [0, 20]");
+                q.benchmarkLightSamples = static_cast<uint32_t>(samples);
+                q.benchmarkLightSunDiameterDegrees = static_cast<float>(degrees);
+            });
         addSwitch(registry, owner, "--capture-accumulate",
             "Average a --capture-frames range of scene-linear captures into one image (accumulation references)",
             [&q] { q.captureAccumulate = true; });
@@ -587,6 +612,10 @@ namespace Iridium {
             if (q.benchmarkApertureSamples != 0 && (!q.benchmarkHoldFrame || !q.lens)) {
                 throw std::invalid_argument("--benchmark-aperture-samples requires "
                     "--benchmark-hold-frame and --qualification-lens");   // M9c C8
+            }
+            if (q.benchmarkLightSamples != 0 && !q.benchmarkHoldFrame) {   // M7.8
+                throw std::invalid_argument(
+                    "--benchmark-light-samples requires --benchmark-hold-frame");
             }
             if (q.captureAccumulate && !q.captureFrameRange) {   // M9c C8
                 throw std::invalid_argument("--capture-accumulate requires --capture-frames");

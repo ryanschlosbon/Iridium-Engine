@@ -1,6 +1,9 @@
 # ADR-0022: Virtual shadow map production design
 
-- Status: **Proposed** (M7.8 lead, 2027-01-02; for owner gate 1 of resumed M7.8).
+- Status: **Accepted** (owner, M7.8 gate 1, 2027-01-02: approved as written, with no
+  page border, the 8,192-page pool default until measured, coarser froxel marking
+  for transparent receivers, the budget fallback for a light with no resident page,
+  and removal of the old experimental flags). Proposed by the M7.8 lead the same day.
 - Refines: ADR-0010 point 5 (sparse virtual shadow maps) without contradicting it.
   Keeps ADR-0008 and ADR-0009 (per-light visibility, cache validity, no stale
   projection), ADR-0007 (one light representation) and ADR-0010 points 4, 6 and 9.

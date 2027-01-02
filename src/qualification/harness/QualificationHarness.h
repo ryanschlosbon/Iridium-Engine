@@ -221,6 +221,15 @@ namespace Iridium {
         std::string benchmarkManifestPath_;
         std::string benchmarkManifestSha256_;
         std::vector<BenchmarkInstanceState> benchmarkInstances_;
+        // M7.8 --benchmark-light-samples: each light's authored pose, taken at the
+        // first held frame, which the per-frame area sample is applied to.
+        struct LightSampleBase {
+            Entity entity = NULL_ENTITY;
+            glm::vec3 position{ 0.0f };
+            glm::vec3 rotation{ 0.0f };
+        };
+        std::vector<LightSampleBase> lightSampleBases_;
+        bool lightSampleBasesTaken_ = false;
         // M7C P1 multi-model fixtures: the model backing each fixture source
         // (benchmarkFixtureSourceAssets order; the first is the startup
         // model). Empty for single-model fixtures.

@@ -1254,6 +1254,15 @@ namespace {
                 c.lens = std::array<float, 5>{ 2.8f, 3.0f, 7.0f, 0.0f, 0.0f }; },
                 "--benchmark-aperture-samples requires N in [1, 4096]",
                 { { "0", "--benchmark-aperture-samples requires N in [1, 4096]" } } },
+            // M7.8.
+            { "--benchmark-light-samples", Q, "256,0.535",
+                { "--benchmark", "m9_tf_pan_v1", "--benchmark-hold-frame", "300" }, [](C& c) {
+                c.benchmarkLightSamples = 256; c.benchmarkLightSunDiameterDegrees = 0.535f;
+                c.benchmarkHoldFrame = 300; c.benchmarkId = "m9_tf_pan_v1"; },
+                "--benchmark-light-samples requires N,SUN_DEGREES",
+                { { "0,0.5", "--benchmark-light-samples requires N in [1, 4096] and "
+                        "SUN_DEGREES in [0, 20]" },
+                  { "256", "--benchmark-light-samples requires N,SUN_DEGREES" } } },
             { "--capture-accumulate", Q, {}, { "--capture-frames", "4:9", "--capture-directory",
                 "out/cap" }, [](C& c) {
                 c.captureFrameRange = CaptureFrameRange{ 4, 9, 1 };
@@ -1286,8 +1295,8 @@ namespace {
         Cli::CliOptionRegistry registry;
         registerEngineOptions(registry, scratch);
 
-        CHECK(table.size() == 179);
-        CHECK(registry.options().size() == 179);
+        CHECK(table.size() == 180);
+        CHECK(registry.options().size() == 180);
         std::set<std::string_view> names;
         std::map<std::string_view, size_t> ownerCounts;
         for (const FlagCase& row : table) {
@@ -1413,7 +1422,7 @@ namespace {
         CHECK(ownerCounts[R] == 15);
         CHECK(ownerCounts[E] == 4);
         CHECK(ownerCounts[G] == 98);
-        CHECK(ownerCounts[Q] == 62);
+        CHECK(ownerCounts[Q] == 63);
         std::cout << "  owners: runtime " << ownerCounts[R] << ", editor " << ownerCounts[E]
                   << ", renderer " << ownerCounts[G] << ", qualification "
                   << ownerCounts[Q] << '\n';
@@ -1464,7 +1473,7 @@ namespace {
     bool testUsageParity() {
         const std::string usage = engineUsage();
         CHECK(usage.starts_with("Usage: IridiumEngine [options]\n"));
-        CHECK(optionLines(usage).size() == 179);
+        CHECK(optionLines(usage).size() == 180);
         // Groups appear in owner order: runtime, editor, renderer, qualification.
         const size_t runtime = usage.find("runtime options:");
         const size_t editor = usage.find("editor options:");

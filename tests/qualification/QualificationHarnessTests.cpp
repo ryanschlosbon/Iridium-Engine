@@ -4,6 +4,7 @@
 
 #include "qualification/harness/QualificationHarness.h"
 #include "qualification/harness/ApertureSampling.h"
+#include "qualification/harness/LightAreaSampling.h"
 #include "FakeRenderBackend.h"
 
 #include "profiling/CpuProfiler.h"
@@ -723,6 +724,42 @@ namespace {
         return true;
     }
 
+    // M7.8: the shadow ground truth's light-area points. Sun directions stay inside the
+    // cone and are centred on +Z; sphere offsets stay inside the unit ball and, seen
+    // along any direction, cover the unit disc uniformly (a quarter inside half the
+    // radius, within sampling error).
+    bool testLightAreaSampling() {
+        using namespace LightAreaSampling;
+        constexpr uint32_t Count = 4096;
+        const float radius = glm::radians(0.2675f);
+        glm::dvec3 mean{ 0.0 };
+        for (uint32_t index = 0; index < Count; ++index) {
+            const glm::vec3 d = sunDirection(index, Count, radius);
+            CHECK(std::abs(glm::length(d) - 1.0f) < 1.0e-5f);
+            CHECK(std::acos((std::min)(d.z, 1.0f)) <= radius * 1.001f + 1.0e-6f);
+            mean += glm::dvec3(d);
+        }
+        mean /= static_cast<double>(Count);
+        CHECK(std::abs(mean.x) < 1.0e-4 && std::abs(mean.y) < 1.0e-4);
+        const glm::vec3 views[] = { { 0, 0, 1 }, { 1, 0, 0 },
+            glm::normalize(glm::vec3(1, 2, 3)), glm::normalize(glm::vec3(-2, 1, -1)) };
+        for (const glm::vec3& view : views) {
+            uint32_t inner = 0;
+            glm::dvec3 centre{ 0.0 };
+            for (uint32_t index = 0; index < Count; ++index) {
+                const glm::vec3 p = sphereOffset(index, Count);
+                CHECK(glm::length(p) <= 1.0001f);
+                const glm::vec3 projected = p - view * glm::dot(p, view);
+                if (glm::length(projected) <= 0.5f) ++inner;
+                centre += glm::dvec3(p);
+            }
+            centre /= static_cast<double>(Count);
+            CHECK(glm::length(centre) < 0.03);
+            CHECK(std::abs(static_cast<double>(inner) / Count - 0.25) < 0.02);
+        }
+        return true;
+    }
+
 } // namespace
 
 int main() {
@@ -734,6 +771,7 @@ int main() {
     constexpr TestCase tests[] = {
         { "Run policy", testRunPolicy },
         { "Aperture sampling (M9c C8)", testApertureSampling },
+        { "Light-area sampling (M7.8)", testLightAreaSampling },
         { "Backend configured at Configure", testBackendConfiguredAtConfigure },
         { "Capture points", testCapturePoints },
         { "Readback validations arm inside the open frame",

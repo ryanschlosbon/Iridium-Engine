@@ -86,6 +86,15 @@ namespace Iridium {
         // projection so the focus plane stays fixed (the strata permuted as the shutter
         // samples); averaging N captured frames gives the depth-of-field ground truth.
         uint32_t benchmarkApertureSamples = 0;
+        // M7.8 --benchmark-light-samples N,SUN_DEGREES (with a hold frame): the
+        // light-area accumulation reference. Each frame after the hold moves every
+        // light to one of N stratified points of its emitting area: a directional
+        // light's direction over a disc of SUN_DEGREES angular diameter, a spot or
+        // point light's position inside its source sphere (sourceRadiusMeters).
+        // Rendered with hard shadows and averaged over N captured frames, this is
+        // the penumbra ground truth (strata permuted as the shutter samples).
+        uint32_t benchmarkLightSamples = 0;
+        float benchmarkLightSunDiameterDegrees = 0.0f;
 
         // Reference routes.
         bool forceDirectGBufferReference = false;

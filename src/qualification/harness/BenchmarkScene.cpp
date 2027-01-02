@@ -7,6 +7,8 @@
 #include "scene/runtime/PostProcessComponentFields.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/euler_angles.hpp>
 
 #include <array>
 #include <bit>
@@ -27,6 +29,7 @@
 #include "assets/environment/EnvironmentConvolution.h"
 #include "qualification/harness/ApertureSampling.h"
 #include "qualification/harness/BenchmarkModelMatching.h"
+#include "qualification/harness/LightAreaSampling.h"
 #include "scene/components/CameraComponent.h"
 #include "renderer/rhi/Mesh.h"
 #include "scene/SceneWorld.h"
@@ -956,6 +959,59 @@ namespace Iridium {
         }
         context.requests.viewHistoryResetRevision =
             evaluateBenchmarkViewHistoryResetRevision(*benchmark_, frameIndex);
+
+        // M7.8: the light-area reference moves every light of the held frame to
+        // stratum (k x P) mod N of N points of its emitting area (P coprime to N, as
+        // the shutter strata). A directional light turns about its own axes so its
+        // emission axis (+Z) covers the sun's disc; a local light moves inside its
+        // source sphere. TransformComponent rotations are Rz Ry Rx in degrees.
+        if (held && options_.benchmarkLightSamples != 0u) {
+            auto* lights = registry.getPool<LightComponent>();
+            auto* transforms = registry.getPool<TransformComponent>();
+            if (lights != nullptr && transforms != nullptr) {
+                if (!lightSampleBasesTaken_) {
+                    lightSampleBasesTaken_ = true;
+                    for (Entity entity : lights->entities) {
+                        if (!transforms->has(entity)) continue;
+                        const TransformComponent& transform = transforms->get(entity);
+                        lightSampleBases_.push_back(
+                            { entity, transform.position, transform.rotation });
+                    }
+                }
+                const uint32_t samples = options_.benchmarkLightSamples;
+                const uint64_t k = context.applicationFrameIndex - frameIndex;
+                uint64_t step = 37u;
+                while (std::gcd(step, static_cast<uint64_t>(samples)) != 1u) step += 2u;
+                const uint32_t stratum = static_cast<uint32_t>((k * step) % samples);
+                const float sunRadius =
+                    glm::radians(0.5f * options_.benchmarkLightSunDiameterDegrees);
+                for (const LightSampleBase& base : lightSampleBases_) {
+                    if (!lights->has(base.entity) || !transforms->has(base.entity)) continue;
+                    const LightComponent& light = lights->get(base.entity);
+                    TransformComponent& transform = transforms->get(base.entity);
+                    if (light.type == LightType::Directional) {
+                        const glm::vec3 direction =
+                            LightAreaSampling::sunDirection(stratum, samples, sunRadius);
+                        const glm::vec3 axis = glm::cross(glm::vec3(0.0f, 0.0f, 1.0f), direction);
+                        const float sine = glm::length(axis);
+                        glm::mat4 rotation = glm::eulerAngleZYX(glm::radians(base.rotation.z),
+                            glm::radians(base.rotation.y), glm::radians(base.rotation.x));
+                        if (sine > 1.0e-9f) {
+                            rotation = rotation * glm::rotate(glm::mat4(1.0f),
+                                std::asin((std::min)(sine, 1.0f)), axis / sine);
+                        }
+                        float z = 0.0f, y = 0.0f, x = 0.0f;
+                        glm::extractEulerAngleZYX(rotation, z, y, x);
+                        transform.rotation = glm::degrees(glm::vec3(x, y, z));
+                    }
+                    else {
+                        transform.position = base.position + light.sourceRadiusMeters *
+                            LightAreaSampling::sphereOffset(stratum, samples);
+                    }
+                    transform.isDirty = true;
+                }
+            }
+        }
     }
 
 } // namespace Iridium
