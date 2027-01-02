@@ -1306,6 +1306,16 @@ Evidence for the gate 4 scope decision. The code is on branch
   times the triangles, so it suits hero objects, not tiled materials.
 - Not measured: time.
 
+### 2027-01-01 - Owner gate 4: scope decision and timing go-ahead
+
+- **Phase E moves to a new M8c** (owner decision): programmable displacement and
+  foliage at scale (scatter layer, cell culling, aggregate far field, foliage
+  shadow detail). M8b hands over the M8b.7 evidence.
+- **Kept in M8b:** `cluster_preserve_coverage` as the default for thin geometry, a
+  freeze-culling debug view, and whole-instance culling in the main view.
+- **Timing go-ahead given** (PC idle): trimmed protocol, 3 processes per side,
+  300 + 2,000 frames, native 4K on monitor 0, quiet check required.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
