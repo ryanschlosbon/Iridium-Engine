@@ -70,7 +70,7 @@ namespace Iridium {
 
     private:
         enum Pipeline : uint32_t {
-            Mark, Age, Finalize, Requests, Allocate, Publish, Propagate, PipelineCount
+            Mark, Age, Finalize, Requests, Allocate, Dirty, Publish, Propagate, PipelineCount
         };
 
         static bool active(void* owner, const VulkanFrameRecordContext& frame);

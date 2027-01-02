@@ -127,8 +127,8 @@ namespace Iridium::VirtualShadow {
         uint32_t allocated = 0;       // pages given to new requests this frame
         uint32_t evicted = 0;         // of those, pages taken from an older owner
         uint32_t released = 0;        // pages freed by scroll or slot reset
-        uint32_t published = 0;       // pending pages made sampleable this frame
-        uint32_t overBudget = 0;      // pending pages left for a later frame
+        uint32_t published = 0;       // dirty pages made sampleable this frame
+        uint32_t overBudget = 0;      // dirty pages left pending for a later frame
         uint32_t failed = 0;          // requests the pool could not serve
         uint32_t fallbackRequested = 0;
         uint32_t reserved[6]{};
@@ -169,9 +169,14 @@ namespace Iridium::VirtualShadow {
     inline constexpr uint32_t HeaderFree = 1;
     inline constexpr uint32_t HeaderRequests = 2;
     inline constexpr uint32_t HeaderFallbackRequests = 3;
+    inline constexpr uint32_t HeaderDirty = 4;            // pending pages requested this frame
+    inline constexpr uint32_t HeaderFallbackDirty = 5;
+    inline constexpr uint32_t HeaderRaster = 6;           // dirty pages drawn this frame
 
     // The residency work buffer's regions, in words (vsm_work.glsl VsmWorkLayout:
-    // the first eight fields are the shaders' push block, in this order).
+    // the first WorkLayoutPushWords fields are the shaders' push block, in this
+    // order).
+    inline constexpr uint32_t WorkLayoutPushWords = 10;
     struct WorkLayout {
         uint32_t pageClass = 0;
         uint32_t pageCounts = 0;
@@ -181,6 +186,8 @@ namespace Iridium::VirtualShadow {
         uint32_t requestCapacity = 0;
         uint32_t scanFirstSlot = 0;
         uint32_t scanBlocksPerSlot = 0;
+        uint32_t dirtyCounts = 0;
+        uint32_t dirty = 0;
         // Not pushed.
         uint32_t pageBlocks = 0;
         uint32_t requestBlocks = 0;     // blocks the scan may cover (capacity)
@@ -201,6 +208,8 @@ namespace Iridium::VirtualShadow {
         layout.available = cursor; cursor += poolPages;
         layout.requestCounts = cursor; cursor += layout.requestBlocks * RequestClasses;
         layout.requests = cursor; cursor += layout.requestCapacity;
+        layout.dirtyCounts = cursor; cursor += layout.pageBlocks * RequestClasses;
+        layout.dirty = cursor; cursor += poolPages;
         layout.totalWords = cursor;
         return layout;
     }

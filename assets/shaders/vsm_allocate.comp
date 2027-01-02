@@ -2,9 +2,8 @@
 
 // M7.8.1: allocation (ADR-0022 section 4, steps 3 and 4). Request i takes entry i of
 // the ordered available list: no locks, no search, and the same inputs give the same
-// mapping. Fallback requests come first and are exempt from the per-frame budget.
-// A served entry is written allocated and pending; vsm_publish makes it sampleable
-// once its raster is recorded.
+// mapping. Fallback requests come first. A served entry is written allocated and
+// pending; it becomes sampleable when vsm_publish sees its raster recorded.
 
 layout(local_size_x = 64) in;
 
@@ -25,13 +24,8 @@ void main() {
         atomicAdd(vsmStats.words[VsmStatFailed], requests - parameters.work.requestCapacity);
     if (index >= requests || index >= parameters.work.requestCapacity) return;
     uint available = vsmWork.words[VsmHeaderAvailable];
-    uint fallback = vsmWork.words[VsmHeaderFallbackRequests];
     if (index >= available) {
         atomicAdd(vsmStats.words[VsmStatFailed], 1u);
-        return;
-    }
-    if (index >= fallback + vsmFrame.rasterBudgetPages) {
-        atomicAdd(vsmStats.words[VsmStatOverBudget], 1u);
         return;
     }
     uint entry = vsmWork.words[parameters.work.requests + index];

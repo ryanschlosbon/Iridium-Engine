@@ -130,7 +130,6 @@ namespace {
                 ++stats.failed;
                 continue;
             }
-            if (index >= fallback + frame.rasterBudgetPages) { ++stats.overBudget; continue; }
             const uint32_t entry = requests[index];
             const uint32_t page = available[index];
             if (model.pages[page].entry != FreePageEntry) {
@@ -145,10 +144,24 @@ namespace {
             model.table[entry] = EntryAllocated | EntryPending | page;
             ++stats.allocated;
         }
-        const uint32_t served = (std::min)((std::min)(requestCount, availableCount),
-            (std::min)(layout.requestCapacity, fallback + frame.rasterBudgetPages));
-        for (uint32_t index = 0; index < served; ++index) {
-            const uint32_t entry = model.pages[available[index]].entry;
+        // The dirty list: pending pages requested this frame, fallback pages first.
+        std::array<std::vector<uint32_t>, RequestClasses> dirtyByClass;
+        for (uint32_t page = 0; page < pool; ++page) {
+            const uint32_t entry = model.pages[page].entry;
+            if (entry == FreePageEntry || (model.table[entry] & EntryPending) == 0) continue;
+            const uint32_t stamp = model.stamps[entry];
+            if ((stamp >> 1u) != frame.frame) continue;
+            dirtyByClass[1u - (stamp & 1u)].push_back(page);
+        }
+        std::vector<uint32_t> dirty = dirtyByClass[0];
+        dirty.insert(dirty.end(), dirtyByClass[1].begin(), dirtyByClass[1].end());
+        const uint32_t dirtyCount = static_cast<uint32_t>(dirty.size());
+        const uint32_t drawn = (std::min)(dirtyCount,
+            static_cast<uint32_t>(dirtyByClass[0].size()) + frame.rasterBudgetPages);
+        stats.overBudget = dirtyCount - drawn;
+        (void)fallback;
+        for (uint32_t index = 0; index < drawn; ++index) {
+            const uint32_t entry = model.pages[dirty[index]].entry;
             if (entry == FreePageEntry) continue;
             const uint32_t value = model.table[entry];
             if ((value & EntryPending) == 0) continue;
@@ -188,7 +201,7 @@ namespace {
     constexpr uint32_t FrameCount = 44;
 
     struct PushWork {
-        std::array<uint32_t, 8> layout{};
+        std::array<uint32_t, WorkLayoutPushWords> layout{};
         uint32_t mode = 0;
     };
     struct PushFinalize { uint32_t counts, blocks, classes, headerWord; };
@@ -218,6 +231,7 @@ namespace {
         HeadlessComputeKernel finalize(*gpu, Iridium::Test::shaderBinary("vsm_finalize_comp.spv"));
         HeadlessComputeKernel requests(*gpu, Iridium::Test::shaderBinary("vsm_requests_comp.spv"));
         HeadlessComputeKernel allocate(*gpu, Iridium::Test::shaderBinary("vsm_allocate_comp.spv"));
+        HeadlessComputeKernel dirty(*gpu, Iridium::Test::shaderBinary("vsm_dirty_comp.spv"));
         HeadlessComputeKernel publish(*gpu, Iridium::Test::shaderBinary("vsm_publish_comp.spv"));
         HeadlessComputeKernel propagate(*gpu, Iridium::Test::shaderBinary("vsm_propagate_comp.spv"));
         const std::map<std::pair<uint32_t, uint32_t>, VkBuffer> bindings{
@@ -230,6 +244,7 @@ namespace {
         std::memcpy(work.layout.data(), &layout, sizeof(work.layout));
 
         std::mt19937 random(0x4d372e38u);
+        uint32_t pendingAfter = 0, carriedPending = 0;
         uint64_t totalAllocated = 0, totalEvicted = 0, totalFailed = 0, totalOverBudget = 0,
             totalReleased = 0;
         for (uint32_t frameIndex = 1; frameIndex <= FrameCount; ++frameIndex) {
@@ -283,6 +298,7 @@ namespace {
             std::fill_n(words, HeaderWords, 0u);
             std::fill_n(words + layout.pageCounts, layout.pageBlocks * PageClasses, 0u);
             std::fill_n(words + layout.requestCounts, layout.requestBlocks * RequestClasses, 0u);
+            std::fill_n(words + layout.dirtyCounts, layout.pageBlocks * RequestClasses, 0u);
             std::memset(statBuffer.as<Statistics>(), 0, sizeof(Statistics));
 
             work.mode = 0;
@@ -300,7 +316,15 @@ namespace {
             requests.dispatch(bindings, bytesOf(work), scanBlocks);
             const uint32_t requestGroups = (layout.requestCapacity + 63u) / 64u;
             allocate.dispatch(bindings, bytesOf(work), requestGroups);
-            publish.dispatch(bindings, bytesOf(work), requestGroups);
+            work.mode = 0;
+            dirty.dispatch(bindings, bytesOf(work), layout.pageBlocks);
+            finalize.dispatch(bindings, bytesOf(PushFinalize{ layout.dirtyCounts,
+                layout.pageBlocks, RequestClasses, HeaderDirty }), 1);
+            work.mode = 1;
+            dirty.dispatch(bindings, bytesOf(work), layout.pageBlocks);
+            work.mode = 2;
+            dirty.dispatch(bindings, bytesOf(work), 1);
+            publish.dispatch(bindings, bytesOf(work), (PoolPages + 63u) / 64u);
             for (uint32_t level = Levels; level-- > 0;)
                 propagate.dispatch(bindings, bytesOf(level),
                     PagesPerAxis * PagesPerAxis / 64u);
@@ -320,6 +344,9 @@ namespace {
                     << expected.released);
             IRIDIUM_CHECK_MSG(std::memcmp(tableBuffer.as<uint32_t>(), model.table.data(),
                 entries * sizeof(uint32_t)) == 0, "page table, frame " << frameIndex);
+            pendingAfter = 0;
+            for (const uint32_t value : model.table) pendingAfter += (value & EntryPending) != 0;
+            carriedPending = (std::max)(carriedPending, pendingAfter);
             IRIDIUM_CHECK_MSG(std::memcmp(pageBuffer.as<PageRecord>(), model.pages.data(),
                 sizeof(PageRecord) * PoolPages) == 0, "page records, frame " << frameIndex);
             totalAllocated += expected.allocated;
@@ -331,6 +358,8 @@ namespace {
         // The sequence must have exercised every path it is there for.
         IRIDIUM_CHECK(totalAllocated > 4'000 && totalEvicted > 500 && totalFailed > 500 &&
             totalOverBudget > 100 && totalReleased > 100);
+        // The small budget left pages pending across frames, and they were drawn later.
+        IRIDIUM_CHECK(carriedPending > 100);
 
         // Invariants of the final state: every owned page and its entry point at each
         // other, and no entry is both pending and sampleable.
@@ -366,7 +395,7 @@ namespace {
         IRIDIUM_CHECK(layout.pageBlocks == 8 && layout.requestBlocks == 256);
         IRIDIUM_CHECK(layout.pageClass == HeaderWords && layout.pageCounts == HeaderWords + 8'192);
         IRIDIUM_CHECK(layout.totalWords == HeaderWords + 8'192 + 8 * PageClasses + 8'192 +
-            256 * RequestClasses + 8'192);
+            256 * RequestClasses + 8'192 + 8 * RequestClasses + 8'192);
         IRIDIUM_CHECK(requestStamp(5, true) > requestStamp(5, false) &&
             requestStamp(6, false) > requestStamp(5, true));
         return true;

@@ -1,8 +1,8 @@
 #version 460
 
-// M7.8.1: publication (ADR-0022 section 4, step 4). The pages allocated this frame
-// are the first entries of `available`; each becomes sampleable here, after its
-// raster was recorded (M7.8.2 puts the raster before this pass).
+// M7.8.1 / M7.8.2: publication (ADR-0022 section 4, step 4). The first
+// VsmHeaderRaster pages of the dirty list had their raster recorded this frame;
+// each becomes sampleable here. The rest stay pending.
 
 layout(local_size_x = 64) in;
 
@@ -17,11 +17,8 @@ layout(push_constant) uniform Parameters {
 
 void main() {
     uint index = gl_GlobalInvocationID.x;
-    uint served = min(min(vsmWork.words[VsmHeaderRequests], vsmWork.words[VsmHeaderAvailable]),
-        min(parameters.work.requestCapacity,
-            vsmWork.words[VsmHeaderFallbackRequests] + vsmFrame.rasterBudgetPages));
-    if (index >= served) return;
-    uint entry = vsmPages.pages[vsmWork.words[parameters.work.available + index]].entry;
+    if (index >= vsmWork.words[VsmHeaderRaster]) return;
+    uint entry = vsmPages.pages[vsmWork.words[parameters.work.dirty + index]].entry;
     if (entry == VsmFreePageEntry) return;
     uint value = vsmTable.entries[entry];
     if ((value & VsmEntryPending) == 0u) return;

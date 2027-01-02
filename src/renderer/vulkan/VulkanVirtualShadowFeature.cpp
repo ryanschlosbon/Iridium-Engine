@@ -33,7 +33,7 @@ namespace Iridium {
         static_assert(sizeof(MarkPush) == 96);
         // The residency passes' push block: VsmWorkLayout, then the mode.
         struct WorkPush {
-            uint32_t layout[8]{};
+            uint32_t layout[WorkLayoutPushWords]{};
             uint32_t mode = 0;
         };
         struct FinalizePush { uint32_t counts, blocks, classes, headerWord; };
@@ -105,7 +105,8 @@ namespace Iridium {
         constexpr std::array<const char*, PipelineCount> shaders{
             "assets/shaders/vsm_mark_comp.spv", "assets/shaders/vsm_age_comp.spv",
             "assets/shaders/vsm_finalize_comp.spv", "assets/shaders/vsm_requests_comp.spv",
-            "assets/shaders/vsm_allocate_comp.spv", "assets/shaders/vsm_publish_comp.spv",
+            "assets/shaders/vsm_allocate_comp.spv", "assets/shaders/vsm_dirty_comp.spv",
+            "assets/shaders/vsm_publish_comp.spv",
             "assets/shaders/vsm_propagate_comp.spv" };
         for (uint32_t index = 0; index < PipelineCount; ++index)
             pipelines_[index] = createComputePipeline(device, context.pipelineCache,
@@ -320,6 +321,8 @@ namespace Iridium {
             static_cast<VkDeviceSize>(layout.pageBlocks) * PageClasses * kWord, 0u);
         vkCmdFillBuffer(cmd, self.work_.buffer, layout.requestCounts * kWord,
             static_cast<VkDeviceSize>(layout.requestBlocks) * RequestClasses * kWord, 0u);
+        vkCmdFillBuffer(cmd, self.work_.buffer, layout.dirtyCounts * kWord,
+            static_cast<VkDeviceSize>(layout.pageBlocks) * RequestClasses * kWord, 0u);
         vkCmdFillBuffer(cmd, self.stats_.buffer, 0, VK_WHOLE_SIZE, 0u);
         self.barrier(cmd, transfer, VK_ACCESS_TRANSFER_WRITE_BIT, compute,
             kShaderReadWrite | VK_ACCESS_UNIFORM_READ_BIT);
@@ -365,8 +368,13 @@ namespace Iridium {
             dispatch(Requests, 1, scanBlocks);
             const uint32_t requestGroups = (layout.requestCapacity + 63u) / 64u;
             dispatch(Allocate, 0, requestGroups);
+            // The dirty list: pending pages requested this frame.
+            dispatch(Dirty, 0, layout.pageBlocks);
+            finalize(layout.dirtyCounts, layout.pageBlocks, RequestClasses, HeaderDirty);
+            dispatch(Dirty, 1, layout.pageBlocks);
+            dispatch(Dirty, 2, 1);
             // M7.8.2 records the page raster here, before publication.
-            dispatch(Publish, 0, requestGroups);
+            dispatch(Publish, 0, (self.settings_.poolPages + 63u) / 64u);
             for (uint32_t level = levels; level-- > 0u;) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     self.pipelines_[Propagate]);

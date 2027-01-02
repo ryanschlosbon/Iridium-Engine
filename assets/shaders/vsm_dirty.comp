@@ -1,0 +1,71 @@
+#version 460
+
+// M7.8.2: the dirty page list (ADR-0022 section 4, step 4). A page is dirty when its
+// entry is pending and was requested this frame; pending is a carried state, so a
+// page whose raster did not fit an earlier frame is picked up again here.
+// mode 0: count dirty pages per block and class (fallback pages first);
+// mode 1: scatter their page indices into `dirty` in (class, page index) order,
+//         after vsm_finalize;
+// mode 2: one thread: the number drawn this frame (fallback pages are exempt from the
+//         raster budget) and the pages left pending.
+// One workgroup is one block of VsmBlockElements pages, 16 per thread.
+
+layout(local_size_x = 64) in;
+
+#define VSM_TABLE_ACCESS readonly
+#include "include/vsm_common.glsl"
+#include "include/vsm_work.glsl"
+
+layout(push_constant) uniform Parameters {
+    VsmWorkLayout work;
+    uint mode;
+} parameters;
+
+shared uint sharedCounts[64][VsmRequestClasses];
+
+void main() {
+    if (parameters.mode == 2u) {
+        if (gl_GlobalInvocationID.x != 0u) return;
+        uint dirty = vsmWork.words[VsmHeaderDirty];
+        uint drawn = min(dirty, vsmWork.words[VsmHeaderFallbackDirty] +
+            vsmFrame.rasterBudgetPages);
+        vsmWork.words[VsmHeaderRaster] = drawn;
+        vsmStats.words[VsmStatOverBudget] = dirty - drawn;
+        return;
+    }
+    uint block = gl_WorkGroupID.x;
+    uint thread = gl_LocalInvocationIndex;
+    uint first = block * VsmBlockElements + thread * 16u;
+    uint counts[VsmRequestClasses] = uint[VsmRequestClasses](0u, 0u);
+    uint classes[16];
+    for (uint i = 0u; i < 16u; ++i) {
+        classes[i] = 0xffffffffu;
+        uint page = first + i;
+        if (page >= vsmFrame.poolPages) continue;
+        uint entry = vsmPages.pages[page].entry;
+        if (entry == VsmFreePageEntry) continue;
+        if ((vsmTable.entries[entry] & VsmEntryPending) == 0u) continue;
+        uint stamp = vsmStamps.values[entry];
+        if ((stamp >> 1u) != vsmFrame.frame) continue;
+        classes[i] = 1u - (stamp & 1u);
+        ++counts[classes[i]];
+    }
+    uint countsBase = parameters.work.dirtyCounts + block * VsmRequestClasses;
+    if (parameters.mode == 0u) {
+        for (uint c = 0u; c < VsmRequestClasses; ++c)
+            if (counts[c] != 0u) atomicAdd(vsmWork.words[countsBase + c], counts[c]);
+        return;
+    }
+    for (uint c = 0u; c < VsmRequestClasses; ++c) sharedCounts[thread][c] = counts[c];
+    barrier();
+    uint slots[VsmRequestClasses];
+    for (uint c = 0u; c < VsmRequestClasses; ++c) {
+        uint slot = vsmWork.words[countsBase + c];
+        for (uint t = 0u; t < thread; ++t) slot += sharedCounts[t][c];
+        slots[c] = slot;
+    }
+    for (uint i = 0u; i < 16u; ++i) {
+        if (classes[i] == 0xffffffffu) continue;
+        vsmWork.words[parameters.work.dirty + slots[classes[i]]++] = first + i;
+    }
+}
