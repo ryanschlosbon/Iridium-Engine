@@ -10,6 +10,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools/m8/Run-Gate4Timing.ps1 -Label g4 -WindowMonitor 0 -RequireQuiet
 #   ... -Label smoke -Warmup 5 -Frames 40 -ProcessesPerSide 1   (hidden: a script check, not timing)
 #   ... -Label g4b -Only hybrid,shadowsw -Fixtures sphere_grid
+#   ... -Label sc -Only stream -ManifestFile assets/m8-scenes-manifest.v1.json -Fixtures scene_maze_walk   (generated scenes)
 param(
     [Parameter(Mandatory)] [string] $Label,
     [string[]] $Only = @(),
@@ -97,6 +98,15 @@ foreach ($comparison in $comparisons) {
             ModelArtifactB = Get-ClusterArtifact $fixture.source_asset ([bool]$comparison.B64)
             # After the pinned route, so a --geometry-path here replaces its pin.
             ExtraArgs = "$($comparison.Both) $ExtraArgs".Trim()
+        }
+        # A composition fixture (the generated scenes): every other model its
+        # entities name, for both sides (128-triangle cooks).
+        if ($fixture.scene_factory.kind -eq 'composition') {
+            $others = @($fixture.scene_factory.entities | ForEach-Object { $_.source_asset } |
+                Where-Object { $_ -and $_ -ne $fixture.source_asset } | Select-Object -Unique)
+            foreach ($other in $others) {
+                $arguments.ExtraArgs += " --benchmark-model-artifact $(Get-ClusterArtifact $other $false)"
+            }
         }
         if ($comparison.A) { $arguments.ArgsA = $comparison.A }
         if ($comparison.B) { $arguments.ArgsB = $comparison.B }
