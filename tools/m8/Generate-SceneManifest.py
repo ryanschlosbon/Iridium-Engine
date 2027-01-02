@@ -13,6 +13,10 @@ Two scenes of thousands of instances, built from the models of the dense manifes
             slabs 3 m high, and a statue in most cells, so nearly everything is
             hidden from any point inside. One corridor is kept open for the moving
             view. Views: inside, walk, above.
+  meadow_instances, meadow_patches   (M8b.7 foliage prototype) The same 40 m field
+            of 3,600 shrubs twice: as 3,600 instances of one shrub, and as 16
+            instances of a 10 m patch of 225 shrubs merged into one mesh. Views:
+            near, mid, far, fly.
 
     python tools/m8/Generate-SceneManifest.py             # write the manifest
     python tools/m8/Generate-SceneManifest.py --check     # fail if it would change
@@ -24,6 +28,7 @@ manifest is megabytes of transforms and is not committed; this generator is.
 import argparse
 import importlib.util
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -48,6 +53,8 @@ fixtures = load("Generate-DenseFixtures.py")
 # key -> (source glTF, extra pinned files). The keys are the dense manifest's.
 MODELS = {key: (source, extra) for key, source, extra, _, _ in dense.ASSETS}
 MODELS["wall"] = ("generated/m8/dense_wall.gltf", ["generated/m8/dense_wall.bin"])
+MODELS["plant"] = ("generated/m8/plant.gltf", ["generated/m8/plant.bin"])
+MODELS["plant_patch"] = ("generated/m8/plant_patch.gltf", ["generated/m8/plant_patch.bin"])
 
 
 def unit(seed, *coords):
@@ -245,13 +252,44 @@ def maze(root):
     return "scene_maze", "wall", scene, views, note
 
 
+def meadow(merged):
+    def build(root):
+        scene = Scene(root)
+        size, patches = fixtures.PLANT_PATCH_SIZE, 4
+        # One terrain tile, flattened to +-2 cm, under the whole field.
+        scene.add("terrain", [0.0, 0.0, 0.0], 0.0, [1.0, 0.005, 1.0])
+        x, z, turn, scale = fixtures.plant_patch_layout()
+        for j in range(patches):
+            for i in range(patches):
+                cx, cz = (i - 0.5 * (patches - 1)) * size, (j - 0.5 * (patches - 1)) * size
+                if merged:
+                    scene.add("plant_patch", [cx, -0.02, cz])
+                    continue
+                for k in range(len(x)):
+                    yaw = math.degrees(math.atan2(turn[k, 1], turn[k, 0]))
+                    scene.add("plant", [cx + x[k], -0.02, cz + z[k]], yaw, [scale[k]] * 3)
+        path = [[-18.0, 1.4, -18.0], [0.0, 1.2, 0.0], [18.0, 2.5, -10.0], [60.0, 12.0, 40.0],
+                [0.0, 30.0, 110.0], [-50.0, 6.0, 30.0]]
+        views = [("near", [1.5, 1.3, 3.0], [0.0, 0.5, 0.0], None),
+                 ("mid", [0.0, 6.0, 45.0], [0.0, 0.5, 0.0], None),
+                 ("far", [0.0, 25.0, 180.0], [0.0, 0.5, 0.0], None),
+                 ("fly", path[0], path[1], flight(path, 0.4))]
+        kind = "16 merged 10 m patches" if merged else "3,600 instances of one shrub"
+        note = f"M8b.7 foliage prototype: a 40 m field of 3,600 shrubs as {kind}."
+        return ("scene_meadow_patches" if merged else "scene_meadow_instances"), "terrain", scene, views, note
+    return build
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if the manifest would change")
     arguments = parser.parse_args()
     root = dense.local_asset_root()
     result = []
-    for build in (dressed, maze):
+    builds = [dressed, maze]
+    if Scene(root).has("plant") and Scene(root).has("plant_patch"):
+        builds += [meadow(False), meadow(True)]
+    for build in builds:
         scene = Scene(root)
         missing = [key for key in ("terrain", "wall", "sphere") if not scene.has(key)]
         if missing:

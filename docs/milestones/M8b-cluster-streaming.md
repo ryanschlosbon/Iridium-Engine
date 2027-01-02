@@ -1224,6 +1224,51 @@ pool from case 4 on, the scenes with 256 MiB).
 - Follow-up from the verdict: propose `cluster_preserve_coverage` as the default
   for thin geometry at gate 4, with its cook and size cost.
 
+### 2027-01-01 - M8b.7a: foliage prototype (instances against merged patches)
+
+Evidence for the gate 4 scope decision, not a feature. No engine change.
+
+- Content (generated, not committed): `plant`, a 1 m shrub of 36 stems and 8,000
+  leaves as real geometry (17,296 triangles, double-sided, no alpha mask), and
+  `plant_patch`, 225 of them merged into one 10 m mesh (3.89M triangles)
+  (`Generate-DenseFixtures.py --only plant,plant_patch`). Scenes
+  `scene_meadow_instances` (3,600 instances of the shrub) and `scene_meadow_patches`
+  (16 instances of the patch): the same 40 m field, views near, mid (45 m), far
+  (180 m) and fly (`Generate-SceneManifest.py`).
+- Cluster path, validation 0 messages on all 12 captures. Near and mid images of the
+  two forms agree.
+- **Default cook, far view: the field disappears.** The instanced field thins to
+  speckle and the merged field is almost entirely gone (bare ground). Simplification
+  deletes disconnected leaves; merging gives it more to delete.
+- **Coverage option on (`cluster_preserve_coverage`): the field stays solid and
+  green in both forms**, but the far view then selects 157,528 clusters (instances)
+  and 152,995 (patches) against 7,565 and 3,981 without it, for a field of about
+  45,000 pixels. Coverage keeps the area; it does not bring the triangle count down
+  to the pixel count. That needs an aggregate far-field form.
+- Counters, last frame (instances / patches):
+
+  | View | Selected clusters | Nodes visited | Peak shadow casters |
+  |---|---:|---:|---:|
+  | near | 275,793 / 274,570 | 83,660 / 53,321 | 1,852,863 / 1,903,715 |
+  | mid | 816,873 / 841,456 | 165,573 / 156,176 | 902,496 / 973,881 |
+  | far | 7,565 / 3,981 | 36,637 / 925 | 5,300 / 1,716 |
+
+  - Per-instance floor: at the far view 3,600 instances cost 36,637 node visits
+    against 925 for 16 patches, because every instance seeds each DAG level's root
+    with no whole-instance test first.
+  - Leaves cluster poorly: about 570 clusters for a 17,296-triangle shrub (about 30
+    triangles a cluster; clusters hold up to 128).
+  - Shadows dominate: up to 1.9 million caster clusters over four cascades for
+    a 40 m field, and the fly views overflow the caster lists (about 295,000 dropped
+    at 524,288 per view). Foliage shadows need a coarser error target or their own
+    representation.
+- Not measured: time (no timing go-ahead), alpha-masked leaf cards, wind, more than
+  4,096 composition entities, the 65,536 clustered-item limit.
+- Reading for the proposal: a plant stays a clustered model; placement wants a
+  scatter layer in per-cell buffers with cell-level frustum and occlusion culling;
+  far cells want an aggregate stand-in; the coverage option should be the default
+  for foliage models; shadow casters need their own detail target.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
