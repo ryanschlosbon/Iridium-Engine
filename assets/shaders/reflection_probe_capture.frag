@@ -34,6 +34,7 @@ layout(set = 2, binding = 0) uniform sampler materialSamplers[];
 #include "include/directional_shadow.glsl"
 #include "include/spot_shadow.glsl"
 #include "include/point_shadow.glsl"
+#include "include/shadow_visibility.glsl"
 
 layout(push_constant) uniform CanonicalPushConstants {
     mat4 renderMatrix;
@@ -142,15 +143,8 @@ void main() {
             record, fragWorldPos, N);
         float noL = max(dot(N, light.direction), 0.0);
         if (!(noL > 0.0)) continue;
-        float visibility = iridiumDirectionalShadowVisibility(lightSlot,
+        float visibility = iridiumShadowVisibility(lightSlot, record,
             shadowReceiver, light.direction, viewDepth);
-        uint type = iridiumPackedLightType(record);
-        if (type == IRIDIUM_LIGHT_TYPE_SPOT)
-            visibility *= iridiumSpotShadowVisibility(lightSlot, record,
-                shadowReceiver, light.direction);
-        else if (type == IRIDIUM_LIGHT_TYPE_POINT)
-            visibility *= iridiumPointShadowVisibility(lightSlot, record,
-                shadowReceiver, light.direction);
         direct += materialEvaluateCanonicalBrdf(diffuse, f0, f90,
             roughness, N, V, light.direction) * light.radiance * noL *
             visibility;

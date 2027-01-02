@@ -66,6 +66,7 @@ layout(std430, set = 1, binding = 21) readonly buffer MaterialTable {
 #include "include/point_shadow.glsl"
 #define IRIDIUM_SHADOW_DIAGNOSTIC_DENSITY_ONLY
 #include "include/shadow_diagnostics.glsl"
+#include "include/shadow_visibility.glsl"
 
 layout(set = IRIDIUM_SCENE_SET, binding = 0) uniform sampler2D gDepth;
 layout(set = IRIDIUM_SCENE_SET, binding = 1) uniform sampler2D gNormalRoughMetal;
@@ -1045,17 +1046,8 @@ void main() {
             lightSlot, fragWorldPos,
             frame.normal);
         vec3 light = directLight.direction;
-        float visibility = iridiumDirectionalShadowVisibility(lightSlot,
-            shadowReceiver, light, shadowViewDepth);
-        PackedGpuLight lightRecord = iridiumLights[lightSlot];
-        if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
-            IRIDIUM_LIGHT_TYPE_SPOT)
-            visibility *= iridiumSpotShadowVisibility(lightSlot,
-                lightRecord, shadowReceiver, light);
-        else if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
-            IRIDIUM_LIGHT_TYPE_POINT)
-            visibility *= iridiumPointShadowVisibility(lightSlot,
-                lightRecord, shadowReceiver, light);
+        float visibility = iridiumShadowVisibility(lightSlot,
+            iridiumLights[lightSlot], shadowReceiver, light, shadowViewDepth);
         shadowVisibility = min(shadowVisibility, visibility);
         vec3 radiance = directLight.radiance * visibility;
         float noL = max(dot(frame.normal, light), 0.0);

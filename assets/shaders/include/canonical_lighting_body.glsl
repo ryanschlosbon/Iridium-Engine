@@ -9,12 +9,7 @@
 #include "include/spot_shadow.glsl"
 #include "include/point_shadow.glsl"
 #include "include/shadow_diagnostics.glsl"
-#define VSM_SAMPLE_SET IRIDIUM_LIGHTING_SET
-#define VSM_SAMPLE_BINDING_POOL 32
-#define VSM_SAMPLE_BINDING_FRAME 33
-#define VSM_SAMPLE_BINDING_SLOTS 34
-#define VSM_SAMPLE_BINDING_TABLE 35
-#include "include/vsm_sample.glsl"
+#include "include/shadow_visibility.glsl"
 #include "include/albedo_plausibility.glsl"
 
 layout(location = 0) in vec2 fragTexCoord;
@@ -222,17 +217,8 @@ void main() {
             lightSlot, fragPos, N);
         float noL = max(dot(N, light.direction), 0.0);
         if (noL > 0.0) {
-            float visibility = iridiumDirectionalShadowVisibility(lightSlot,
-                shadowReceiver, light.direction, viewDepth);
-            PackedGpuLight lightRecord = iridiumLights[lightSlot];
-            if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
-                IRIDIUM_LIGHT_TYPE_SPOT)
-                visibility *= iridiumSpotShadowVisibility(lightSlot,
-                    lightRecord, shadowReceiver, light.direction);
-            else if ((floatBitsToUint(lightRecord.shapeMetadata.z) & 3u) ==
-                IRIDIUM_LIGHT_TYPE_POINT)
-                visibility *= iridiumPointShadowVisibility(lightSlot,
-                    lightRecord, shadowReceiver, light.direction);
+            float visibility = iridiumShadowVisibility(lightSlot,
+                iridiumLights[lightSlot], shadowReceiver, light.direction, viewDepth);
             shadowVisibility = min(shadowVisibility, visibility);
             direct += materialEvaluateCanonicalBrdf(diffuse, f0, f90,
                 roughness, N, V, light.direction) * light.radiance * noL *
