@@ -511,8 +511,20 @@ caveat: on the three-car gate scene the default is 3.8–7.9% slower on GPU than
 direct CPU route (visibility resolve on a large cheap ground plane) while submitting far
 less work.
 **M7.8 resumption: `Ready`** (2027-01-02; hand-off
-`docs/milestones/M8b-to-M7.8-handoff.md`; the lead prompt is to be written by the
-director). **M7.8 resumption scope** (scheduled after M8 and M8b; additions by the owner
+`docs/milestones/M8b-to-M7.8-handoff.md`; lead prompt
+`docs/milestones/M7.8-task-lead-prompt.md`; execution plan (to be written by the lead)
+`docs/milestones/M7.8-virtual-shadow-maps.md`; branch `m78-virtual-shadow-maps`).
+Director decisions (2027-01-02): audit the default-off 2026-09/10 groundwork and keep
+its residency contract but replace or remove implementations on their merits; a new
+ADR-0022 fixes the production design before page raster; scalable GPU residency with
+no CPU round trip in the critical path; page raster from both cluster and indexed
+casters through one shared caster list with per-view offsets; per-page invalidation
+from moving bounds with separate static and dynamic layers; penumbrae from physical
+light size judged against an accumulated area-light ground truth; one shared sampling
+function for deferred, forward, transparent and volumetric consumers; screen-space
+contact shadows built as the budget fallback and contact complement; VSM becomes the
+default only if it wins matched 4K quality, performance and memory.
+**M7.8 resumption scope** (scheduled after M8 and M8b; additions by the owner
 2026-12-28): complete the sparse Virtual Shadow Map candidate (scalable GPU residency,
 page raster from M8 clusters, shared deferred/forward sampling, directional clip levels
 and local-light pages) and make it the raster answer for **many shadowed lights**: local

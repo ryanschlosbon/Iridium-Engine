@@ -65,8 +65,8 @@ Claude Code took over from Codex on 2026-10-02.
   `--geometry-page-budget-mb`, at most 4,096 MiB). Double-sided geometry keeps its
   covered area when simplified. Known cost: dense generated scenes (thousands of scan
   instances) run at 10 to 24 ms, mostly cascades redrawn under motion.
-- **Next:** resumed M7.8 Virtual Shadow Maps (ready; the director writes the lead
-  prompt), M8c (displacement, foliage at scale, instance occlusion; created
+- **Next:** resumed M7.8 Virtual Shadow Maps (ready; lead prompt
+  `docs/milestones/M7.8-task-lead-prompt.md`), M8c (displacement, foliage at scale, instance occlusion; created
   2027-01-01), M10b, M10, M9b and M11 (ROADMAP program schedule). ADR-0018 (HDR-referenced colour): HDR is
   the colour reference.
 - **Shared-shader rule from M9d gate 4:** a branch added to a shared material shader is
