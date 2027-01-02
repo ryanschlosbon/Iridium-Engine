@@ -1514,6 +1514,38 @@ more timing run on the Kamvas).
   and the streamed path. Moving it to device-local memory may lower the base
   selection cost; it needs its own measurement.
 
+### 2027-01-02 - M8b.8c timing: streaming at scene scale after the fix
+
+Owner go-ahead for one run. `m8b-g4sd`, built at `ea8959b`: three pairs, 3
+processes per side, 300 + 2,000 frames, native 4K on monitor 0, all preflight
+quiet, none failed, 24 minutes. A everything resident, B a 2 GiB pool.
+
+| Scene view | GPU frame A / B (ms) | Streaming cost, before -> after | Persistent A / B (MiB) |
+|---|---:|---:|---:|
+| Dressed flight | 24.05 / 23.97 | +3.40 -> -0.08 ms | 13,591 / 5,999 |
+| Maze walk | 9.94 / 10.03 | +1.26 -> +0.09 ms | 10,531 / 4,022 |
+| Meadow near | 4.35 / 4.51 | +0.63 -> +0.16 ms | 2,203 / 3,827 |
+
+- Per pass, A / B: dressed `gpu.vgeo.select` 3.76 / 3.77,
+  `gpu.vgeo.shadow.select` 1.69 / 1.65, `gpu.vgeo.reselect` 2.48 / 2.47,
+  `gpu.shadow.directional` 13.62 / 13.55; maze 1.41 / 1.44, 0.66 / 0.66,
+  1.12 / 1.12, 4.87 / 4.88; meadow `gpu.vgeo.select` 0.65 / 0.83.
+- **Allocations:** median 0 and largest frame 0 on every run of both sides.
+- **Remaining:** the meadow's main-view selection is 0.18 ms (28%) slower
+  streamed. Its 3,600 shrubs share one page table, so every thread's request
+  write lands on the same few words; not isolated further.
+- **CPU, found by this run.** Non-wait CPU rose with streaming by 2.05 ms
+  (dressed, 1.45 -> 3.50) and 1.46 ms (maze) while `frame_fence_wait` fell by
+  as much. The gate 4 reading ("a relabelled wait") was wrong: it is the
+  request readback, which read the whole table from host-visible memory that
+  is not CPU-cached. The staging buffers now ask for cached memory
+  (`VK_MEMORY_PROPERTY_HOST_CACHED_BIT`). Hidden-window check on the maze
+  walk (1 process per side, 300 + 600 frames): non-wait CPU A / B
+  0.83 / 2.29 ms before, 0.83 / 0.89 ms after; GPU frame 9.29 / 9.34 ms;
+  allocations 0. Six streamed fixtures after a 300-frame warm-up
+  (`m8b8d-str-w300`): byte-identical to resident, validation 0; 160/160
+  tests. Not re-timed on the Kamvas.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

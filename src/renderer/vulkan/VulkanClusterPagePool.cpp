@@ -45,7 +45,9 @@ namespace Iridium {
             tableAddresses_[frame] = allocator.deviceAddress(tables_[frame], shaderRead);
             staging_[frame] = allocator.createBuffer(tableBytes,
                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                // Cached: the CPU reads the whole table back every frame.
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                    VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
                 true, ProfileMemoryCategory::GpuScene);
             std::memset(staging_[frame].mapped, 0, static_cast<size_t>(tableBytes));
             recorded_[frame] = 0;
