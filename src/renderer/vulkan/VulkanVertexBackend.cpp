@@ -1570,6 +1570,8 @@ namespace Iridium {
             scheduler.addFrameWait(uploadWaits.graphicsTimeline,
                 uploadWaits.graphicsValue);
         }
+        // M8b.8c: this frame's page table, into device-local memory.
+        resources_.clusterPagePool().recordFrameBegin(frame.commandBuffer, frameSlot);
         // M7.9.3: texture levels this frame has acquired become sampleable.
         resources_.applyTextureResidency();
 
@@ -2206,6 +2208,11 @@ namespace Iridium {
     }
 
     FrameStatus VulkanVertexBackend::endFrame() {
+        // M8b.8c: the frame's page requests, back to host memory.
+        if (frameOpen_) {
+            resources_.clusterPagePool().recordFrameEnd(currentCmd,
+                scheduler.currentFrameIndex());
+        }
         if (frameOpen_) deviceLoss_.markFrameSubmit(currentCmd);
         const FrameStatus status = scheduler.endFrame(
             vkSwapchain->getSwapchain(), currentImageIndex);

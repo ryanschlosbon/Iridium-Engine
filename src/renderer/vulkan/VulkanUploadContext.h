@@ -336,6 +336,10 @@ namespace Iridium {
         uint64_t acquiredDeferredTicket_ = 0;
         DeferredBatch openDeferred_;
         std::vector<DeferredBatch> submittedDeferred_;
+        // Recorded batches whose acquire lists the next batches reuse.
+        std::vector<DeferredBatch> spareDeferred_;
+        [[nodiscard]] DeferredBatch takeSpareDeferred() noexcept;
+        void recycleDeferred(DeferredBatch& batch) noexcept;
         uint64_t pendingDeferredBytes_ = 0;
 
         uint64_t pendingBytes_ = 0;

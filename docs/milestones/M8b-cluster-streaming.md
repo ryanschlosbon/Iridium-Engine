@@ -1464,6 +1464,56 @@ Per pass, A / B (ms):
   views are 0 throughout. The zero-allocation rule is not met while pages load.
   Open.
 
+### 2027-01-02 - M8b.8c: streaming's scene-scale cost and page-load allocations
+
+Owner decision: fix both inside M8b (pass timers to find the cause, fix, one
+more timing run on the Kamvas).
+
+- **Cause of the 13 to 14% cost.** Each frame slot's page table was a
+  host-visible buffer. Every cluster test reads it (residency, then the
+  cluster's record through it) and writes its request word, so the selection
+  passes read and wrote host memory from the GPU; the caster selection, which
+  tests each cluster once per view, paid most (2.6 times).
+- **Fix.** The table the shaders use is device-local. `beginFrame` writes the
+  master copy into the slot's host staging buffer, `recordFrameBegin` copies
+  it into the table before the first pass, and `recordFrameEnd` copies the
+  table (with its request words) back after the last pass; the next
+  `beginFrame` of that slot reads the requests from the staging copy. Still
+  one readback of fixed size. Files: `VulkanClusterPagePool.h/.cpp`,
+  `VulkanVertexBackend.cpp` (two calls). No shader, layout or ABI change.
+- **Cause of the allocations.** `VulkanUploadContext` moved the open deferred
+  batch (its acquire lists) into the submitted list and started the next one
+  empty, so every tick that uploaded pages grew a new list (two stacks, both
+  from the streamer's two upload calls). Recorded batches are now recycled
+  (`takeSpareDeferred`, `recycleDeferred`); streamed texture levels use the
+  same path and gain the same. The page loaders reserve room for the largest
+  page at creation (16 jobs, about 1.5 MiB each).
+- **Hidden-window pass timers** (1 process per side, 300 + 600 frames; for
+  bisecting only, not admission numbers), resident / 2 GiB pool, GPU frame:
+  maze walk before 9.09 / 10.06 ms (+0.96; `gpu.vgeo.shadow.select`
+  0.55 / 1.35), after 9.24 / 9.33 ms (+0.09; 0.55 / 0.56); dressed flight
+  after 23.99 / 23.91 ms (`gpu.vgeo.select` 3.82 / 3.81,
+  `gpu.vgeo.shadow.select` 1.60 / 1.59).
+- **Allocation trace** (`--qualification-allocation-trace`, 300 steady
+  frames): maze walk before 29 calls / 3,584 bytes in 10 frames; after 0 on
+  the maze walk and the dressed flight. The dressed flight's run before the
+  loaders were pre-sized still showed a largest frame of 17 calls in its
+  first 300 measured frames (storage growing once); not re-run hidden after
+  the reservation, the Kamvas run will show it.
+- **Checks.** Release build clean, 160/160 tests. Dense fixtures resident
+  (`m8b8c-res`, 34) and streamed (`m8b8c-str`, 34), six streamed after a
+  300-frame warm-up (`m8b8c-str-w300`) and six streamed scene views
+  (`m8b8c-sc-str2`): validation 0 on all 80. Resident against `m8b8-hyb`: at
+  most 7/255 (the shadow raster default differs between the two). Streamed
+  after 300 warm-up frames is byte-identical to resident on all six; at the
+  default warm-up 26 of 34 differ because pages are still arriving at the
+  capture frame (as before this change: `m8b6-str-w300` was taken the same
+  way).
+- **Seen in passing, not changed:** the selection's work-item list is also a
+  host-visible buffer read by every selection thread, on both the resident
+  and the streamed path. Moving it to device-local memory may lower the base
+  selection cost; it needs its own measurement.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.

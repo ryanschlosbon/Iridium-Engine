@@ -124,6 +124,12 @@ namespace Iridium {
             throw std::logic_error("VulkanUploadContext was initialized more than once.");
         }
 
+        // Deferred batches: room for the ones in flight and the spares, so
+        // a steady stream of them grows neither list.
+        submittedDeferred_.reserve(16);
+        spareDeferred_.reserve(16);
+        openDeferred_.buffers.reserve(256);
+        openDeferred_.images.reserve(64);
         device_ = device;
         graphicsQueue_ = queues.graphics;
         graphicsQueueFamily_ = queues.graphicsFamily;
@@ -457,6 +463,27 @@ namespace Iridium {
         }
     }
 
+    // A steady stream of deferred batches (streamed texture levels, cluster
+    // pages) reuses the acquire lists of the batches already recorded, so it
+    // allocates nothing once those have grown.
+    VulkanUploadContext::DeferredBatch VulkanUploadContext::takeSpareDeferred() noexcept {
+        if (spareDeferred_.empty()) return {};
+        DeferredBatch batch = std::move(spareDeferred_.back());
+        spareDeferred_.pop_back();
+        return batch;
+    }
+
+    void VulkanUploadContext::recycleDeferred(DeferredBatch& batch) noexcept {
+        if (spareDeferred_.size() == spareDeferred_.capacity()) return;
+        batch.buffers.clear();
+        batch.images.clear();
+        batch.value = 0;
+        batch.firstTicket = 0;
+        batch.lastTicket = 0;
+        batch.promoted = false;
+        spareDeferred_.push_back(std::move(batch));
+    }
+
     VulkanUploadContext::StagingSpan VulkanUploadContext::stage(
         std::span<const std::byte> data, VkDeviceSize alignment) {
         const VkDeviceSize size = static_cast<VkDeviceSize>(data.size_bytes());
@@ -526,7 +553,7 @@ namespace Iridium {
             deferredValue = submitCommands(transfer, index, VK_NULL_HANDLE, 0);
             openDeferred_.value = deferredValue;
             submittedDeferred_.push_back(std::move(openDeferred_));
-            openDeferred_ = {};
+            openDeferred_ = takeSpareDeferred();
         }
         const uint64_t graphicsValue = submitLane(graphics);
         if (graphicsValue != 0) frameWaitGraphics_ = graphicsValue;
@@ -653,6 +680,8 @@ namespace Iridium {
                 acquiredDeferredTicket_ = batch.lastTicket;
                 ++recorded;
             }
+            for (size_t index = 0; index < recorded; ++index)
+                recycleDeferred(submittedDeferred_[index]);
             submittedDeferred_.erase(submittedDeferred_.begin(),
                 submittedDeferred_.begin() + static_cast<std::ptrdiff_t>(recorded));
         }
@@ -708,6 +737,7 @@ namespace Iridium {
             recordAcquires(commands);
             for (const DeferredBatch& batch : submittedDeferred_)
                 recordBarriers(commands, batch.buffers, batch.images);
+            for (DeferredBatch& batch : submittedDeferred_) recycleDeferred(batch);
             submittedDeferred_.clear();
             acquiredDeferredTicket_ = deferredTicket_;
             (void)submitLane(graphics, transfer.timeline, transfer.lastSignaled);

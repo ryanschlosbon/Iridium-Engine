@@ -33,14 +33,22 @@ namespace Iridium {
         live_.clear();
         live_.reserve(1024);
         requests_.reserve(MaxRequests);
+        const VkDeviceSize tableBytes =
+            VkDeviceSize{ maxPages } * sizeof(GeometryClusterPageEntry);
         for (uint32_t frame = 0; frame < FrameCount; ++frame) {
-            tables_[frame] = allocator.createBuffer(
-                VkDeviceSize{ maxPages } * sizeof(GeometryClusterPageEntry), shaderRead,
+            // The table the shaders read and write is device-local: every
+            // cluster test reads it. The CPU's side of it is a staging copy.
+            tables_[frame] = allocator.createBuffer(tableBytes,
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                    shaderRead,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, ProfileMemoryCategory::GpuScene);
+            tableAddresses_[frame] = allocator.deviceAddress(tables_[frame], shaderRead);
+            staging_[frame] = allocator.createBuffer(tableBytes,
+                VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                 true, ProfileMemoryCategory::GpuScene);
-            tableAddresses_[frame] = allocator.deviceAddress(tables_[frame], shaderRead);
-            std::memset(tables_[frame].mapped, 0,
-                size_t{ maxPages } * sizeof(GeometryClusterPageEntry));
+            std::memset(staging_[frame].mapped, 0, static_cast<size_t>(tableBytes));
+            recorded_[frame] = 0;
         }
         return true;
     }
@@ -49,9 +57,12 @@ namespace Iridium {
         if (allocator_ != nullptr) {
             allocator_->destroy(pool_);
             for (VulkanBufferResource& table : tables_) allocator_->destroy(table);
+            for (VulkanBufferResource& table : staging_) allocator_->destroy(table);
         }
         pool_ = {};
         tables_ = {};
+        staging_ = {};
+        recorded_ = {};
         tableAddresses_ = {};
         address_ = 0;
         master_.clear();
@@ -138,9 +149,12 @@ namespace Iridium {
         requests_.clear();
         droppedRequests_ = 0;
         GeometryClusterPageEntry* const entries =
-            static_cast<GeometryClusterPageEntry*>(tables_[frame].mapped);
-        // The slot's previous frame has retired: its request words are final.
-        for (uint32_t index = 0; index < highWater_; ++index) {
+            static_cast<GeometryClusterPageEntry*>(staging_[frame].mapped);
+        // The slot's previous frame has retired: the copy of its table it
+        // made at its end (recordFrameEnd) holds its final request words.
+        const uint32_t readable = recorded_[frame];
+        recorded_[frame] = 0;
+        for (uint32_t index = 0; index < readable; ++index) {
             const uint32_t word = entries[index].request;
             if (word == 0u || owner_[index] == GeometryClusterNoPageTable) continue;
             if (entries[index].casterRequest != 0u) {
@@ -163,10 +177,38 @@ namespace Iridium {
         });
         // This frame's table, with the request words cleared.
         frameRevision_ = residencyRevision_;
+        frameEntries_ = highWater_;
         if (highWater_ != 0) {
             std::memcpy(entries, master_.data(),
                 size_t{ highWater_ } * sizeof(GeometryClusterPageEntry));
         }
+    }
+
+    void VulkanClusterPagePool::recordFrameBegin(VkCommandBuffer commands,
+        uint32_t frame) noexcept {
+        if (!active() || frame >= FrameCount || frameEntries_ == 0) return;
+        const VkBufferCopy region{ 0, 0,
+            VkDeviceSize{ frameEntries_ } * sizeof(GeometryClusterPageEntry) };
+        vkCmdCopyBuffer(commands, staging_[frame].buffer, tables_[frame].buffer, 1, &region);
+        VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+    }
+
+    void VulkanClusterPagePool::recordFrameEnd(VkCommandBuffer commands,
+        uint32_t frame) noexcept {
+        if (!active() || frame >= FrameCount || frameEntries_ == 0) return;
+        VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        const VkBufferCopy region{ 0, 0,
+            VkDeviceSize{ frameEntries_ } * sizeof(GeometryClusterPageEntry) };
+        vkCmdCopyBuffer(commands, tables_[frame].buffer, staging_[frame].buffer, 1, &region);
+        recorded_[frame] = frameEntries_;
     }
 
 } // namespace Iridium

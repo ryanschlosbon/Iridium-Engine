@@ -5,13 +5,17 @@
 //   - One device-local buffer holds the pages of every streamed primitive.
 //     The streamer (asset layer) decides what lives where: it uploads page
 //     bytes to byte offsets of its choosing and publishes each page's place.
-//   - A page table per frame slot (host-visible, CPU-written) says where each
-//     page is, so the selection, the rasterizers and the resolve of one frame
-//     agree. Every streamed primitive owns a contiguous range of entries. The
-//     CPU keeps the master copy; beginFrame refreshes the slot's table.
+//   - A page table per frame slot says where each page is, so the selection,
+//     the rasterizers and the resolve of one frame agree. Every streamed
+//     primitive owns a contiguous range of entries. The CPU keeps the master
+//     copy. The table the shaders use is device-local (every cluster test
+//     reads it; from host memory that cost 13% of a dense scene's frame):
+//     beginFrame writes the master copy into the slot's host staging buffer
+//     and recordFrameBegin copies that into the table.
 //   - The selection writes one request word per page into the slot's table
-//     (GeometryClusterPageEntry::request). beginFrame reads the slot's words
-//     first: the slot's previous frame has retired by then. This is the
+//     (GeometryClusterPageEntry::request). recordFrameEnd copies the table
+//     back into the staging buffer; beginFrame reads the slot's words from
+//     it first: the slot's previous frame has retired by then. This is the
 //     engine's one GPU readback; its size is fixed by the table's capacity.
 //
 // A range of the pool may be written again once no frame that saw its old
@@ -59,6 +63,10 @@ namespace Iridium {
 
         // Once per frame, after the slot's fence has been waited for.
         void beginFrame(uint32_t frame) noexcept;
+        // In the frame's command buffer, outside a render pass: before its
+        // first pass, and after its last pass that selects clusters.
+        void recordFrameBegin(VkCommandBuffer commands, uint32_t frame) noexcept;
+        void recordFrameEnd(VkCommandBuffer commands, uint32_t frame) noexcept;
         [[nodiscard]] VkDeviceAddress tableAddress(uint32_t frame,
             uint32_t table) const noexcept {
             return tableAddresses_[frame] +
@@ -92,6 +100,12 @@ namespace Iridium {
         VkDeviceAddress address_ = 0;
         std::array<VulkanBufferResource, FrameCount> tables_;
         std::array<VkDeviceAddress, FrameCount> tableAddresses_{};
+        // Host side of each slot's table: the master copy on its way in, the
+        // frame's table (with its request words) on its way back. recorded_
+        // is the entries the slot's last frame copied back.
+        std::array<VulkanBufferResource, FrameCount> staging_;
+        std::array<uint32_t, FrameCount> recorded_{};
+        uint32_t frameEntries_ = 0;
         // The master page table, the table each entry belongs to (its first
         // entry; GeometryClusterNoPageTable when free), and the free ranges.
         std::vector<GeometryClusterPageEntry> master_;

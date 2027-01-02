@@ -28,6 +28,15 @@ namespace Iridium {
         LoadJob() noexcept
             : TaskSet(Tasks::TaskPriority::Background, 1, 1, "asset.cluster_page.load") {}
         void runInline() { run(); }
+        // Room for the largest page, so loading never grows the storage.
+        void reserve() {
+            bytes.reserve(kSlotBytes);
+            coded_.reserve(kSlotBytes);
+            data_.clusters.reserve(kSlotBytes / sizeof(GeometryClusterVertex));
+            data_.vertices.reserve(kSlotBytes / sizeof(GeometryClusterVertex));
+            data_.localIndices.reserve(kSlotBytes);
+            data_.scratch.reserve(2u * kSlotBytes);
+        }
 
         bool busy = false;
         uint32_t primitive = 0;
@@ -105,8 +114,10 @@ namespace Iridium {
         statistics_ = {};
         statistics_.poolBytes = settings.poolBytes;
         tablePrimitive_.assign(settings.maxPages, kNoPrimitive);
-        for (uint32_t index = 0; index < (std::max)(settings.loadJobs, 1u); ++index)
+        for (uint32_t index = 0; index < (std::max)(settings.loadJobs, 1u); ++index) {
             jobs_.push_back(std::make_unique<LoadJob>());
+            jobs_.back()->reserve();
+        }
         candidates_.reserve(4096);
         uploading_.reserve(1024);
         pendingFrees_.reserve(1024);
