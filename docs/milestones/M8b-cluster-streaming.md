@@ -1423,6 +1423,47 @@ milestone that adds player settings rather than built here.
   times alone and in two more full runs; not reproduced, cause not found).
   `ApplicationCliParityTests` counts: 179 options, renderer owner 98.
 
+### 2027-01-02 - Gate 4 timing, generated scenes (owner go-ahead; monitor 0, quiet check passed)
+
+Same protocol (3 processes per side, 300 + 2,000 frames, native 3840x2160), lane
+commit 1c3f0a6 or later on `m8b-cluster-streaming` (instance culling, coverage
+default and mesh casters in). A = everything resident, B = 2 GiB page pool. 25
+minutes, none failed. Evidence: `out/m9/timing/m8b-g4sc-stream-<view>`.
+
+| View | GPU frame A | GPU frame B | Delta | Persistent memory A / B |
+|---|---:|---:|---:|---:|
+| scene_dressed_fly | 23.97 ms | 27.38 ms | +3.40 ms (+14.2%) | 13.6 / 6.0 GB |
+| scene_maze_walk | 9.93 ms | 11.19 ms | +1.26 ms (+12.7%) | 10.5 / 4.0 GB |
+| scene_meadow_instances_near | 4.35 ms | 4.98 ms | +0.63 ms (+14.4%) | 2.2 / 3.8 GB |
+
+Per pass, A / B (ms):
+
+| Pass | dressed fly | maze walk | meadow near |
+|---|---:|---:|---:|
+| `gpu.shadow.directional` | 13.58 / 13.58 | 4.87 / 4.86 | not listed |
+| `gpu.vgeo.select` | 3.76 / 4.51 | 1.41 / 1.70 | 0.65 / 1.34 |
+| `gpu.vgeo.reselect` | 2.48 / 2.43 | 1.11 / 1.12 | 0.09 / 0.09 |
+| `gpu.vgeo.shadow.select` | 1.68 / 4.36 | 0.66 / 1.66 | not listed |
+| `gpu.visibility.raster` | 1.11 / 1.11 | 0.47 / 0.47 | 2.30 / 2.29 |
+
+- **The dressed scene and the maze miss the 6.94 ms budget with everything
+  resident** (24.0 and 9.9 ms); the meadow near view meets it (4.35 ms).
+  Directional shadows are more than half of the dressed frame (13.6 ms) and half of
+  the maze frame: the cost resumed M7.8 (virtual shadow maps) exists to remove.
+  Selection (select, reselect, shadow select) is 7.9 ms in the dressed flight.
+- **Streaming costs 13 to 14% at scene scale**, not the 0.5 to 2% of single
+  models. It is in the selection passes: `gpu.vgeo.shadow.select` is 2.6 times as
+  long with streaming (dressed +2.68 ms, maze +1.00 ms) and `gpu.vgeo.select` 20%
+  longer (meadow: twice as long). Cause not isolated (page-table lookups and
+  request writes per tested cluster are the suspects).
+- **Streaming pays for itself in memory at this scale:** 7.6 GB less in the
+  dressed scene and 6.5 GB less in the maze. In the meadow, whose content is
+  smaller than the pool, it uses 1.6 GB more.
+- **Allocations while streaming in motion:** the dressed flight's B side has frames
+  with up to 10 allocation calls (7,112 bytes); the median is 0 and the other two
+  views are 0 throughout. The zero-allocation rule is not met while pages load.
+  Open.
+
 ## Completion report
 
 To be written at acceptance, following `AGENTS.md` and the lead prompt's list.
