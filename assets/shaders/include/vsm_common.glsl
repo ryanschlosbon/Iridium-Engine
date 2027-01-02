@@ -87,7 +87,9 @@ layout(std140, set = VSM_SET, binding = 0) uniform VsmFrameBlock {
     float pixelAngle;
     uint poolTilesPerRow;
     uint poolTileRows;
-    uint reserved1;
+    uint directionalLightSlot;   // light slot + 1 of the levels' light; 0: none
+    vec4 cameraPosition;
+    vec4 directionalFilter;      // tan(angular radius), filter taps, blocker taps, max texels
 } vsmFrame;
 layout(std430, set = VSM_SET, binding = 1) readonly buffer VsmSlots { VsmSlot slots[]; } vsmSlots;
 layout(std430, set = VSM_SET, binding = 2) VSM_TABLE_ACCESS buffer VsmPageTable { uint entries[]; } vsmTable;

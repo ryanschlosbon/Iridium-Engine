@@ -102,7 +102,7 @@ namespace Iridium::VirtualShadow {
     static_assert(offsetof(SlotRecord, originPageX) == 64);
     static_assert(std::is_trivially_copyable_v<SlotRecord>);
 
-    // Per-frame header (uniform block). 48 bytes (std140).
+    // Per-frame header (uniform block). 80 bytes (std140).
     struct alignas(16) FrameHeader {
         uint32_t frame = 0;               // residency frame counter (never 0)
         uint32_t slotCount = 0;           // slots in the table
@@ -115,9 +115,18 @@ namespace Iridium::VirtualShadow {
         float pixelAngle = 0.0f;          // radians per output pixel
         uint32_t poolTilesPerRow = 0;
         uint32_t poolTileRows = 0;
-        uint32_t reserved1 = 0;
+        // The light slot of the directional light the levels belong to, plus one
+        // (0: none). Lighting samples pages for that light only.
+        uint32_t directionalLightSlot = 0;
+        // The camera the density choice is made from (marking and sampling use
+        // the same distance times pixelAngle).
+        float cameraPosition[4]{};
+        // Directional filter: x the tangent of the source's angular radius, y the
+        // filter taps, z the blocker-search taps, w the largest penumbra radius in
+        // texels of the level sampled.
+        float directionalFilter[4]{};
     };
-    static_assert(sizeof(FrameHeader) == 48);
+    static_assert(sizeof(FrameHeader) == 80);
 
     // Statistics block, one per frame slot, read back after the slot retires.
     struct Statistics {
@@ -246,9 +255,7 @@ namespace Iridium::VirtualShadow {
         uint32_t triangleBudget = 0;
     };
     static_assert(sizeof(CasterParameters) == 48);
-    // Triangles of indexed casters drawn into pages per frame (M7.8.2; a project
-    // setting in M7.8.7, tuned at gate 4).
-    inline constexpr uint32_t DefaultCasterTriangleBudget = 4'000'000;
+    // (The per-frame triangle budget is VirtualShadowSettings::casterTrianglesPerFrame.)
 
     // The pool's tile grid: 64 x 32, 64 x 64, 128 x 64 or 128 x 128 tiles for 2,048
     // to 16,384 pages (a power of two of pages).

@@ -78,8 +78,9 @@ namespace Iridium {
         // Stages the frame: the first shadowed directional light's clip levels
         // around the camera. Called where directional shadows are submitted; the
         // passes run when a later owner drains through them.
+        // `casterRevision` changes when any shadow caster moved or changed.
         void stage(std::span<const DirectionalShadowFramePacket> shadows,
-            const ShadowCasterSubmission& casters);
+            const ShadowCasterSubmission& casters, uint64_t casterRevision);
 
         // What the lighting set binds at 32 to 35 (include/vsm_sample.glsl). With
         // the representation off: `fallbackImage` (any sampled D32 image) and a
@@ -184,6 +185,7 @@ namespace Iridium {
         SceneEntityUuid lightOwner_{};
         glm::vec3 lightForward_{ 0.0f };
         uint32_t firstLevel_ = 0;
+        uint64_t casterRevision_ = 0;
         bool hadLight_ = false;
 
         // Staged for the frame's callbacks.

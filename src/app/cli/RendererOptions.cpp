@@ -191,6 +191,38 @@ namespace Iridium::AppCli {
                 }
                 c.shadowSettings.virtualMaps.poolPages = static_cast<uint32_t>(pages);
             });
+        addValueOption(registry, owner, "--shadow-virtual-raster-pages", "PAGES",
+            "Virtual shadow pages drawn per frame (fallback pages are exempt): 16 to 16384",
+            "--shadow-virtual-raster-pages requires pages in [16, 16384]",
+            [&c](std::string_view value) {
+                const uint64_t pages = parseUnsigned(value, "--shadow-virtual-raster-pages");
+                if (pages < 16 || pages > 16384) {
+                    throw std::invalid_argument(
+                        "--shadow-virtual-raster-pages requires pages in [16, 16384]");
+                }
+                c.shadowSettings.virtualMaps.rasterPagesPerFrame = static_cast<uint32_t>(pages);
+            });
+        addValueOption(registry, owner, "--shadow-virtual-caster-triangles", "COUNT",
+            "Triangles of indexed casters drawn into virtual shadow pages per frame "
+            "(default 4000000); pages past it wait for a later frame",
+            "--shadow-virtual-caster-triangles requires a count in [100000, 4000000000]",
+            [&c](std::string_view value) {
+                const uint64_t count = parseUnsigned(value, "--shadow-virtual-caster-triangles");
+                if (count < 100'000 || count > 4'000'000'000ull) {
+                    throw std::invalid_argument("--shadow-virtual-caster-triangles requires "
+                        "a count in [100000, 4000000000]");
+                }
+                c.shadowSettings.virtualMaps.casterTrianglesPerFrame =
+                    static_cast<uint32_t>(count);
+            });
+        addValueOption(registry, owner, "--shadow-virtual-resolution-bias", "LEVELS",
+            "Virtual shadow density: 0 (default) is one shadow texel per output pixel, "
+            "-1 doubles the shadow resolution, +1 halves it; [-2, 4]",
+            "--shadow-virtual-resolution-bias requires levels in [-2, 4]",
+            [&c](std::string_view value) {
+                c.shadowSettings.virtualMaps.resolutionBias = static_cast<float>(
+                    parseFiniteRange(value, "--shadow-virtual-resolution-bias", -2.0, 4.0));
+            });
         addValueOption(registry, owner, "--shadow-spot-atlas-resolution", "SIZE",
             "Persistent spot atlas size: 2048, 4096, or 8192",
             "--shadow-spot-atlas-resolution requires 2048, 4096, or 8192",

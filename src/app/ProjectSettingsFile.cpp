@@ -365,7 +365,8 @@ namespace Iridium {
                 { "virtual_map_slots", s.virtualMaps.mapSlots },
                 { "virtual_first_clip_level", s.virtualMaps.firstClipLevel },
                 { "virtual_resolution_bias", s.virtualMaps.resolutionBias },
-                { "virtual_raster_pages_per_frame", s.virtualMaps.rasterPagesPerFrame } };
+                { "virtual_raster_pages_per_frame", s.virtualMaps.rasterPagesPerFrame },
+                { "virtual_caster_triangles_per_frame", s.virtualMaps.casterTrianglesPerFrame } };
         }
         void readShadows(const Json& j, ProjectShadowSettings& s) {
             readEnum(j, "filter", s.filterMode, FilterNames);
@@ -396,6 +397,7 @@ namespace Iridium {
             read(j, "virtual_first_clip_level", s.virtualMaps.firstClipLevel);
             read(j, "virtual_resolution_bias", s.virtualMaps.resolutionBias);
             read(j, "virtual_raster_pages_per_frame", s.virtualMaps.rasterPagesPerFrame);
+            read(j, "virtual_caster_triangles_per_frame", s.virtualMaps.casterTrianglesPerFrame);
             s.virtualMaps = sanitised(s.virtualMaps);
         }
 

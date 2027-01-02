@@ -454,7 +454,21 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // shadow maps. Its staging targets and per-face indirect buffers vary per
     // capture, so they stay owner-managed (barriers inside the pass) rather
     // than graph resources.
+    // M7.8.2: the virtual shadow pool, a persistent imported image kept across
+    // frames. Probe capture (before this frame's pages are drawn) samples last
+    // frame's contents.
+    RenderGraph::ResourceHandle virtualShadowPool{};
+    if (features.virtualShadows) {
+        RenderGraph::ResourceDesc poolDesc = imageDesc(RenderGraph::Format::D32Float,
+            { features.virtualShadowPoolWidth, features.virtualShadowPoolHeight },
+            RenderGraph::ResourceLifetime::External);
+        poolDesc.imported = true;
+        poolDesc.initialAccess = Access::SampledRead;
+        virtualShadowPool = graph.createResource("shadow.virtual.pool", poolDesc);
+    }
     const RenderGraph::PassHandle probeCapture = graph.addPass("probe.capture");
+    if (virtualShadowPool.isValid())
+        graph.read(probeCapture, virtualShadowPool, Access::SampledRead);
     graph.read(probeCapture, directionalShadow, Access::SampledRead);
     graph.read(probeCapture, spotShadow, Access::SampledRead);
     for (const RenderGraph::ResourceHandle pointShadow : pointShadows)
@@ -558,15 +572,8 @@ RenderGraph::CompiledGraph buildVulkanProductionRenderGraph(
     // anything samples shadows (ADR-0022 section 4).
     // M7.8.2: the dirty pages are then cleared and drawn into the pool (a
     // persistent imported image, kept across frames) and published.
-    RenderGraph::ResourceHandle virtualShadowPool{};
     if (features.virtualShadows) {
-        RenderGraph::ResourceDesc poolDesc = imageDesc(RenderGraph::Format::D32Float,
-            { features.virtualShadowPoolWidth, features.virtualShadowPoolHeight },
-            RenderGraph::ResourceLifetime::External);
-        poolDesc.imported = true;
-        poolDesc.initialAccess = Access::SampledRead;
-        RenderGraph::ResourceHandle pool = graph.createResource(
-            "shadow.virtual.pool", poolDesc);
+        RenderGraph::ResourceHandle pool = virtualShadowPool;
         const RenderGraph::PassHandle residency = graph.addPass(
             "shadow.virtual.residency", RenderGraph::QueueClass::Compute);
         graph.read(residency, depth, Access::SampledRead);

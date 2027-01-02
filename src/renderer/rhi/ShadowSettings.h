@@ -57,6 +57,9 @@ namespace Iridium {
         float resolutionBias = 0.0f;
         // New pages given storage per frame (fallback pages are exempt).
         uint32_t rasterPagesPerFrame = 2'048;
+        // Triangles of indexed casters drawn into pages per frame (a whole indexed
+        // mesh is drawn for every page it overlaps); pages past it stay pending.
+        uint32_t casterTrianglesPerFrame = 4'000'000;
     };
 
     [[nodiscard]] constexpr VirtualShadowSettings sanitised(
@@ -73,6 +76,8 @@ namespace Iridium {
         if (settings.resolutionBias > 4.0f) settings.resolutionBias = 4.0f;
         settings.rasterPagesPerFrame = settings.rasterPagesPerFrame < 16 ? 16
             : settings.rasterPagesPerFrame > 16'384 ? 16'384 : settings.rasterPagesPerFrame;
+        if (settings.casterTrianglesPerFrame < 100'000)
+            settings.casterTrianglesPerFrame = 100'000;
         return settings;
     }
 

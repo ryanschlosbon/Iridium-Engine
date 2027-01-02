@@ -1765,9 +1765,15 @@ namespace Iridium {
             throw std::logic_error(
                 "Directional shadows require an open frame");
         // R3c.5 drain point: compaction and cascades.
-        shadows_.submit(shadowCasters, shadows);
-        // M7.8.1: the virtual representation's clip levels for this frame.
-        virtualShadows_.stage(shadows, shadowCasters);
+        // M7.8.3: with the virtual representation the cascades are not drawn
+        // (ADR-0010 point 5: never both over the same coverage); the lighting
+        // set then finds no conventional owner for the light.
+        shadows_.submit(shadowCasters, virtualShadows_.enabled()
+            ? std::span<const DirectionalShadowFramePacket>{} : shadows);
+        // Until per-page invalidation (M7.8.4), a changed caster set redraws the
+        // light's pages: the submission's caster revision, as the cascades' cache.
+        virtualShadows_.stage(shadows, shadowCasters,
+            virtualShadows_.enabled() ? getShadowCasterRevision(shadowCasters) : 0u);
     }
 
     void VulkanVertexBackend::submitSpotShadows(

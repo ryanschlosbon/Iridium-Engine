@@ -328,7 +328,7 @@ namespace Iridium {
         stagedCasters_.dirtyCapacity = CasterDirtyCapacity;
         stagedCasters_.dirty = layout_.dirty;
         stagedCasters_.lodErrorTexels = 1.0f;
-        stagedCasters_.triangleBudget = DefaultCasterTriangleBudget;
+        stagedCasters_.triangleBudget = settings_.casterTrianglesPerFrame;
         stagedCasters_.transformCount = scene.published.transforms;
         stagedCasters_.instanceCount = scene.published.instances;
         stagedCasters_.primitiveCount = scene.published.primitives;
@@ -337,7 +337,7 @@ namespace Iridium {
 
     void VulkanVirtualShadowFeature::stage(
         std::span<const DirectionalShadowFramePacket> shadows,
-        const ShadowCasterSubmission& casters) {
+        const ShadowCasterSubmission& casters, uint64_t casterRevision) {
         if (!enabled_) return;
         const uint32_t slot = context_->scheduler.currentFrameIndex();
         const ViewTransportRecord& view = context_->gpuScene.views()[slot];
@@ -351,6 +351,10 @@ namespace Iridium {
         stagedFrame_.rasterBudgetPages = live.rasterPagesPerFrame;
         stagedFrame_.directionalFirstSlot = DirectionalFirstSlot;
         stagedFrame_.resolutionBias = live.resolutionBias;
+        stagedFrame_.cameraPosition[0] = view.cameraPosition.x;
+        stagedFrame_.cameraPosition[1] = view.cameraPosition.y;
+        stagedFrame_.cameraPosition[2] = view.cameraPosition.z;
+        stagedFrame_.cameraPosition[3] = 1.0f;
         stagedSlots_ = {};
 
         if (!shadows.empty()) {
@@ -360,8 +364,12 @@ namespace Iridium {
                 static_cast<double>(coverageMeters_)));
             // A new light, direction or level mapping is a new projection: every
             // page the directional slots hold is released this frame.
+            // M7.8.3 stopgap: so is a changed caster set (one moving object redraws
+            // every page of the light until M7.8.4 invalidates per page).
             const bool reset = !hadLight_ || !(light.owner == lightOwner_) ||
-                light.lightForward != lightForward_ || firstLevel != firstLevel_;
+                light.lightForward != lightForward_ || firstLevel != firstLevel_ ||
+                casterRevision != casterRevision_;
+            casterRevision_ = casterRevision;
             DirectionalVirtualShadowClipConfig config{};
             config.lightOwner = light.owner;
             config.projectionRevision = 1;
@@ -387,6 +395,15 @@ namespace Iridium {
                 }
                 stagedFrame_.directionalLevelCount = plan.levelCount;
                 stagedFrame_.directionalFirstLevel = firstLevel;
+                stagedFrame_.directionalLightSlot = light.lightSlot + 1u;
+                const DirectionalShadowFramePacket& packet = shadows.front();
+                stagedFrame_.directionalFilter[0] = std::tan(glm::radians(
+                    0.5f * packet.sourceAngularDiameterDegrees));
+                stagedFrame_.directionalFilter[1] =
+                    static_cast<float>(packet.filterProfile.filterSamples);
+                stagedFrame_.directionalFilter[2] = packet.filterProfile.contactHardening
+                    ? static_cast<float>(packet.filterProfile.blockerSearchSamples) : 0.0f;
+                stagedFrame_.directionalFilter[3] = packet.filterProfile.maximumPenumbraTexels;
                 lightOwner_ = light.owner;
                 lightForward_ = light.lightForward;
                 firstLevel_ = firstLevel;
@@ -395,6 +412,8 @@ namespace Iridium {
                 // An unrepresentable clip stack publishes no levels: its pages are
                 // released and the light takes its fallback.
                 stagedSlots_ = {};
+                stagedFrame_.directionalLevelCount = 0;
+                stagedFrame_.directionalLightSlot = 0;
                 hadLight_ = false;
                 if (CpuProfiler* profiler = context_->profiler)
                     profiler->recordCounter("shadow.virtual.clip.rejected", 1);

@@ -49,7 +49,9 @@ layout(std140, set = VSM_SAMPLE_SET, binding = VSM_SAMPLE_BINDING_FRAME) uniform
     float pixelAngle;
     uint poolTilesPerRow;
     uint poolTileRows;
-    uint reserved1;
+    uint directionalLightSlot;   // light slot + 1 of the levels' light; 0: none
+    vec4 cameraPosition;
+    vec4 directionalFilter;      // tan(angular radius), filter taps, blocker taps, max texels
 } vsmSampleFrame;
 layout(std430, set = VSM_SAMPLE_SET, binding = VSM_SAMPLE_BINDING_SLOTS) readonly buffer
     VsmSampleSlots { VsmSampleSlot slots[]; } vsmSampleSlots;
@@ -143,6 +145,71 @@ float vsmSampleDirectionalHard(vec3 world, float pixelFootprint, float biasTexel
     float stored = texelFetch(vsmSamplePool, page.texel, 0).r;
     float bias = biasTexels * page.worldUnitsPerTexel * page.depthPerMeter;
     return page.receiverDepth - bias <= stored ? 1.0 : 0.0;
+}
+
+// --- taps ---------------------------------------------------------------------
+// A filter works in one level, in cell coordinates (pages across the level's
+// window, as vsmSampleLevelCell returns). Every tap goes through the page table:
+// a tap on a page that is not resident steps down to the nearest coarser resident
+// page, and a tap no page covers reads as unoccluded.
+
+mat4 vsmSampleLevelMatrix(uint levelIndex) {
+    return vsmSampleSlots.slots[vsmSampleFrame.directionalFirstSlot + levelIndex].worldToClip;
+}
+
+// The pool texel position (continuous, in texels of the pool) of `cell` in level
+// `levelIndex`; false when no resident page covers it.
+bool vsmSampleTapTexel(uint levelIndex, vec2 cell, out vec2 tileOrigin, out vec2 inTile) {
+    uint levels = vsmSampleFrame.directionalLevelCount;
+    if (any(lessThan(cell, vec2(0.0))) ||
+        any(greaterThanEqual(cell, vec2(float(VsmSamplePagesPerAxis))))) return false;
+    uint entry = vsmSampleEntry(levelIndex, cell);
+    if ((entry & VsmSampleEntrySampleable) == 0u) {
+        uint steps = (entry >> VsmSampleEntryStepShift) & VsmSampleEntryStepMask;
+        if (steps == VsmSampleEntryNoCoarser || levelIndex + steps >= levels) return false;
+        // World page coordinates nest: a level's page is two of the finer level's.
+        vec2 worldPage = cell + vec2(vsmSampleSlots.slots[
+            vsmSampleFrame.directionalFirstSlot + levelIndex].originPage);
+        levelIndex += steps;
+        cell = worldPage / float(1u << steps) - vec2(vsmSampleSlots.slots[
+            vsmSampleFrame.directionalFirstSlot + levelIndex].originPage);
+        if (any(lessThan(cell, vec2(0.0))) ||
+            any(greaterThanEqual(cell, vec2(float(VsmSamplePagesPerAxis))))) return false;
+        entry = vsmSampleEntry(levelIndex, cell);
+        if ((entry & VsmSampleEntrySampleable) == 0u) return false;
+    }
+    uint physical = entry & VsmSampleEntryPhysicalMask;
+    tileOrigin = vec2(float(physical % vsmSampleFrame.poolTilesPerRow),
+        float(physical / vsmSampleFrame.poolTilesPerRow)) * float(VsmSamplePageTexels);
+    inTile = fract(cell) * float(VsmSamplePageTexels);
+    return true;
+}
+
+// The stored depth nearest `cell` (blocker search); 1 when nothing covers it.
+float vsmSampleTapDepth(uint levelIndex, vec2 cell) {
+    vec2 tileOrigin, inTile;
+    if (!vsmSampleTapTexel(levelIndex, cell, tileOrigin, inTile)) return 1.0;
+    return texelFetch(vsmSamplePool, ivec2(tileOrigin + min(inTile,
+        vec2(float(VsmSamplePageTexels) - 0.5))), 0).r;
+}
+
+// A comparison against `referenceDepth` reconstructed bilinearly from the four
+// texels around `cell` (their comparisons are blended, not their depths). The four
+// texels are taken inside the tap's own page.
+float vsmSampleTapVisibility(uint levelIndex, vec2 cell, float referenceDepth) {
+    vec2 tileOrigin, inTile;
+    if (!vsmSampleTapTexel(levelIndex, cell, tileOrigin, inTile)) return 1.0;
+    vec2 position = inTile - 0.5;
+    vec2 base = floor(position);
+    vec2 weight = position - base;
+    float last = float(VsmSamplePageTexels) - 1.0;
+    ivec2 low = ivec2(tileOrigin + clamp(base, vec2(0.0), vec2(last)));
+    ivec2 high = ivec2(tileOrigin + clamp(base + 1.0, vec2(0.0), vec2(last)));
+    float v00 = referenceDepth <= texelFetch(vsmSamplePool, low, 0).r ? 1.0 : 0.0;
+    float v10 = referenceDepth <= texelFetch(vsmSamplePool, ivec2(high.x, low.y), 0).r ? 1.0 : 0.0;
+    float v01 = referenceDepth <= texelFetch(vsmSamplePool, ivec2(low.x, high.y), 0).r ? 1.0 : 0.0;
+    float v11 = referenceDepth <= texelFetch(vsmSamplePool, high, 0).r ? 1.0 : 0.0;
+    return mix(mix(v00, v10, weight.x), mix(v01, v11, weight.x), weight.y);
 }
 
 #endif
