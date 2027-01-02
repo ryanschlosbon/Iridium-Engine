@@ -14,12 +14,14 @@
 # (python tools/m8/Generate-SceneManifest.py). Models are cooked on first use into
 # out/m8/ddc; content is read in place from the local asset library.
 #
-#   powershell -File tools/m8/Run-StreamingEyeCheck.ps1 [-WindowMonitor 0] [-PoolMiB 256]
+#   powershell -File tools/m8/Run-StreamingEyeCheck.ps1 [-WindowMonitor 0] [-PoolMiB 256] [-ModelPoolMiB 32]
 #       [-Start 1] [-Only 2,5] [-SmokeFrames 30]
 param(
     [string] $WindowMonitor = '0',
     # The small pool. Streaming must stay free of holes and cracks however small it is.
     [int] $PoolMiB = 256,
+    # The small pool for the single-model views, which fit in far less than the scenes.
+    [int] $ModelPoolMiB = 32,
     [int] $Start = 1,
     [string[]] $Only = @(),
     [string] $Transport = 'hdr10',
@@ -80,20 +82,24 @@ function Get-Artifact([string] $source, [string] $variant) {
 
 $resident = @{ Name = 'everything resident'; Args = @()
     Look = 'The comparator: every page in video memory. Note how silhouettes and fine detail look while the camera moves.' }
-$small = @{ Name = "streaming, $PoolMiB MiB pool"; Args = @('--geometry-page-budget-mb', "$PoolMiB")
+function New-StreamingModes([int] $pool) {
+$small = @{ Name = "streaming, $pool MiB pool"; Args = @('--geometry-page-budget-mb', "$pool")
     Look = 'The pool is far too small on purpose. Detail may arrive late or stay coarse; that is allowed. Holes, cracks between pieces, flicker, or a visible pop when detail arrives are bugs.' }
-$pages = @{ Name = "streaming, $PoolMiB MiB pool, pages coloured"
-    Args = @('--geometry-page-budget-mb', "$PoolMiB", '--geometry-debug', 'pages')
-    Look = 'Grey is the always-resident coarse level; each colour is a page loaded from disk. Colours should spread where the camera looks and retreat behind it.' }
-$streaming = @($resident, $small, $pages)
+$pages = @{ Name = "streaming, $pool MiB pool, pages coloured"
+    Args = @('--geometry-page-budget-mb', "$pool", '--geometry-debug', 'pages')
+    Look = 'Grey is the always-resident coarse level; each colour is a page loaded from disk. An area coming into view starts grey and fills with colour; one the camera returns to may be grey again for a moment. With a camera that barely moves the pattern stays still once the pool is full.' }
+return @($resident, $small, $pages)
+}
+$streaming = New-StreamingModes $ModelPoolMiB
+$sceneStreaming = New-StreamingModes $PoolMiB
 
 # (manifest, fixture key, cook variant, modes)
 $views = @(
     @('dense', 'washington_sway', '', $streaming),
     @('dense', 'intel_sponza_sway', '', $streaming),
     @('dense', 'lucy_close', '', $streaming),
-    @('scenes', 'scene_dressed_fly', '', $streaming),
-    @('scenes', 'scene_maze_walk', '', $streaming),
+    @('scenes', 'scene_dressed_fly', '', $sceneStreaming),
+    @('scenes', 'scene_maze_walk', '', $sceneStreaming),
     @('dense', 'thin_far', '', @(@{ Name = 'thin geometry, coverage option off'; Args = @()
         Look = 'Grass and rods as cooked by default: with distance the field thins out.' })),
     @('dense', 'thin_far', 'cov', @(@{ Name = 'thin geometry, coverage option on'; Args = @()
