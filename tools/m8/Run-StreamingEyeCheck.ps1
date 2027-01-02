@@ -32,7 +32,13 @@ $ErrorActionPreference = 'Stop'
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | ForEach-Object { [int]$_ })
 . (Join-Path $PSScriptRoot '..\m7r\M7RFixtures.ps1')
 Add-Type -AssemblyName System.Windows.Forms
-$dialogOwner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+# MB_TOPMOST: the script may be started by a process without foreground rights, and
+# a plain dialog then opens behind every other window.
+$topMost = [Enum]::ToObject([System.Windows.Forms.MessageBoxOptions], 0x40000)
+function Show-Dialog([string] $text, [string] $buttons, [string] $icon) {
+    [Console]::Beep(880, 150)
+    return [System.Windows.Forms.MessageBox]::Show($text, $title, $buttons, $icon, 'Button1', $topMost)
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $exePath = (Resolve-Path (Join-Path $root $Exe)).Path
 $cookPath = (Resolve-Path (Join-Path $root $Cook)).Path
@@ -143,14 +149,14 @@ try {
         $name = "$($case.Key): $($case.Mode.Name)"
         $text = "Case $n of $($cases.Count): $name`n`nLook for: $($case.Mode.Look)`n`nOK shows it; press Esc in the engine to close it. Cancel ends the check."
         if ($SmokeFrames -eq 0) {
-            $answer = [System.Windows.Forms.MessageBox]::Show($dialogOwner, $text, $title, 'OKCancel', 'Information')
+            $answer = Show-Dialog $text 'OKCancel' 'Information'
             if ($answer -ne 'OK') { Write-Host 'Eye check ended.'; break }
         }
         Write-Host "case $n $name"
         $exit = Invoke-M7REngine $exePath $arguments (Join-Path $outDir "case$n.log")
         if ($exit -ne 0 -and $SmokeFrames -gt 0) { throw "Case $n exited with code $exit; see out/m8/eye-check-streaming/case$n.log" }
         if ($exit -ne 0) {
-            [void][System.Windows.Forms.MessageBox]::Show($dialogOwner, "Case $n exited with code $exit; see out/m8/eye-check-streaming/case$n.log.", $title, 'OK', 'Warning')
+            [void](Show-Dialog "Case $n exited with code $exit; see out/m8/eye-check-streaming/case$n.log." 'OK' 'Warning')
         }
     }
 }
